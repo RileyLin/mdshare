@@ -84,6 +84,11 @@ export async function startFakeOpenAI({ port = 0 } = {}) {
       return;
     }
     calls.push({ model: body.model, authorization: req.headers.authorization });
+    // Opt-in only (unset in the real e2e suite): a believable "generating" screenshot/recording
+    // needs the staged UI to actually be visible for a moment — on localhost this server would
+    // otherwise answer within a millisecond or two, too fast to ever land a screenshot in.
+    const delayMs = Number(process.env.FAKE_OPENAI_DELAY_MS || 0);
+    if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
     const userMsg = (body.messages || []).find((m) => m.role === 'user');
     const prompt = (userMsg && userMsg.content) || '';
     if (/FORCE_OFFLINE/.test(prompt)) {
