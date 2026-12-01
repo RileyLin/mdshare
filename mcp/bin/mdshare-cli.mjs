@@ -415,7 +415,7 @@ async function cmdSetup(positional, flags) {
     `# 1. Get a token: ${base}/settings -> "API tokens" -> Create token. Pick scopes for what`,
     "#    this agent should do: documents:write to publish, documents:read + activity:read to",
     "#    read feedback back, activity:write to resolve it after a revision.",
-    "#    Or from a terminal: npx mdshare-cli login --scopes documents:read,documents:write,documents:publish,activity:read,activity:write",
+    "#    Or from a terminal: npx -y -p mdshare mdshare-cli login --scopes documents:read,documents:write,documents:publish,activity:read,activity:write",
     "# 2. Put the token ONLY in the agent's own env/config below -- never in a chat message, a",
     "#    file you commit, or a bare CLI argument. Replace <your-token> with the real mds_... value.",
     '',

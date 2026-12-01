@@ -74,4 +74,4 @@ Revise the passage the feedback quotes — don't rewrite the whole document from
 ## Reference
 
 Full API contract: `/llms.txt`. Markdown syntax (tables, callouts, stats, diagrams): `/guide`.
-Setup snippets per agent: `/agents` or `npx mdshare-cli setup <agent>`.
+Setup snippets per agent: `/agents` or `npx -y -p mdshare mdshare-cli setup <agent>`.

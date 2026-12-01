@@ -26,8 +26,12 @@ Add `documents:publish` only if the agent should be able to flip a page public i
 
 No browser handy? Mint one from a terminal instead — same scopes, same token, no dashboard:
 
+> [!WARNING]
+> Always run the CLI as `npx -y -p mdshare mdshare-cli …`. The bare npm package name `mdshare-cli` belongs to someone else; `npx mdshare-cli` would download and run their code with your token.
+
+
 ```bash
-npx mdshare-cli login --name "my-agent" --scopes documents:read,documents:write,activity:read,activity:write
+npx -y -p mdshare mdshare-cli login --name "my-agent" --scopes documents:read,documents:write,activity:read,activity:write
 # hidden password prompt -> writes the token to ~/.mdshare/token (0600). Never prints it.
 ```
 
@@ -37,7 +41,7 @@ Print the exact snippet for your agent (never a real token — always a `<your-t
 you fill in yourself):
 
 ```bash
-npx mdshare-cli setup claude-code   # or: codex | cursor | openclaw | curl
+npx -y -p mdshare mdshare-cli setup claude-code   # or: codex | cursor | openclaw | curl
 ```
 
 ### Claude Code
@@ -87,8 +91,8 @@ to publish and how to handle feedback, on top of whichever connection method you
 
 ```bash
 export MDSHARE_AGENT_TOKEN=<your-token>
-npx mdshare-cli status                 # who am I, which scopes
-npx mdshare-cli create paste report.md --keep --title "Q4 plan"
+npx -y -p mdshare mdshare-cli status                 # who am I, which scopes
+npx -y -p mdshare mdshare-cli create paste report.md --keep --title "Q4 plan"
 ```
 
 or raw HTTP:
@@ -163,6 +167,6 @@ flowchart LR
   handle feedback, what never to paste).
 
 ## 要点回顾
-- One token, one env var, one `npx mdshare-cli setup <agent>` away from every agent here.
+- One token, one env var, one `npx -y -p mdshare mdshare-cli setup <agent>` away from every agent here.
 - Publish → send the link → check feedback → revise with `parent` → resolve. Repeat.
 - Private by default; the token never appears in chat, a commit, or a CLI argument.

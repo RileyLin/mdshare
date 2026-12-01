@@ -112,7 +112,7 @@ do either, regardless of scope.
 **New-machine setup via the portable CLI** — no need to open the dashboard at all:
 
 ```bash
-npx mdshare-cli login --name "this-laptop" --scopes documents:read,documents:write
+npx -y -p mdshare mdshare-cli login --name "this-laptop" --scopes documents:read,documents:write
 # prompts for the owner password (hidden, never echoed, never a CLI argument) ->
 # logs in -> issues a scoped token -> writes it to ~/.mdshare/token with 0600 permissions.
 ```
@@ -136,12 +136,12 @@ export MDSHARE_AGENT_TOKEN_FILE="/path/to/token"
 **Portable CLI** (no MCP client needed — just Node ≥18):
 
 ```bash
-npx mdshare-cli status                              # who am I / which scopes
-npx mdshare-cli search --q "roadmap" --kind paste    # real server-side search, bounded pagination
-npx mdshare-cli recent --kind diagram --limit 10
-npx mdshare-cli read abc123 --kind paste
-npx mdshare-cli create paste ./notes.md --ttl 604800
-npx mdshare-cli publish abc123 --kind paste --public true
+npx -y -p mdshare mdshare-cli status                              # who am I / which scopes
+npx -y -p mdshare mdshare-cli search --q "roadmap" --kind paste    # real server-side search, bounded pagination
+npx -y -p mdshare mdshare-cli recent --kind diagram --limit 10
+npx -y -p mdshare mdshare-cli read abc123 --kind paste
+npx -y -p mdshare mdshare-cli create paste ./notes.md --ttl 604800
+npx -y -p mdshare mdshare-cli publish abc123 --kind paste --public true
 ```
 
 The token is **only** ever read from `MDSHARE_AGENT_TOKEN` / `MDSHARE_AGENT_TOKEN_FILE` (env) or
