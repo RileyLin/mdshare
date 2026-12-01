@@ -27,12 +27,15 @@
   var CHIPS_ZH = ['GTA 6 霓虹日落', '像 Kinfolk 杂志那样安静', '80 年代 Macintosh', '宣纸水墨', 'Bloomberg 终端'];
   var CHIPS_EN = ['GTA 6 neon sunset', 'quiet, like a Kinfolk magazine', 'an 80s Macintosh', 'rice-paper ink wash', 'a Bloomberg terminal'];
 
+  // One table, no duplication: every panel/chip/result/toast/error string the pill's own
+  // language rule (zhPage()) governs, keyed zh/en. (Owner review, 2026-12-01: the panel used to
+  // read English even when the pill said 换个读法 — in fact it never did once zhPage() ran before
+  // build(), but this table is kept single-source so that can never drift again.)
   function strings(zh) {
     return {
       pill: zh ? '换个读法' : 'Restyle',
       panelTitle: zh ? '换个读法' : 'Restyle',
       mine: zh ? '我的皮肤' : 'My skins',
-      add: zh ? '＋ 一句话做一个' : '+ one sentence',
       use: zh ? '用这个' : 'Use this',
       placeholder: zh ? '一句话描述你想要的感觉…' : 'Describe the feeling in one sentence…',
       generate: zh ? '生成' : 'Generate',
@@ -41,8 +44,9 @@
       again: zh ? '再来一个' : 'Try another',
       undo: zh ? '撤销' : 'Undo',
       close: zh ? '关闭' : 'Close',
+      preview: zh ? '预览' : 'Preview',
       applied: function (name) { return (zh ? '已换成 ' + name + ' · ' : 'Switched to ' + name + ' · ') ; },
-      saved: zh ? '已保存到「我的皮肤」' : 'Saved to My skins',
+      saved: zh ? '已存进我的皮肤' : 'Saved to My skins',
       deleted: zh ? '已删除' : 'Deleted',
       signIn: zh ? '登录后才能生成你自己的皮肤' : 'Sign in to generate your own skin',
       quota429: zh ? '今天生成次数用完了，明天再试试' : "You've used today's generations — try again tomorrow",
@@ -83,13 +87,22 @@
     panel.innerHTML =
       '<div class="rs-head"><span class="rs-title">' + S.panelTitle + '</span><button class="btn icon ghost" id="restyle-close" type="button" aria-label="' + S.close + '">✕</button></div>' +
       '<div class="rs-body">' +
-        '<div class="rs-rail" id="restyle-rail" role="listbox" aria-label="Skins"></div>' +
+        '<div class="rs-rail-wrap"><div class="rs-rail" id="restyle-rail" role="listbox" aria-label="Skins"></div></div>' +
         '<button class="btn primary" id="restyle-use" type="button">' + S.use + '</button>' +
         '<form class="rs-form" id="restyle-form">' +
           '<div class="rs-input-row"><input type="text" id="restyle-input" maxlength="200" placeholder="' + S.placeholder + '" aria-label="' + S.placeholder + '"><button class="btn primary" type="submit">' + S.generate + '</button></div>' +
           '<div class="rs-chips" id="restyle-chips"></div>' +
         '</form>' +
-        '<div class="rs-generating" id="restyle-generating" hidden role="status" aria-live="polite"><p class="rs-stage" id="restyle-stage"></p></div>' +
+        // The wait "as part of the show" (SPEC B): a few candidate-palette swatches (the real
+        // built-in accents, not decorative colour — restyle.js is the only module that knows
+        // them) with a shimmer sweep, staged status text, and a small step indicator — never a
+        // bare spinner. All of it (the swatch marquee + shimmer) is gated off under
+        // prefers-reduced-motion by CSS (html.motion-ok); the text still advances either way.
+        '<div class="rs-generating" id="restyle-generating" hidden role="status" aria-live="polite">' +
+          '<div class="rs-gen-swatches" id="restyle-gen-swatches" aria-hidden="true">' + BUILTINS.map(function (b) { return '<i style="background:' + b.paper + '"><s style="background:' + b.accent + '"></s></i>'; }).join('') + '</div>' +
+          '<p class="rs-stage" id="restyle-stage"></p>' +
+          '<div class="rs-stage-dots" id="restyle-stage-dots" aria-hidden="true"><span></span><span></span><span></span></div>' +
+        '</div>' +
         '<div class="rs-result" id="restyle-result" hidden>' +
           '<p class="rs-result-name" id="restyle-result-name"></p>' +
           '<p class="rs-result-why" id="restyle-result-why"></p>' +
@@ -117,6 +130,14 @@
 
   function cardsList() {
     var list = BUILTINS.map(function (b) { return { ref: b.ref, extra: null, name: zhPage() ? b.name_zh : b.name_en, paper: b.paper, ink: b.ink, accent: b.accent, font: b.font }; });
+    // A pending (not-yet-kept) generated result rides at the FRONT of the custom group, for as
+    // long as it exists — browsing other cards and coming back to it still works, exactly like a
+    // saved skin, until 撤销/再来一个/保留 replaces or clears it (owner review, 2026-12-01: before
+    // this a generated skin was never a card at all, so nothing in the rail ever reflected it —
+    // it just kept showing whichever built-in card was selected before generating).
+    if (pendingResult) {
+      list.push({ ref: 'custom', extra: pendingResult, name: pendingResult.name, paper: pendingResult.css.paper, ink: pendingResult.css.ink, accent: pendingResult.css.accent, font: pendingResult.css.serif, id: pendingResult.id || null, draft: true });
+    }
     (customSkins || []).forEach(function (s) {
       list.push({ ref: 'custom', extra: s, name: s.name, paper: s.css.paper, ink: s.css.ink, accent: s.css.accent, font: s.css.serif, id: s.id });
     });
@@ -127,19 +148,29 @@
     if (!a || !b) return a === b;
     if (a.ref !== b.ref) return false;
     if (a.ref !== 'custom') return true;
-    return a.extra && b.extra && a.extra.id === b.extra.id;
+    if (a.extra === b.extra) return true; // the common case: the exact object this session made
+    return !!(a.extra && b.extra && a.extra.id != null && a.extra.id === b.extra.id); // across a re-fetch
   }
+
+  // Index of the first custom-group card (the 4 builtins never change count) — used to drop the
+  // "我的皮肤" separator only once there is at least one custom/draft card to introduce.
+  function customStart() { return BUILTINS.length; }
 
   function renderRail() {
     rail.innerHTML = '';
     var list = cardsList();
     list.forEach(function (c, i) {
+      if (i === customStart() && list.length > customStart()) {
+        var sep = document.createElement('span');
+        sep.className = 'rs-rail-sep'; sep.setAttribute('role', 'separator'); sep.setAttribute('aria-label', S.mine);
+        rail.appendChild(sep);
+      }
       var btn = document.createElement('button');
-      btn.type = 'button'; btn.className = 'rs-card'; btn.setAttribute('role', 'option');
+      btn.type = 'button'; btn.className = 'rs-card' + (c.draft ? ' rs-draft' : ''); btn.setAttribute('role', 'option');
       btn.setAttribute('aria-selected', sameRef(selected, { ref: c.ref, extra: c.extra }) ? 'true' : 'false');
       btn.dataset.idx = String(i);
-      btn.innerHTML = swatchHtml(c.paper, c.ink, c.accent, c.font) + '<span class="rs-name">' + escText(c.name) + '</span>';
-      if (c.ref === 'custom') {
+      btn.innerHTML = swatchHtml(c.paper, c.ink, c.accent, c.font) + (c.draft ? '<span class="rs-badge">' + escText(S.preview) + '</span>' : '') + '<span class="rs-name">' + escText(c.name) + '</span>';
+      if (c.ref === 'custom' && !c.draft) {
         var del = document.createElement('button');
         del.type = 'button'; del.className = 'rs-del'; del.title = S.deleteTitle; del.setAttribute('aria-label', S.deleteTitle); del.textContent = '×';
         del.addEventListener('click', function (e) { e.stopPropagation(); removeSkin(c.id); });
@@ -148,11 +179,6 @@
       btn.addEventListener('click', function () { previewCard(i); });
       rail.appendChild(btn);
     });
-    var add = document.createElement('button');
-    add.type = 'button'; add.className = 'rs-card rs-add'; add.setAttribute('role', 'option'); add.setAttribute('aria-selected', 'false');
-    add.innerHTML = '<span class="rs-swatch"><b>＋</b></span><span class="rs-name">' + escText(S.add) + '</span>';
-    add.addEventListener('click', function () { $('restyle-input').focus(); });
-    rail.appendChild(add);
   }
 
   function escText(s) { var d = document.createElement('div'); d.textContent = String(s == null ? '' : s); return d.innerHTML; }
@@ -167,7 +193,7 @@
     hideResult();
   }
   function highlightSelected() {
-    Array.prototype.forEach.call(rail.querySelectorAll('.rs-card:not(.rs-add)'), function (b) {
+    Array.prototype.forEach.call(rail.querySelectorAll('.rs-card'), function (b) {
       b.setAttribute('aria-selected', sameRef(selected, cardsList()[Number(b.dataset.idx)]) ? 'true' : 'false');
     });
   }
@@ -176,11 +202,18 @@
     for (var i = 0; i < list.length; i++) if (sameRef(selected, { ref: list[i].ref, extra: list[i].extra })) return i;
     return 0;
   }
+  // The rail's last card used to sit flush against the panel edge with nothing to signal more
+  // content was scrollable (owner review, 2026-12-01) — scrollIntoView keeps whichever card is
+  // selected clear of both edges; the CSS fade (.rs-rail-wrap::after) handles the resting state.
+  function scrollSelectedIntoView() {
+    var el = rail.querySelectorAll('.rs-card')[selectedIndex()];
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
   function stepCard(delta) {
     var list = cardsList();
     var i = Math.min(list.length - 1, Math.max(0, selectedIndex() + delta));
     previewCard(i);
-    var el = rail.children[i]; if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    scrollSelectedIntoView();
   }
 
   // ---------- Open / close ----------
@@ -272,7 +305,7 @@
   }
   function hideError() { var e = $('restyle-error'); e.hidden = true; }
   function hideResult() { $('restyle-result').hidden = true; }
-  var stageTimer = null;
+  var stageTimer = null, swatchTimer = null;
   function showGenerating() {
     hideError(); hideResult();
     document.documentElement.setAttribute('data-restyle-generating', '1');
@@ -280,20 +313,42 @@
     g.hidden = false;
     var stages = S.stages, i = 0;
     stageEl.textContent = stages[0];
+    setStageDot(0);
+    setActiveSwatch(0);
     clearInterval(stageTimer);
-    stageTimer = setInterval(function () { i = (i + 1) % stages.length; stageEl.textContent = stages[i]; }, 1300);
+    stageTimer = setInterval(function () { i = (i + 1) % stages.length; stageEl.textContent = stages[i]; setStageDot(i); }, 1300);
+    clearInterval(swatchTimer);
+    // The candidate-palette marquee only runs under motion-ok; reduced motion gets one calm,
+    // static swatch lit (never a continuously running animation) while the stage text still
+    // advances on its own (text is not motion, SPEC 1's "static, calm version").
+    if (document.documentElement.classList.contains('motion-ok')) {
+      var j = 0;
+      swatchTimer = setInterval(function () { j = (j + 1) % BUILTINS.length; setActiveSwatch(j); }, 480);
+    }
   }
   function hideGenerating() {
     clearInterval(stageTimer); stageTimer = null;
+    clearInterval(swatchTimer); swatchTimer = null;
     document.documentElement.removeAttribute('data-restyle-generating');
     $('restyle-generating').hidden = true;
+  }
+  function setStageDot(i) {
+    var dots = $('restyle-stage-dots'); if (!dots) return;
+    Array.prototype.forEach.call(dots.children, function (d, idx) { d.classList.toggle('on', idx === i); });
+  }
+  function setActiveSwatch(i) {
+    var sw = $('restyle-gen-swatches'); if (!sw) return;
+    Array.prototype.forEach.call(sw.children, function (d, idx) { d.classList.toggle('active', idx === i); });
   }
   var lastPrompt = '', variation = 0, pendingResult = null, beforeGenerate = null;
   function generate(prompt) {
     prompt = (prompt || $('restyle-input').value || '').trim();
     if (!prompt) return;
     lastPrompt = prompt; variation = 0;
-    beforeGenerate = window.MDSharePrefs.currentSkin();
+    // The card the panel was actually previewing (not the last *committed* skin — owner review,
+    // 2026-12-01: 撤销 must land back on whatever was live when "生成" was pressed, which on an
+    // untouched-but-browsed panel is a different thing than the stored preference).
+    beforeGenerate = selected ? { ref: selected.ref, extra: selected.extra } : window.MDSharePrefs.currentSkin();
     runGenerate();
   }
   function again() { variation += 1; runGenerate(); }
@@ -313,6 +368,12 @@
       }
       pendingResult = r.body;
       selected = { ref: 'custom', extra: pendingResult };
+      // The generated skin is a real card now, at the front of 我的皮肤, selected and scrolled
+      // into view — not just a live preview nobody can see reflected in the rail (the owner
+      // review's main finding: the rail used to keep highlighting whichever built-in was active
+      // before generating).
+      renderRail();
+      scrollSelectedIntoView();
       window.MDSharePrefs.previewSkin('custom', pendingResult);
       $('restyle-result-name').textContent = pendingResult.name || '';
       $('restyle-result-why').textContent = pendingResult.why || '';
@@ -324,20 +385,31 @@
     api('skinsave', { method: 'POST', body: { name: pendingResult.name, prompt: lastPrompt, tokens: pendingResult } }).then(function (r) {
       if (!r.ok) return showError((r.body && r.body.error) || S.modelErr);
       var saved = r.body.skin;
+      pendingResult = null; // the draft card's job is done; `saved` is the real card now
       customSkins = [saved].concat(customSkins || []);
       selected = { ref: 'custom', extra: saved };
       beforeOpen = selected;
       window.MDSharePrefs.commitSkin('custom', saved);
       hideResult();
       renderRail();
+      scrollSelectedIntoView();
       closePanel(false);
       window.MDShareToast(S.saved, false, null);
     });
   }
   function undoResult() {
     hideResult(); hideError();
+    var back = beforeGenerate;
     pendingResult = null;
-    if (beforeGenerate) { window.MDSharePrefs.previewSkin(beforeGenerate.ref, beforeGenerate.extra); selected = beforeGenerate; highlightSelected(); }
+    if (back) {
+      window.MDSharePrefs.previewSkin(back.ref, back.extra);
+      selected = back;
+    }
+    // Not just a re-tag of the existing buttons: the draft card itself must disappear from the
+    // DOM (cardsList() drops it once pendingResult is null), and the previously-active card is
+    // the one that should end up selected and back in view.
+    renderRail();
+    scrollSelectedIntoView();
   }
   function removeSkin(id) {
     api('skindelete', { method: 'POST', body: { id: id } }).then(function (r) {

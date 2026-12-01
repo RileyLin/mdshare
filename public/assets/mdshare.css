@@ -912,10 +912,21 @@ body:has(.restyle-pill) .to-top { bottom: calc(76px + env(safe-area-inset-bottom
 .rs-head .rs-title { font: 600 14.5px var(--serif); color: var(--ink); flex: 1; }
 .rs-head .rs-sub { font-size: 12px; color: var(--ink-3); }
 .rs-body { overflow-y: auto; padding: 0 14px 14px; flex: 1; min-height: 0; }
-.rs-rail { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 10px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+/* The rail's last card used to sit flush against the right edge with nothing to show there was
+   more to scroll to (owner review, 2026-12-01) — a soft fade vignette on the trailing edge, same
+   idea as a horizontally-scrolling tab strip; it fades to nothing once the rail is scrolled to
+   its end (scroll-shadow driven by a CSS-only check isn't reliable across engines, so this stays
+   a constant, deliberately subtle hint rather than a dynamic one). */
+.rs-rail-wrap { position: relative; }
+.rs-rail-wrap::after {
+  content: ''; position: absolute; top: 0; right: 0; bottom: 10px; width: 30px; pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--card));
+}
+.rs-rail { display: flex; align-items: stretch; gap: 10px; overflow-x: auto; padding: 2px 22px 10px 2px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.rs-rail-sep { flex: none; align-self: center; width: 1px; height: 46px; background: var(--line-2); margin: 0 1px; }
 .rs-rail-label { font: 600 10.5px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-4); margin: 10px 2px 6px; }
 .rs-card {
-  flex: none; width: 76px; scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  position: relative; flex: none; width: 76px; scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; gap: 6px;
   padding: 8px 6px; border: 1px solid transparent; border-radius: 13px; background: none; cursor: pointer;
   transition: transform .15s var(--ease), background .15s, border-color .15s;
 }
@@ -923,12 +934,21 @@ body:has(.restyle-pill) .to-top { bottom: calc(76px + env(safe-area-inset-bottom
 .rs-card:active { transform: translateY(0) scale(.95); }
 .rs-card[aria-selected="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .rs-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* A generated skin that hasn't been "保留"/kept yet: a dashed outline + a small "预览/Preview"
+   badge, so it unmistakably reads as a draft and not an already-saved card (owner review,
+   2026-12-01). It is still a selectable, swipeable card like any other — only the border style
+   and the badge differ; 保留 removes both by replacing this entry with the real saved one. */
+.rs-card.rs-draft { border-style: dashed; border-color: var(--accent-line); }
+.rs-card.rs-draft[aria-selected="true"] { border-color: var(--accent); }
+.rs-card .rs-badge {
+  position: absolute; top: -7px; left: 50%; transform: translateX(-50%); white-space: nowrap;
+  font: 600 9px var(--sans); letter-spacing: .03em; padding: 1px 6px; border-radius: 999px;
+  background: var(--accent); color: #fff;
+}
 .rs-swatch { width: 54px; height: 40px; border-radius: 9px; border: 1px solid var(--line-2); position: relative; overflow: hidden; display: flex; align-items: flex-end; justify-content: flex-start; box-shadow: inset 0 0 0 1px rgba(0,0,0,.02); }
 .rs-swatch b { font-size: 13px; font-weight: 600; padding: 3px 5px; line-height: 1; }
 .rs-swatch i { position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%; display: block; }
 .rs-card .rs-name { font-size: 11px; color: var(--ink-2); text-align: center; line-height: 1.25; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rs-card.rs-add .rs-swatch { display: flex; align-items: center; justify-content: center; background: var(--paper-2); border-style: dashed; color: var(--ink-3); font-size: 18px; }
-.rs-card.rs-add .rs-swatch b { padding: 0; }
 .rs-card .rs-del { position: absolute; top: -6px; right: 10px; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--card); color: var(--ink-3); font-size: 11px; line-height: 1; display: none; align-items: center; justify-content: center; cursor: pointer; }
 .rs-card:hover .rs-del, .rs-card:focus-within .rs-del { display: flex; }
 
@@ -942,9 +962,36 @@ body:has(.restyle-pill) .to-top { bottom: calc(76px + env(safe-area-inset-bottom
 .rs-chip:hover { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent-line); }
 .rs-chip:active { transform: scale(.95); }
 
+/* The generating state (SPEC B, "part of the show", polished 2026-12-01 per owner review: the
+   original was a flat grey box + one line of text and nothing else). Three layers, each
+   individually calm and all gone the instant a result arrives (the box is simply re-hidden,
+   nothing here needs its own exit animation):
+   1. .rs-gen-swatches — the 4 built-in accents as actual candidate-palette chips, one lit at a
+      time in a slow marquee (restyle.js), with a soft shimmer sweeping across the row — "mixing
+      colours" made literal instead of implied by text alone.
+   2. .rs-stage — the existing staged copy (调色…/挑字体…/排版…), unchanged in meaning.
+   3. .rs-stage-dots — a 3-dot step indicator in lockstep with the stage text, so there is always
+      a visible sense of progress even if a reader glances away from the words.
+   The marquee + shimmer are motion-ok only; reduced motion shows one calm, static lit swatch and
+   the dots still advance with the text (a state change, not a running animation). */
 .rs-generating { margin-top: 12px; padding: 14px; border-radius: 13px; border: 1px solid var(--line); background: var(--paper-2); text-align: center; }
+.rs-gen-swatches { position: relative; display: flex; justify-content: center; gap: 7px; margin-bottom: 11px; }
+.rs-gen-swatches i {
+  position: relative; display: block; width: 32px; height: 23px; border-radius: 6px; border: 1px solid var(--line-2);
+  opacity: .45; transform: scale(.92); overflow: hidden; transition: opacity .3s var(--ease), transform .3s var(--ease);
+}
+.rs-gen-swatches i.active { opacity: 1; transform: scale(1); box-shadow: 0 0 0 2px var(--accent-soft); }
+.rs-gen-swatches i s { position: absolute; bottom: 3px; right: 3px; width: 7px; height: 7px; border-radius: 50%; display: block; }
+html.motion-ok .rs-gen-swatches::after {
+  content: ''; position: absolute; inset: -3px -3px; pointer-events: none; border-radius: 8px;
+  background: linear-gradient(100deg, transparent 25%, color-mix(in oklab, var(--accent) 45%, transparent) 50%, transparent 75%);
+  background-size: 260% 100%; animation: rs-shimmer 1.7s linear infinite;
+}
+@keyframes rs-shimmer { 0% { background-position: 170% 0; } 100% { background-position: -70% 0; } }
 .rs-generating .rs-stage { font: 500 13px var(--sans); color: var(--ink-2); }
-.rs-generating .rs-dots { display: inline-block; width: 1.3em; text-align: left; }
+.rs-stage-dots { display: flex; justify-content: center; gap: 5px; margin-top: 9px; }
+.rs-stage-dots span { width: 5px; height: 5px; border-radius: 50%; background: var(--line-2); transition: background .25s, transform .25s var(--ease); }
+.rs-stage-dots span.on { background: var(--accent); transform: scale(1.35); }
 
 .rs-result { margin-top: 12px; padding: 14px; border-radius: 13px; border: 1px solid var(--line); background: var(--paper-2); animation: rise .22s var(--ease) both; }
 .rs-result .rs-result-name { font: 600 15px var(--serif); color: var(--ink); margin: 0 0 4px; }
@@ -956,7 +1003,7 @@ body:has(.restyle-pill) .to-top { bottom: calc(76px + env(safe-area-inset-bottom
 
 @media (max-width: 640px) {
   .restyle-panel {
-    left: 0; right: 0; bottom: 0; width: 100%; max-height: 82vh; border-radius: 18px 18px 0 0;
+    left: 0; right: 0; bottom: 0; width: 100%; max-height: min(60vh, 560px); border-radius: 18px 18px 0 0;
     transform: translateY(100%); transform-origin: bottom center; padding-bottom: env(safe-area-inset-bottom, 0px);
   }
   .restyle-panel.open { transform: none; }
@@ -965,7 +1012,9 @@ body:has(.restyle-pill) .to-top { bottom: calc(76px + env(safe-area-inset-bottom
   .rs-head::before { content: ''; position: absolute; top: 7px; left: 50%; width: 36px; height: 4px; border-radius: 4px; background: var(--line-2); transform: translateX(-50%); }
   .rs-head { position: relative; padding-top: 18px; }
 }
-html:not(.motion-ok) .restyle-panel, html:not(.motion-ok) .restyle-pill, html:not(.motion-ok) .rs-result { transition: none !important; animation: none !important; }
+html:not(.motion-ok) .restyle-panel, html:not(.motion-ok) .restyle-pill, html:not(.motion-ok) .rs-result,
+html:not(.motion-ok) .rs-gen-swatches, html:not(.motion-ok) .rs-gen-swatches *, html:not(.motion-ok) .rs-stage-dots span
+  { transition: none !important; animation: none !important; }
 
 /* Restyle's morph (View Transitions API, public/assets/app.js withTransition — same mechanism the
    theme switch already uses): naming the title block and header lets the browser visibly glide/

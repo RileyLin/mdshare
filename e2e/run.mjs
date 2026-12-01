@@ -2733,7 +2733,10 @@ async function runRestyle(ctx, ok) {
     ok(await page.isVisible(RS.panel), 'the panel opens from the pill');
     const cardCount = await page.locator(RS.cards).count();
     ok(cardCount === 4, `the rail shows the 4 built-ins before any custom skin exists (got ${cardCount})`);
-    ok((await page.locator(`${RS.rail} .rs-add`).count()) === 1, 'the "+ one sentence" card is also in the rail, separate from the 4 built-ins');
+    // Owner review (2026-12-01): dropped the redundant "+ one sentence" card — the one-sentence
+    // input is always visible right below the rail, so a card that only focused it added a step
+    // (and, at 390px, its own label used to overflow its ellipsis — a real truncation bug).
+    ok((await page.locator(`${RS.rail} .rs-add`).count()) === 0, 'the redundant "+ one sentence" card is gone — the one-sentence input is always visible instead');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.getElementById('restyle-panel')?.hidden, null, { timeout: 3000 });
     ok(true, 'Escape closes the panel');
@@ -2805,6 +2808,59 @@ async function runRestyle(ctx, ok) {
     ok((await skinAttr(page)) === 'editorial', 'undoing the toast restores the previous commit, and it persists across a reload');
   }, { viewport: { width: 1280, height: 900 } });
 
+  // ---------- Language: the panel follows the pill's own rule — zh doc -> zh UI, en doc -> en UI
+  // (owner review, 2026-12-01: "the pill already says \u6362\u4e2a\u8bfb\u6cd5 but the panel is English").
+  // One table (strings() in restyle.js), checked from both sides so it can never drift again.
+  await withContext(ctx, async (context) => {
+    const zhMd = fs.readFileSync(path.join(E2E_DIR, 'fixtures', 'zh-explainer.md'), 'utf8');
+    const zhDoc = await seedRestyle(ctx, zhMd);
+    const page = await openOwner(ctx, context, `/v/${zhDoc.id}`);
+    await waitRendered(page);
+    await openPanel(page);
+    const zhStrings = await page.evaluate(() => ({
+      pill: document.querySelector('#restyle-pill .t')?.textContent,
+      panelTitle: document.querySelector('#restyle-panel .rs-title')?.textContent,
+      use: document.getElementById('restyle-use')?.textContent,
+      generate: document.querySelector('#restyle-form button[type="submit"]')?.textContent,
+      placeholder: document.getElementById('restyle-input')?.placeholder,
+      chips: Array.from(document.querySelectorAll('#restyle-chips .rs-chip')).map((c) => c.textContent),
+    }));
+    ok(zhStrings.pill === '\u6362\u4e2a\u8bfb\u6cd5' && zhStrings.panelTitle === '\u6362\u4e2a\u8bfb\u6cd5', `a Chinese document gets a Chinese pill AND panel title, together (pill "${zhStrings.pill}", panel "${zhStrings.panelTitle}")`);
+    ok(zhStrings.use === '\u7528\u8fd9\u4e2a' && zhStrings.generate === '\u751f\u6210', `the panel's own buttons follow suit ("${zhStrings.use}" / "${zhStrings.generate}")`);
+    ok(zhStrings.placeholder === '\u4e00\u53e5\u8bdd\u63cf\u8ff0\u4f60\u60f3\u8981\u7684\u611f\u89c9\u2026', `the one-sentence placeholder is Chinese too ("${zhStrings.placeholder}")`);
+    ok(zhStrings.chips.length === 5 && zhStrings.chips[0] === 'GTA 6 \u9713\u8679\u65e5\u843d' && zhStrings.chips[4] === 'Bloomberg \u7ec8\u7aef', `the example chips are the Chinese set (${JSON.stringify(zhStrings.chips)})`);
+    await page.fill(RS.input, '\u50cf Kinfolk \u6742\u8bd7\u90a3\u6837\u5b89\u9759');
+    await page.click('#restyle-form button[type="submit"]');
+    await page.waitForFunction(() => !document.getElementById('restyle-result').hidden, null, { timeout: 8000 });
+    const zhResultButtons = await page.evaluate(() => [document.getElementById('restyle-again')?.textContent, document.getElementById('restyle-undo-result')?.textContent, document.getElementById('restyle-keep')?.textContent]);
+    ok(zhResultButtons.join('|') === '\u518d\u6765\u4e00\u4e2a|\u64a4\u9500|\u4fdd\u7559', `the result card's own actions are Chinese too (${JSON.stringify(zhResultButtons)})`);
+    await page.click(RS.keep);
+    await page.waitForSelector('#toast.show', { timeout: 3000 });
+    ok((await page.textContent('#toast')) === '\u5df2\u5b58\u8fdb\u6211\u7684\u76ae\u80a4', `the "\u4fdd\u7559" toast reads \u5df2\u5b58\u8fdb\u6211\u7684\u76ae\u80a4, exactly (got "${await page.textContent('#toast')}")`);
+    // Cleanup: this section's "\u4fdd\u7559" is only here to prove the toast's wording — custom
+    // skins are owner-scoped, not per-document, so leaving it saved would shift section B's own
+    // "4 built-ins + 1" card-count assertions by one. Delete it the same way a reader would.
+    const savedList = await ownerApi(ctx, 'GET', '/api/doc?action=skinlist');
+    const savedId = savedList.json && savedList.json.skins && savedList.json.skins[0] && savedList.json.skins[0].id;
+    if (savedId) await ownerApi(ctx, 'POST', '/api/doc?action=skindelete', { id: savedId });
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // The original English fixture's panel stays English — the same table, the other branch.
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    await openPanel(page);
+    const enStrings = await page.evaluate(() => ({
+      pill: document.querySelector('#restyle-pill .t')?.textContent,
+      panelTitle: document.querySelector('#restyle-panel .rs-title')?.textContent,
+      use: document.getElementById('restyle-use')?.textContent,
+      generate: document.querySelector('#restyle-form button[type="submit"]')?.textContent,
+      chips: Array.from(document.querySelectorAll('#restyle-chips .rs-chip')).map((c) => c.textContent),
+    }));
+    ok(enStrings.pill === 'Restyle' && enStrings.panelTitle === 'Restyle' && enStrings.use === 'Use this' && enStrings.generate === 'Generate', `an English document keeps the whole panel in English too (${JSON.stringify(enStrings)})`);
+    ok(enStrings.chips.every((c) => !/[\u3400-\u9fff]/.test(c)), `the example chips on an English document are the English set, no stray Chinese (${JSON.stringify(enStrings.chips)})`);
+  }, { viewport: { width: 1280, height: 900 } });
+
   // ---------- Reduced motion: an instant swap, no animation ----------
   await withContext(ctx, async (context) => {
     const page = await openOwner(ctx, context, `/v/${doc.id}`);
@@ -2813,6 +2869,24 @@ async function runRestyle(ctx, ok) {
     await clickCard(page, CARD_IDX.studio);
     const skin = await skinAttr(page);
     ok(skin === 'studio', `under prefers-reduced-motion the skin still applies, immediately, with no transition to wait for (${skin})`);
+
+    // The generating state's candidate-palette marquee + shimmer must not run at all under
+    // prefers-reduced-motion (SPEC 1's "static, calm version") — checked with the real Web
+    // Animations API, not just a visual guess (owner review, 2026-12-01). FORCE_SLOW (2.6s, fake-
+    // openai.mjs) gives this a real window to observe mid-flight instead of racing the fake
+    // server's normal sub-millisecond reply.
+    await page.fill(RS.input, 'FORCE_SLOW a reduced-motion sunset');
+    const rmSubmit = page.click('#restyle-form button[type="submit"]');
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-restyle-generating'), null, { timeout: 3000 });
+    await page.waitForTimeout(400); // comfortably inside the 2.6s window, past any one-shot settling transition
+    const runningAnimations = await page.evaluate(() => document.getElementById('restyle-generating').getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length);
+    ok(runningAnimations === 0, `no CSS animation keeps running in the generating state under reduced motion (${runningAnimations} running)`);
+    const stageText1 = await page.textContent('#restyle-stage');
+    await page.waitForTimeout(1400); // cumulative ~1.8s, still inside the 2.6s window — the stage text's own 1.3s interval has ticked once
+    const stageText2 = await page.textContent('#restyle-stage');
+    ok(stageText1 !== stageText2, `the staged status text still advances under reduced motion — it is content, not motion ("${stageText1}" -> "${stageText2}")`);
+    await rmSubmit;
+    await page.waitForFunction(() => !document.getElementById('restyle-result').hidden, null, { timeout: 5000 });
   }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
 
   // ---------- Phone: bottom sheet, swipe, no overflow ----------
@@ -2862,6 +2936,17 @@ async function runRestyle(ctx, ok) {
     ok(name1 === 'Kinfolk \u9759\u7269' && why1.length > 0, `the result card shows the model's name and one-line why ("${name1}": "${why1}")`);
     const livePaper = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--paper').trim());
     ok(livePaper.toLowerCase() === '#f4efe6', `the generated skin is already previewed live before any "\u4fdd\u7559" (--paper ${livePaper})`);
+
+    // Owner review (2026-12-01): a generated skin used to never become a rail card at all \u2014 the
+    // rail kept highlighting whichever built-in was selected before generating. Now it's a real
+    // card, at the front of \u6211\u7684\u76ae\u80a4 (right after the 4 built-ins), draft-styled, selected.
+    const draftCard = page.locator(`${RS.rail} .rs-card`).nth(4);
+    await draftCard.waitFor({ state: 'visible', timeout: 3000 });
+    ok((await draftCard.getAttribute('aria-selected')) === 'true', 'the generated skin\u2019s card is selected the moment it appears');
+    ok((await draftCard.getAttribute('class') || '').includes('rs-draft'), 'the not-yet-kept generated skin shows the draft style (dashed outline)');
+    ok(((await draftCard.locator('.rs-badge').textContent()) || '').length > 0, 'the draft card carries a "\u9884\u89c8/Preview" badge');
+    const draftInView = await draftCard.evaluate((el) => { const r = el.getBoundingClientRect(), p = el.closest('.rs-rail').getBoundingClientRect(); return r.left >= p.left - 1 && r.right <= p.right + 1; });
+    ok(draftInView, 'the new draft card is scrolled into view, not left off the visible edge of the rail');
     await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-generating-result.png') });
 
     // "\u518d\u6765\u4e00\u4e2a" changes the result (the fake server rotates variants on the variation nonce).
@@ -2875,6 +2960,11 @@ async function runRestyle(ctx, ok) {
     await page.waitForFunction(() => document.getElementById('restyle-result').hidden, null, { timeout: 3000 });
     const paperAfterUndo = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--paper').trim());
     ok(paperAfterUndo.toLowerCase() === '#f8f5ef', `\u64a4\u9500 reverts the live preview to the skin active before generating, not just hiding the card (--paper back to ${paperAfterUndo})`);
+    // \u64a4\u9500 must also drop the draft card from the rail and put the selection back on the
+    // card that was active before "\u751f\u6210" was pressed (owner review, 2026-12-01).
+    const afterUndoCount = await page.locator(RS.cards).count();
+    ok(afterUndoCount === 4, `\u64a4\u9500 removes the draft card from the rail (back to ${afterUndoCount} built-ins only)`);
+    ok((await page.locator(RS.cards).nth(0).getAttribute('aria-selected')) === 'true', '\u64a4\u9500 re-selects the card that was active before generating (warm)');
 
     // Generate again and this time "\u4fdd\u7559": it is saved, appears in \u6211\u7684\u76ae\u80a4, and survives a reload with
     // no flash (data-skin + the custom vars are set before first paint).
@@ -2887,6 +2977,11 @@ async function runRestyle(ctx, ok) {
     await openPanel(page);
     const mineCount = await page.locator(RS.cards).count();
     ok(mineCount === 5, `the saved skin appears in \u6211\u7684\u76ae\u80a4 (now ${mineCount} cards: 4 built-ins + 1)`);
+    // "\u4fdd\u7559" turns the draft into a normal saved card: still selected, dashed outline gone
+    // (owner review, 2026-12-01).
+    const savedCard = page.locator(RS.cards).nth(4);
+    ok((await savedCard.getAttribute('aria-selected')) === 'true', 'the kept skin\u2019s card is selected right after "\u4fdd\u7559"');
+    ok(!((await savedCard.getAttribute('class')) || '').includes('rs-draft'), 'once kept, the card is a normal saved card \u2014 no more draft/dashed styling');
     await page.keyboard.press('Escape');
     await page.reload({ waitUntil: 'domcontentloaded' });
     const earlyPaper = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--paper').trim());

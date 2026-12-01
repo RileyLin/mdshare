@@ -91,6 +91,11 @@ export async function startFakeOpenAI({ port = 0 } = {}) {
     if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
     const userMsg = (body.messages || []).find((m) => m.role === 'user');
     const prompt = (userMsg && userMsg.content) || '';
+    // A marker independent of FAKE_OPENAI_DELAY_MS (which is a global, test-suite-wide knob):
+    // one e2e assertion needs to actually observe the generating state mid-flight (the real
+    // round trip is sub-millisecond, too fast for any waitForTimeout window to land reliably on
+    // its own), without slowing down every other call in the suite.
+    if (/FORCE_SLOW/.test(prompt)) await new Promise((r) => setTimeout(r, 2600));
     if (/FORCE_OFFLINE/.test(prompt)) {
       res.writeHead(500, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: 'simulated outage' }));
