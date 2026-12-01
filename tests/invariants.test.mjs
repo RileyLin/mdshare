@@ -448,3 +448,47 @@ for (const [id, label, file, fn, withPublic] of fix1Mutations) {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 }
+
+// Restyle (migration 017, 2026-12-01): one-sentence custom skins. Each line breaks one rule and
+// must be caught by the named check.
+const restyleMutations = [
+  ['skins-single-writer', 'api/doc.js reads mdshare_skins directly', 'api/doc.js', (s) => s.replace(
+    "  skinlist: {\n    auth: 'owner', httpMethod: 'GET', rate: readLimiter('skin lookups'),\n    async run({ me }) {\n      return [200, { skins: await listSkins(me) }];\n    },\n  },",
+    "  skinlist: {\n    auth: 'owner', httpMethod: 'GET', rate: readLimiter('skin lookups'),\n    async run({ me }) {\n      const { selectOwned } = await import('./_lib/tenant.js');\n      const extra = await selectOwned('mdshare_skins', me, 'select=id'); void extra;\n      return [200, { skins: await listSkins(me) }];\n    },\n  },",
+  )],
+  ['skins-single-writer', 'another module writes mdshare_skin_generates', 'api/_lib/activity.js', (s) => s + "\nexport async function sneakSkinLog(me) {\n  const { insertOwned } = await import('./tenant.js');\n  return insertOwned('mdshare_skin_generates', me, {});\n}\n"],
+  ['skins-single-writer', "skins.js builds a PostgREST URL of its own", 'api/_lib/skins.js', (s) => s.replace(
+    'export async function listSkins(me) {',
+    'async function leak() { return fetch(`${process.env.SUPABASE_URL}/rest/v1/mdshare_skins?select=id`); }\nexport async function listSkins(me) {',
+  )],
+  ['skins-single-writer', 'the skingenerate action is missing', 'api/doc.js', (s) => s.replace(/ {2}skingenerate: \{[\s\S]*?\n {2}\},\n/, '')],
+  ['skins-validator-only', "generateSkin stops validating the model's JSON", 'api/_lib/skins.js', (s) => s.replace(
+    '  const { value } = validateTokens(result.raw);\n  return { ...value, model: result.model };',
+    '  return { ...result.raw, model: result.model };',
+  )],
+  ['skins-validator-only', "saveSkin stores the caller's tokens object verbatim", 'api/_lib/skins.js', (s) => s.replace(
+    "  const { value } = validateTokens({ ...tokens, name: name ?? tokens?.name, why: tokens?.why });\n  const id = `sk_${nanoid(12)}`;\n  const row = { id, name: value.name, prompt: clampStr(prompt, 200), base: value.base, tokens: { base: value.base, dark: value.dark, backdrop: value.backdrop, css: value.css, raw: value.raw } };",
+    "  const id = `sk_${nanoid(12)}`;\n  const row = { id, name: clampStr(name, 40), prompt: clampStr(prompt, 200), base: tokens?.base || 'warm', tokens };",
+  )],
+  ['skins-validator-only', 'the skingenerate action stops calling generateSkin()', 'api/doc.js', (s) => s.replace(
+    '        const skin = await generateSkin(me, v.value);',
+    '        const skin = { ...body, model: "gpt-5.5" };',
+  )],
+  ['skins-validator-only', 'the skinsave action stops calling saveSkin()', 'api/doc.js', (s) => s.replace(
+    '      const skin = await saveSkin(me, v.value);',
+    '      const skin = { id: `sk_${Date.now()}`, ...v.value.tokens };',
+  )],
+];
+for (const [id, label, file, fn] of restyleMutations) {
+  test(`invariant "${id}" fails when ${label}`, () => {
+    const dir = copyRepo();
+    try {
+      const before = readFileSync(join(dir, file), 'utf8');
+      edit(dir, file, fn);
+      assert.notEqual(readFileSync(join(dir, file), 'utf8'), before, 'the mutation applied');
+      const r = run(dir);
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, new RegExp(`✗ ${id.replace(/[-]/g, '\\-')} `), r.out);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+}

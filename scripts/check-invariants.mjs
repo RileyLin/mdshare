@@ -973,6 +973,51 @@ const checks = [
     },
   },
   {
+    id: 'skins-single-writer',
+    why: 'Restyle (migration 017, 2026-12-01): mdshare_skins / mdshare_skin_generates are read and written only by api/_lib/skins.js, through tenant.js\'s scoped helpers — the same "one allowlisted writer" shape as mdshare_reads/mdshare_feedback (invariant "activity-writes-allowlist"), so api/doc.js\'s 4 new actions can never touch a row directly.',
+    run() {
+      const errs = [];
+      for (const f of apiFiles()) {
+        if (f === 'api/_lib/skins.js') continue;
+        lines(f).forEach((l, i) => {
+          if (isCommentLine(l)) return;
+          if (/'mdshare_skins'|'mdshare_skin_generates'/.test(l) && /\b(insertOwned|selectOwned|deleteOwned|patchOwned)\(/.test(l)) errs.push(`${f}:${i + 1}: mdshare_skins/mdshare_skin_generates are only read or written from api/_lib/skins.js ("${l.trim()}").`);
+        });
+      }
+      if (!exists('api/_lib/skins.js')) { errs.push('api/_lib/skins.js is missing.'); return errs; }
+      const doc = read('api/doc.js');
+      for (const name of ['skingenerate', 'skinlist', 'skinsave', 'skindelete']) {
+        const action = (new RegExp(`\\n {2}${name}: \\{([\\s\\S]*?)\\n {2}\\},`).exec(doc) || [])[1];
+        if (action === undefined) { errs.push(`api/doc.js: the ${name} action is missing.`); continue; }
+        if (/\b(insertOwned|selectOwned|deleteOwned|patchOwned)\(|rest\/v1\//.test(action)) errs.push(`api/doc.js: the ${name} action must call api/_lib/skins.js's exported functions, never touch a table directly.`);
+      }
+      const src = read('api/_lib/skins.js');
+      if (/rest\/v1\//.test(src)) errs.push('api/_lib/skins.js: no PostgREST URL of its own; write through tenant.js\'s scoped helpers like every other module.');
+      if (!/from '\.\/tenant\.js'/.test(src) || !/\binsertOwned\(/.test(src)) errs.push("api/_lib/skins.js: import and use tenant.js's insertOwned/selectOwned/deleteOwned.");
+      return errs;
+    },
+  },
+  {
+    id: 'skins-validator-only',
+    why: 'Restyle (SPEC B, 2026-12-01): "never trust model output" — validateTokens() (api/_lib/skins.js) is the one function that turns the model\'s JSON, or a client\'s skin-save body, into the token set a browser will ever receive; api/doc.js\'s skingenerate/skinsave actions only call generateSkin()/saveSkin(), never build a tokens object themselves.',
+    run() {
+      const errs = [];
+      const doc = read('api/doc.js');
+      const gen = (/\n {2}skingenerate: \{([\s\S]*?)\n {2}\},/.exec(doc) || [])[1];
+      if (gen === undefined || !/\bgenerateSkin\(me, v\.value\)/.test(gen)) errs.push('api/doc.js: the skingenerate action must call generateSkin(me, v.value) (api/_lib/skins.js) and return its result unmodified.');
+      const save = (/\n {2}skinsave: \{([\s\S]*?)\n {2}\},/.exec(doc) || [])[1];
+      if (save === undefined || !/\bsaveSkin\(me, v\.value\)/.test(save)) errs.push('api/doc.js: the skinsave action must call saveSkin(me, v.value) (api/_lib/skins.js).');
+      if (!exists('api/_lib/skins.js')) { errs.push('api/_lib/skins.js is missing.'); return errs; }
+      const src = read('api/_lib/skins.js');
+      const genFn = (/export async function generateSkin\([\s\S]*?\n\}/.exec(src) || [''])[0];
+      if (!/validateTokens\(result\.raw\)/.test(genFn)) errs.push("api/_lib/skins.js: generateSkin() must pipe the model's raw JSON through validateTokens() before returning (`const { value } = validateTokens(result.raw);`).");
+      const saveFn = (/export async function saveSkin\([\s\S]*?\n\}/.exec(src) || [''])[0];
+      if (!/validateTokens\(/.test(saveFn)) errs.push("api/_lib/skins.js: saveSkin() must re-validate its tokens through validateTokens(), never store a caller's object verbatim.");
+      if (!/tokens: \{ base: value\.base, dark: value\.dark, backdrop: value\.backdrop, css: value\.css, raw: value\.raw \}/.test(saveFn)) errs.push("api/_lib/skins.js: saveSkin() must store only validateTokens()'s own output shape (base/dark/backdrop/css/raw from the validated `value`), never the request's raw tokens object.");
+      return errs;
+    },
+  },
+  {
     id: 'mermaid-vendored',
     why: 'Diagrams must draw with one pinned library in production, e2e and the preview tool, and never with a script-capable security level: with securityLevel "loose" a click/call line in a diagram ran script on the owner\'s session (adversarial review 2026-11-25).',
     run() {
