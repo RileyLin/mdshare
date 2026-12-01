@@ -66,19 +66,40 @@
   --radius: 10px;
   --ease: cubic-bezier(.16, 1, .3, 1);
 }
-/* A touch cooler/flatter than the warm paper, never cold-blue-gray: a very light warm neutral,
-   so borders read as precise hairlines instead of the softer warm-paper edge. */
+/* Studio's own identity, not a recoloured Warm: a near-white page, graphite ink, one indigo-violet
+   accent (the document's own `accent:` still wins), and a faint accent glow behind the header —
+   the "product site" cue. Graphite is a warm-leaning neutral, never cold blue-gray. */
 :root[data-theme="light"][data-skin="studio"], :root[data-skin="studio"]:not([data-theme]) {
-  --paper: #faf9f6; --paper-2: #f2f1ec; --card: #ffffff; --card-2: #fbfaf7;
-  --line: #e4e1d8; --line-2: #d7d3c6;
-  --shadow-1: 0 1px 2px rgba(20, 18, 10, .04);
-  --shadow-2: 0 16px 36px -18px rgba(20, 18, 10, .22), 0 2px 6px rgba(20, 18, 10, .05);
+  --paper: #fdfdfb; --paper-2: #f5f5f2; --card: #ffffff; --card-2: #fafaf8;
+  --ink: #161615; --ink-2: #3f3f3c; --ink-3: #6a6a65; --ink-4: #a9a9a2;
+  --line: #e9e8e3; --line-2: #dcdbd4;
+  --shadow-1: 0 1px 2px rgba(22, 22, 20, .05);
+  --shadow-2: 0 24px 48px -24px rgba(40, 30, 110, .28), 0 2px 8px rgba(22, 22, 20, .05);
+}
+:root[data-skin="studio"]:not([data-accent]):not([data-theme="dark"]) {
+  --accent: #5b4fe6; --accent-ink: #4337c4; --accent-soft: #efedfd; --accent-line: #d6d1fa;
+}
+:root[data-theme="dark"][data-skin="studio"] {
+  --paper: #0e0e10; --paper-2: #151517; --card: #161619; --card-2: #1c1c20;
+  --ink: #f2f2ee; --ink-2: #c9c9c3; --ink-3: #93938c; --ink-4: #5e5e59;
+  --line: #26262a; --line-2: #333338;
+  --shadow-2: 0 24px 48px -20px rgba(0, 0, 0, .6), 0 2px 6px rgba(0, 0, 0, .3);
+}
+:root[data-theme="dark"][data-skin="studio"]:not([data-accent]) {
+  --accent: #9d94ff; --accent-ink: #b8b1ff; --accent-soft: #1f1c3d; --accent-line: #39336e;
 }
 :root[data-theme="paper"][data-skin="studio"] { --line: #ddd2b4; --line-2: #cdbf9a; }
-:root[data-theme="dark"][data-skin="studio"] {
-  --line: #332c22; --line-2: #443c2e;
-  --shadow-2: 0 20px 44px -18px rgba(0, 0, 0, .55), 0 2px 6px rgba(0, 0, 0, .25);
+:root[data-skin="studio"] body {
+  background-image: radial-gradient(900px 340px at 78% -140px, color-mix(in oklab, var(--accent) 13%, transparent), transparent 70%),
+                    radial-gradient(700px 300px at 18% -180px, color-mix(in oklab, #e8a87c 14%, transparent), transparent 70%);
+  background-repeat: no-repeat;
 }
+:root[data-skin="studio"] .prose h1 { font-size: calc(46px * var(--zoom)); line-height: 1.08; }
+@media (max-width: 480px) { :root[data-skin="studio"] .prose h1 { font-size: calc(clamp(1.9rem, 8.4vw, 2.3rem) * var(--zoom)); } }
+:root[data-skin="studio"] .md-summary { background: var(--card); border: 1px solid var(--line); border-left: 1px solid var(--line); box-shadow: var(--shadow-2); }
+:root[data-skin="studio"] .md-summary::before, :root[data-skin="studio"] .md-recap::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 2px; border-radius: 10px 10px 0 0; background: linear-gradient(90deg, var(--accent), color-mix(in oklab, var(--accent) 40%, #e8a87c)); }
+:root[data-skin="studio"] .md-summary, :root[data-skin="studio"] .md-recap { position: relative; overflow: hidden; }
+:root[data-skin="studio"] code:not(pre code) { background: var(--accent-soft); color: var(--accent-ink); border-color: transparent; }
 /* Chinese headings stay sans in Studio (the base rule reaches for a serif CJK family first). */
 :root[data-skin="studio"] .prose h1:lang(zh), :root[data-skin="studio"] .prose.cjk h1 { font-family: 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', var(--head); font-weight: 700; letter-spacing: -.01em; }
 :root[data-skin="studio"] .wordmark, :root[data-skin="studio"] .msg h1, :root[data-skin="studio"] .auth-card h1, :root[data-skin="studio"] .page-head h1, :root[data-skin="studio"] .coll-index b, :root[data-skin="studio"] .lib-empty b, :root[data-skin="studio"] .canvas-title h1, :root[data-skin="studio"] .home-hero h1, :root[data-skin="studio"] .agents h2 { letter-spacing: -.02em; font-weight: 500; }
@@ -96,7 +117,7 @@
 :root[data-skin="studio"] .prose > :is(h2, h3) { margin-top: 2.7em; }
 /* Thin precise borders: callouts/cards/steps/stats drop the warm shadow-driven look for a flat
    1px border; the lift on hover does the rest of the work. */
-:root[data-skin="studio"] .md-summary, :root[data-skin="studio"] .md-recap { box-shadow: none; }
+:root[data-skin="studio"] .md-recap { box-shadow: none; }
 :root[data-skin="studio"] .mermaid { box-shadow: none; border-width: 1px; }
 /* Hover lift, a little more confident than the warm default; reuses the same transition timing
    already defined on these rules in mdshare.css (no new motion system). */
