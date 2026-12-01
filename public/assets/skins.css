@@ -475,3 +475,53 @@ html.motion-ok :root[data-skin="terminal"] .doc-last-p::after, html.motion-ok [d
 
 /* ---------- Code already looks native here; just square it off (border-radius set above). ---- */
 :root[data-skin="terminal"] .code-head { font-family: var(--mono); }
+
+/* ===========================================================================
+   RESTYLE (migration 017, 2026-12-01): a one-sentence custom skin's tokens apply as inline custom
+   properties on :root (public/assets/skins.js applyTokens, with its own regex check) ON TOP of
+   whichever structural base (warm/studio/editorial/terminal) it picked — inline style always wins
+   over anything in this file, so a custom skin reuses 100% of the chosen base's structure for
+   free and only its own palette/fonts/radius differ. Nothing below sets a colour or font: it is
+   the backdrop textures (pure CSS, no image, no network) a generated skin may pick, keyed on the
+   data-skin-backdrop attribute (same technique as data-skin/data-theme/data-accent), plus the
+   "generating" shimmer the Restyle panel shows while waiting on the model.
+   =========================================================================== */
+:root[data-skin-backdrop] body { background-attachment: fixed; }
+:root[data-skin-backdrop="glow"] body {
+  background-image: radial-gradient(52% 38% at 78% 4%, color-mix(in oklab, var(--accent) 22%, transparent), transparent 70%), radial-gradient(40% 30% at 8% 96%, color-mix(in oklab, var(--accent-2) 16%, transparent), transparent 70%);
+}
+:root[data-skin-backdrop="sunset"] body {
+  background-image: radial-gradient(60% 46% at 82% -6%, color-mix(in oklab, var(--accent) 38%, transparent), transparent 65%), linear-gradient(195deg, color-mix(in oklab, var(--accent-2) 24%, transparent) 0%, transparent 45%);
+}
+:root[data-skin-backdrop="grid"] body {
+  background-image:
+    linear-gradient(color-mix(in oklab, var(--ink) 6%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in oklab, var(--ink) 6%, transparent) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+:root[data-skin-backdrop="paper-grain"] body {
+  background-image:
+    radial-gradient(color-mix(in oklab, var(--ink) 10%, transparent) .6px, transparent .6px),
+    radial-gradient(color-mix(in oklab, var(--ink) 7%, transparent) .6px, transparent .6px);
+  background-size: 3px 3px, 7px 7px;
+  background-position: 0 0, 2px 3px;
+}
+:root[data-skin-backdrop="scanlines"] body {
+  background-image: repeating-linear-gradient(180deg, color-mix(in oklab, var(--ink) 5%, transparent) 0, color-mix(in oklab, var(--ink) 5%, transparent) 1px, transparent 1px, transparent 3px);
+}
+
+/* ---------- The one-sentence form's "wait as part of the show": a slow colour wash sweeping the
+   page chrome while the model thinks, never a bare spinner (public/assets/restyle.js toggles the
+   attribute on :root; off entirely under prefers-reduced-motion — restyle.js checks motion-ok
+   first and shows the staged text only, no animation, matching every other motion-gated effect
+   here). */
+:root[data-restyle-generating] .app-header { position: sticky; overflow: hidden; }
+:root[data-restyle-generating] .app-header::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(100deg, transparent 20%, color-mix(in oklab, var(--accent) 30%, transparent) 50%, transparent 80%);
+  background-size: 220% 100%; opacity: .55;
+}
+html.motion-ok :root[data-restyle-generating] .app-header::after {
+  animation: restyle-wash 1.8s ease-in-out infinite;
+}
+@keyframes restyle-wash { 0% { background-position: 150% 0; } 100% { background-position: -50% 0; } }

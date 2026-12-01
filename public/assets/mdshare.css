@@ -209,6 +209,9 @@ code.inline, .mono { font-family: var(--mono); font-size: .88em; }
   transition: opacity .2s var(--ease), transform .25s var(--ease); max-width: calc(100vw - 32px); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.err { background: var(--bad); color: #fff; }
+.toast.has-action { pointer-events: auto; display: flex; align-items: center; gap: 10px; }
+.toast .act { flex: none; background: none; border: 0; padding: 0; color: inherit; font-weight: 700; font-size: 13.5px; cursor: pointer; text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+.toast .act:hover { opacity: .85; }
 
 /* ---------- Reading progress + document layout ---------- */
 .progress { position: fixed; top: 0; left: 0; right: 0; height: 2px; z-index: 50; pointer-events: none; }
@@ -841,6 +844,7 @@ body.editing .doc-layout, body.editing .doc-footer-wrap { display: none; }
     --ok: #3c774a; --ok-soft: #e4f0e4; --warn: #996110; --warn-soft: #fbefd9; --bad: #a8382f; --bad-soft: #f8e3e0; --info: #3d6b9a; --info-soft: #e5edf6; --zoom: 1; color-scheme: light; }
   body { background: #fff; }
   .app-header, .toc, .toc-mobile, .progress, .to-top, .doc-footer, .toast, .popover, .batch-bar, .code-copy, .anchor, .editor, .table-tools, .fb-bar, .fb-pill, .fb-panel, .version-line, .lang-switch, .diagram-expand, .resume, .md-term-pop, .md-reveal-bar { display: none !important; }
+  .restyle-pill, .restyle-panel { display: none !important; }
   .doc-layout { display: block; padding: 0; }
   .prose { padding: 0; font-size: 12pt; line-height: 1.65; }
   .motion-ok .rv, .motion-ok .rv-k { opacity: 1 !important; transform: none !important; transition: none !important; }
@@ -873,3 +877,104 @@ body.editing .view-actions { display: none; }
 .md-block-title { margin: 1.6em 0 -.6em; font: 600 11.5px var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
 .mermaid.mermaid-failed { white-space: pre-wrap; text-align: left; font: 13px/1.6 var(--mono); color: var(--ink-3); }
 .mermaid.mermaid-failed::before { content: 'Diagram could not be drawn. Source:'; display: block; margin-bottom: 8px; font: 600 11px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--warn); }
+
+/* ===========================================================================
+   RESTYLE — the live skin switcher (public/assets/restyle.js). Entry: a floating pill bottom-right
+   on reader pages, opening a bottom-sheet (phone) / floating panel (desktop). Visuals follow the
+   house popover/seg/pill vocabulary (var(--radius), var(--shadow-2), var(--ease)) so it feels like
+   a native part of the page, not a bolted-on widget.
+   =========================================================================== */
+.restyle-pill {
+  position: fixed; right: 22px; bottom: calc(22px + env(safe-area-inset-bottom, 0px)); z-index: 65;
+  display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0 16px 0 14px;
+  border: 1px solid var(--line-2); border-radius: 999px; background: var(--card); color: var(--ink);
+  font: 500 13.5px var(--sans); box-shadow: var(--shadow-2); cursor: pointer;
+  transition: transform .18s var(--ease), box-shadow .18s var(--ease), border-color .15s;
+}
+.restyle-pill .ic { font-size: 15px; line-height: 1; }
+.restyle-pill:hover { transform: translateY(-2px); border-color: var(--accent-line); }
+.restyle-pill:active { transform: translateY(0) scale(.96); }
+.restyle-pill[aria-expanded="true"] { border-color: var(--accent); color: var(--accent-ink); }
+/* The existing to-top button shares this corner; Restyle takes the resting spot, to-top (which
+   only appears after scrolling) lifts above it — same pattern as resume-pill/fb-pill below. */
+body:has(.restyle-pill) .to-top { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+
+.restyle-panel {
+  position: fixed; z-index: 66; right: 22px; bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+  width: min(420px, calc(100vw - 32px)); max-height: min(72vh, 620px); display: flex; flex-direction: column;
+  border: 1px solid var(--line-2); border-radius: 18px; background: var(--card); box-shadow: var(--shadow-2);
+  opacity: 0; transform: translateY(10px) scale(.98); transform-origin: bottom right; pointer-events: none; visibility: hidden;
+  transition: opacity .16s var(--ease), transform .16s var(--ease), visibility 0s;
+  overflow: hidden;
+}
+.restyle-panel.open { opacity: 1; transform: none; pointer-events: auto; visibility: visible; }
+.rs-head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 10px; flex: none; }
+.rs-head .rs-title { font: 600 14.5px var(--serif); color: var(--ink); flex: 1; }
+.rs-head .rs-sub { font-size: 12px; color: var(--ink-3); }
+.rs-body { overflow-y: auto; padding: 0 14px 14px; flex: 1; min-height: 0; }
+.rs-rail { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 10px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.rs-rail-label { font: 600 10.5px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-4); margin: 10px 2px 6px; }
+.rs-card {
+  flex: none; width: 76px; scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  padding: 8px 6px; border: 1px solid transparent; border-radius: 13px; background: none; cursor: pointer;
+  transition: transform .15s var(--ease), background .15s, border-color .15s;
+}
+.rs-card:hover { transform: translateY(-2px); background: var(--paper-2); }
+.rs-card:active { transform: translateY(0) scale(.95); }
+.rs-card[aria-selected="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.rs-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rs-swatch { width: 54px; height: 40px; border-radius: 9px; border: 1px solid var(--line-2); position: relative; overflow: hidden; display: flex; align-items: flex-end; justify-content: flex-start; box-shadow: inset 0 0 0 1px rgba(0,0,0,.02); }
+.rs-swatch b { font-size: 13px; font-weight: 600; padding: 3px 5px; line-height: 1; }
+.rs-swatch i { position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%; display: block; }
+.rs-card .rs-name { font-size: 11px; color: var(--ink-2); text-align: center; line-height: 1.25; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rs-card.rs-add .rs-swatch { display: flex; align-items: center; justify-content: center; background: var(--paper-2); border-style: dashed; color: var(--ink-3); font-size: 18px; }
+.rs-card.rs-add .rs-swatch b { padding: 0; }
+.rs-card .rs-del { position: absolute; top: -6px; right: 10px; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line-2); background: var(--card); color: var(--ink-3); font-size: 11px; line-height: 1; display: none; align-items: center; justify-content: center; cursor: pointer; }
+.rs-card:hover .rs-del, .rs-card:focus-within .rs-del { display: flex; }
+
+.rs-form { position: relative; margin-top: 4px; }
+.rs-input-row { display: flex; gap: 8px; }
+.rs-form input[type="text"] { flex: 1; height: 38px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 11px; background: var(--paper-2); color: var(--ink); font: 400 13.5px var(--sans); }
+.rs-form input[type="text"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.rs-form .btn.primary { height: 38px; padding: 0 14px; border-radius: 11px; }
+.rs-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.rs-chip { border: 1px solid var(--line-2); background: var(--paper-2); color: var(--ink-2); font-size: 12px; padding: 5px 10px; border-radius: 999px; cursor: pointer; transition: background .15s, color .15s, transform .1s; }
+.rs-chip:hover { background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent-line); }
+.rs-chip:active { transform: scale(.95); }
+
+.rs-generating { margin-top: 12px; padding: 14px; border-radius: 13px; border: 1px solid var(--line); background: var(--paper-2); text-align: center; }
+.rs-generating .rs-stage { font: 500 13px var(--sans); color: var(--ink-2); }
+.rs-generating .rs-dots { display: inline-block; width: 1.3em; text-align: left; }
+
+.rs-result { margin-top: 12px; padding: 14px; border-radius: 13px; border: 1px solid var(--line); background: var(--paper-2); animation: rise .22s var(--ease) both; }
+.rs-result .rs-result-name { font: 600 15px var(--serif); color: var(--ink); margin: 0 0 4px; }
+.rs-result .rs-result-why { font-size: 12.5px; color: var(--ink-3); margin: 0 0 11px; line-height: 1.5; }
+.rs-result-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.rs-result-actions .btn { font-size: 12.5px; height: 32px; padding: 0 11px; }
+
+.rs-error { margin-top: 12px; padding: 11px 13px; border-radius: 11px; border: 1px solid var(--bad-line); background: var(--bad-soft); color: var(--bad); font-size: 12.5px; line-height: 1.5; }
+
+@media (max-width: 640px) {
+  .restyle-panel {
+    left: 0; right: 0; bottom: 0; width: 100%; max-height: 82vh; border-radius: 18px 18px 0 0;
+    transform: translateY(100%); transform-origin: bottom center; padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .restyle-panel.open { transform: none; }
+  .restyle-pill { right: 14px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+  body:has(.restyle-pill) .to-top { right: 14px; bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }
+  .rs-head::before { content: ''; position: absolute; top: 7px; left: 50%; width: 36px; height: 4px; border-radius: 4px; background: var(--line-2); transform: translateX(-50%); }
+  .rs-head { position: relative; padding-top: 18px; }
+}
+html:not(.motion-ok) .restyle-panel, html:not(.motion-ok) .restyle-pill, html:not(.motion-ok) .rs-result { transition: none !important; animation: none !important; }
+
+/* Restyle's morph (View Transitions API, public/assets/app.js withTransition — same mechanism the
+   theme switch already uses): naming the title block and header lets the browser visibly glide/
+   resize between skins instead of a flat cross-fade of the whole page. Named only under
+   motion-ok; MDShareMotion.transition() already falls back to an instant swap without it, and
+   document.startViewTransition() itself ignores view-transition-name when it isn't the thing
+   driving the change, so this is harmless to leave declared at all times. */
+html.motion-ok #content > h1:first-child, html.motion-ok #content > .doc-cover { view-transition-name: rs-title; }
+html.motion-ok .app-header { view-transition-name: rs-header; }
+/* The "wow": a 450ms calm glide for the title/header (the rest of the page keeps the existing
+   200ms root cross-fade above) — the ~350-600ms window the brief asks for, the house ease curve. */
+::view-transition-group(rs-title), ::view-transition-group(rs-header) { animation-duration: .45s; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }

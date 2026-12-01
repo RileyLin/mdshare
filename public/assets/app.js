@@ -10,10 +10,21 @@
 
   // ---------- Toast ----------
   var toastTimer;
-  function toast(msg, err) {
+  // `action` (optional): { label, onClick } — a small inline button (Restyle's commit undo: "已换成
+  // X · 撤销"). Without it this is exactly the old plain-text, non-interactive toast every other
+  // caller already uses (pointer-events stays none unless an action is present).
+  function toast(msg, err, action) {
     var t = $('toast'); if (!t) return;
-    t.textContent = msg; t.classList.toggle('err', !!err); t.classList.add('show');
-    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, 2600);
+    t.innerHTML = '';
+    var span = document.createElement('span'); span.textContent = msg; t.appendChild(span);
+    if (action) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'act'; b.textContent = action.label;
+      b.addEventListener('click', function () { t.classList.remove('show'); action.onClick(); });
+      t.appendChild(b);
+    }
+    t.classList.toggle('has-action', !!action);
+    t.classList.toggle('err', !!err); t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, action ? 5000 : 2600);
   }
   window.MDShareToast = toast;
 
@@ -38,7 +49,10 @@
     gloss: ['mdshare-gloss', 'off', ['on', 'off']],
     // Auto: follow the document's `skin:` page setting (warm if it has none). An explicit choice
     // here always wins over the document, on every document, like every other reading preference.
-    skin: ['mdshare-skin', 'auto', ['auto', 'warm', 'studio', 'editorial', 'terminal']],
+    // 'custom': a one-sentence generated skin (Restyle, public/assets/restyle.js); its tokens are
+    // cached separately (mdshare-skin-custom) since there can be many saved custom skins but only
+    // one active at a time on this device.
+    skin: ['mdshare-skin', 'auto', ['auto', 'warm', 'studio', 'editorial', 'terminal', 'custom']],
   };
   function pref(name) { var p = PREFS[name], v = store.get(p[0]); return p[2].indexOf(v) >= 0 ? v : p[1]; }
   var mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
@@ -108,11 +122,52 @@
   // Skin: Auto follows the document's `skin:` page setting read off docMeta (set in afterRender,
   // below); any explicit reader choice overrides every document, the same precedent as every
   // other reading preference. 'warm' is the unstyled default, so it never gets an attribute.
-  function applySkin(v) {
-    var skin = v === 'auto' ? (docMeta.skin || 'warm') : v;
-    if (skin && skin !== 'warm') root.setAttribute('data-skin', skin); else root.removeAttribute('data-skin');
+  // A custom skin (Restyle) is cached as validated CSS tokens under 'mdshare-skin-custom' — read
+  // only here and in PREFS_BOOT (api/_lib/ui.js), applied only through MDShareSkins.applyTokens()
+  // (style.setProperty with its own regex check: SPEC's "second check", independent of the server's).
+  function customSkinCache() {
+    try {
+      var raw = store.get('mdshare-skin-custom');
+      var o = raw ? JSON.parse(raw) : null;
+      return o && typeof o === 'object' && o.css && typeof o.css === 'object' ? o : null;
+    } catch (e) { return null; }
+  }
+  // ref: 'auto'|'warm'|'studio'|'editorial'|'terminal'|'custom'. `extra` (only for 'custom'): the
+  // skin object a skin-generate/skin-list response shaped like ({ id, name, base, backdrop, css }).
+  // Passing `extra` previews a skin that was never committed (not yet in the cache) — the live
+  // generating-result preview the Restyle panel shows before "保留" commits it.
+  function resolveSkin(v, extra) {
+    if (v === 'custom') {
+      var c = extra || customSkinCache();
+      if (c) return { skin: c.base || 'warm', tokens: c.css, backdrop: c.backdrop || 'none', id: c.id || null };
+    }
+    return { skin: v === 'auto' ? (docMeta.skin || 'warm') : v, tokens: null, backdrop: 'none', id: null };
+  }
+  function applySkinResolved(r) {
+    if (r.skin && r.skin !== 'warm') root.setAttribute('data-skin', r.skin); else root.removeAttribute('data-skin');
     var c = $('content');
-    if (c && window.MDShareSkins) window.MDShareSkins.build(c, skin);
+    if (c && window.MDShareSkins) {
+      window.MDShareSkins.build(c, r.skin);
+      window.MDShareSkins.applyTokens(r.tokens, r.backdrop);
+      window.MDShareSkins.reflowMermaid(c);
+    }
+  }
+  function applySkin(v) { applySkinResolved(resolveSkin(v)); }
+  // Live preview only — no localStorage write (browsing the Restyle panel, before "用这个" commits).
+  function previewSkin(v, extra) { applySkinResolved(resolveSkin(v, extra)); }
+  // Commits: the same storage as every other reading preference, so it survives a reload and a
+  // plain Aa-menu choice sees it too.
+  function commitSkin(v, extra) {
+    store.set(PREFS.skin[0], v);
+    if (v === 'custom' && extra) store.set('mdshare-skin-custom', JSON.stringify({ id: extra.id, name: extra.name, base: extra.base, backdrop: extra.backdrop, css: extra.css }));
+    setSeg('skin-seg', PREFS.skin[2].indexOf(v) >= 0 ? v : 'auto');
+    previewSkin(v, extra);
+  }
+  // What's committed right now (for "Esc / close reverts" and the panel's initial highlighted card).
+  function currentSkin() {
+    var v = pref('skin');
+    if (v === 'custom') { var c = customSkinCache(); return { ref: 'custom', extra: c }; }
+    return { ref: v, extra: null };
   }
   function applyTables() {
     Array.prototype.forEach.call(document.querySelectorAll('.table-block[data-view-user]'), function (b) { b.removeAttribute('data-view-user'); });
@@ -141,13 +196,19 @@
   function resetPrefs() {
     var hadGloss = pref('gloss') === 'on';
     Object.keys(PREFS).forEach(function (n) { store.del(PREFS[n][0]); });
+    store.del('mdshare-skin-custom');
     setZoom(1);
     applyWidth('standard'); applyFont('sans'); applyLeading('comfortable'); applyTables(); applySkin('auto');
     withTransition(applyTheme);
     if (hadGloss) rerender();
     bindPrefs();
   }
-  window.MDSharePrefs = { get: pref, bind: bindPrefs, reset: resetPrefs };
+  window.MDSharePrefs = {
+    get: pref, bind: bindPrefs, reset: resetPrefs,
+    // Restyle (public/assets/restyle.js): preview (no persistence) while browsing the panel,
+    // commit (persists + applies) for "用这个", current() to know what to revert to on Esc/close.
+    previewSkin: previewSkin, commitSkin: commitSkin, currentSkin: currentSkin,
+  };
   function initPrefs() {
     applyTheme();
     setZoom(zoom());

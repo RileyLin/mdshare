@@ -150,5 +150,66 @@
     updatePercent();
   }
 
-  window.MDShareSkins = { build: build };
+  // ---------- Restyle (migration 017): applying a custom skin's resolved CSS tokens ----------
+  // The ONE client-side point a custom skin's values ever reach the page: inline
+  // style.setProperty on :root, each value checked against its own regex (defence in depth —
+  // independent of and in addition to the server's validateTokens(), per the brief: "no
+  // string-concatenated CSS, no innerHTML of model text"). Anything that doesn't match is simply
+  // skipped (the built-in skin's own stylesheet value for that token keeps showing through), never
+  // concatenated into a style string.
+  var CUSTOM_COLOR_KEYS = ['paper', 'paper-2', 'card', 'card-2', 'ink', 'ink-2', 'ink-3', 'ink-4', 'line', 'line-2', 'accent', 'accent-ink', 'accent-soft', 'accent-line', 'accent-2'];
+  var SAFE_HEX = /^#[0-9a-f]{6}$/i;
+  var SAFE_RADIUS = /^(?:[0-9]|1[0-9]|2[0-4])px$/;
+  // The exact font stacks api/_lib/skins.js's FONT_STACKS can send (kept in lockstep: a change to
+  // one without the other just means a custom font is quietly ignored, never a broken page) —
+  // only these literal strings are ever accepted, never an arbitrary font-family value.
+  var SAFE_FONT_STACKS = [
+    "'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif",
+    "'DM Sans', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif",
+    "'Fraunces', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif",
+    "'Instrument Serif', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif",
+    "'JetBrains Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', ui-monospace, monospace",
+  ];
+  var BACKDROP_VALUES = ['glow', 'sunset', 'grid', 'paper-grain', 'scanlines'];
+  // A pure-CSS background layer (public/assets/skins.css, :root[data-skin-backdrop="..."] body),
+  // same technique as data-skin/data-theme/data-accent — no new DOM element, no image, no network.
+  function updateBackdrop(mode) {
+    if (mode && BACKDROP_VALUES.indexOf(mode) > -1) document.documentElement.setAttribute('data-skin-backdrop', mode);
+    else document.documentElement.removeAttribute('data-skin-backdrop');
+  }
+  // tokens: the server's resolved css set ({paper, 'paper-2', ..., sans, serif, radius}) or null to
+  // clear back to the active (structural) skin's own stylesheet values.
+  function applyTokens(tokens, backdrop) {
+    var s = document.documentElement.style;
+    CUSTOM_COLOR_KEYS.forEach(function (k) { s.removeProperty('--' + k); });
+    s.removeProperty('--sans'); s.removeProperty('--serif'); s.removeProperty('--radius');
+    updateBackdrop(null);
+    if (!tokens) return;
+    CUSTOM_COLOR_KEYS.forEach(function (k) { var v = tokens[k]; if (typeof v === 'string' && SAFE_HEX.test(v)) s.setProperty('--' + k, v.toLowerCase()); });
+    if (typeof tokens.sans === 'string' && SAFE_FONT_STACKS.indexOf(tokens.sans) > -1) s.setProperty('--sans', tokens.sans);
+    if (typeof tokens.serif === 'string' && SAFE_FONT_STACKS.indexOf(tokens.serif) > -1) s.setProperty('--serif', tokens.serif);
+    if (typeof tokens.radius === 'string' && SAFE_RADIUS.test(tokens.radius)) s.setProperty('--radius', tokens.radius);
+    updateBackdrop(backdrop);
+  }
+
+  // ---------- Re-colouring mermaid/charts on a LIVE skin switch ----------
+  // render.js's cssVar() reads --card/--ink/--line/--accent* at DRAW time, so a diagram always
+  // matches whatever skin set those tokens when it was first drawn — but a live switch (the Aa
+  // menu, or Restyle) only ever changed the custom properties, never re-ran mermaid, so an
+  // already-drawn diagram kept its OLD colours until the next full page load. This resets each
+  // drawn diagram back to its stored source (data-src is untouched, never the diagram's content)
+  // and reruns the exact same draw path a fresh page load uses.
+  function reflowMermaid(c) {
+    if (!c || !window.MDShareRender) return;
+    var nodes = c.querySelectorAll('.mermaid[data-done]');
+    if (!nodes.length) return;
+    Array.prototype.forEach.call(nodes, function (n) {
+      ['data-done', 'data-turned', 'data-widened', 'data-processed'].forEach(function (a) { n.removeAttribute(a); });
+      n.classList.remove('mermaid-drawn', 'mermaid-failed', 'diagram-wide');
+      n.textContent = n.getAttribute('data-src') || n.textContent;
+    });
+    window.MDShareRender.rerunMermaid(c);
+  }
+
+  window.MDShareSkins = { build: build, applyTokens: applyTokens, reflowMermaid: reflowMermaid };
 })();
