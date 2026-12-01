@@ -1674,6 +1674,24 @@ async function runSettingsSignout(ctx, ok) {
   });
 }
 
+// /agents (agent-install kit, 2026-12-01): the same static-markdown pattern as /guide (fetch +
+// client-side render, no new api/*.js function) -- see public/agents.md + public/agents.html.
+async function runAgentsPage(ctx, ok) {
+  const txt = await fetch(`${ctx.serverUrl}/agents.md`);
+  const mdBody = await txt.text();
+  ok(txt.status === 200 && mdBody.includes('share_markdown') && mdBody.includes('list_feedback'), '/agents.md is served as the raw source, and names the real MCP tools');
+  await withContext(ctx, async (context) => {
+    const page = await openAnon(ctx, context, '/agents');
+    await page.waitForSelector('#content h1', { timeout: 5000 });
+    const r = await page.evaluate(() => ({ h1: document.querySelector('#content h1').textContent, toc: document.querySelectorAll('#toc a').length }));
+    ok(r.h1 === 'Connect your agent' && r.toc > 4, `/agents renders through mdshare itself (${JSON.stringify(r)})`);
+    await page.waitForFunction(() => [...document.querySelectorAll('#content .mermaid')].every((n) => n.classList.contains('mermaid-drawn') || n.classList.contains('mermaid-failed')), null, { timeout: 15000 }).catch(() => {});
+    const dg = await page.evaluate(() => ({ total: document.querySelectorAll('#content .mermaid').length, drawn: document.querySelectorAll('#content .mermaid.mermaid-drawn svg').length }));
+    ok(dg.total === 1 && dg.drawn === 1, `the publish -> feedback -> revise loop diagram on /agents draws (${JSON.stringify(dg)})`);
+    await page.screenshot({ path: ctx.proofPath });
+  });
+}
+
 async function runGuideAndLlms(ctx, ok) {
   const txt = await fetch(`${ctx.serverUrl}/llms.txt`);
   const body = await txt.text();
@@ -3632,6 +3650,7 @@ const RUNNERS = {
   'library': runLibrary,
   'inbox-view': runInboxView,
   'settings-signout': runSettingsSignout,
+  'agents-page': runAgentsPage,
   'guide-llms': runGuideAndLlms,
   'shells-and-errors': runShells,
   'cross-user': runCrossUser,

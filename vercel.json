@@ -42,6 +42,10 @@
       "destination": "/guide.html"
     },
     {
+      "source": "/agents",
+      "destination": "/agents.html"
+    },
+    {
       "source": "/enter",
       "destination": "/enter.html"
     }

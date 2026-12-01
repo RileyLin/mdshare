@@ -383,6 +383,82 @@ async function cmdPublish(positional, flags) {
   printJson(data);
 }
 
+// `setup <agent>` (added 2026-12-01, agent-install kit): prints a copy-paste MCP config snippet
+// for one coding agent. Never reads or prints a real token -- the snippet always uses the literal
+// placeholder <your-token>, which the reader substitutes themselves after minting one (Settings ->
+// API tokens, or `mdshare-cli login --scopes ...`). The tool names listed in each snippet's comment
+// come from the MCP server's own TOOLS export (mcp/dist/tools.js), not a hand-copied list, so this
+// command can't silently drift from what the server actually exposes; tests/agents-page.test.mjs
+// enforces the same thing for the public /agents page.
+const SETUP_AGENTS = ['claude-code', 'codex', 'cursor', 'openclaw', 'curl'];
+
+async function mcpToolNames() {
+  const fallback = ['share_markdown', 'share_diagram', 'auth_status', 'search_documents', 'read_document', 'publish_document', 'list_feedback', 'resolve_feedback'];
+  try {
+    const mod = await import(new URL('../dist/tools.js', import.meta.url).href);
+    return Array.isArray(mod.TOOLS) ? mod.TOOLS.map((t) => t.name) : fallback;
+  } catch {
+    return fallback; // dist/ not built yet (e.g. running straight from source) -- still useful output.
+  }
+}
+
+async function cmdSetup(positional, flags) {
+  const agent = positional[0];
+  if (!agent || !SETUP_AGENTS.includes(agent)) {
+    fail(`usage: mdshare-cli setup <${SETUP_AGENTS.join('|')}> [--base-url URL]`);
+  }
+  const base = flags['base-url'] || BASE_URL;
+  const tools = await mcpToolNames();
+  const toolsLine = `# Tools this gives the agent: ${tools.join(', ')}`;
+  const lines = [
+    `# mdshare setup for ${agent}`,
+    `# 1. Get a token: ${base}/settings -> "API tokens" -> Create token. Pick scopes for what`,
+    "#    this agent should do: documents:write to publish, documents:read + activity:read to",
+    "#    read feedback back, activity:write to resolve it after a revision.",
+    "#    Or from a terminal: npx mdshare-cli login --scopes documents:read,documents:write,documents:publish,activity:read,activity:write",
+    "# 2. Put the token ONLY in the agent's own env/config below -- never in a chat message, a",
+    "#    file you commit, or a bare CLI argument. Replace <your-token> with the real mds_... value.",
+    '',
+  ];
+  if (agent === 'claude-code') {
+    lines.push('claude mcp add mdshare --env MDSHARE_AGENT_TOKEN=<your-token> -- npx -y mdshare', '', toolsLine);
+  } else if (agent === 'codex') {
+    lines.push(
+      '# ~/.codex/config.toml',
+      '[mcp_servers.mdshare]',
+      'command = "npx"',
+      'args = ["-y", "mdshare"]',
+      'env = { MDSHARE_AGENT_TOKEN = "<your-token>" }',
+      '',
+      toolsLine,
+    );
+  } else if (agent === 'cursor') {
+    lines.push(
+      '// .cursor/mcp.json',
+      JSON.stringify({ mcpServers: { mdshare: { command: 'npx', args: ['-y', 'mdshare'], env: { MDSHARE_AGENT_TOKEN: '<your-token>' } } } }, null, 2),
+      '',
+      toolsLine,
+    );
+  } else if (agent === 'openclaw') {
+    lines.push(
+      'openclaw mcp add mdshare --command npx --arg -y --arg mdshare --env MDSHARE_AGENT_TOKEN=<your-token>',
+      'openclaw mcp doctor mdshare --probe',
+      '',
+      toolsLine,
+    );
+  } else if (agent === 'curl') {
+    lines.push(
+      'export MDSHARE_AGENT_TOKEN=<your-token>',
+      `curl -sS -X POST ${base}/api/share -H "Authorization: Bearer $MDSHARE_AGENT_TOKEN" -H "Content-Type: application/json" \\`,
+      `  -d '{"markdown":"# Report\\n\\nbody", "keep": true}'`,
+      '# -> {"url": ".../v/<id>", "id": "<id>", ...}  -- send the url, not the pasted text',
+      `curl -sS "${base}/api/doc?action=feedback&status=open" -H "Authorization: Bearer $MDSHARE_AGENT_TOKEN"`,
+    );
+  }
+  process.stdout.write(lines.join('\n') + '\n');
+}
+
+
 async function main() {
   const [, , command, ...rest] = process.argv;
   const { positional, flags } = parseArgs(rest);
@@ -395,6 +471,7 @@ async function main() {
     case 'read': return cmdRead(positional, flags);
     case 'create': return cmdCreate(positional, flags);
     case 'publish': return cmdPublish(positional, flags);
+    case 'setup': return cmdSetup(positional, flags);
     case 'feedback': return cmdFeedback(positional, flags);
     case 'resolve': return cmdResolve(positional, flags);
     case 'reads': return cmdReads(positional, flags);
@@ -432,6 +509,8 @@ async function main() {
         '  reads [<doc id>...] [--days N]   (no ids: documents the owner has not opened yet)',
         '  versions <id>',
         '  publish <id> --kind K --public true|false',
+        '  setup <claude-code|codex|cursor|openclaw|curl> [--base-url URL]   print a copy-paste MCP',
+        '        config snippet for that agent (never a real token -- always the <your-token> placeholder)',
         '',
         'Token: set MDSHARE_AGENT_TOKEN or MDSHARE_AGENT_TOKEN_FILE (env), or --token-file <path>.',
         'Never pass a token as a bare CLI argument.',
@@ -455,6 +534,6 @@ if (isDirectRun) {
 export {
   parseArgs, resolveToken, authHeaders, readHiddenPassword,
   cmdLogin, cmdStatus, cmdSearch, cmdFullTextSearch, cmdRead, parseReadTarget, cmdCreate, cmdPublish, cmdFeedback, cmdResolve, cmdReads, cmdVersions,
-  cmdTranslate, cmdCollection, cmdCollections, main,
+  cmdTranslate, cmdCollection, cmdCollections, cmdSetup, mcpToolNames, SETUP_AGENTS, main,
   DEFAULT_TOKEN_FILE, CliError,
 };

@@ -284,3 +284,5 @@ timeline
 ```
 
 Human-readable version with rendered examples: /guide
+One-line setup per coding agent (Claude Code, Codex CLI, Cursor, OpenClaw, curl) + the full
+feedback loop as copy-paste snippets: /agents

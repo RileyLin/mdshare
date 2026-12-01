@@ -498,6 +498,21 @@
     ]
   },
   {
+    "id": "agents-page",
+    "name": "Connect-your-agent page (/agents)",
+    "path": "/agents, /agents.md",
+    "steps": [
+      "fetch agents.md",
+      "open /agents"
+    ],
+    "assertions": [
+      "agents.md served as the raw source",
+      "/agents renders through mdshare, same static pattern as /guide (no new api/*.js function)",
+      "the publish-feedback-revise loop diagram draws",
+      "no JS errors on the page"
+    ]
+  },
+  {
     "id": "guide-llms",
     "name": "Format guide and llms.txt",
     "path": "/guide, /llms.txt",
