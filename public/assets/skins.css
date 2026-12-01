@@ -432,10 +432,14 @@ html.motion-ok [data-skin="studio"] .rv:not(.rv-in), html.motion-ok [data-skin="
 :root[data-skin="terminal"] .md-summary, :root[data-skin="terminal"] .md-recap, :root[data-skin="terminal"] .md-callout,
 :root[data-skin="terminal"] ol.md-steps > li, :root[data-skin="terminal"] .md-stat, :root[data-skin="terminal"] .md-compare > section,
 :root[data-skin="terminal"] .md-cards > section, :root[data-skin="terminal"] .md-tabs, :root[data-skin="terminal"] .mermaid,
-:root[data-skin="terminal"] .code-block, :root[data-skin="terminal"] .md-glossary, :root[data-skin="terminal"] .table-wrap,
+:root[data-skin="terminal"] .md-glossary, :root[data-skin="terminal"] .table-wrap,
 :root[data-skin="terminal"] .table-wrap[data-view="cards"] tr, :root[data-skin="terminal"] .prose details {
   border-radius: 0; border: 1px solid var(--line); box-shadow: none; background: var(--card);
 }
+/* Code blocks keep their own dark --code-bg/--code-ink (never --card — that would wash out the
+   text on the light "paper terminal" variant, where --card is near-white): just square the
+   corners and match the UI border colour, not the code-specific one. */
+:root[data-skin="terminal"] .code-block { border-radius: 0; border-color: var(--line); box-shadow: none; }
 :root[data-skin="terminal"] .md-summary > .md-label, :root[data-skin="terminal"] .md-callout > .md-label, :root[data-skin="terminal"] .md-block-title {
   font-family: var(--mono); letter-spacing: .08em; background: var(--card-2); margin: -1px -1px 12px -1px; padding: 7px 14px; border-bottom: 1px solid var(--line);
 }
@@ -467,6 +471,5 @@ html.motion-ok :root[data-skin="terminal"] .doc-last-p::after, html.motion-ok [d
 }
 @keyframes term-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
 
-/* ---------- Code already looks native here; just square it off. ---------- */
-:root[data-skin="terminal"] .code-block { border-radius: 0; }
+/* ---------- Code already looks native here; just square it off (border-radius set above). ---- */
 :root[data-skin="terminal"] .code-head { font-family: var(--mono); }
