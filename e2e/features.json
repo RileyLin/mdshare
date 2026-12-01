@@ -254,6 +254,23 @@
     ]
   },
   {
+    "id": "skins",
+    "name": "Skins: warm (default) / studio / editorial change the look, never the words",
+    "path": "/v/:id",
+    "steps": [
+      "seed the same body with no skin, skin: studio, skin: editorial, and an unknown skin: neon",
+      "render each at 390 and 1280; set a reader skin override via localStorage"
+    ],
+    "assertions": [
+      "data-skin is set/absent correctly per document; frontmatter never leaks into the rendered text",
+      "no horizontal overflow at 390 or 1280 in any skin",
+      "the mermaid diagram draws in every skin",
+      "readable text is identical across warm/studio/editorial (the skin never changes words)",
+      "skin: neon (unknown) falls back to the default, same as an unknown accent today",
+      "a reader's explicit Aa skin choice overrides the document's declared skin; Auto restores it"
+    ]
+  },
+  {
     "id": "xss-safety",
     "name": "Hostile Markdown is neutralised in every view",
     "path": "/v/:id anon, owner, classic",

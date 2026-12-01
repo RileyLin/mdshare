@@ -698,6 +698,98 @@ async function runDirectives(ctx, ok) {
   });
 }
 
+// Skins (public/guide.md "Page settings" -> `skin`): the same document body, three skins (plus
+// an unknown value), proving a skin changes only the look. SKIN_BODY reuses directives.md's body
+// (every directive block) with its own frontmatter stripped, plus a table and a mermaid diagram
+// appended, so one document exercises callouts/cards/steps/compare/tabs/highlights/badges + a
+// table + a diagram.
+const SKIN_BODY = `${fixture('directives.md').replace(/^---[\s\S]*?---\r?\n/, '')}
+
+| Region | Q1 | Q2 |
+| --- | --- | --- |
+| North | 10 | 12 |
+| South | 8 | 9 |
+
+\`\`\`mermaid
+flowchart LR
+  A[Plan] --> B[Build] --> C[Ship]
+\`\`\`
+`;
+// A dedicated spoofed IP (same idea as seedChrome's) so seeding five documents for this feature
+// never eats into the shared anon-create-per-IP budget other features rely on (api/share.js's 50
+// pastes/hour/IP is real production code, not reset between features).
+async function seedSkin(ctx, markdown) {
+  const r = await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '10.44.55.6' }, body: JSON.stringify({ markdown }) });
+  if (!r.ok) throw new Error(`seedSkin failed: ${r.status} ${await r.text()}`);
+  return r.json();
+}
+
+async function runSkins(ctx, ok) {
+  const warm = await seedSkin(ctx, SKIN_BODY);
+  const studio = await seedSkin(ctx, `---\nskin: studio\n---\n${SKIN_BODY}`);
+  const editorial = await seedSkin(ctx, `---\nskin: editorial\n---\n${SKIN_BODY}`);
+  const unknown = await seedSkin(ctx, `---\nskin: neon\n---\n${SKIN_BODY}`);
+  const combined = await seedSkin(ctx, `---\naccent: teal\nskin: studio\ntoc: false\n---\n${SKIN_BODY}`);
+
+  const texts = {};
+  for (const [label, doc, expectSkin] of [['warm', warm, null], ['studio', studio, 'studio'], ['editorial', editorial, 'editorial']]) {
+    for (const width of [1280, 390]) {
+      await withContext(ctx, async (context) => {
+        const page = await openOwner(ctx, context, `/v/${doc.id}`);
+        await waitRendered(page);
+        await page.waitForSelector('.mermaid.mermaid-drawn svg, .mermaid.mermaid-failed', { timeout: 12000 });
+        const r = await page.evaluate(() => {
+          const strip = (c) => { c.querySelectorAll('.mermaid').forEach((m) => m.replaceWith(document.createTextNode('[diagram]'))); c.querySelectorAll('.doc-meta, .toc-mobile, .anchor, .code-head, .table-tools, .md-reveal-bar').forEach((e) => e.remove()); return c.textContent.replace(/\s+/g, ''); };
+          return {
+            skin: document.documentElement.getAttribute('data-skin'),
+            overflow: document.documentElement.scrollWidth - innerWidth,
+            mermaidDrawn: document.querySelectorAll('#content .mermaid.mermaid-drawn svg').length,
+            mermaidFailed: document.querySelectorAll('#content .mermaid.mermaid-failed').length,
+            fmLeak: document.getElementById('content').textContent.includes('skin: ' + (document.documentElement.getAttribute('data-skin') || '')),
+            text: strip(document.getElementById('content').cloneNode(true)),
+          };
+        });
+        ok(r.skin === expectSkin, `${label} at ${width}px: data-skin is ${JSON.stringify(expectSkin)} (got ${JSON.stringify(r.skin)})`);
+        ok(r.overflow <= 0, `${label} at ${width}px: no horizontal overflow (${r.overflow}px)`);
+        ok(r.mermaidDrawn === 1 && r.mermaidFailed === 0, `${label} at ${width}px: the mermaid diagram draws (drawn ${r.mermaidDrawn}, failed ${r.mermaidFailed})`);
+        ok(!r.fmLeak, `${label} at ${width}px: the skin frontmatter is not shown as text`);
+        if (width === 1280) texts[label] = r.text;
+        if (label === 'editorial' && width === 1280) await page.screenshot({ path: ctx.proofPath, fullPage: true });
+      }, { viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: 'reduce' });
+    }
+  }
+  ok(texts.warm && texts.warm === texts.studio && texts.studio === texts.editorial, `readable text is identical across warm/studio/editorial (${texts.warm ? texts.warm.length : 0} characters)`);
+
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${unknown.id}`);
+    await waitRendered(page);
+    const r = await page.evaluate(() => ({ skin: document.documentElement.getAttribute('data-skin'), literal: document.getElementById('content').textContent.includes('skin: neon') }));
+    ok(r.skin === null, `an unknown skin value is not applied (got ${JSON.stringify(r.skin)})`);
+    ok(r.literal, 'an unknown skin value falls back to plain text, same as an unknown accent today');
+  }, { viewport: { width: 1280, height: 900 } });
+
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${combined.id}`);
+    await waitRendered(page);
+    const r = await page.evaluate(() => ({ skin: document.documentElement.getAttribute('data-skin'), accent: document.documentElement.getAttribute('data-accent'), tocHidden: document.getElementById('toc').hidden }));
+    ok(r.skin === 'studio' && r.accent === 'teal' && r.tocHidden, `skin combines with accent + toc in one frontmatter block (${JSON.stringify(r)})`);
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // A reader's explicit Aa choice overrides the document's declared skin; Auto restores it.
+  await withContext(ctx, async (context) => {
+    await context.addInitScript(() => { if (location.protocol.startsWith('http')) localStorage.setItem('mdshare-skin', 'editorial'); });
+    const page = await openOwner(ctx, context, `/v/${studio.id}`);
+    const early = await page.evaluate(() => document.documentElement.getAttribute('data-skin'));
+    await waitRendered(page);
+    const after = await page.evaluate(() => document.documentElement.getAttribute('data-skin'));
+    ok(early === 'editorial' && after === 'editorial', `a reader's explicit skin choice overrides this document's \`skin: studio\` before and after render (${early} / ${after})`);
+    await page.click('#btn-aa');
+    await page.click('#skin-seg [data-v="auto"]');
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-skin') === 'studio', null, { timeout: 3000 });
+    ok(true, 'Auto restores the document\'s own skin');
+  }, { viewport: { width: 1280, height: 900 } });
+}
+
 async function runXssSafety(ctx, ok) {
   const { id } = await seedPaste(ctx.serverUrl, fixture('xss.md'));
   await ownerApi(ctx, 'PATCH', '/api/pin', { id, kind: 'paste', is_public: true });
@@ -2540,6 +2632,7 @@ const RUNNERS = {
   'retrofit-counterexamples': runRetrofitCounterexamples,
   'text-equivalence': runTextEquivalence,
   'directives': runDirectives,
+  'skins': runSkins,
   'xss-safety': runXssSafety,
   'raw-content-sandbox': runRawContentSandbox,
   'reading-settings': runReadingSettings,

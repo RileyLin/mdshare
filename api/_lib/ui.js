@@ -23,12 +23,16 @@ export function dataBlock(value) {
 
 const FONTS = 'https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Noto+Serif+SC:wght@600&display=swap';
 
+// Studio and Editorial skins (public/assets/skins.css) self-host their own fonts under
+// /fonts (SIL OFL, Latin-only — CJK always falls back to system fonts); no third-party request
+// for them, so they aren't listed here.
+
 // Applies saved reader preferences before first paint (no light/dark flash). Keys and values are
 // the ones app.js reads and writes (Aa menu, Settings → Reading); public/guide.html and
 // public/index.html carry a copy. `motion-ok` on <html> means "animate": the reader's Motion switch
 // is on, the OS doesn't ask for reduced motion and IntersectionObserver exists. Without it nothing
 // is ever hidden for a reveal.
-const PREFS_BOOT = `(function(){try{var d=document.documentElement,s=localStorage,m=function(q){return matchMedia(q).matches;};var t=s.getItem('mdshare-theme');if(t!=='light'&&t!=='dark'&&t!=='paper')t=m('(prefers-color-scheme: dark)')?'dark':'light';d.setAttribute('data-theme',t);var z=parseFloat(s.getItem('mdshare-zoom'));if(z>=0.85&&z<=1.6)d.style.setProperty('--zoom',z);var w=s.getItem('mdshare-width');if(w==='wide')d.setAttribute('data-width','wide');var f=s.getItem('mdshare-font');if(f==='serif')d.setAttribute('data-font','serif');var l=s.getItem('mdshare-leading');if(l==='compact'||l==='loose')d.setAttribute('data-leading',l);if(s.getItem('mdshare-motion')==='off')d.setAttribute('data-motion','off');else if(!m('(prefers-reduced-motion: reduce)')&&'IntersectionObserver' in window)d.classList.add('motion-ok');}catch(e){}})();`;
+const PREFS_BOOT = `(function(){try{var d=document.documentElement,s=localStorage,m=function(q){return matchMedia(q).matches;};var t=s.getItem('mdshare-theme');if(t!=='light'&&t!=='dark'&&t!=='paper')t=m('(prefers-color-scheme: dark)')?'dark':'light';d.setAttribute('data-theme',t);var z=parseFloat(s.getItem('mdshare-zoom'));if(z>=0.85&&z<=1.6)d.style.setProperty('--zoom',z);var w=s.getItem('mdshare-width');if(w==='wide')d.setAttribute('data-width','wide');var f=s.getItem('mdshare-font');if(f==='serif')d.setAttribute('data-font','serif');var l=s.getItem('mdshare-leading');if(l==='compact'||l==='loose')d.setAttribute('data-leading',l);if(s.getItem('mdshare-motion')==='off')d.setAttribute('data-motion','off');else if(!m('(prefers-reduced-motion: reduce)')&&'IntersectionObserver' in window)d.classList.add('motion-ok');var sk=s.getItem('mdshare-skin');if(sk==='warm'||sk==='studio'||sk==='editorial')d.setAttribute('data-skin',sk);}catch(e){}})();`;
 
 // `alternate`: the raw Markdown URL, only for a page the viewer is allowed to read (api/render.js).
 export function head({ title, description = '', alternate = '' }) {
@@ -47,6 +51,7 @@ ${alternate ? `<link rel="alternate" type="text/markdown" href="${esc(alternate)
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="${FONTS}">
 <link rel="stylesheet" href="/assets/mdshare.css?v=${ASSET_V}">
+<link rel="stylesheet" href="/assets/skins.css?v=${ASSET_V}">
 <script>${PREFS_BOOT}</script>
 <script src="/assets/errors.js?v=${ASSET_V}"></script>
 </head>`;
@@ -65,7 +70,7 @@ export function scripts(list) {
   return list.map((k) => `<script src="${map[k]}"></script>`).join('\n');
 }
 
-export const CSP_PAGE = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' fonts.googleapis.com; font-src fonts.gstatic.com; img-src * data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'";
+export const CSP_PAGE = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' fonts.googleapis.com; font-src fonts.gstatic.com 'self'; img-src * data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'";
 
 export function wordmark() {
   return '<a class="wordmark" href="/" aria-label="mdshare home"><i></i>mdshare</a>';
@@ -88,6 +93,7 @@ export function aaControl({ settingsLink = false } = {}) {
 <div class="popover wide" id="aa-pop" role="dialog" aria-label="Reading settings">
   <div class="aa-group"><div class="aa-label">Text size</div><div class="aa-row"><div class="aa-size"><button type="button" id="zoom-out" aria-label="Smaller text">A−</button><output id="zoom-val">100%</output><button type="button" id="zoom-in" aria-label="Larger text">A+</button></div><button class="btn sm ghost" type="button" id="zoom-reset">Reset</button></div></div>
   <div class="aa-group"><div class="aa-label">Theme</div><div class="seg" id="theme-seg"><button type="button" data-v="light">Light</button><button type="button" data-v="paper">Paper</button><button type="button" data-v="dark">Dark</button><button type="button" data-v="system">System</button></div></div>
+  <div class="aa-group"><div class="aa-label">Skin</div><div class="seg" id="skin-seg"><button type="button" data-v="auto">Auto</button><button type="button" data-v="warm">Warm</button><button type="button" data-v="studio">Studio</button><button type="button" data-v="editorial">Editorial</button></div></div>
   <div class="aa-group"><div class="aa-label">Line spacing</div><div class="seg" id="leading-seg"><button type="button" data-v="compact">Compact</button><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="loose">Loose</button></div></div>
   <div class="aa-group"><div class="aa-label">Layout</div><div class="aa-row"><div class="seg" id="width-seg"><button type="button" data-v="standard">Standard</button><button type="button" data-v="wide">Wide</button></div><div class="seg" id="font-seg"><button type="button" data-v="sans">Sans</button><button type="button" data-v="serif">Serif</button></div></div></div>
   <div class="aa-group"><div class="aa-label">Tables</div><div class="seg" id="tables-seg"><button type="button" data-v="auto">Auto</button><button type="button" data-v="table">Table</button><button type="button" data-v="cards">Cards</button></div></div>

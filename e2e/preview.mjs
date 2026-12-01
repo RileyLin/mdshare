@@ -3,7 +3,7 @@
 // publishing it. Renders a local Markdown file through the real reader page (local stack + fake
 // Supabase, same code as production) at a phone and a desktop width and prints a JSON report:
 //
-//   node e2e/preview.mjs <file.md> [--out <dir>] [--widths 390,1280]
+//   node e2e/preview.mjs <file.md> [--out <dir>] [--widths 390,1280] [--skin warm|studio|editorial]
 //
 //   { ok, checks: <publish checks>, widths: [{ width, jsErrors, overflowPx, mermaid: {total,
 //     drawn, failed, checked}, tables: [{cols, view}], unknownBlocks, screenshot }] }
@@ -11,6 +11,8 @@
 // ok is false when the publish checks warn, a script errors, the page scrolls sideways, or a
 // mermaid diagram fails to draw. Mermaid is vendored (public/vendor), so diagrams are really
 // drawn, offline, with the same library production serves.
+// --skin: only when the file has no page-settings frontmatter of its own, prepends one that sets
+// `skin:`, so a taste pass can preview any file in any skin without editing it on disk.
 import { ensureNoProxyEnv } from './_proxy-guard.mjs';
 await ensureNoProxyEnv();
 
@@ -38,10 +40,11 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv.slice(2));
 const file = args._[0];
 if (!file || !fs.existsSync(file)) {
-  console.error('Usage: node e2e/preview.mjs <file.md> [--out <dir>] [--widths 390,1280]');
+  console.error('Usage: node e2e/preview.mjs <file.md> [--out <dir>] [--widths 390,1280] [--skin warm|studio|editorial]');
   process.exit(2);
 }
-const markdown = fs.readFileSync(file, 'utf8');
+const markdown0 = fs.readFileSync(file, 'utf8');
+const markdown = args.skin && !/^---[ \t]*\r?\n/.test(markdown0) ? `---\nskin: ${args.skin}\n---\n${markdown0}` : markdown0;
 const outDir = path.resolve(String(args.out || path.join(process.env.TMPDIR || '/tmp', 'mdshare-preview')));
 fs.mkdirSync(outDir, { recursive: true });
 const widths = String(args.widths || '390,1280').split(',').map((w) => parseInt(w, 10)).filter((w) => w >= 280 && w <= 3840);
@@ -85,9 +88,12 @@ try {
       };
     });
     facts.mermaid.checked = facts.mermaid.total === 0 || facts.mermaid.drawn + facts.mermaid.failed === facts.mermaid.total;
-    const shot = path.join(outDir, `${path.basename(file).replace(/\.[^.]+$/, '')}-${width}.png`);
+    const base = path.join(outDir, `${path.basename(file).replace(/\.[^.]+$/, '')}-${width}`);
+    const shot = `${base}.png`;
     await page.screenshot({ path: shot, fullPage: true });
-    const w = { width, jsErrors, ...facts, screenshot: shot };
+    const shotTop = `${base}-top.png`;
+    await page.screenshot({ path: shotTop, fullPage: false });
+    const w = { width, jsErrors, ...facts, screenshot: shot, screenshotTop: shotTop };
     if (jsErrors.length || facts.overflowPx > 0 || facts.mermaid.failed > 0 || !facts.mermaid.checked || facts.text === 0) report.ok = false;
     report.widths.push(w);
     await context.close();

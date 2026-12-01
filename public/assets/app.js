@@ -36,6 +36,9 @@
     leading: ['mdshare-leading', 'comfortable', ['compact', 'comfortable', 'loose']],
     motion: ['mdshare-motion', 'on', ['on', 'off']],
     gloss: ['mdshare-gloss', 'off', ['on', 'off']],
+    // Auto: follow the document's `skin:` page setting (warm if it has none). An explicit choice
+    // here always wins over the document, on every document, like every other reading preference.
+    skin: ['mdshare-skin', 'auto', ['auto', 'warm', 'studio', 'editorial']],
   };
   function pref(name) { var p = PREFS[name], v = store.get(p[0]); return p[2].indexOf(v) >= 0 ? v : p[1]; }
   var mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
@@ -102,6 +105,13 @@
   function applyWidth(v) { if (v === 'wide') root.setAttribute('data-width', 'wide'); else root.removeAttribute('data-width'); }
   function applyFont(v) { if (v === 'serif') root.setAttribute('data-font', 'serif'); else root.removeAttribute('data-font'); }
   function applyLeading(v) { if (v === 'compact' || v === 'loose') root.setAttribute('data-leading', v); else root.removeAttribute('data-leading'); }
+  // Skin: Auto follows the document's `skin:` page setting read off docMeta (set in afterRender,
+  // below); any explicit reader choice overrides every document, the same precedent as every
+  // other reading preference. 'warm' is the unstyled default, so it never gets an attribute.
+  function applySkin(v) {
+    var skin = v === 'auto' ? (docMeta.skin || 'warm') : v;
+    if (skin && skin !== 'warm') root.setAttribute('data-skin', skin); else root.removeAttribute('data-skin');
+  }
   function applyTables() {
     Array.prototype.forEach.call(document.querySelectorAll('.table-block[data-view-user]'), function (b) { b.removeAttribute('data-view-user'); });
     if (layoutTables.run) layoutTables.run();
@@ -112,6 +122,7 @@
     bindSeg('font-seg', 'font', applyFont);
     bindSeg('leading-seg', 'leading', applyLeading);
     bindSeg('tables-seg', 'tables', applyTables);
+    bindSeg('skin-seg', 'skin', applySkin);
     var o = $('zoom-val'); if (o) o.textContent = Math.round(zoom() * 100) + '%';
     var zi = $('zoom-in'), zo = $('zoom-out'), zr = $('zoom-reset');
     if (once(zi)) zi.addEventListener('click', function () { setZoom(zoom() + 0.1); });
@@ -129,7 +140,7 @@
     var hadGloss = pref('gloss') === 'on';
     Object.keys(PREFS).forEach(function (n) { store.del(PREFS[n][0]); });
     setZoom(1);
-    applyWidth('standard'); applyFont('sans'); applyLeading('comfortable'); applyTables();
+    applyWidth('standard'); applyFont('sans'); applyLeading('comfortable'); applyTables(); applySkin('auto');
     withTransition(applyTheme);
     if (hadGloss) rerender();
     bindPrefs();
@@ -296,6 +307,7 @@
   function afterRender(c) {
     if (docMeta.accent && docMeta.accent !== 'terracotta') root.setAttribute('data-accent', docMeta.accent); else root.removeAttribute('data-accent');
     if (docMeta.layout === 'wide' && !store.get('mdshare-width')) root.setAttribute('data-width', 'wide');
+    applySkin(pref('skin'));
     var h1 = c.querySelector('h1');
     var crumb = $('crumb-title'); if (crumb && h1) crumb.textContent = h1.textContent;
     if (h1) D.title = h1.textContent.trim();

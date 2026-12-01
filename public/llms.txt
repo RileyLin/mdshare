@@ -203,6 +203,7 @@ accent: teal          (terracotta | amber | teal | indigo)
 toc: false
 layout: wide
 tables: cards         (auto | table | cards | compact)
+skin: editorial       (warm | studio | editorial; a reader's own Aa choice overrides this)
 ---
 
 ## Charts (```mermaid; drawn in the page colours, readable on a phone)

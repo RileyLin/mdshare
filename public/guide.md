@@ -212,18 +212,19 @@ Badges pick a color from the words (shipped, done, 已上线 are green; blocked,
 
 ## Page settings
 
-An optional block at the very top sets the accent color, turns off the contents sidebar, or uses a wider page.
+An optional block at the very top sets the accent color, turns off the contents sidebar, uses a wider page, or picks a skin.
 
 ```markdown
 ---
 accent: teal
 toc: false
 layout: wide
+skin: editorial
 ---
 # My document
 ```
 
-`accent` is one of `terracotta` (default), `amber`, `teal` or `indigo`. `toc` is `true` or `false`; `layout` is `standard` or `wide`; `tables` is `auto` (default), `table`, `cards` or `compact`. Unknown keys are ignored as plain text, so an ordinary document that starts with a horizontal rule is never affected.
+`accent` is one of `terracotta` (default), `amber`, `teal` or `indigo`. `toc` is `true` or `false`; `layout` is `standard` or `wide`; `tables` is `auto` (default), `table`, `cards` or `compact`. `skin` is `warm` (default), `studio` (crisp sans, thin borders, Stripe/Notion/Linear-ish) or `editorial` (large serif headings, small uppercase kickers, pull-quote blockquotes, Architectural-Digest-ish) — the words on the page never change, only the look; a reader can also pick a skin for every document they read, in the Aa menu, which overrides this setting on their device. Unknown keys or values are ignored as plain text, so an ordinary document that starts with a horizontal rule is never affected.
 
 ## Tables, code and diagrams
 
