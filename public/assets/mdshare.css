@@ -19,6 +19,12 @@
   --radius: 12px; --zoom: 1; --measure: 720px;
   --leading: 1; --leading-cjk: 1;
   --ease: cubic-bezier(.2, .7, .2, 1);
+  /* Emil Kowalski's `animate`/`emil-design-eng` skill: a second, deliberately different curve
+     family for things that MOVE/RESIZE on screen (view-transition morphs) rather than enter or
+     exit — "moving/morphing on screen -> ease-in-out", "strong ease-in-out for on-screen
+     movement". --ease above stays the house's one ease-out-shaped curve for presses/popovers/
+     toasts (extended, not forked); this is additive, used only by the Restyle morph groups below. */
+  --ease-morph: cubic-bezier(.77, 0, .175, 1);
   color-scheme: light;
 }
 :root[data-theme="dark"] {
@@ -596,7 +602,35 @@ html.motion-ok .md-step-in { animation: md-step-in .24s var(--ease) both; }
    sets when the reader's Motion switch is on and the OS doesn't ask for reduced motion) ---------- */
 html.motion-ok .rv:not(.rv-in), html.motion-ok .rv-group:not(.rv-in) .rv-k { opacity: 0; transform: translateY(8px); }
 html.motion-ok .rv.rv-in, html.motion-ok .rv-group.rv-in .rv-k { transition: opacity .22s ease-out, transform .22s ease-out; transition-delay: var(--rv-d, 0ms); }
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: .2s; }
+/* Body cross-fade, motion-2026-12-01 pass. First attempt (reverted after capturing real frames
+   and looking at them — "iterate at least twice" is not a formality): a FADE-THROUGH where old
+   drops to 0 and only then does new ramp from 0, so old+new are never both above 0 at once. That
+   version LOOKED broken on an actual slow-motion capture: during the gap where both root images
+   sit near 0, neither one is covering the viewport, so the REAL document underneath — which
+   already reflects the new skin, because `change()` inside startViewTransition runs synchronously
+   before any animation starts — shows through on its own, at its own (already-final) position,
+   while the separately-animated rs-title/rs-header groups are still mid-glide on top. That reads
+   as a ghosted second copy of the title, which is a worse artefact than the one being fixed.
+   The actual fix, from emil-design-eng.md's "Use blur to mask imperfect transitions": keep old and
+   new TRUE simultaneous crossfade (old+new opacity sums to ~1 at every instant, so the real page
+   underneath always stays fully covered — no gap, no leak-through), but blur BOTH to ~10px through
+   the shared overlap window. Two overlapping readable texts, blurred past legibility, read as one
+   soft blend, not "two layers of text" — the thing the brief actually asked to avoid — without
+   ever uncovering the page. Both old (exiting) and new (entering) get the same `ease-out` curve
+   (animate.md: "entering or exiting -> ease-out") and, importantly, the SAME duration: that
+   symmetry is not a style choice here, it's what keeps old+new's opacity sum near 1 throughout. */
+@keyframes rs-root-out { 0% { opacity: 1; filter: blur(0); } 25% { filter: blur(10px); } 100% { opacity: 0; filter: blur(10px); } }
+@keyframes rs-root-in { 0% { opacity: 0; filter: blur(10px); } 75% { filter: blur(10px); } 100% { opacity: 1; filter: blur(0); } }
+/* --rs-slowmo (unset/1 in production, inert): a test-only/debug duration multiplier, set via
+   `document.documentElement.style.setProperty('--rs-slowmo', '20')` — nothing in shipped code
+   ever sets it. Exists so the e2e suite can sample mid-transition opacity deterministically
+   (fixed checkpoints need the animation to actually still be running when sampled) and so the
+   artefact pass can render an honest slow-motion recording of the SAME choreography, not a
+   separately-tuned one. calc() multiplying a <time> by a unitless var is valid CSS; the `, 1`
+   fallback in every var() below means a page that never sets this property pays nothing over a
+   literal value. */
+::view-transition-old(root) { animation: rs-root-out calc(.16s * var(--rs-slowmo, 1)) var(--ease) forwards; }
+::view-transition-new(root) { animation: rs-root-in calc(.16s * var(--rs-slowmo, 1)) var(--ease) both; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; animation-iteration-count: 1 !important; transition-duration: .001ms !important; scroll-behavior: auto !important; }
   html.motion-ok .rv, html.motion-ok .rv-k { opacity: 1 !important; transform: none !important; }
@@ -903,8 +937,16 @@ body:has(.restyle-pill) .to-top { bottom: calc(76px + env(safe-area-inset-bottom
   position: fixed; z-index: 66; right: 22px; bottom: calc(74px + env(safe-area-inset-bottom, 0px));
   width: min(420px, calc(100vw - 32px)); max-height: min(72vh, 620px); display: flex; flex-direction: column;
   border: 1px solid var(--line-2); border-radius: 18px; background: var(--card); box-shadow: var(--shadow-2);
-  opacity: 0; transform: translateY(10px) scale(.98); transform-origin: bottom right; pointer-events: none; visibility: hidden;
-  transition: opacity .16s var(--ease), transform .16s var(--ease), visibility 0s;
+  opacity: 0; transform: translateY(10px) scale(.96); transform-origin: bottom right; pointer-events: none; visibility: hidden;
+  /* Motion pass (2026-12-01, found by this review): this was `visibility 0s` with no delay, so on
+     CLOSE (removing .open) the panel went `visibility: hidden` INSTANTLY — before the opacity/
+     transform exit even started — which hides the whole close animation; there was never a
+     visible exit, only a visible entrance. `.popover` right above this block already has the
+     correct `visibility 0s .16s` (delay = the other properties' duration, so hiding waits for the
+     fade-out to finish); matched here. Entrance scale tightened from .98 to .96 — Emil's
+     emil-design-eng.md "never animate from scale(0)... start from 0.9-0.97" sweet spot; .98 was
+     technically compliant but close enough to 1 to read as barely-there. */
+  transition: opacity .16s var(--ease), transform .16s var(--ease), visibility 0s .16s;
   overflow: hidden;
 }
 .restyle-panel.open { opacity: 1; transform: none; pointer-events: auto; visibility: visible; }
@@ -1017,13 +1059,50 @@ html:not(.motion-ok) .rs-gen-swatches, html:not(.motion-ok) .rs-gen-swatches *, 
   { transition: none !important; animation: none !important; }
 
 /* Restyle's morph (View Transitions API, public/assets/app.js withTransition — same mechanism the
-   theme switch already uses): naming the title block and header lets the browser visibly glide/
-   resize between skins instead of a flat cross-fade of the whole page. Named only under
-   motion-ok; MDShareMotion.transition() already falls back to an instant swap without it, and
-   document.startViewTransition() itself ignores view-transition-name when it isn't the thing
-   driving the change, so this is harmless to leave declared at all times. */
+   theme switch already uses): naming the title block, header, status line, contents rail and
+   summary card lets the browser visibly glide/resize those between skins instead of a flat
+   cross-fade of the whole page. Named only under motion-ok; MDShareMotion.transition() already
+   falls back to an instant swap without it, and document.startViewTransition() itself ignores
+   view-transition-name when it isn't the thing driving the change, so this is harmless to leave
+   declared at all times.
+   Cast (choreograph.md Step 1): LEAD = title/cover (rs-title) — travels/resizes the most, the one
+   thing a skin switch wants the reader to notice. SUPPORT = header (rs-header), the terminal-only
+   status line (rs-status, JS-created singleton, public/assets/skins.js ensureStatus()), the
+   contents rail (rs-toc, #toc — stable id, hidden/shown by heading count, never duplicated) and
+   the summary card (rs-summary — NOT declared here: public/assets/app.js tags only the first
+   `.md-summary` with an inline style.viewTransitionName, because a document can legally contain
+   more than one `.md-summary` (an auto-detected one plus a `:::summary` directive elsewhere), and
+   two elements sharing one view-transition-name in the same captured tree aborts the WHOLE
+   transition, not just those two — see tagMorphSummary() in app.js). Title/header/toc/status are
+   each singular and stable across every skin (skins.js only moves/wraps them, never duplicates),
+   so a plain CSS selector is safe for those four.
+   Relationship (choreograph.md Step 2): title and support are TOGETHER with the moment, not a
+   sequence — a skin switch has no "order" to express, so everything starts at 0ms. Lead gets the
+   longest, most noticeable glide; support follows in the same timing FAMILY (same easing, shorter
+   duration) so the group reads as one object changing, not independent parts (choreograph.md:
+   "sub-animations of one component share a timing family"). */
 html.motion-ok #content > h1:first-child, html.motion-ok #content > .doc-cover { view-transition-name: rs-title; }
 html.motion-ok .app-header { view-transition-name: rs-header; }
-/* The "wow": a 450ms calm glide for the title/header (the rest of the page keeps the existing
-   200ms root cross-fade above) — the ~350-600ms window the brief asks for, the house ease curve. */
-::view-transition-group(rs-title), ::view-transition-group(rs-header) { animation-duration: .45s; animation-timing-function: cubic-bezier(.2, .7, .2, 1); }
+html.motion-ok #toc { view-transition-name: rs-toc; }
+html.motion-ok #doc-status { view-transition-name: rs-status; }
+/* animate.md: "moving/morphing on screen -> ease-in-out" + "strong ease-in-out for on-screen
+   movement: cubic-bezier(0.77, 0, 0.175, 1)" (--ease-morph, defined once near the other design
+   tokens at the top of this file). Lead (title) gets the full ~350-600ms glide the brief asks for;
+   support (header/status/toc/summary) share the same curve at a shorter duration — lighter, so
+   the lead still reads as the one thing moving the most (choreograph.md Step 4: "scale the
+   duration by importance/size"). */
+::view-transition-group(rs-title) { animation-duration: calc(.42s * var(--rs-slowmo, 1)); animation-timing-function: var(--ease-morph); }
+::view-transition-group(rs-header), ::view-transition-group(rs-toc), ::view-transition-group(rs-status), ::view-transition-group(rs-summary) {
+  animation-duration: calc(.32s * var(--rs-slowmo, 1)); animation-timing-function: var(--ease-morph);
+}
+/* emil-design-eng.md "Use blur to mask imperfect transitions": the browser's own cross-fade inside
+   a resizing/moving group (old image fading out while new fades in, at the same time the group's
+   box glides/resizes) is where a crossfade most looks like "two objects swapping" rather than one
+   morphing — a few px of blur right at the midpoint blends them into a single soft handoff instead
+   of a sharp double-exposure. Kept well under animation-performance.md's 20px ceiling (2px peak,
+   Chrome composites `filter`), and only during the brief overlap window, not for the whole glide. */
+@keyframes rs-morph-blur { 0%, 100% { filter: blur(0); } 45%, 55% { filter: blur(2px); } }
+::view-transition-image-pair(rs-title) { animation: rs-morph-blur calc(.42s * var(--rs-slowmo, 1)) var(--ease-morph); }
+::view-transition-image-pair(rs-header), ::view-transition-image-pair(rs-toc), ::view-transition-image-pair(rs-status), ::view-transition-image-pair(rs-summary) {
+  animation: rs-morph-blur calc(.32s * var(--rs-slowmo, 1)) var(--ease-morph);
+}

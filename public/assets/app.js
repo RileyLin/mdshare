@@ -113,7 +113,14 @@
       fallbackAnim = null;
       var fn = fallbackApply; fallbackApply = null;
       if (fn) fn();
-      el.animate([{ opacity: .08 }, { opacity: 1 }], { duration: 160, easing: 'ease-in' });
+      // Motion pass (2026-12-01, found by this review): this was `easing: 'ease-in'` on an
+      // ENTERING element (the page fading back in after the swap) — Emil's `animate` skill calls
+      // `ease-in` on UI a hard block ("it starts slow, delaying the exact moment the user is
+      // watching" — "never use ease-in for UI animations"). WAAPI can't read a CSS custom
+      // property, so this is the same curve `--ease` resolves to, written out literally to stay
+      // in the same easing family as the native-API path (::view-transition-new(root) above uses
+      // var(--ease) too) rather than inventing a second one for just this fallback.
+      el.animate([{ opacity: .08 }, { opacity: 1 }], { duration: 160, easing: 'cubic-bezier(.2, .7, .2, 1)' });
     };
   }
   function withTransition(change) {
@@ -124,6 +131,22 @@
     if (t && t.ready) t.ready.catch(function () { /* skipped: the change itself still ran */ });
   }
   window.MDShareMotion = { transition: withTransition, on: function () { return root.classList.contains('motion-ok'); } };
+  // Restyle's morph, support element 4/4 (mdshare.css names rs-title/rs-header/rs-toc/rs-status by
+  // plain CSS selector — all four are singular and stable). A document can legally contain more
+  // than one `.md-summary` (an auto-detected one plus a `:::summary` directive elsewhere in the
+  // body, render.js's summaryCard()/buildDirectives()), and the View Transitions spec aborts the
+  // WHOLE transition — not just the summary group — if two elements in the same captured tree
+  // share one view-transition-name. CSS can't express "the first one, whichever that is" safely,
+  // so this tags only the first `.md-summary` inside #content, as an inline style, and untags
+  // whichever element held the name before (never leaves a stale name on a node that stops being
+  // first — e.g. after an edit that removes the top summary but keeps a later directive one).
+  var morphSummaryEl = null;
+  function tagMorphSummary(c) {
+    var next = c ? c.querySelector('.md-summary') : null;
+    if (morphSummaryEl && morphSummaryEl !== next) morphSummaryEl.style.removeProperty('view-transition-name');
+    if (next) next.style.setProperty('view-transition-name', 'rs-summary');
+    morphSummaryEl = next;
+  }
   function zoom() { var z = parseFloat(store.get('mdshare-zoom')); return z >= 0.85 && z <= 1.6 ? z : 1; }
   function setZoom(z) {
     z = Math.min(1.6, Math.max(0.85, Math.round(z * 100) / 100));
@@ -409,6 +432,7 @@
     var h1 = c.querySelector('h1');
     var crumb = $('crumb-title'); if (crumb && h1) crumb.textContent = h1.textContent;
     if (h1) D.title = h1.textContent.trim();
+    tagMorphSummary(c);
     var meta = chrome.meta || $('doc-meta');
     if (meta) {
       var txt = c.textContent || '', cjk = (txt.match(/[\u3400-\u9fff]/g) || []).length, words = (txt.replace(/[\u3400-\u9fff]/g, ' ').match(/[A-Za-z0-9]+/g) || []).length;

@@ -2934,6 +2934,114 @@ async function runRestyle(ctx, ok) {
     ok(r === rapidBefore, 'after rapid switching through every skin and back to warm, #content is still byte-identical to the first render — no leftover wrapper, no half-applied structural skin');
   }, { viewport: { width: 1280, height: 900 } });
 
+  // ---------- Motion pass (2026-12-01): named lead/support view-transition groups survive every
+  // structural skin, the body never shows two readable layers mid-switch, and a rapid-switching
+  // storm leaves no stray pseudo-element state behind ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    await page.waitForSelector('.mermaid.mermaid-drawn svg', { timeout: 12000 });
+
+    async function morphName(sel) {
+      return page.evaluate((s) => { const el = document.querySelector(s); return el ? getComputedStyle(el).viewTransitionName : null; }, sel);
+    }
+    async function setSkin(ref) {
+      await page.evaluate((r) => window.MDSharePrefs.previewSkin(r), ref);
+      await page.waitForFunction((v) => (document.documentElement.getAttribute('data-skin') || 'warm') === v, ref, { timeout: 3000 });
+    }
+
+    // Cast (choreograph.md Step 1): lead = title/cover, support = header/status/toc/summary.
+    // Every one of these keeps the SAME view-transition-name across every structural skin
+    // (skins.js only ever moves these nodes, never recreates them), which is what lets the
+    // browser glide/resize the SAME element between layouts instead of a flat cross-fade.
+    for (const skin of ['warm', 'studio', 'editorial', 'terminal']) {
+      await setSkin(skin);
+      const title = await morphName('#content > h1:first-child, #content > .doc-cover');
+      const header = await morphName('.app-header');
+      const summary = await morphName('.md-summary'); // RESTYLE_BODY/directives.md has a :::summary block
+      ok(title === 'rs-title', `${skin}: the title/cover keeps a stable rs-title view-transition-name (got ${title})`);
+      ok(header === 'rs-header', `${skin}: the header keeps a stable rs-header view-transition-name (got ${header})`);
+      ok(summary === 'rs-summary', `${skin}: the summary card keeps a stable rs-summary view-transition-name (got ${summary})`);
+      const tocVisible = await page.evaluate(() => { const t = document.getElementById('toc'); return !!t && !t.hidden; });
+      if (tocVisible) ok((await morphName('#toc')) === 'rs-toc', `${skin}: the contents rail keeps a stable rs-toc view-transition-name`);
+      else ok(true, `${skin}: the contents rail is hidden on this document (too few headings) — nothing to name`);
+      if (skin === 'terminal') {
+        const statusVisible = await page.evaluate(() => getComputedStyle(document.getElementById('doc-status')).display !== 'none');
+        ok(statusVisible && (await morphName('#doc-status')) === 'rs-status', 'terminal: the status line is visible and keeps a stable rs-status view-transition-name');
+      }
+    }
+
+    // A duplicate view-transition-name anywhere in the live tree would silently abort the WHOLE
+    // transition (the View Transitions spec's documented failure mode) — not just the duplicated
+    // pair — which is exactly why the summary card is tagged in JS (app.js tagMorphSummary), not
+    // by a CSS selector that could ever match two `.md-summary` elements at once.
+    const nameCounts = await page.evaluate(() => {
+      const counts = {};
+      document.querySelectorAll('*').forEach((el) => {
+        const n = getComputedStyle(el).viewTransitionName;
+        if (n && n !== 'none') counts[n] = (counts[n] || 0) + 1;
+      });
+      return counts;
+    });
+    const dupes = Object.entries(nameCounts).filter(([, c]) => c > 1);
+    ok(dupes.length === 0, `no view-transition-name is used twice in the live tree (${JSON.stringify(nameCounts)})`);
+
+    // The body (everything NOT named above) must never show two READABLE (sharp) layers at once.
+    // First draft of this fix used a hard fade-through gap (old to 0, THEN new from 0) — caught by
+    // actually looking at a slow-motion capture (projects/mdshare/motion-2026-12-01/REPORT.md):
+    // the gap uncovers the real page underneath for a moment, which is a WORSE artefact (a ghost
+    // double-image) than the one being fixed. The shipped fix is Emil's "blur to mask imperfect
+    // transitions" (emil-design-eng.md) instead: old and new cross-fade SIMULTANEOUSLY (so their
+    // opacity always sums to ~1 — the page underneath stays fully covered, no gap, no leak-through)
+    // while BOTH blur to ~10px through the shared overlap window, so neither is legible while the
+    // other is also visible. --rs-slowmo (test-only, mdshare.css) stretches this so a fixed wait
+    // reliably samples inside it; getComputedStyle's 2-argument pseudo-element form was confirmed
+    // against this exact Chromium build (a throwaway probe script, see the motion REPORT) to
+    // return the live, animating opacity/filter of ::view-transition-old/new(root).
+    await page.evaluate(() => document.documentElement.style.setProperty('--rs-slowmo', '30'));
+    // At slowmo=30, duration is .16s*30 = 4.8s for both old and new, simultaneously, no delay.
+    const switchDone = page.evaluate(() => window.MDSharePrefs.previewSkin('studio'));
+    const sample = async () => page.evaluate(() => {
+      const old = getComputedStyle(document.documentElement, '::view-transition-old(root)');
+      const neu = getComputedStyle(document.documentElement, '::view-transition-new(root)');
+      const blurOf = (f) => { const m = /blur\(([\d.]+)px\)/.exec(f); return m ? parseFloat(m[1]) : 0; };
+      return { oldOp: parseFloat(old.opacity), newOp: parseFloat(neu.opacity), oldBlur: blurOf(old.filter), newBlur: blurOf(neu.filter) };
+    });
+    await page.waitForTimeout(200);
+    const s1 = await sample(); // early: old still dominant, but already overlapping with new
+    await page.waitForTimeout(1000);
+    const s2 = await sample(); // mid: both still meaningfully visible
+    await page.waitForTimeout(2800);
+    const s3 = await sample(); // late: new now dominant, old nearly gone
+    for (const [label, s] of [['t\u2248200ms', s1], ['t\u22481200ms', s2], ['t\u22484000ms', s3]]) {
+      const sum = s.oldOp + s.newOp;
+      ok(sum > 0.85 && sum < 1.15, `${label}: old+new root opacity sums to ~1 (${sum.toFixed(3)}) \u2014 the real page underneath always stays fully covered, no gap for it to leak through (old ${s.oldOp.toFixed(3)}, new ${s.newOp.toFixed(3)})`);
+    }
+    ok(s1.oldOp > 0.5 && s1.newOp > 0.05 && Math.max(s1.oldBlur, s1.newBlur) >= 4, `t\u2248200ms: both layers already overlap and at least one is meaningfully blurred, not two sharp texts (old op ${s1.oldOp.toFixed(3)}/blur ${s1.oldBlur}px, new op ${s1.newOp.toFixed(3)}/blur ${s1.newBlur}px)`);
+    ok(s2.oldOp > 0.05 && s2.newOp > 0.05 && Math.min(s2.oldBlur, s2.newBlur) >= 4, `t\u22481200ms: deep in the overlap window, BOTH layers are blurred past legibility (old blur ${s2.oldBlur}px, new blur ${s2.newBlur}px)`);
+    ok(s3.newOp > 0.9 && s3.oldOp < 0.1, `t\u22484000ms: the new root has settled to dominant/near-opaque, old has nearly finished fading (old ${s3.oldOp.toFixed(3)}, new ${s3.newOp.toFixed(3)})`);
+    await switchDone;
+    await page.evaluate(() => document.documentElement.style.removeProperty('--rs-slowmo'));
+    ok((await skinAttr(page)) === 'studio', 'the slowed-down transition still lands on the correct skin once it settles');
+
+    // Interruption (choreograph.md "every sequence must survive interruption"): a storm of
+    // unwaited calls must not queue — each new startViewTransition() call skips/finishes the
+    // previous one (the browser's own guarantee, relied on by withTransition() in app.js) — and
+    // must leave no stray pseudo-element class/attribute on <html> once it settles.
+    for (let i = 0; i < 10; i++) page.evaluate((r) => window.MDSharePrefs.previewSkin(r), i % 2 ? 'warm' : 'editorial');
+    await page.waitForTimeout(80);
+    await setSkin('terminal');
+    const leftover = await page.evaluate(() => ({
+      viewTransitionClasses: document.documentElement.className.split(' ').filter((c) => c.indexOf('view-transition') > -1),
+      stillGenerating: document.documentElement.hasAttribute('data-restyle-generating'),
+    }));
+    ok(leftover.viewTransitionClasses.length === 0 && !leftover.stillGenerating, `a rapid-switching storm leaves no stray view-transition class/attribute on <html> (${JSON.stringify(leftover)})`);
+    // A transition started right after that storm still completes normally — proof the previous
+    // ones were actually skipped/finished, not left half-alive blocking the next call.
+    await setSkin('warm');
+    ok((await skinAttr(page)) === null, 'a transition started right after the interruption storm still completes normally (lands on warm)');
+  }, { viewport: { width: 1280, height: 900 } });
+
   // ---------- Reduced motion: an instant swap, no animation ----------
   await withContext(ctx, async (context) => {
     await context.addInitScript(() => {

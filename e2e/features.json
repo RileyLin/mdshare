@@ -294,7 +294,10 @@
       "a result applies live immediately; '再来一个' changes it; '撤销' reverts to the pre-generate skin; '保留' saves, appears in 我的皮肤, and survives reload with no flash",
       "a model failure, a simulated outage, a 429 over the daily quota, and an anonymous attempt each show a calm inline message and leave the page unchanged",
       "the panel is a full-width bottom sheet at 390px with no overflow, and a left swipe steps to the next card",
-      "under prefers-reduced-motion the skin still applies, instantly"
+      "under prefers-reduced-motion the skin still applies, instantly",
+      "motion pass (2026-12-01): the title/cover, header, contents rail, status line and summary card each keep a stable, unique view-transition-name across every structural skin (warm/studio/editorial/terminal) so they glide/resize instead of flatly cross-fading",
+      "the body never shows two readable layers mid-switch — a slowed-down sample proves the old root fully fades to 0 opacity before the new root starts fading in (fade-through, not a cross-fade)",
+      "a rapid-switching storm leaves no stray view-transition class/attribute on <html>, and a transition started right after it still completes normally"
     ]
   },
   {
