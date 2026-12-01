@@ -454,10 +454,10 @@ html.motion-ok [data-skin="studio"] .rv:not(.rv-in), html.motion-ok [data-skin="
 :root[data-skin="terminal"] ol.md-steps > li::before { border-radius: 0; background: var(--accent-soft); color: var(--accent-ink); font-family: var(--mono); }
 
 /* ---------- ASCII-ish tables: heavier grid lines, tabular numerals ---------- */
-:root[data-skin="terminal"] .prose table { font-family: var(--mono); font-size: .84em; }
-:root[data-skin="terminal"] .prose th { background: var(--card-2); border-bottom: 2px solid var(--line-2); text-transform: none; letter-spacing: 0; }
-:root[data-skin="terminal"] .prose td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); }
-:root[data-skin="terminal"] .prose th:not(:last-child) { border-right: 1px solid var(--line-2); }
+:root[data-skin="terminal"] .prose table { font-family: var(--mono); font-size: .84em; border-collapse: collapse; }
+:root[data-skin="terminal"] .prose th { background: var(--card-2); border-bottom: 2px solid var(--ink-3); border-right: 1px solid var(--ink-4); text-transform: none; letter-spacing: 0; }
+:root[data-skin="terminal"] .prose td { border-bottom: 1px solid var(--line-2); border-right: 1px solid var(--line-2); }
+:root[data-skin="terminal"] .prose th:last-child, :root[data-skin="terminal"] .prose td:last-child { border-right: 0; }
 :root[data-skin="terminal"] .prose tbody tr:hover { background: var(--accent-soft); }
 :root[data-skin="terminal"] .table-wrap[data-view="cards"] tr { background: var(--card); }
 
