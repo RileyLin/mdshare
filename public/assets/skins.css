@@ -244,7 +244,7 @@ html.motion-ok [data-skin="studio"] .rv:not(.rv-in), html.motion-ok [data-skin="
   font-family: var(--serif); font-style: italic; font-weight: 400; font-variation-settings: 'opsz' 20;
   font-size: calc(23px * var(--zoom)); line-height: 1.45; color: var(--ink-2); margin: 4px 0 0; padding-bottom: 28px; border-bottom: 1px solid var(--line);
 }
-:root[data-skin="editorial"] .doc-cover .ed-deck:lang(zh) { font-style: normal; font-family: 'Noto Serif SC', 'Songti SC', var(--serif); }
+:root[data-skin="editorial"] .doc-cover .ed-deck:lang(zh), :root[data-skin="editorial"] .cjk .ed-deck, :root[data-skin="editorial"] .cjk .doc-cover .ed-deck, :root[data-skin="editorial"] .ed-deck.cjk { font-style: normal; font-family: 'Noto Serif SC', 'Songti SC', var(--serif); }
 /* Drop cap: the first body paragraph AFTER the deck — pure CSS adjacent-sibling + ::first-letter,
    no DOM change needed at all. */
 :root[data-skin="editorial"] .doc-cover + p::first-letter {
@@ -303,7 +303,7 @@ html.motion-ok [data-skin="studio"] .rv:not(.rv-in), html.motion-ok [data-skin="
   content: '\201C'; position: absolute; left: -.08em; top: -.22em; font-family: var(--serif); font-style: normal;
   font-weight: 600; font-variation-settings: 'opsz' 9; font-size: 2.2em; line-height: 1; color: var(--accent-line);
 }
-:root[data-skin="editorial"] .prose blockquote:lang(zh), :root[data-skin="editorial"] .prose.cjk blockquote { font-style: normal; font-family: 'Noto Serif SC', 'Songti SC', var(--serif); }
+:root[data-skin="editorial"] .prose blockquote:lang(zh), :root[data-skin="editorial"] .prose.cjk blockquote, :root[data-skin="editorial"] .cjk blockquote { font-style: normal; font-family: 'Noto Serif SC', 'Songti SC', var(--serif); }
 
 /* ---------- Sidenotes: a quieter right-margin treatment once there is real room ---------- */
 /* Below 1540px (including the 1280px width every screenshot/e2e check uses) a callout stays the
@@ -358,7 +358,7 @@ html.motion-ok [data-skin="studio"] .rv:not(.rv-in), html.motion-ok [data-skin="
   --radius: 0px; --shadow-1: none; --shadow-2: none;
 }
 /* Dark (default — the brief says this is fine even under a light OS theme). */
-:root[data-skin="terminal"]:not([data-theme]), :root[data-theme="dark"][data-skin="terminal"] {
+:root[data-skin="terminal"]:not([data-theme]), :root[data-theme="dark"][data-skin="terminal"], :root[data-theme="light"][data-skin="terminal"] {
   --paper: #0b0c0a; --paper-2: #101210; --card: #0f110f; --card-2: #141712;
   --ink: #e7e2cf; --ink-2: #c7c2ac; --ink-3: #8f8a76; --ink-4: #5c5848;
   --line: #2c2e26; --line-2: #3a3c30;
@@ -370,7 +370,7 @@ html.motion-ok [data-skin="studio"] .rv:not(.rv-in), html.motion-ok [data-skin="
   color-scheme: dark;
 }
 /* "Paper terminal": cheap token swap, not a second design — same bordered-pane structure. */
-:root[data-theme="light"][data-skin="terminal"], :root[data-theme="paper"][data-skin="terminal"] {
+:root[data-theme="paper"][data-skin="terminal"] {
   --paper: #f1ecdd; --paper-2: #e8e1cc; --card: #f8f3e4; --card-2: #efe8d4;
   --ink: #221d12; --ink-2: #433a26; --ink-3: #6b5f45; --ink-4: #9c8f6d;
   --line: #cfc3a0; --line-2: #bcae88;
@@ -403,7 +403,9 @@ html.motion-ok [data-skin="studio"] .rv:not(.rv-in), html.motion-ok [data-skin="
 :root[data-skin="terminal"] .toc a.l3 { padding-left: 26px; }
 :root[data-skin="terminal"] .toc a.on { color: var(--accent-ink); background: var(--accent-soft); }
 :root[data-skin="terminal"] .toc-mobile { border-radius: 0; border-color: var(--line); background: var(--card); }
-:root[data-skin="terminal"] .toc-mobile::before { content: '> '; color: var(--accent); }
+:root[data-skin="terminal"] .toc-mobile summary { justify-content: flex-start; gap: 8px; }
+:root[data-skin="terminal"] .toc-mobile summary::before { content: '>'; color: var(--accent); }
+:root[data-skin="terminal"] .toc-mobile summary::after { margin-left: auto; }
 
 /* ---------- Cover: a plain "boot banner" rather than a magazine cover ---------- */
 :root[data-skin="terminal"] .doc-cover { border-bottom: 1px solid var(--line); padding-bottom: 20px; margin-bottom: 20px; }
