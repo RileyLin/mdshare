@@ -11,7 +11,7 @@
   var CJK = '\u3400-\u9fff\uf900-\ufaff';
   var DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tabs', 'note', 'tip', 'warning', 'important', 'caution', 'table'];
   var CALLOUT_LABELS = { note: 'Note', tip: 'Tip', warning: 'Warning', important: 'Important', caution: 'Caution' };
-  var FRONT_KEYS = { accent: /^(amber|terracotta|teal|indigo)$/, toc: /^(true|false)$/, layout: /^(wide|standard)$/, tables: /^(auto|table|cards|compact)$/, skin: /^(warm|studio|editorial)$/ };
+  var FRONT_KEYS = { accent: /^(amber|terracotta|teal|indigo)$/, toc: /^(true|false)$/, layout: /^(wide|standard)$/, tables: /^(auto|table|cards|compact)$/, skin: /^(warm|studio|editorial|terminal)$/ };
 
   function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

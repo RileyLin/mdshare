@@ -698,9 +698,10 @@ async function runDirectives(ctx, ok) {
   });
 }
 
-// Skins (public/guide.md "Page settings" -> `skin`): the same document body, three skins (plus
-// an unknown value), proving a skin changes only the look. SKIN_BODY reuses directives.md's body
-// (every directive block) with its own frontmatter stripped, plus a table and a mermaid diagram
+// Skins (public/guide.md "Page settings" -> `skin`): the same document body, all four skins
+// (warm, studio, editorial, terminal — plus an unknown value), proving a skin changes only the
+// look and the chrome around it, never the words. SKIN_BODY reuses directives.md's body (every
+// directive block) with its own frontmatter stripped, plus a table and a mermaid diagram
 // appended, so one document exercises callouts/cards/steps/compare/tabs/highlights/badges + a
 // table + a diagram.
 const SKIN_BODY = `${fixture('directives.md').replace(/^---[\s\S]*?---\r?\n/, '')}
@@ -724,17 +725,44 @@ async function seedSkin(ctx, markdown) {
   return r.json();
 }
 
+// Intercepts `window.MDShareSkins = { build: ... }` (the assignment at the bottom of skins.js) to
+// wrap `build` and record #content's textContent immediately before and after it runs, for the
+// structural-wrapper invariant below: skins.js may move element nodes, but it must never add,
+// remove or reorder a single character of readable text, for any skin (not just the skins the
+// existing cross-skin text-equality check happens to compare).
+async function armSkinsTextGuard(context) {
+  await context.addInitScript(() => {
+    Object.defineProperty(window, 'MDShareSkins', {
+      configurable: true,
+      set(v) {
+        var origBuild = v.build;
+        v.build = function (c) {
+          var before = c.textContent;
+          var result = origBuild.apply(v, arguments);
+          window.__skinsTextBefore = before;
+          window.__skinsTextAfter = c.textContent;
+          return result;
+        };
+        Object.defineProperty(window, 'MDShareSkins', { value: v, writable: true, configurable: true });
+      },
+      get() { return undefined; },
+    });
+  });
+}
+
 async function runSkins(ctx, ok) {
   const warm = await seedSkin(ctx, SKIN_BODY);
   const studio = await seedSkin(ctx, `---\nskin: studio\n---\n${SKIN_BODY}`);
   const editorial = await seedSkin(ctx, `---\nskin: editorial\n---\n${SKIN_BODY}`);
+  const terminal = await seedSkin(ctx, `---\nskin: terminal\n---\n${SKIN_BODY}`);
   const unknown = await seedSkin(ctx, `---\nskin: neon\n---\n${SKIN_BODY}`);
   const combined = await seedSkin(ctx, `---\naccent: teal\nskin: studio\ntoc: false\n---\n${SKIN_BODY}`);
 
   const texts = {};
-  for (const [label, doc, expectSkin] of [['warm', warm, null], ['studio', studio, 'studio'], ['editorial', editorial, 'editorial']]) {
+  for (const [label, doc, expectSkin] of [['warm', warm, null], ['studio', studio, 'studio'], ['editorial', editorial, 'editorial'], ['terminal', terminal, 'terminal']]) {
     for (const width of [1280, 390]) {
       await withContext(ctx, async (context) => {
+        await armSkinsTextGuard(context);
         const page = await openOwner(ctx, context, `/v/${doc.id}`);
         await waitRendered(page);
         await page.waitForSelector('.mermaid.mermaid-drawn svg, .mermaid.mermaid-failed', { timeout: 12000 });
@@ -747,18 +775,35 @@ async function runSkins(ctx, ok) {
             mermaidFailed: document.querySelectorAll('#content .mermaid.mermaid-failed').length,
             fmLeak: document.getElementById('content').textContent.includes('skin: ' + (document.documentElement.getAttribute('data-skin') || '')),
             text: strip(document.getElementById('content').cloneNode(true)),
+            skinsTextStable: window.__skinsTextBefore !== undefined && window.__skinsTextBefore === window.__skinsTextAfter,
           };
         });
         ok(r.skin === expectSkin, `${label} at ${width}px: data-skin is ${JSON.stringify(expectSkin)} (got ${JSON.stringify(r.skin)})`);
         ok(r.overflow <= 0, `${label} at ${width}px: no horizontal overflow (${r.overflow}px)`);
         ok(r.mermaidDrawn === 1 && r.mermaidFailed === 0, `${label} at ${width}px: the mermaid diagram draws (drawn ${r.mermaidDrawn}, failed ${r.mermaidFailed})`);
         ok(!r.fmLeak, `${label} at ${width}px: the skin frontmatter is not shown as text`);
+        ok(r.skinsTextStable, `${label} at ${width}px: MDShareSkins.build() does not change #content's textContent`);
         if (width === 1280) texts[label] = r.text;
         if (label === 'editorial' && width === 1280) await page.screenshot({ path: ctx.proofPath, fullPage: true });
       }, { viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: 'reduce' });
     }
   }
-  ok(texts.warm && texts.warm === texts.studio && texts.studio === texts.editorial, `readable text is identical across warm/studio/editorial (${texts.warm ? texts.warm.length : 0} characters)`);
+  ok(texts.warm && texts.warm === texts.studio && texts.studio === texts.editorial && texts.editorial === texts.terminal, `readable text is identical across warm/studio/editorial/terminal (${texts.warm ? texts.warm.length : 0} characters)`);
+
+  // Reduced motion (every context above already sets reducedMotion: 'reduce'): studio's hero-mesh
+  // animation and terminal's cursor blink are both off.
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${studio.id}`);
+    await waitRendered(page);
+    const mesh = await page.evaluate(() => { const m = document.querySelector('.hero-mesh'); return m ? getComputedStyle(m).animationName : 'none'; });
+    ok(mesh === 'none', `studio: the hero-mesh animation is off under prefers-reduced-motion (animation-name: ${mesh})`);
+  }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${terminal.id}`);
+    await waitRendered(page);
+    const cursor = await page.evaluate(() => { const p = document.querySelector('.doc-last-p'); return p ? getComputedStyle(p, '::after').animationName : 'none'; });
+    ok(cursor === 'none', `terminal: the blinking cursor is off under prefers-reduced-motion (animation-name: ${cursor})`);
+  }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
 
   await withContext(ctx, async (context) => {
     const page = await openOwner(ctx, context, `/v/${unknown.id}`);

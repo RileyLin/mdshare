@@ -224,7 +224,7 @@ skin: editorial
 # My document
 ```
 
-`accent` is one of `terracotta` (default), `amber`, `teal` or `indigo`. `toc` is `true` or `false`; `layout` is `standard` or `wide`; `tables` is `auto` (default), `table`, `cards` or `compact`. `skin` is `warm` (default), `studio` (crisp sans, thin borders, Stripe/Notion/Linear-ish) or `editorial` (large serif headings, small uppercase kickers, pull-quote blockquotes, Architectural-Digest-ish) — the words on the page never change, only the look; a reader can also pick a skin for every document they read, in the Aa menu, which overrides this setting on their device. Unknown keys or values are ignored as plain text, so an ordinary document that starts with a horizontal rule is never affected.
+`accent` is one of `terracotta` (default), `amber`, `teal` or `indigo`. `toc` is `true` or `false`; `layout` is `standard` or `wide`; `tables` is `auto` (default), `table`, `cards` or `compact`. `skin` is `warm` (default), `studio` (a bold product-launch page: hero band, full-bleed sections, a bento stat/card grid, indigo/coral), `editorial` (a magazine cover spread: huge display serif, a kicker, a standfirst deck, a drop cap, a numbered rail, pull-quotes that break out of the column) or `terminal` (a tmux/TUI look: a status bar, `#`/`##` heading prefixes, bordered panes, monospace, dark by default) — the words on the page never change, only the look and the surrounding chrome; a reader can also pick a skin for every document they read, in the Aa menu, which overrides this setting on their device. Unknown keys or values are ignored as plain text, so an ordinary document that starts with a horizontal rule is never affected.
 
 ## Tables, code and diagrams
 

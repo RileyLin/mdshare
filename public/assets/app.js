@@ -38,7 +38,7 @@
     gloss: ['mdshare-gloss', 'off', ['on', 'off']],
     // Auto: follow the document's `skin:` page setting (warm if it has none). An explicit choice
     // here always wins over the document, on every document, like every other reading preference.
-    skin: ['mdshare-skin', 'auto', ['auto', 'warm', 'studio', 'editorial']],
+    skin: ['mdshare-skin', 'auto', ['auto', 'warm', 'studio', 'editorial', 'terminal']],
   };
   function pref(name) { var p = PREFS[name], v = store.get(p[0]); return p[2].indexOf(v) >= 0 ? v : p[1]; }
   var mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
@@ -111,6 +111,8 @@
   function applySkin(v) {
     var skin = v === 'auto' ? (docMeta.skin || 'warm') : v;
     if (skin && skin !== 'warm') root.setAttribute('data-skin', skin); else root.removeAttribute('data-skin');
+    var c = $('content');
+    if (c && window.MDShareSkins) window.MDShareSkins.build(c, skin);
   }
   function applyTables() {
     Array.prototype.forEach.call(document.querySelectorAll('.table-block[data-view-user]'), function (b) { b.removeAttribute('data-view-user'); });
@@ -307,7 +309,6 @@
   function afterRender(c) {
     if (docMeta.accent && docMeta.accent !== 'terracotta') root.setAttribute('data-accent', docMeta.accent); else root.removeAttribute('data-accent');
     if (docMeta.layout === 'wide' && !store.get('mdshare-width')) root.setAttribute('data-width', 'wide');
-    applySkin(pref('skin'));
     var h1 = c.querySelector('h1');
     var crumb = $('crumb-title'); if (crumb && h1) crumb.textContent = h1.textContent;
     if (h1) D.title = h1.textContent.trim();
@@ -322,6 +323,7 @@
       if (h1) h1.parentNode.insertBefore(meta, h1.nextSibling);
       var mob = chrome.mob || $('toc-mobile'); if (mob && meta.parentNode) meta.parentNode.insertBefore(mob, meta.nextSibling);
     }
+    applySkin(pref('skin'));
     buildToc(c);
     layoutTables(c);
   }

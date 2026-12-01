@@ -255,19 +255,21 @@
   },
   {
     "id": "skins",
-    "name": "Skins: warm (default) / studio / editorial change the look, never the words",
+    "name": "Skins: warm (default) / studio / editorial / terminal change the look and chrome, never the words",
     "path": "/v/:id",
     "steps": [
-      "seed the same body with no skin, skin: studio, skin: editorial, and an unknown skin: neon",
+      "seed the same body with no skin, skin: studio, skin: editorial, skin: terminal, and an unknown skin: neon",
       "render each at 390 and 1280; set a reader skin override via localStorage"
     ],
     "assertions": [
       "data-skin is set/absent correctly per document; frontmatter never leaks into the rendered text",
       "no horizontal overflow at 390 or 1280 in any skin",
       "the mermaid diagram draws in every skin",
-      "readable text is identical across warm/studio/editorial (the skin never changes words)",
+      "readable text is identical across warm/studio/editorial/terminal (the skin never changes words)",
+      "skins.js's structural wrappers (.doc-cover/.doc-section) never change #content's textContent, for any skin",
       "skin: neon (unknown) falls back to the default, same as an unknown accent today",
-      "a reader's explicit Aa skin choice overrides the document's declared skin; Auto restores it"
+      "a reader's explicit Aa skin choice overrides the document's declared skin; Auto restores it",
+      "studio's hero-mesh animation and terminal's cursor blink are both off under prefers-reduced-motion"
     ]
   },
   {

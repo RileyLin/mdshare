@@ -237,6 +237,18 @@ code.inline, .mono { font-family: var(--mono); font-size: .88em; }
 }
 .doc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 16px; font-size: 12.5px; color: var(--ink-3); letter-spacing: .01em; }
 .doc-meta .sep { color: var(--ink-4); }
+/* Structural wrappers every skin gets (public/assets/skins.js's MDShareSkins.build, called from
+   app.js's afterRender): `.doc-cover` holds the h1 + the meta line + (when present) the first
+   paragraph as a deck; `.doc-section` wraps each ## section; `.hero-mesh` is an empty decorative
+   aria-hidden layer; `.doc-status` is a chrome line outside #content. All four are inert here —
+   zero box model impact — so the default (warm) page is unaffected; a skin's own rules in
+   skins.css (scoped to [data-skin="..."]) are what actually turn them into something. None of
+   this moves or edits a readable text node, only existing element nodes (and empty/aria-hidden
+   ones), so #content's textContent is unchanged (checked by the `skins` e2e feature). */
+.doc-cover { display: block; }
+.doc-section { display: contents; }
+.hero-mesh { display: none; }
+.doc-status { display: none; }
 .doc-footer { margin: 72px 0 0; padding: 22px 0 56px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-3); }
 .doc-footer a { color: var(--ink-3); text-decoration: none; }
 .doc-footer a:hover { color: var(--accent); }

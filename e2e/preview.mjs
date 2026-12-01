@@ -3,7 +3,7 @@
 // publishing it. Renders a local Markdown file through the real reader page (local stack + fake
 // Supabase, same code as production) at a phone and a desktop width and prints a JSON report:
 //
-//   node e2e/preview.mjs <file.md> [--out <dir>] [--widths 390,1280] [--skin warm|studio|editorial]
+//   node e2e/preview.mjs <file.md> [--out <dir>] [--widths 390,1280] [--skin warm|studio|editorial|terminal]
 //
 //   { ok, checks: <publish checks>, widths: [{ width, jsErrors, overflowPx, mermaid: {total,
 //     drawn, failed, checked}, tables: [{cols, view}], unknownBlocks, screenshot }] }
@@ -40,7 +40,7 @@ function parseArgs(argv) {
 const args = parseArgs(process.argv.slice(2));
 const file = args._[0];
 if (!file || !fs.existsSync(file)) {
-  console.error('Usage: node e2e/preview.mjs <file.md> [--out <dir>] [--widths 390,1280] [--skin warm|studio|editorial]');
+  console.error('Usage: node e2e/preview.mjs <file.md> [--out <dir>] [--widths 390,1280] [--skin warm|studio|editorial|terminal]');
   process.exit(2);
 }
 const markdown0 = fs.readFileSync(file, 'utf8');

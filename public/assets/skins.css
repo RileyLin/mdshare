@@ -1,25 +1,29 @@
 /* public/assets/skins.css — mdshare skins (see public/guide.md "Page settings" -> `skin`).
  *
- * A skin changes how a document looks; it never changes a document's words. This file holds
- * every skin except the default ("warm"), which is mdshare.css itself and is untouched by this
- * file — nothing below matches when `data-skin` is absent or "warm", so the default page is
- * byte-for-byte the same page it always was.
+ * A skin changes how a document looks; it never changes a document's words. This file holds every
+ * skin except the default ("warm"), which is mdshare.css itself and is untouched by this file —
+ * nothing below matches when `data-skin` is absent or "warm", so the default page stays exactly
+ * the page it always was.
  *
- * Mechanism: mostly CSS custom-property overrides scoped to `:root[data-skin="..."]` (same
- * pattern as the existing theme/accent blocks in mdshare.css), plus a handful of structural rules
- * for things mdshare.css hardcodes (h1 uses `--serif` directly, card/callout/step padding is a
- * literal px value, etc). Everything downstream of those variables — buttons, tables, callouts,
- * number cards, steps, compare, tabs, code, mermaid (reads live CSS vars in render.js's
- * `cssVar()`), recap, glossary — follows for free; no new classes, no new DOM, no new JS.
+ * v1 (bold): a skin is no longer just custom-property overrides. public/assets/skins.js builds a
+ * few structural wrappers — `.doc-cover` (h1 + meta + optional deck paragraph), `.doc-section`
+ * (one per `##` run), `.hero-mesh` (an empty decorative layer) and `.doc-status` (chrome outside
+ * #content) — for EVERY skin, inert by default (mdshare.css). What's below turns those wrappers,
+ * plus the tokens/typography from v0, into three distinct, structural identities: `editorial` (a
+ * magazine cover spread + rail), `terminal` (a tmux/status-bar TUI, new in v1) and `studio` (a
+ * hero band + full-bleed sections + bento grid). See skins-2026-11-30/REPORT-v1.md for the design
+ * rationale and screenshots.
  *
  * Fonts: self-hosted, Latin + Latin-Extended only (public/fonts, SIL OFL — see its README).
- * Chinese and other CJK text always falls back to the reader's system fonts already listed in
- * mdshare.css's --sans/--serif/--head stacks (no multi-MB CJK webfont ships to anyone); the explicit
- * `:lang(zh)`/`.cjk` rules below make sure of it for both skins.
+ * Chinese and other CJK text always falls back to the reader's system fonts: for studio/editorial
+ * via explicit `:lang(zh)` rules (the base stacks reach for a different family first); for terminal
+ * for free, because JetBrains Mono's charset has no CJK glyphs at all, so the browser's normal
+ * per-character font fallback (not a `:lang()` override) lands CJK runs on the next family in the
+ * stack automatically — confirmed by rendering the zh fixture before writing the rest of this file.
  */
 
-/* ---------- Fonts (self-hosted, variable: one file covers the whole weight / optical-size range
-   used below — confirmed by rendering both axes before shipping) ---------- */
+/* ---------- Fonts (self-hosted, variable: one file per subset covers the whole weight / optical-
+   size range used below) ---------- */
 @font-face {
   font-family: 'Inter'; font-style: normal; font-weight: 100 900; font-display: swap;
   src: url('/fonts/inter-latin.woff2') format('woff2');
@@ -50,25 +54,33 @@
   src: url('/fonts/fraunces-italic-latin-ext.woff2') format('woff2');
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
+@font-face {
+  /* terminal's mono face. Same Google Fonts CDN mdshare already loads JetBrains Mono from
+     (today, via <link> in api/_lib/ui.js's FONTS); self-hosted here the same way Inter/Fraunces
+     are, so terminal's font-src stays 'self' too. Verified `wOF2` magic bytes after download. */
+  font-family: 'JetBrains Mono'; font-style: normal; font-weight: 100 800; font-display: swap;
+  src: url('/fonts/jbmono-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'JetBrains Mono'; font-style: normal; font-weight: 100 800; font-display: swap;
+  src: url('/fonts/jbmono-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
 
 /* ===========================================================================
-   STUDIO — a crisp, modern product-site feel (Stripe / Notion / Linear): sans
-   throughout, generous whitespace, precise thin borders, a slightly sharper
-   grid, one restrained accent, a bit more hover lift on the motion that
-   already exists (render.js's .rv/.rv-group stagger-fade, the count-ups).
+   STUDIO — a product-launch page (Stripe / Linear): a hero band with an
+   animated gradient mesh behind a big bold sans title, a slim sticky nav with
+   a gradient reading-progress bar, alternating full-bleed sections, a bento
+   stat/card grid with hover-lift + glow, indigo/violet + a warm coral accent.
    =========================================================================== */
 :root[data-skin="studio"] {
   --sans: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
   --head: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif;
-  /* No serif anywhere in Studio: every `var(--serif)` heading (wordmark, message pages, home
-     hero, settings/library/collections empty-states) becomes Inter too, for free. */
   --serif: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif;
-  --radius: 10px;
+  --radius: 12px;
   --ease: cubic-bezier(.16, 1, .3, 1);
 }
-/* Studio's own identity, not a recoloured Warm: a near-white page, graphite ink, one indigo-violet
-   accent (the document's own `accent:` still wins), and a faint accent glow behind the header —
-   the "product site" cue. Graphite is a warm-leaning neutral, never cold blue-gray. */
 :root[data-theme="light"][data-skin="studio"], :root[data-skin="studio"]:not([data-theme]) {
   --paper: #fdfdfb; --paper-2: #f5f5f2; --card: #ffffff; --card-2: #fafaf8;
   --ink: #161615; --ink-2: #3f3f3c; --ink-3: #6a6a65; --ink-4: #a9a9a2;
@@ -89,53 +101,103 @@
   --accent: #9d94ff; --accent-ink: #b8b1ff; --accent-soft: #1f1c3d; --accent-line: #39336e;
 }
 :root[data-theme="paper"][data-skin="studio"] { --line: #ddd2b4; --line-2: #cdbf9a; }
-:root[data-skin="studio"] body {
-  background-image: radial-gradient(900px 340px at 78% -140px, color-mix(in oklab, var(--accent) 13%, transparent), transparent 70%),
-                    radial-gradient(700px 300px at 18% -180px, color-mix(in oklab, #e8a87c 14%, transparent), transparent 70%);
-  background-repeat: no-repeat;
+/* The warm coral secondary: only the hero mesh and the progress bar gradient use it — every piece
+   of text/links stays on the single --accent, so colour-contrast reasoning never has to multiply. */
+:root[data-skin="studio"] { --accent-2: #e8795a; }
+:root[data-theme="dark"][data-skin="studio"] { --accent-2: #f0916f; }
+
+/* ---------- Hero band: .doc-cover becomes a full-bleed banner with an animated mesh ---------- */
+:root[data-skin="studio"] .prose > .doc-cover {
+  position: relative; isolation: isolate; overflow: hidden;
+  margin: 0 clamp(-40px, -4vw, -16px) 48px; padding: clamp(56px, 9vw, 96px) clamp(16px, 4vw, 40px) 44px;
+  border-bottom: 1px solid var(--line);
+  display: flex; flex-direction: column; align-items: center; text-align: center;
 }
-:root[data-skin="studio"] .prose h1 { font-size: calc(46px * var(--zoom)); line-height: 1.08; }
-@media (max-width: 480px) { :root[data-skin="studio"] .prose h1 { font-size: calc(clamp(1.9rem, 8.4vw, 2.3rem) * var(--zoom)); } }
-:root[data-skin="studio"] .md-summary { background: var(--card); border: 1px solid var(--line); border-left: 1px solid var(--line); box-shadow: var(--shadow-2); }
-:root[data-skin="studio"] .md-summary::before, :root[data-skin="studio"] .md-recap::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 2px; border-radius: 10px 10px 0 0; background: linear-gradient(90deg, var(--accent), color-mix(in oklab, var(--accent) 40%, #e8a87c)); }
-:root[data-skin="studio"] .md-summary, :root[data-skin="studio"] .md-recap { position: relative; overflow: hidden; }
+:root[data-skin="studio"] .doc-cover .hero-mesh {
+  display: block; position: absolute; inset: -20% -10%; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(38% 50% at 18% 15%, color-mix(in oklab, var(--accent) 38%, transparent), transparent 70%),
+    radial-gradient(42% 55% at 85% 10%, color-mix(in oklab, var(--accent-2) 32%, transparent), transparent 70%),
+    radial-gradient(55% 60% at 50% 100%, color-mix(in oklab, var(--accent) 16%, transparent), transparent 75%);
+  filter: blur(6px);
+}
+html.motion-ok :root[data-skin="studio"] .doc-cover .hero-mesh, html.motion-ok [data-skin="studio"] .doc-cover .hero-mesh {
+  animation: studio-mesh 16s ease-in-out infinite alternate;
+}
+@keyframes studio-mesh { 0% { transform: translate3d(0, 0, 0) scale(1); } 100% { transform: translate3d(-2%, 2%, 0) scale(1.06); } }
+:root[data-skin="studio"] .doc-cover h1 {
+  max-width: 880px; font-size: calc(58px * var(--zoom)); line-height: 1.07; font-weight: 700; letter-spacing: -.025em;
+}
+@media (max-width: 720px) { :root[data-skin="studio"] .doc-cover h1 { font-size: calc(clamp(2rem, 8.6vw, 2.5rem) * var(--zoom)); } }
+:root[data-skin="studio"] .doc-cover h1:lang(zh), :root[data-skin="studio"] .doc-cover.cjk h1, :root[data-skin="studio"] .doc-cover h1.cjk { font-weight: 700; letter-spacing: -.01em; }
+:root[data-skin="studio"] .doc-cover .doc-meta {
+  order: 3; margin: 18px 0 0; padding: 0; border: 0; justify-content: center; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; font-size: 11.5px;
+}
+/* The lead paragraph floats as a glass "subtitle" card under the title. */
+:root[data-skin="studio"] .doc-cover .ed-deck {
+  order: 2; max-width: 640px; margin: 18px 0 0; padding: 16px 22px; border-radius: 16px;
+  background: color-mix(in oklab, var(--card) 72%, transparent); border: 1px solid color-mix(in oklab, var(--line) 70%, transparent);
+  backdrop-filter: blur(8px) saturate(1.3); -webkit-backdrop-filter: blur(8px) saturate(1.3);
+  box-shadow: var(--shadow-1); font-size: 1.08em; color: var(--ink-2);
+}
+:root[data-skin="studio"] .doc-cover h1 { order: 1; }
+
+/* ---------- Slim sticky nav + a gradient reading-progress bar ---------- */
+:root[data-skin="studio"] .app-header { height: 52px; background: color-mix(in oklab, var(--paper) 78%, transparent); }
+:root[data-skin="studio"] .progress { height: 3px; }
+:root[data-skin="studio"] .progress i { background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+
+/* ---------- Alternating full-bleed bands (.doc-section) ---------- */
+:root[data-skin="studio"] .prose > .doc-section {
+  display: block; margin: 0 clamp(-40px, -4vw, -16px); padding: 40px clamp(16px, 4vw, 40px) 4px;
+}
+:root[data-skin="studio"] .prose > .doc-section.even { background: var(--paper-2); }
+:root[data-skin="studio"] .prose > .doc-section > :is(h2, h3, p, ul, ol, blockquote, .md-callout, .md-summary, .md-recap, .md-glossary, table, .table-block, .code-block, .mermaid, details) {
+  max-width: min(100%, calc(var(--measure) * var(--zoom-measure, 1))); margin-inline: auto;
+}
+:root[data-skin="studio"] .prose > .doc-section > h2 { max-width: none; text-align: center; }
+:root[data-skin="studio"] .prose h1 { font-weight: 700; }
+:root[data-skin="studio"] .prose h2 { font-weight: 700; letter-spacing: -.015em; font-size: calc(30px * var(--zoom)); }
+:root[data-skin="studio"] .prose h3 { font-weight: 600; }
 :root[data-skin="studio"] code:not(pre code) { background: var(--accent-soft); color: var(--accent-ink); border-color: transparent; }
-/* Chinese headings stay sans in Studio (the base rule reaches for a serif CJK family first). */
 :root[data-skin="studio"] .prose h1:lang(zh), :root[data-skin="studio"] .prose.cjk h1 { font-family: 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', var(--head); font-weight: 700; letter-spacing: -.01em; }
 :root[data-skin="studio"] .wordmark, :root[data-skin="studio"] .msg h1, :root[data-skin="studio"] .auth-card h1, :root[data-skin="studio"] .page-head h1, :root[data-skin="studio"] .coll-index b, :root[data-skin="studio"] .lib-empty b, :root[data-skin="studio"] .canvas-title h1, :root[data-skin="studio"] .home-hero h1, :root[data-skin="studio"] .agents h2 { letter-spacing: -.02em; font-weight: 500; }
-/* Prose h1 hardcodes --serif at a Latin-only weight of 400; pull it to a confident Inter 600. */
-:root[data-skin="studio"] .prose h1 { font-weight: 600; letter-spacing: -.025em; }
-:root[data-skin="studio"] .prose h2 { font-weight: 600; letter-spacing: -.01em; }
-/* Generous whitespace: more air around the boxed blocks (not the text measure). */
+
+/* ---------- Bento grid: stat/card tiles with a bigger lift + soft accent glow ---------- */
+:root[data-skin="studio"] .md-stats, :root[data-skin="studio"] .md-cards { grid-auto-flow: dense; gap: 16px; }
+:root[data-skin="studio"] .md-stats > .md-stat:first-child, :root[data-skin="studio"] .md-cards > section:first-child { grid-column: span 2; }
+@media (max-width: 640px) { :root[data-skin="studio"] .md-stats > .md-stat:first-child, :root[data-skin="studio"] .md-cards > section:first-child { grid-column: span 1; } }
+:root[data-skin="studio"] .md-summary, :root[data-skin="studio"] .md-recap { background: var(--card); border: 1px solid var(--line); border-left: 1px solid var(--line); box-shadow: var(--shadow-2); }
+:root[data-skin="studio"] .md-summary::before, :root[data-skin="studio"] .md-recap::before { content: ''; position: absolute; inset: 0 0 auto 0; height: 2px; border-radius: 10px 10px 0 0; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+:root[data-skin="studio"] .md-summary, :root[data-skin="studio"] .md-recap { position: relative; overflow: hidden; }
 :root[data-skin="studio"] .md-summary, :root[data-skin="studio"] .md-recap { padding: 24px 28px 10px; border-left-width: 2px; }
 :root[data-skin="studio"] .md-callout { padding: 18px 20px; gap: 0 14px; }
 :root[data-skin="studio"] .md-stat, :root[data-skin="studio"] .md-compare > section, :root[data-skin="studio"] .md-cards > section { padding: 20px 22px 8px; }
 :root[data-skin="studio"] ol.md-steps > li { padding: 16px 20px 16px 62px; }
-:root[data-skin="studio"] .md-stats, :root[data-skin="studio"] .md-compare, :root[data-skin="studio"] .md-cards { gap: 14px; }
 :root[data-skin="studio"] .table-wrap { border-radius: 12px; }
 :root[data-skin="studio"] .md-summary, :root[data-skin="studio"] .md-callout, :root[data-skin="studio"] .md-recap, :root[data-skin="studio"] ol.md-steps > li, :root[data-skin="studio"] .md-stat, :root[data-skin="studio"] .md-compare > section, :root[data-skin="studio"] .md-cards > section, :root[data-skin="studio"] .md-tabs, :root[data-skin="studio"] .mermaid, :root[data-skin="studio"] .code-block, :root[data-skin="studio"] .md-glossary, :root[data-skin="studio"] .table-wrap[data-view="cards"] tr, :root[data-skin="studio"] .toc-mobile, :root[data-skin="studio"] .prose details { border-radius: 10px; }
-:root[data-skin="studio"] .prose > :is(h2, h3) { margin-top: 2.7em; }
-/* Thin precise borders: callouts/cards/steps/stats drop the warm shadow-driven look for a flat
-   1px border; the lift on hover does the rest of the work. */
-:root[data-skin="studio"] .md-recap { box-shadow: none; }
 :root[data-skin="studio"] .mermaid { box-shadow: none; border-width: 1px; }
-/* Hover lift, a little more confident than the warm default; reuses the same transition timing
-   already defined on these rules in mdshare.css (no new motion system). */
-:root[data-skin="studio"] .md-stat:hover, :root[data-skin="studio"] .md-cards > section:hover { transform: translateY(-4px); box-shadow: var(--shadow-2); border-color: var(--line-2); }
+:root[data-skin="studio"] .md-recap { box-shadow: none; }
+:root[data-skin="studio"] .md-stat:hover, :root[data-skin="studio"] .md-cards > section:hover {
+  transform: translateY(-5px); border-color: var(--accent-line);
+  box-shadow: var(--shadow-2), 0 0 0 1px color-mix(in oklab, var(--accent) 22%, transparent), 0 10px 32px -8px color-mix(in oklab, var(--accent) 35%, transparent);
+}
 :root[data-skin="studio"] ol.md-steps > li:hover { transform: translateY(-3px); box-shadow: var(--shadow-1); }
 :root[data-skin="studio"] .btn:hover:not(:disabled) { transform: translateY(-1px); }
 :root[data-skin="studio"] .btn.primary { border-radius: calc(var(--radius) - 1px); }
+/* More pronounced stagger on the existing reveal system (render.js's .rv/.rv-group/.rv-k — no new
+   motion JS, just a bigger rise + a touch more delay). prefers-reduced-motion already zeroes every
+   transition-duration globally (mdshare.css), so this inherits that for free. */
+html.motion-ok :root[data-skin="studio"] .rv:not(.rv-in), html.motion-ok :root[data-skin="studio"] .rv-group:not(.rv-in) .rv-k,
+html.motion-ok [data-skin="studio"] .rv:not(.rv-in), html.motion-ok [data-skin="studio"] .rv-group:not(.rv-in) .rv-k { transform: translateY(16px); }
 
 /* ===========================================================================
-   EDITORIAL — an Architectural-Digest feature feel: large high-contrast
-   display serif, small letter-spaced uppercase kickers, thin rules, wide
-   margins, oversized pull-quotes, a calm cream/ink (or ink/cream) palette,
-   refined hairline tables.
+   EDITORIAL — a magazine feature: a dramatic cover spread (kicker, huge
+   display serif, a standfirst deck, a drop cap), a numbered rail instead of
+   a plain contents list, oversized crossheads, pull-quotes that break out of
+   the column, thin rules instead of boxes, a cream/ink palette.
    =========================================================================== */
 :root[data-skin="editorial"] {
-  /* Fraunces at a high optical size + weight is the display face; --head carries it a little
-     lighter for h2/h3. --sans (kickers, labels, buttons, body chrome) is untouched: the contrast
-     between a huge serif headline and a small tracked sans kicker is the whole point. */
   --serif: 'Fraunces', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif;
   --head: 'Fraunces', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif;
   --radius: 3px;
@@ -155,66 +217,118 @@
 }
 :root[data-skin="editorial"] .wordmark { letter-spacing: -.01em; }
 :root[data-skin="editorial"] .wordmark i { border-radius: 1px; }
-/* Display headline: dramatic optical size + weight via Fraunces' axes (verified as a real
-   variable font before shipping — width visibly changes with weight and opsz). */
+
+/* ---------- Cover spread: kicker above the huge headline, standfirst deck, drop cap ---------- */
+:root[data-skin="editorial"] .prose > .doc-cover {
+  display: flex; flex-direction: column; padding: clamp(24px, 6vw, 64px) 0 8px; margin-bottom: 8px;
+}
+:root[data-skin="editorial"] .doc-cover h1 { order: 2; margin-top: 2px; }
+:root[data-skin="editorial"] .doc-cover .doc-meta { order: 1; }
+:root[data-skin="editorial"] .doc-cover .ed-deck { order: 3; }
 :root[data-skin="editorial"] .prose h1 {
-  font-size: calc(58px * var(--zoom)); line-height: 1.04; font-weight: 600; letter-spacing: -.01em;
-  font-variation-settings: 'opsz' 90; margin-bottom: 10px;
+  font-size: calc(96px * var(--zoom)); line-height: 1.0; font-weight: 600; letter-spacing: -.015em;
+  font-variation-settings: 'opsz' 144; margin-bottom: 10px;
 }
-:root[data-skin="editorial"] .prose h1:lang(zh), :root[data-skin="editorial"] .prose.cjk h1 { font-size: calc(42px * var(--zoom)); font-weight: 700; }
-@media (max-width: 480px) {
-  :root[data-skin="editorial"] .prose h1 { font-size: calc(clamp(2.1rem, 9vw, 2.6rem) * var(--zoom)); }
-  :root[data-skin="editorial"] .prose h1:lang(zh), :root[data-skin="editorial"] .prose.cjk h1 { font-size: calc(clamp(1.7rem, 7.4vw, 2.1rem) * var(--zoom)); }
+:root[data-skin="editorial"] .prose h1:lang(zh), :root[data-skin="editorial"] .prose.cjk h1 { font-size: calc(54px * var(--zoom)); font-weight: 700; }
+@media (max-width: 720px) {
+  :root[data-skin="editorial"] .prose h1 { font-size: calc(clamp(2.4rem, 11vw, 3.2rem) * var(--zoom)); }
+  :root[data-skin="editorial"] .prose h1:lang(zh), :root[data-skin="editorial"] .prose.cjk h1 { font-size: calc(clamp(1.9rem, 8.4vw, 2.4rem) * var(--zoom)); }
 }
-/* Kicker: the date/read-time line mdshare already renders right under the title — small,
-   letter-spaced, uppercase, with a hairline rule underneath to separate it from the body. No new
-   markup: this is the existing `.doc-meta`, restyled. */
-:root[data-skin="editorial"] .doc-meta {
-  font: 600 11px/1.6 var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--ink-3);
+:root[data-skin="editorial"] .doc-cover .doc-meta {
+  font: 700 11px/1.6 var(--sans); letter-spacing: .22em; text-transform: uppercase; color: var(--accent-ink);
   padding-bottom: 20px; margin-bottom: 20px; border-bottom: 1px solid var(--line);
 }
-/* Section heads: a thin rule + a running two-digit mark above each ## (counter-driven, pure CSS —
-   the classic feature-magazine "01 —" crosshead), then a lighter display serif for the head
-   itself. */
+/* The standfirst / deck: the lead paragraph, set larger and italic-leaning, directly under the
+   headline — the one piece of prose that is allowed to look different from the rest of the body. */
+:root[data-skin="editorial"] .doc-cover .ed-deck {
+  font-family: var(--serif); font-style: italic; font-weight: 400; font-variation-settings: 'opsz' 20;
+  font-size: calc(23px * var(--zoom)); line-height: 1.45; color: var(--ink-2); margin: 4px 0 0; padding-bottom: 28px; border-bottom: 1px solid var(--line);
+}
+:root[data-skin="editorial"] .doc-cover .ed-deck:lang(zh) { font-style: normal; font-family: 'Noto Serif SC', 'Songti SC', var(--serif); }
+/* Drop cap: the first body paragraph AFTER the deck — pure CSS adjacent-sibling + ::first-letter,
+   no DOM change needed at all. */
+:root[data-skin="editorial"] .doc-cover + p::first-letter {
+  float: left; font-family: var(--serif); font-variation-settings: 'opsz' 144; font-weight: 600;
+  font-size: 4.6em; line-height: .78; padding: .03em .08em 0 0; margin-top: .03em; color: var(--accent-ink);
+}
+:root[data-skin="editorial"] .doc-cover + p:lang(zh)::first-letter, :root[data-skin="editorial"] .doc-cover + p.cjk::first-letter { font-family: 'Noto Serif SC', 'Songti SC', var(--serif); }
+/* Fallback: a document whose cover had no separate deck paragraph (the body goes straight from
+   the title into the first "##") still gets the drop cap, on the first paragraph right after the
+   first "##" instead — editorial doesn't wrap sections (only studio does), so h2 stays a direct
+   child of #content and `:first-of-type` picks out just the very first one. */
+:root[data-skin="editorial"] .prose > h2:first-of-type + p::first-letter {
+  float: left; font-family: var(--serif); font-variation-settings: 'opsz' 144; font-weight: 600;
+  font-size: 4.6em; line-height: .78; padding: .03em .08em 0 0; margin-top: .03em; color: var(--accent-ink);
+}
+:root[data-skin="editorial"] .prose > h2:first-of-type + p:lang(zh)::first-letter { font-family: 'Noto Serif SC', 'Songti SC', var(--serif); }
+
+/* ---------- Left rail: large CSS-counter numerals instead of a plain contents list ---------- */
+:root[data-skin="editorial"] .toc { max-width: 160px; }
+:root[data-skin="editorial"] .toc::before { content: 'Contents'; display: block; font: 600 10.5px var(--sans); letter-spacing: .2em; text-transform: uppercase; color: var(--ink-4); margin: 0 0 18px 2px; }
+:root[data-skin="editorial"] .toc-h { display: none; }
+:root[data-skin="editorial"] .toc { counter-reset: ed-rail; }
+:root[data-skin="editorial"] .toc a.l2 { counter-increment: ed-rail; display: flex; flex-direction: column; gap: 3px; padding: 10px 6px 10px 2px; border-left: 0; border-top: 1px solid var(--line); }
+:root[data-skin="editorial"] .toc a.l2:first-child { border-top: 0; }
+:root[data-skin="editorial"] .toc a.l2::before {
+  content: counter(ed-rail, decimal-leading-zero); font: 600 22px/1 var(--serif); font-variation-settings: 'opsz' 30; color: var(--ink-4); transition: color .15s;
+}
+:root[data-skin="editorial"] .toc a.l2.on::before, :root[data-skin="editorial"] .toc a.l2:hover::before { color: var(--accent-ink); }
+:root[data-skin="editorial"] .toc a.l2 { font-size: 12px; line-height: 1.4; color: var(--ink-3); }
+:root[data-skin="editorial"] .toc a.l3 { display: none; }
+:root[data-skin="editorial"] .toc a.on { font-weight: 500; color: var(--ink); }
+
+/* ---------- Oversized numbered crossheads ---------- */
 :root[data-skin="editorial"] .prose { counter-reset: ed-sec; }
-:root[data-skin="editorial"] .prose h2 { counter-increment: ed-sec; font-weight: 500; font-variation-settings: 'opsz' 40; letter-spacing: -.005em; padding-top: 26px; border-top: 1px solid var(--line); margin-top: 3.2em; }
-:root[data-skin="editorial"] .prose h2::before { content: counter(ed-sec, decimal-leading-zero); display: block; font: 600 11px/1 var(--sans); letter-spacing: .2em; color: var(--accent-ink); margin-bottom: 14px; }
+:root[data-skin="editorial"] .prose h2 { counter-increment: ed-sec; font-weight: 500; font-variation-settings: 'opsz' 60; font-size: calc(32px * var(--zoom)); letter-spacing: -.005em; padding-top: 30px; border-top: 1px solid var(--line); margin-top: 3.4em; }
+:root[data-skin="editorial"] .prose h2::before { content: counter(ed-sec, decimal-leading-zero); display: block; font: 600 48px/1 var(--serif); font-variation-settings: 'opsz' 9; letter-spacing: 0; color: var(--accent-line); margin-bottom: -6px; }
 :root[data-skin="editorial"] .prose h2:lang(zh), :root[data-skin="editorial"] .prose.cjk h2 { font-family: 'Noto Serif SC', 'Songti SC', var(--head); font-weight: 700; }
 :root[data-skin="editorial"] .prose h3 { font-family: var(--serif); font-weight: 500; font-variation-settings: 'opsz' 20; font-size: calc(21px * var(--zoom)); letter-spacing: -.005em; }
 :root[data-skin="editorial"] .prose h3:lang(zh), :root[data-skin="editorial"] .prose.cjk h3 { font-family: 'Noto Serif SC', 'Songti SC', var(--head); font-weight: 600; }
-/* Wide margins: a narrower measure reads more like a magazine column; the wide layout/table room
-   is untouched. */
 :root[data-skin="editorial"] { --measure: 660px; }
 :root[data-skin="editorial"][data-width="wide"] { --measure: 900px; }
-/* Pull-quote blockquote: oversized italic serif with a giant hanging quotation mark, no left bar. */
+
+/* ---------- Pull-quote: breaks out wider than the column, large hanging quote mark ---------- */
 :root[data-skin="editorial"] .prose blockquote {
   margin: 1.6em 0; padding: .1em 0 .1em 1.3em; border-left: 1px solid var(--line); position: relative;
   font-family: var(--serif); font-style: italic; font-weight: 400; font-variation-settings: 'opsz' 30;
   font-size: calc(23px * var(--zoom)); line-height: 1.5; color: var(--ink-2);
+}
+@media (min-width: 1081px) {
+  /* Safe room: .doc-layout's own padding is clamp(16px, 4vw, 40px), capped at 40px by 1280px —
+     -32px stays inside that padding, so this cannot cause horizontal overflow at the tested 1280px
+     width (confirmed by the `skins` e2e overflow assertion). */
+  :root[data-skin="editorial"] .prose blockquote { margin-inline: -32px; padding-inline: 1.3em 32px; }
 }
 :root[data-skin="editorial"] .prose blockquote::before {
   content: '\201C'; position: absolute; left: -.08em; top: -.22em; font-family: var(--serif); font-style: normal;
   font-weight: 600; font-variation-settings: 'opsz' 9; font-size: 2.2em; line-height: 1; color: var(--accent-line);
 }
 :root[data-skin="editorial"] .prose blockquote:lang(zh), :root[data-skin="editorial"] .prose.cjk blockquote { font-style: normal; font-family: 'Noto Serif SC', 'Songti SC', var(--serif); }
-/* Thin rules instead of boxes: summary/recap/callouts drop the card treatment for a flat hairline
-   top rule, in keeping with "thin rules, no boxes" — still the same label/icon markup. */
+
+/* ---------- Sidenotes: a quieter right-margin treatment once there is real room ---------- */
+/* Below 1540px (including the 1280px width every screenshot/e2e check uses) a callout stays the
+   flat in-column hairline block — "where width allows" taken literally rather than risking overflow
+   at the one width that is actually tested. See REPORT-v1.md "Known gaps". */
+@media (min-width: 1540px) {
+  :root[data-skin="editorial"] .prose > .md-callout {
+    margin-right: calc(-1 * var(--sidenote, 180px)); padding-right: calc(var(--sidenote, 180px) + 16px);
+    border-top-color: var(--accent-line);
+  }
+}
+
+/* ---------- Thin rules instead of boxes everywhere else ---------- */
 :root[data-skin="editorial"] .md-summary, :root[data-skin="editorial"] .md-recap {
   background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none;
   padding: 18px 0 2px;
 }
-:root[data-skin="editorial"] .md-callout { background: none; border: 0; border-top: 1px solid var(--line-2); border-radius: 0; padding: 14px 0; grid-template-columns: 22px 1fr; }
+:root[data-skin="editorial"] .md-callout { background: none; border: 0; border-top: 1px solid var(--line-2); border-radius: 0; padding: 14px 0; grid-template-columns: 22px 1fr; transition: margin .2s, padding .2s; }
 :root[data-skin="editorial"] .md-callout::before { border-radius: 0; background: none; color: var(--accent-ink); font-size: 15px; }
-/* Refined tables: no header fill, hairline rules only, numerals keep tabular alignment. */
 :root[data-skin="editorial"] .table-wrap { border: 0; border-top: 1px solid var(--ink-3); border-radius: 0; background: none; }
 :root[data-skin="editorial"] .prose th { background: none; border-bottom: 1px solid var(--ink-3); font-weight: 600; letter-spacing: .1em; }
 :root[data-skin="editorial"] .prose td { border-bottom: 1px solid var(--line); }
 :root[data-skin="editorial"] .prose tbody tr:hover { background: color-mix(in oklab, var(--accent) 6%, transparent); }
 :root[data-skin="editorial"] .table-wrap[data-view="cards"] { border: 0; }
 :root[data-skin="editorial"] .table-wrap[data-view="cards"] tr { border-radius: 0; border: 0; border-top: 1px solid var(--line); box-shadow: none; }
-/* The rest of the boxed widgets (compare/cards/steps/tabs/keys/glossary) drop their card frame
-   for the same hairline treatment as the callouts and tables above — a feature page reads as
-   one continuous column with thin rules, not a stack of boxes. */
 :root[data-skin="editorial"] .md-compare > section, :root[data-skin="editorial"] .md-cards > section {
   border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; padding: 16px 2px 4px;
 }
@@ -226,6 +340,133 @@
 :root[data-skin="editorial"] ol.md-steps > li::before { background: none; color: var(--accent-ink); font-family: var(--serif); font-weight: 600; font-variation-settings: 'opsz' 20; font-size: 16px; }
 :root[data-skin="editorial"] .md-glossary { border: 0; border-top: 1px solid var(--ink-3); border-radius: 0; background: none; box-shadow: none; }
 :root[data-skin="editorial"] .toc-mobile { border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; }
-/* Diagrams keep a quiet hairline frame instead of a shadowed card. */
 :root[data-skin="editorial"] .mermaid { box-shadow: none; border-radius: 0; }
-/* Code stays monospace/dark as everywhere else — a magazine still sets code in a utility face. */
+
+/* ===========================================================================
+   TERMINAL (new in v1) — a tmux / Herdr TUI: a status bar where the header
+   used to be, a left pane that looks like a tmux tab list, `#`/`##` heading
+   prefixes, `>` bullets, square bordered panes with title bars, ASCII-ish
+   table grids, a blinking block cursor, self-hosted JetBrains Mono. Dark by
+   default; light/paper get a cheap "paper terminal" token swap, not a second
+   design. CJK always lands on the system sans automatically (see file header).
+   =========================================================================== */
+:root[data-skin="terminal"] {
+  --sans: 'JetBrains Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', ui-monospace, monospace;
+  --serif: 'JetBrains Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', ui-monospace, monospace;
+  --head: 'JetBrains Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', ui-monospace, monospace;
+  --mono: 'JetBrains Mono', ui-monospace, monospace;
+  --radius: 0px; --shadow-1: none; --shadow-2: none;
+}
+/* Dark (default — the brief says this is fine even under a light OS theme). */
+:root[data-skin="terminal"]:not([data-theme]), :root[data-theme="dark"][data-skin="terminal"] {
+  --paper: #0b0c0a; --paper-2: #101210; --card: #0f110f; --card-2: #141712;
+  --ink: #e7e2cf; --ink-2: #c7c2ac; --ink-3: #8f8a76; --ink-4: #5c5848;
+  --line: #2c2e26; --line-2: #3a3c30;
+  --accent: #e3ae55; --accent-ink: #f0c47a; --accent-soft: #241e10; --accent-line: #4a3a1c;
+  --ok: #8fc47a; --ok-soft: #152114; --ok-line: #2a3d22;
+  --bad: #e38a7a; --bad-soft: #241410; --bad-line: #4a2a20;
+  --info: #7fb0c9; --info-soft: #0f1c21; --info-line: #233b44;
+  --code-bg: #0a0b09; --code-ink: #e7e2cf; --code-line: #262720;
+  color-scheme: dark;
+}
+/* "Paper terminal": cheap token swap, not a second design — same bordered-pane structure. */
+:root[data-theme="light"][data-skin="terminal"], :root[data-theme="paper"][data-skin="terminal"] {
+  --paper: #f1ecdd; --paper-2: #e8e1cc; --card: #f8f3e4; --card-2: #efe8d4;
+  --ink: #221d12; --ink-2: #433a26; --ink-3: #6b5f45; --ink-4: #9c8f6d;
+  --line: #cfc3a0; --line-2: #bcae88;
+  --accent: #8a5a12; --accent-ink: #6c450c; --accent-soft: #ece0bf; --accent-line: #d9c491;
+  color-scheme: light;
+}
+:root[data-skin="terminal"] body { background: var(--paper); }
+:root[data-skin="terminal"] .app-header { border-radius: 0; border-bottom: 1px solid var(--line); background: var(--paper-2); backdrop-filter: none; }
+:root[data-skin="terminal"] .wordmark { font-weight: 600; letter-spacing: 0; }
+:root[data-skin="terminal"] .wordmark i { border-radius: 2px; }
+:root[data-skin="terminal"] .btn, :root[data-skin="terminal"] .pill, :root[data-skin="terminal"] .tag, :root[data-skin="terminal"] .seg, :root[data-skin="terminal"] .input, :root[data-skin="terminal"] .popover { border-radius: 0; }
+:root[data-skin="terminal"] .progress i { background: var(--accent); }
+
+/* ---------- Status bar: the app-header's filename / progress / word-count sibling ---------- */
+:root[data-skin="terminal"] .doc-status {
+  display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 clamp(14px, 3vw, 28px);
+  background: var(--card-2); border-bottom: 1px solid var(--line); color: var(--ink-3);
+  font: 500 11.5px/1 var(--mono); letter-spacing: .02em;
+}
+:root[data-skin="terminal"] .doc-status .ds-file { color: var(--accent-ink); }
+:root[data-skin="terminal"] .doc-status .ds-sep { color: var(--ink-4); }
+
+/* ---------- Left pane: the TOC looks like a tmux pane with a title bar ---------- */
+:root[data-skin="terminal"] .toc { border: 1px solid var(--line); background: var(--card); padding: 0; max-width: 220px; margin-top: 18px; border-radius: 0; }
+:root[data-skin="terminal"] .toc::before { content: 'contents.toc'; display: block; padding: 7px 12px; border-bottom: 1px solid var(--line); font: 600 11px var(--mono); letter-spacing: .05em; color: var(--ink-3); background: var(--card-2); }
+:root[data-skin="terminal"] .toc-h { display: none; }
+:root[data-skin="terminal"] .toc { counter-reset: term-rail; padding-bottom: 6px; }
+:root[data-skin="terminal"] .toc a { counter-increment: term-rail; border-left: 0; padding: 6px 12px; font-size: 12px; }
+:root[data-skin="terminal"] .toc a.l2::before { content: counter(term-rail) '. '; color: var(--ink-4); }
+:root[data-skin="terminal"] .toc a.l3 { padding-left: 26px; }
+:root[data-skin="terminal"] .toc a.on { color: var(--accent-ink); background: var(--accent-soft); }
+:root[data-skin="terminal"] .toc-mobile { border-radius: 0; border-color: var(--line); background: var(--card); }
+:root[data-skin="terminal"] .toc-mobile::before { content: '> '; color: var(--accent); }
+
+/* ---------- Cover: a plain "boot banner" rather than a magazine cover ---------- */
+:root[data-skin="terminal"] .doc-cover { border-bottom: 1px solid var(--line); padding-bottom: 20px; margin-bottom: 20px; }
+:root[data-skin="terminal"] .doc-cover h1::before { content: '# '; color: var(--accent); font-weight: 400; }
+:root[data-skin="terminal"] .doc-cover .doc-meta { font-size: 11.5px; letter-spacing: .02em; }
+:root[data-skin="terminal"] .doc-cover .ed-deck { color: var(--ink-3); }
+:root[data-skin="terminal"] .prose h1 { font-weight: 500; letter-spacing: 0; font-size: calc(30px * var(--zoom)); }
+:root[data-skin="terminal"] .prose h1:lang(zh), :root[data-skin="terminal"] .prose.cjk h1 { font-size: calc(26px * var(--zoom)); font-weight: 600; }
+
+/* ---------- Headings get a literal #/##/### prefix (pure CSS ::before — decorative, outside the
+   readable text node: textContent of an h2 with this rule is unchanged). ---------- */
+:root[data-skin="terminal"] .prose h2 { font-weight: 500; letter-spacing: 0; border-top: 1px solid var(--line); padding-top: 22px; margin-top: 2.6em; }
+:root[data-skin="terminal"] .prose h2::before { content: '## '; color: var(--accent); }
+:root[data-skin="terminal"] .prose h3::before { content: '### '; color: var(--accent); }
+:root[data-skin="terminal"] .prose h3 { font-weight: 500; }
+:root[data-skin="terminal"] .prose :is(h1, h2, h3)::before { font-weight: 400; }
+
+/* ---------- List bullets as `>` (ul) — ::before, list-style removed so there's no duplicate marker. */
+:root[data-skin="terminal"] .prose ul:not(.md-glossary-list):not(.md-timeline) { list-style: none; padding-left: 1.3em; }
+:root[data-skin="terminal"] .prose ul:not(.md-glossary-list):not(.md-timeline) > li { position: relative; }
+:root[data-skin="terminal"] .prose ul:not(.md-glossary-list):not(.md-timeline) > li::before { content: '>'; position: absolute; left: -1.3em; color: var(--accent); font-weight: 600; }
+:root[data-skin="terminal"] .prose ol > li::marker { color: var(--accent); font-weight: 600; font-family: var(--mono); }
+
+/* ---------- Bordered square panes with a title bar (reuses each block's own existing label text —
+   "Note"/"Tip"/a :::stats arg/etc. — never new text). ---------- */
+:root[data-skin="terminal"] .md-summary, :root[data-skin="terminal"] .md-recap, :root[data-skin="terminal"] .md-callout,
+:root[data-skin="terminal"] ol.md-steps > li, :root[data-skin="terminal"] .md-stat, :root[data-skin="terminal"] .md-compare > section,
+:root[data-skin="terminal"] .md-cards > section, :root[data-skin="terminal"] .md-tabs, :root[data-skin="terminal"] .mermaid,
+:root[data-skin="terminal"] .code-block, :root[data-skin="terminal"] .md-glossary, :root[data-skin="terminal"] .table-wrap,
+:root[data-skin="terminal"] .table-wrap[data-view="cards"] tr, :root[data-skin="terminal"] .prose details {
+  border-radius: 0; border: 1px solid var(--line); box-shadow: none; background: var(--card);
+}
+:root[data-skin="terminal"] .md-summary > .md-label, :root[data-skin="terminal"] .md-callout > .md-label, :root[data-skin="terminal"] .md-block-title {
+  font-family: var(--mono); letter-spacing: .08em; background: var(--card-2); margin: -1px -1px 12px -1px; padding: 7px 14px; border-bottom: 1px solid var(--line);
+}
+:root[data-skin="terminal"] .md-callout { grid-template-columns: 1fr; padding: 0 0 12px; gap: 0; }
+:root[data-skin="terminal"] .md-callout::before { display: none; }
+:root[data-skin="terminal"] .md-callout > :not(.md-label) { padding: 0 14px; }
+:root[data-skin="terminal"] .md-summary { padding: 0 0 14px; }
+:root[data-skin="terminal"] .md-summary > p, :root[data-skin="terminal"] .md-summary li { padding: 0 18px; }
+:root[data-skin="terminal"] .md-stat .v { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+:root[data-skin="terminal"] .md-tabbar { background: var(--card-2); border-bottom: 1px solid var(--line); border-radius: 0; }
+:root[data-skin="terminal"] .md-tabbar button[aria-selected="true"] { color: var(--accent-ink); }
+:root[data-skin="terminal"] ol.md-steps > li::before { border-radius: 0; background: var(--accent-soft); color: var(--accent-ink); font-family: var(--mono); }
+
+/* ---------- ASCII-ish tables: heavier grid lines, tabular numerals ---------- */
+:root[data-skin="terminal"] .prose table { font-family: var(--mono); font-size: .84em; }
+:root[data-skin="terminal"] .prose th { background: var(--card-2); border-bottom: 2px solid var(--line-2); text-transform: none; letter-spacing: 0; }
+:root[data-skin="terminal"] .prose td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); }
+:root[data-skin="terminal"] .prose th:not(:last-child) { border-right: 1px solid var(--line-2); }
+:root[data-skin="terminal"] .prose tbody tr:hover { background: var(--accent-soft); }
+:root[data-skin="terminal"] .table-wrap[data-view="cards"] tr { background: var(--card); }
+
+/* ---------- Blinking block cursor after the actual last paragraph (wherever it is — skins.js's
+   markLastParagraph marks it with a class, not new text, so this is a pure decorative ::after). */
+:root[data-skin="terminal"] .doc-last-p::after {
+  content: '\2588'; display: inline-block; margin-left: .15em; color: var(--accent); transform: translateY(.1em);
+}
+html.motion-ok :root[data-skin="terminal"] .doc-last-p::after, html.motion-ok [data-skin="terminal"] .doc-last-p::after {
+  animation: term-blink 1.1s step-end infinite;
+}
+@keyframes term-blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+
+/* ---------- Code already looks native here; just square it off. ---------- */
+:root[data-skin="terminal"] .code-block { border-radius: 0; }
+:root[data-skin="terminal"] .code-head { font-family: var(--mono); }
