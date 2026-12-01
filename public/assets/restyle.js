@@ -57,9 +57,36 @@
     };
   }
 
-  // ---------- Custom-skin swatch helper: real hex values already resolved server-side ----------
-  function swatchHtml(paper, ink, accent, font) {
-    return '<span class="rs-swatch" style="background:' + paper + '"><i style="background:' + accent + '"></i><b style="color:' + ink + ';font-family:' + font.replace(/"/g, '') + '">Aa 文</b></span>';
+  // ---------- Custom-skin swatch helper: build the node with DOM APIs only, never innerHTML -----
+  // Review fixes (2026-12-01, HIGH-1): c.paper/c.ink/c.accent/c.font for a custom skin come from
+  // the skinlist/skin-generate response; the server now re-sanitises them on the way out too
+  // (api/_lib/skins.js toApi()/sanitizeStoredCss()), but this file checks them AGAIN,
+  // independently, before they ever reach a style property — the same "second regex check" the
+  // brief asks for everywhere a custom skin's values reach the page (skins.js applyTokens()).
+  // Anything that doesn't match falls back to the warm built-in's own swatch colours, never
+  // trusts a value just because the server currently guarantees it. No innerHTML/outerHTML/
+  // insertAdjacentHTML anywhere in this file (scripts/check-invariants.mjs "restyle-no-raw-html").
+  var SAFE_HEX = (window.MDShareSkins && window.MDShareSkins.SAFE_HEX) || /^#[0-9a-f]{6}$/i;
+  var SAFE_FONT_STACKS = (window.MDShareSkins && window.MDShareSkins.SAFE_FONT_STACKS) || [];
+  function buildSwatch(paper, ink, accent, font) {
+    var fallback = BUILTINS[0]; // warm: always a safe, local, hard-coded literal
+    var builtinFonts = BUILTINS.map(function (b) { return b.font; });
+    var p = (typeof paper === 'string' && SAFE_HEX.test(paper)) ? paper : fallback.paper;
+    var ik = (typeof ink === 'string' && SAFE_HEX.test(ink)) ? ink : fallback.ink;
+    var ac = (typeof accent === 'string' && SAFE_HEX.test(accent)) ? accent : fallback.accent;
+    var fn = (typeof font === 'string' && (SAFE_FONT_STACKS.indexOf(font) > -1 || builtinFonts.indexOf(font) > -1)) ? font : fallback.font;
+    var span = document.createElement('span');
+    span.className = 'rs-swatch';
+    span.style.setProperty('background', p);
+    var i = document.createElement('i');
+    i.style.setProperty('background', ac);
+    span.appendChild(i);
+    var b = document.createElement('b');
+    b.style.setProperty('color', ik);
+    b.style.setProperty('font-family', fn);
+    b.textContent = 'Aa 文';
+    span.appendChild(b);
+    return span;
   }
 
   // ---------- Build the pill + panel once (idempotent: afterRender may call init() again) ------
@@ -69,55 +96,93 @@
   var selected = null; // { ref, extra } currently previewed
   var genSeq = 0; // guards a stale generate response from a previous 再来一个/prompt
 
+  // Tiny DOM-builder helper (review fixes 2026-12-01, HIGH-1): every dynamic node in this file is
+  // built this way, never via innerHTML — attrs.text sets textContent (always escaped by the DOM,
+  // never parsed as markup), kids are appended as real nodes.
+  function ce(tag, attrs, kids) {
+    var e = document.createElement(tag);
+    attrs = attrs || {};
+    Object.keys(attrs).forEach(function (k) {
+      if (k === 'text') e.textContent = attrs[k];
+      else if (k === 'className') e.className = attrs[k];
+      else e.setAttribute(k, attrs[k]);
+    });
+    (kids || []).forEach(function (kid) { if (kid) e.appendChild(kid); });
+    return e;
+  }
+
   function build() {
     if (built || !$('content')) return;
     built = true;
     S = strings(zhPage());
 
-    pill = document.createElement('button');
-    pill.type = 'button'; pill.className = 'restyle-pill'; pill.id = 'restyle-pill';
-    pill.setAttribute('aria-haspopup', 'dialog'); pill.setAttribute('aria-expanded', 'false'); pill.setAttribute('aria-controls', 'restyle-panel');
-    pill.innerHTML = '<span class="ic" aria-hidden="true">✨</span><span class="t">' + S.pill + '</span>';
+    pill = ce('button', {
+      type: 'button', className: 'restyle-pill', id: 'restyle-pill',
+      'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-controls': 'restyle-panel',
+    }, [
+      ce('span', { className: 'ic', 'aria-hidden': 'true', text: '✨' }),
+      ce('span', { className: 't', text: S.pill }),
+    ]);
     document.body.appendChild(pill);
 
-    panel = document.createElement('div');
-    panel.className = 'restyle-panel'; panel.id = 'restyle-panel';
-    panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'false'); panel.setAttribute('aria-label', S.panelTitle);
+    var closeBtn = ce('button', { className: 'btn icon ghost', id: 'restyle-close', type: 'button', 'aria-label': S.close, text: '✕' });
+    var head = ce('div', { className: 'rs-head' }, [
+      ce('span', { className: 'rs-title', text: S.panelTitle }),
+      closeBtn,
+    ]);
+
+    var railWrap = ce('div', { className: 'rs-rail-wrap' }, [
+      ce('div', { className: 'rs-rail', id: 'restyle-rail', role: 'listbox', 'aria-label': 'Skins' }),
+    ]);
+    var useBtn = ce('button', { className: 'btn primary', id: 'restyle-use', type: 'button', text: S.use });
+    var input = ce('input', { type: 'text', id: 'restyle-input', maxlength: '200', placeholder: S.placeholder, 'aria-label': S.placeholder });
+    var genSubmit = ce('button', { className: 'btn primary', type: 'submit', text: S.generate });
+    var inputRow = ce('div', { className: 'rs-input-row' }, [input, genSubmit]);
+    var chips = ce('div', { className: 'rs-chips', id: 'restyle-chips' });
+    var form = ce('form', { className: 'rs-form', id: 'restyle-form' }, [inputRow, chips]);
+
+    // The wait "as part of the show" (SPEC B): a few candidate-palette swatches (the real
+    // built-in accents, not decorative colour — restyle.js is the only module that knows them —
+    // hard-coded local literals, but still set through style.setProperty, never a style string)
+    // with a shimmer sweep, staged status text, and a small step indicator — never a bare
+    // spinner. All of it (the swatch marquee + shimmer) is gated off under prefers-reduced-motion
+    // by CSS (html.motion-ok); the text still advances either way.
+    var genSwatches = ce('div', { className: 'rs-gen-swatches', id: 'restyle-gen-swatches', 'aria-hidden': 'true' },
+      BUILTINS.map(function (b) {
+        var s = ce('s', {});
+        s.style.setProperty('background', b.accent);
+        var i = ce('i', {}, [s]);
+        i.style.setProperty('background', b.paper);
+        return i;
+      })
+    );
+    var stageEl = ce('p', { className: 'rs-stage', id: 'restyle-stage' });
+    var stageDots = ce('div', { className: 'rs-stage-dots', id: 'restyle-stage-dots', 'aria-hidden': 'true' }, [ce('span'), ce('span'), ce('span')]);
+    var generatingBox = ce('div', { className: 'rs-generating', id: 'restyle-generating', role: 'status', 'aria-live': 'polite' }, [genSwatches, stageEl, stageDots]);
+    generatingBox.hidden = true;
+
+    var resultName = ce('p', { className: 'rs-result-name', id: 'restyle-result-name' });
+    var resultWhy = ce('p', { className: 'rs-result-why', id: 'restyle-result-why' });
+    var againBtn = ce('button', { className: 'btn', id: 'restyle-again', type: 'button', text: S.again });
+    var undoBtn = ce('button', { className: 'btn', id: 'restyle-undo-result', type: 'button', text: S.undo });
+    var keepBtn = ce('button', { className: 'btn primary', id: 'restyle-keep', type: 'button', text: S.keep });
+    var resultActions = ce('div', { className: 'rs-result-actions' }, [againBtn, undoBtn, keepBtn]);
+    var resultBox = ce('div', { className: 'rs-result', id: 'restyle-result' }, [resultName, resultWhy, resultActions]);
+    resultBox.hidden = true;
+
+    var errorP = ce('p', { className: 'rs-error', id: 'restyle-error', role: 'alert' });
+    errorP.hidden = true;
+
+    var body = ce('div', { className: 'rs-body' }, [railWrap, useBtn, form, generatingBox, resultBox, errorP]);
+
+    panel = ce('div', {
+      className: 'restyle-panel', id: 'restyle-panel',
+      role: 'dialog', 'aria-modal': 'false', 'aria-label': S.panelTitle,
+    }, [head, body]);
     panel.hidden = true;
-    panel.innerHTML =
-      '<div class="rs-head"><span class="rs-title">' + S.panelTitle + '</span><button class="btn icon ghost" id="restyle-close" type="button" aria-label="' + S.close + '">✕</button></div>' +
-      '<div class="rs-body">' +
-        '<div class="rs-rail-wrap"><div class="rs-rail" id="restyle-rail" role="listbox" aria-label="Skins"></div></div>' +
-        '<button class="btn primary" id="restyle-use" type="button">' + S.use + '</button>' +
-        '<form class="rs-form" id="restyle-form">' +
-          '<div class="rs-input-row"><input type="text" id="restyle-input" maxlength="200" placeholder="' + S.placeholder + '" aria-label="' + S.placeholder + '"><button class="btn primary" type="submit">' + S.generate + '</button></div>' +
-          '<div class="rs-chips" id="restyle-chips"></div>' +
-        '</form>' +
-        // The wait "as part of the show" (SPEC B): a few candidate-palette swatches (the real
-        // built-in accents, not decorative colour — restyle.js is the only module that knows
-        // them) with a shimmer sweep, staged status text, and a small step indicator — never a
-        // bare spinner. All of it (the swatch marquee + shimmer) is gated off under
-        // prefers-reduced-motion by CSS (html.motion-ok); the text still advances either way.
-        '<div class="rs-generating" id="restyle-generating" hidden role="status" aria-live="polite">' +
-          '<div class="rs-gen-swatches" id="restyle-gen-swatches" aria-hidden="true">' + BUILTINS.map(function (b) { return '<i style="background:' + b.paper + '"><s style="background:' + b.accent + '"></s></i>'; }).join('') + '</div>' +
-          '<p class="rs-stage" id="restyle-stage"></p>' +
-          '<div class="rs-stage-dots" id="restyle-stage-dots" aria-hidden="true"><span></span><span></span><span></span></div>' +
-        '</div>' +
-        '<div class="rs-result" id="restyle-result" hidden>' +
-          '<p class="rs-result-name" id="restyle-result-name"></p>' +
-          '<p class="rs-result-why" id="restyle-result-why"></p>' +
-          '<div class="rs-result-actions">' +
-            '<button class="btn" id="restyle-again" type="button">' + S.again + '</button>' +
-            '<button class="btn" id="restyle-undo-result" type="button">' + S.undo + '</button>' +
-            '<button class="btn primary" id="restyle-keep" type="button">' + S.keep + '</button>' +
-          '</div>' +
-        '</div>' +
-        '<p class="rs-error" id="restyle-error" hidden role="alert"></p>' +
-      '</div>';
     document.body.appendChild(panel);
     rail = $('restyle-rail');
 
-    var chips = $('restyle-chips');
     (zhPage() ? CHIPS_ZH : CHIPS_EN).forEach(function (c) {
       var b = document.createElement('button'); b.type = 'button'; b.className = 'rs-chip'; b.textContent = c;
       b.addEventListener('click', function () { $('restyle-input').value = c; $('restyle-input').focus(); });
@@ -157,7 +222,7 @@
   function customStart() { return BUILTINS.length; }
 
   function renderRail() {
-    rail.innerHTML = '';
+    while (rail.firstChild) rail.removeChild(rail.firstChild);
     var list = cardsList();
     list.forEach(function (c, i) {
       if (i === customStart() && list.length > customStart()) {
@@ -169,7 +234,13 @@
       btn.type = 'button'; btn.className = 'rs-card' + (c.draft ? ' rs-draft' : ''); btn.setAttribute('role', 'option');
       btn.setAttribute('aria-selected', sameRef(selected, { ref: c.ref, extra: c.extra }) ? 'true' : 'false');
       btn.dataset.idx = String(i);
-      btn.innerHTML = swatchHtml(c.paper, c.ink, c.accent, c.font) + (c.draft ? '<span class="rs-badge">' + escText(S.preview) + '</span>' : '') + '<span class="rs-name">' + escText(c.name) + '</span>';
+      btn.appendChild(buildSwatch(c.paper, c.ink, c.accent, c.font));
+      if (c.draft) {
+        var badge = document.createElement('span'); badge.className = 'rs-badge'; badge.textContent = S.preview;
+        btn.appendChild(badge);
+      }
+      var nameSpan = document.createElement('span'); nameSpan.className = 'rs-name'; nameSpan.textContent = c.name;
+      btn.appendChild(nameSpan);
       if (c.ref === 'custom' && !c.draft) {
         var del = document.createElement('button');
         del.type = 'button'; del.className = 'rs-del'; del.title = S.deleteTitle; del.setAttribute('aria-label', S.deleteTitle); del.textContent = '×';
@@ -180,8 +251,6 @@
       rail.appendChild(btn);
     });
   }
-
-  function escText(s) { var d = document.createElement('div'); d.textContent = String(s == null ? '' : s); return d.innerHTML; }
 
   // ---------- Live preview (tap / arrow / swipe) — never persists until "Use this" ----------
   function previewCard(i) {

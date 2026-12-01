@@ -84,12 +84,42 @@
     }
   }
   if (reducedMq && reducedMq.addEventListener) reducedMq.addEventListener('change', applyMotion);
-  // A visible switch (theme, Table/Cards, tabs) cross-fades with the View Transitions API when motion
-  // is on and the browser has it, otherwise it happens at once. The browser still runs `change`
-  // when it skips a transition (another one started, the tab is hidden); it then rejects `ready`,
-  // which is expected and needs no handling beyond that.
+  // A visible switch (theme, Table/Cards, tabs, and since the review fixes of 2026-12-01, every
+  // live Restyle switch too — see previewSkin() below) cross-fades with the View Transitions API
+  // when motion is on and the browser has it; a clean Web-Animations cross-fade of the whole page
+  // when motion is on but the browser lacks the API; instant, no animation at all, when motion is
+  // off (the OS's prefers-reduced-motion, or the reader's own Motion switch). The browser still
+  // runs `change` when it skips a transition (another one started, the tab is hidden); it then
+  // rejects `ready`, which is expected and needs no handling beyond that — a native transition's
+  // `change` callback always still runs fully and synchronously even when its own animation gets
+  // skipped, so two rapid calls can never leave a structural skin half-applied.
+  var fallbackAnim = null, fallbackApply = null;
+  // Finishes whatever fallback cross-fade is in flight RIGHT NOW, synchronously, before starting a
+  // new one — the same "never two in flight, never half-applied" guarantee the native API gives
+  // for free, reproduced by hand for the no-startViewTransition path.
+  function finishFallback() {
+    if (fallbackAnim) { try { fallbackAnim.cancel(); } catch (e) { /* already finished */ } fallbackAnim = null; }
+    if (fallbackApply) { var fn = fallbackApply; fallbackApply = null; fn(); }
+  }
+  function fallbackCrossFade(change) {
+    if (!document.body.animate) { change(); return; } // Web Animations API missing too: instant, no crash
+    finishFallback();
+    var el = document.body;
+    fallbackApply = change;
+    var outAnim = el.animate([{ opacity: 1 }, { opacity: .08 }], { duration: 120, easing: 'ease-out', fill: 'forwards' });
+    fallbackAnim = outAnim;
+    outAnim.onfinish = function () {
+      if (fallbackAnim !== outAnim) return; // superseded by a newer call's finishFallback()
+      fallbackAnim = null;
+      var fn = fallbackApply; fallbackApply = null;
+      if (fn) fn();
+      el.animate([{ opacity: .08 }, { opacity: 1 }], { duration: 160, easing: 'ease-in' });
+    };
+  }
   function withTransition(change) {
-    if (!document.startViewTransition || !root.classList.contains('motion-ok')) { change(); return; }
+    if (!root.classList.contains('motion-ok')) { finishFallback(); change(); return; }
+    if (!document.startViewTransition) { fallbackCrossFade(change); return; }
+    finishFallback(); // a native transition is about to run `change` itself; no fallback may also be pending
     var t = document.startViewTransition(change);
     if (t && t.ready) t.ready.catch(function () { /* skipped: the change itself still ran */ });
   }
@@ -154,7 +184,13 @@
   }
   function applySkin(v) { applySkinResolved(resolveSkin(v)); }
   // Live preview only — no localStorage write (browsing the Restyle panel, before "用这个" commits).
-  function previewSkin(v, extra) { applySkinResolved(resolveSkin(v, extra)); }
+  // Review fixes (2026-12-01, HIGH-3): every live Restyle switch (tap, arrow keys, swipe, a
+  // generate result landing, 撤销, Esc revert) calls previewSkin() or commitSkin() (which calls
+  // previewSkin()) and nothing else — wrapping the DOM mutation here, once, the same way the
+  // theme toggle already wraps applyTheme(), is therefore enough to cover all of them without
+  // restyle.js calling MDShareMotion.transition() itself at every call site. The panel's OWN
+  // open/close animation (the sheet/card sliding in) is unrelated CSS and untouched.
+  function previewSkin(v, extra) { withTransition(function () { applySkinResolved(resolveSkin(v, extra)); }); }
   // Commits: the same storage as every other reading preference, so it survives a reload and a
   // plain Aa-menu choice sees it too.
   function commitSkin(v, extra) {

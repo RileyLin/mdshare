@@ -10,7 +10,12 @@
 //    others 20) and its 429.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join, dirname } from 'node:path';
 import { useFakeDb, responseRecorder, asUser, userCookie } from './_fakedb.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 process.env.MDSHARE_PASSWORD = 'test-password';
 process.env.MDSHARE_HMAC_SECRET = 'test-hmac-secret';
@@ -81,6 +86,30 @@ test('validateTokens: a dark paper with a dark author-chosen ink is fixed toward
   assert.ok(value.css.ink.toLowerCase() !== '#111111', 'the original (failing) ink is not returned unchanged');
 });
 
+// HIGH-2 (review, 2026-12-01): --accent is never contrast-checked (it stays decorative, pinned by
+// the test above), but real document text (.md-label, .md-recap h2:first-child) used to be
+// coloured with it directly — the review's exact repro (`accent === paper`) makes that text
+// invisible (contrast ratio exactly 1). accent-ink IS already nudged to >=4.5:1 against both paper
+// AND card (the next test proves it holds even in this worst case); the fix is CSS, not the
+// validator: those two selectors now read var(--accent-ink), the already-safe "readable variant",
+// instead of the unconstrained var(--accent). This pins both halves so it can't regress silently
+// either way (the CSS forgetting accent-ink, or accent-ink's own contrast guarantee weakening).
+test('validateTokens: the review\'s exact repro (accent === paper) still derives an accent-ink that passes 4.5:1 on both paper and card', () => {
+  const { value } = skins.validateTokens({ base: 'warm', paper: '#f8f5ef', accent: '#f8f5ef', ink: '#1f1b16' });
+  assert.equal(value.css.accent, value.css.paper, 'accent itself really is identical to paper in this repro (contrast ratio 1, as the review found)');
+  assert.equal(skins.contrastRatio(value.css.accent, value.css.paper), 1);
+  assert.ok(skins.contrastRatio(value.css['accent-ink'], value.css.paper) >= 4.5, `accent-ink/paper >= 4.5:1 even when accent === paper (got ${skins.contrastRatio(value.css['accent-ink'], value.css.paper)})`);
+  assert.ok(skins.contrastRatio(value.css['accent-ink'], value.css.card) >= 4.5, `accent-ink/card >= 4.5:1 even when accent === paper (got ${skins.contrastRatio(value.css['accent-ink'], value.css.card)})`);
+});
+
+test('mdshare.css: real document text that used to read var(--accent) directly (the summary label, the recap heading) now reads the already-contrast-safe var(--accent-ink)', () => {
+  const css = readFileSync(join(ROOT, 'public/assets/mdshare.css'), 'utf8');
+  const rule = (selector) => { const m = new RegExp(selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}').exec(css); assert.ok(m, `selector not found: ${selector}`); return m[1]; };
+  assert.match(rule('.md-summary > .md-label'), /color:\s*var\(--accent-ink\)/, '.md-label colours its text with --accent-ink, not the unconstrained --accent');
+  assert.doesNotMatch(rule('.md-summary > .md-label'), /color:\s*var\(--accent\)[^-]/, '.md-label no longer reads the bare --accent for its text colour');
+  assert.match(rule('.prose .md-recap > h2:first-child'), /color:\s*var\(--accent-ink\)/, '.md-recap h2:first-child colours its text with --accent-ink, not the unconstrained --accent');
+});
+
 test('validateTokens: injection attempts and malformed fields never pass through; nothing throws', () => {
   const { value } = skins.validateTokens({
     paper: 'red;background:url(x)', card: 'javascript:alert(1)', ink: '<img onerror=x>', accent: 'rgb(1,2,3)',
@@ -137,6 +166,34 @@ test('callOpenAI: gpt-5.5 succeeds, no fallback call is made', async () => {
   assert.equal(calls[0].model, 'gpt-5.5');
   assert.equal(calls[0].reasoning_effort, 'low');
   assert.equal(raw.name, 'A');
+});
+
+// LOW-1 (review, 2026-12-01): neither request ever set an output-token cap, so a single call's
+// dollar cost was bounded only by whatever the model's own absolute limit is. Every callOnce()
+// request, for every model, now sets max_completion_tokens.
+test('callOpenAI: every request sets max_completion_tokens, for gpt-5.5 and the gpt-4o fallback alike', async () => {
+  const calls = [];
+  await withOpenAI((url, opts) => {
+    const body = JSON.parse(opts.body);
+    calls.push(body);
+    if (body.model === 'gpt-5.5') return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    return Promise.resolve(fakeReply({ name: 'C' }));
+  }, () => skins.callOpenAI({ prompt: 'capped spend' }));
+  assert.equal(calls.length, 2, 'both the gpt-5.5 attempt and the gpt-4o fallback are captured');
+  for (const body of calls) {
+    assert.ok(Number.isInteger(body.max_completion_tokens) && body.max_completion_tokens > 0 && body.max_completion_tokens <= 1000, `max_completion_tokens is a small positive cap on the ${body.model} request (got ${body.max_completion_tokens})`);
+  }
+});
+
+// LOW-1 (review, 2026-12-01): the schema's free-text fields (name/why) had no maxLength, so the
+// model itself was unconstrained — only validateTokens()'s post-hoc clamp protected a client, after
+// the (potentially large) generation had already been paid for.
+test('callOpenAI: the request schema caps name/why length itself, not just the post-hoc clamp', async () => {
+  const calls = [];
+  await withOpenAI((url, opts) => { calls.push(JSON.parse(opts.body)); return fakeReply({ name: 'D' }); }, () => skins.callOpenAI({ prompt: 'bounded schema' }));
+  const schema = calls[0].response_format.json_schema.schema;
+  assert.equal(schema.properties.name.maxLength, 40, 'name maxLength matches validateTokens()\'s own 40-char clamp');
+  assert.equal(schema.properties.why.maxLength, 120, 'why maxLength matches validateTokens()\'s own 120-char clamp');
 });
 
 test('callOpenAI: a model-level failure on gpt-5.5 falls back to gpt-4o', async () => {
@@ -229,6 +286,44 @@ test('skinsave: missing tokens is 400, not a crash', async () => {
   assert.equal(r.statusCode, 400);
 });
 
+// HIGH-1 (review, 2026-12-01): a row inserted directly into mdshare_skins — bypassing saveSkin()'s
+// validateTokens() entirely, the same attack class the review proved executes attacker JS through
+// restyle.js's (now-fixed) swatchHtml()/.innerHTML — must still come back from skinlist() fully
+// sanitised: every css colour a bare #rrggbb, every font one of the known stacks, radius/backdrop
+// in range. This is the server's belt-and-suspenders half of the fix (listSkins/toApi), independent
+// of the client's own second check.
+test("skinlist: a row planted directly in the table (bypassing saveSkin()'s validateTokens()) comes back fully sanitised, never the planted value", async () => {
+  const marker = '"><img src=x onerror="window.__xss=1">';
+  db.sb.seed('mdshare_skins', {
+    id: 'sk_evil_1', owner_id: 1, created_at: new Date().toISOString(), name: 'Evil', prompt: 'x', base: 'warm',
+    tokens: {
+      base: 'warm', dark: false, backdrop: 'not-a-real-backdrop',
+      css: {
+        paper: marker, 'paper-2': '#f0f0f0', card: '#ffffff', 'card-2': '#eeeeee',
+        ink: '#000000', 'ink-2': '#000000', 'ink-3': '#000000', 'ink-4': '#000000',
+        line: '#cccccc', 'line-2': '#cccccc',
+        accent: 'javascript:alert(1)', 'accent-ink': '#000000', 'accent-soft': '#ffffff', 'accent-line': '#cccccc', 'accent-2': '#990000',
+        sans: 'not a real font stack', serif: "'Fraunces', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif",
+        radius: '9999px',
+      },
+      raw: {},
+    },
+  });
+  const list = await api('GET', 'skinlist', { headers: asCookie(OWNER_COOKIE) });
+  assert.equal(list.statusCode, 200);
+  const evil = list.body.skins.find((s) => s.id === 'sk_evil_1');
+  assert.ok(evil, 'the planted row is still listed (sanitised, not refused — same "nudge, don\'t reject" spirit as validateTokens())');
+  for (const k of ['paper', 'paper-2', 'card', 'card-2', 'ink', 'ink-2', 'ink-3', 'ink-4', 'line', 'line-2', 'accent', 'accent-ink', 'accent-soft', 'accent-line', 'accent-2']) {
+    assert.match(evil.css[k], /^#[0-9a-f]{6}$/i, `css[${k}] is a bare hex colour, never the planted value (got ${JSON.stringify(evil.css[k])})`);
+  }
+  assert.notEqual(evil.css.paper, marker, 'the planted markup never comes back as-is');
+  assert.ok(Object.values(skins.FONT_STACKS).includes(evil.css.sans), 'sans falls back to a known stack, never the planted garbage string');
+  assert.equal(evil.css.serif, "'Fraunces', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif", 'a planted value that DOES match a known stack passes through unchanged');
+  assert.match(evil.css.radius, /^(?:[0-9]|1[0-9]|2[0-4])px$/, `radius is clamped to a safe value, never the planted 9999px (got ${evil.css.radius})`);
+  assert.equal(evil.backdrop, 'none', 'an unknown backdrop falls back to none, never the planted enum-injection attempt');
+  await api('POST', 'skindelete', { body: { id: 'sk_evil_1' }, headers: asCookie(OWNER_COOKIE) });
+});
+
 test("cross-user isolation: user B cannot list or delete user A's skin (same 404 as a missing one)", async () => {
   const netA = { 'x-forwarded-for': '10.6.0.1' };
   const suRes = responseRecorder();
@@ -271,3 +366,29 @@ test('reserveGeneration: the owner gets 200/day, another user gets 20/day, and t
   await assert.rejects(() => skins.reserveGeneration(principal), (e) => e.status === 429, 'the 21st generation today is refused');
   db.sb.tables.mdshare_skin_generates = db.sb.tables.mdshare_skin_generates.filter((r) => !r.id.startsWith('skg_seed_'));
 });
+
+// MEDIUM-1 (review, 2026-12-01): reserveGeneration() used to be a plain SELECT count in the
+// caller, then a later INSERT — check-then-act. 10 real concurrent callers racing for the single
+// remaining slot at 199/200 all saw "199 < 200" and all succeeded (the review's own repro:
+// 10/10, cap blown to 209). The fix is the atomic mdshare_reserve_skin_generate RPC (migrations/
+// 017_skins.sql) called through tenant.js's reserveSkinGenerate() — this proves the cap now holds
+// under the exact same race, over real HTTP sockets to the fake Supabase (tests/_fakedb.mjs), not
+// a mock that would hide the race either way.
+test('reserveGeneration: 10 concurrent callers racing for the last slot at 199/200 — exactly 1 succeeds, not 10', async () => {
+  const net = { 'x-forwarded-for': '10.6.0.20' };
+  const suRes = responseRecorder();
+  await authHandler({ method: 'POST', query: { action: 'signup' }, body: { label: 'Race' }, headers: net, socket: { remoteAddress: '10.6.0.20' } }, suRes);
+  const uid = suRes.body.user_id;
+  for (let i = 0; i < 19; i++) db.sb.seed('mdshare_skin_generates', { id: `skg_race_${i}`, owner_id: uid, created_at: new Date().toISOString() });
+  const principal = await asUser(uid);
+  const results = await Promise.allSettled(Array.from({ length: 10 }, () => skins.reserveGeneration(principal)));
+  const succeeded = results.filter((r) => r.status === 'fulfilled');
+  const refused = results.filter((r) => r.status === 'rejected');
+  assert.equal(succeeded.length, 1, `exactly one of 10 concurrent callers for the last slot succeeds (got ${succeeded.length})`);
+  assert.equal(refused.length, 9, `the other nine are refused, not silently dropped (got ${refused.length})`);
+  assert.ok(refused.every((r) => r.reason && r.reason.status === 429), 'every refusal is a 429 (reserveGeneration never throws anything else for a full quota)');
+  const rowsAfter = db.sb.tables.mdshare_skin_generates.filter((r) => r.owner_id === uid).length;
+  assert.equal(rowsAfter, 20, `the cap (20/day for a non-owner) holds exactly — 19 seeded + 1 winner = 20, never 21+ (got ${rowsAfter})`);
+  db.sb.tables.mdshare_skin_generates = db.sb.tables.mdshare_skin_generates.filter((r) => !r.id.startsWith('skg_race_'));
+});
+

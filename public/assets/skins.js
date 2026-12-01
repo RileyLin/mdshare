@@ -106,7 +106,15 @@
     statusEl.className = 'doc-status';
     statusEl.id = 'doc-status';
     statusEl.setAttribute('aria-hidden', 'true');
-    statusEl.innerHTML = '<span class="ds-file"></span><span class="ds-sep">\u00b7</span><span class="ds-pct">0%</span><span class="ds-sep">\u00b7</span><span class="ds-words"></span>';
+    // Review fixes (2026-12-01, HIGH-1): this file never assigns innerHTML (restyle-no-raw-html
+    // invariant), even for a block this static — every node is built with createElement/textContent.
+    ['ds-file', 'ds-sep', 'ds-pct', 'ds-sep', 'ds-words'].forEach(function (cls, i) {
+      var span = document.createElement('span');
+      span.className = cls;
+      if (cls === 'ds-sep') span.textContent = '\u00b7';
+      else if (cls === 'ds-pct') span.textContent = '0%';
+      statusEl.appendChild(span);
+    });
     header.parentNode.insertBefore(statusEl, header.nextSibling);
     return statusEl;
   }
@@ -211,5 +219,11 @@
     window.MDShareRender.rerunMermaid(c);
   }
 
-  window.MDShareSkins = { build: build, applyTokens: applyTokens, reflowMermaid: reflowMermaid };
+  window.MDShareSkins = {
+    build: build, applyTokens: applyTokens, reflowMermaid: reflowMermaid,
+    // Exposed for restyle.js's buildSwatch() (review fixes 2026-12-01, HIGH-1): the exact same
+    // regex/allowlist applyTokens() uses, reused rather than duplicated, so the two files can
+    // never drift into checking different things for the same values.
+    SAFE_HEX: SAFE_HEX, SAFE_FONT_STACKS: SAFE_FONT_STACKS,
+  };
 })();

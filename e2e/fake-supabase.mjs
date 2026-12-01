@@ -23,6 +23,9 @@
 //            with id > 1 and insert in one step -> the new id, or null when full)
 //   POST   /rest/v1/rpc/mdshare_reserve_doc {p_owner, p_max}  (migration 016: mdshare_quota_usage
 //            (owner_id, day) n + 1 while n < p_max -> n, or null when full)
+//   POST   /rest/v1/rpc/mdshare_reserve_skin_generate {p_owner, p_max, p_id}  (migration 017,
+//            review fixes 2026-12-01: count mdshare_skin_generates in the last 24h, insert the
+//            caller's row only while under p_max -> true, or false when full, no row inserted)
 // Each rpc reads its body and then runs synchronously, so like the SQL (an advisory lock / one
 // INSERT ... ON CONFLICT statement) concurrent calls can't interleave between the check and the write.
 //
@@ -379,6 +382,27 @@ export async function startFakeSupabase({ port = 0 } = {}) {
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(out));
+      return;
+    }
+    // migrations/017_skins.sql mdshare_reserve_skin_generate(p_owner, p_max, p_id): a rolling 24h
+    // count of the owner's mdshare_skin_generates rows, then an insert, with NO await between the
+    // count and the push — exactly like the real function's advisory-lock-then-count-then-insert,
+    // so concurrent fake-supabase calls for the same owner can't interleave either (review fixes
+    // 2026-12-01, MEDIUM-1: this is the fix for the proven 10-concurrent-callers-all-succeed race).
+    if (name === 'mdshare_reserve_skin_generate') {
+      let args;
+      try { args = JSON.parse((await readBody(req)) || '{}'); } catch { throw new UnsupportedQueryError('rpc body was not valid JSON'); }
+      let allowed = false;
+      if (Number.isInteger(args.p_owner) && Number.isInteger(args.p_max) && args.p_max > 0 && typeof args.p_id === 'string' && args.p_id) {
+        const since = Date.now() - 24 * 3600 * 1000;
+        const used = tables.mdshare_skin_generates.filter((r) => r.owner_id === args.p_owner && new Date(r.created_at).getTime() >= since).length;
+        if (used < args.p_max) {
+          tables.mdshare_skin_generates.push({ id: args.p_id, owner_id: args.p_owner, created_at: new Date().toISOString() });
+          allowed = true;
+        }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(allowed));
       return;
     }
     if (name === 'mdshare_user_stats') {

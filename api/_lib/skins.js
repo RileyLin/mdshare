@@ -11,7 +11,7 @@
 // they look like they came from a prior generate() response, because a skin-save call is reachable
 // on its own (invariant "skins-validator-only").
 import { randomBytes } from 'crypto';
-import { insertOwned, selectOwned, deleteOwned, uidOf, SITE_OWNER_UID, Refused } from './tenant.js';
+import { insertOwned, selectOwned, deleteOwned, uidOf, reserveSkinGenerate, SITE_OWNER_UID, Refused } from './tenant.js';
 
 const nanoid = (size) => randomBytes(size).toString('base64url').slice(0, size);
 
@@ -153,6 +153,10 @@ export function validateTokens(raw) {
 }
 
 // ---------- OpenAI client (fetch-based; e2e points OPENAI_BASE_URL at e2e/fake-openai.mjs) ----------
+// Review fixes (2026-12-01, LOW-1): name/why now carry their own maxLength (so the model itself is
+// constrained, not just validateTokens()'s post-hoc clamp) and every callOnce() request sets
+// max_completion_tokens, regardless of model — previously neither request capped the model's own
+// output size, so a single call's cost was bounded only by the model's own absolute limit.
 const SCHEMA = {
   type: 'json_schema',
   json_schema: {
@@ -161,11 +165,11 @@ const SCHEMA = {
       type: 'object', additionalProperties: false,
       required: ['name', 'base', 'dark', 'paper', 'card', 'ink', 'ink2', 'line', 'accent', 'accent2', 'headFont', 'bodyFont', 'radius', 'backdrop', 'why'],
       properties: {
-        name: { type: 'string' }, base: { type: 'string', enum: BASES }, dark: { type: 'boolean' },
+        name: { type: 'string', maxLength: 40 }, base: { type: 'string', enum: BASES }, dark: { type: 'boolean' },
         paper: { type: 'string' }, card: { type: 'string' }, ink: { type: 'string' }, ink2: { type: 'string' }, line: { type: 'string' },
         accent: { type: 'string' }, accent2: { type: 'string' },
         headFont: { type: 'string', enum: HEAD_FONTS }, bodyFont: { type: 'string', enum: BODY_FONTS },
-        radius: { type: 'integer' }, backdrop: { type: 'string', enum: BACKDROPS }, why: { type: 'string' },
+        radius: { type: 'integer' }, backdrop: { type: 'string', enum: BACKDROPS }, why: { type: 'string', maxLength: 120 },
       },
     },
   },
@@ -175,6 +179,10 @@ const SCHEMA = {
 const SYSTEM_PROMPT = `You are a senior editorial and UI designer restyling a long-form reading app (mdshare) in one shot from a short, casual description of a vibe. The documents are often long and Chinese-heavy. Pick a "base" layout deliberately: "editorial" for a magazine/print feel, "studio" for a product/launch feel, "terminal" for a code/TUI/retro-computing feel, "warm" for a plain readable feel when nothing bolder fits. Choose real, specific, named colours — never generic blue or gray, never a default Bootstrap/Tailwind palette, never beige-and-navy unless the prompt is literally about paper. Push the palette to actually match the vibe (neon can be neon; muted can be properly muted). "dark" should usually be true when the paper colour you chose is dark. Pick headFont/bodyFont from the given enum to match the mood (a serif display font for editorial/elegant moods, a geometric sans for clean/modern, mono for code/terminal/retro). "why" is one short, specific sentence in the same language as the user's prompt, explaining the one or two choices that make this skin match their words — not a generic design-system blurb.`;
 const MODELS = [{ model: 'gpt-5.5', reasoning_effort: 'low' }, { model: 'gpt-4o' }];
 const TIMEOUT_MS = 20000;
+// A generous cap for a schema this small (name/why are the only free-text fields, 40/120 chars):
+// bounds a single call's dollar cost to this, regardless of what the model would otherwise try to
+// emit, independent of and in addition to the schema's own maxLength and validateTokens()'s clamp.
+const MAX_COMPLETION_TOKENS = 700;
 
 class GenerateError extends Error {
   constructor(kind, message) { super(message); this.kind = kind; }
@@ -195,6 +203,7 @@ async function callOnce({ prompt, base, variation }, { model, reasoning_effort }
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
         model, ...(reasoning_effort ? { reasoning_effort } : {}),
+        max_completion_tokens: MAX_COMPLETION_TOKENS,
         messages: [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: userMsg }],
         response_format: SCHEMA,
       }),
@@ -237,25 +246,45 @@ export async function callOpenAI({ prompt, base, variation }) {
   throw lastErr;
 }
 
-// ---------- Quota (cost ceiling, not a cross-user isolation boundary; check-then-act, documented
-// in migrations/017_skins.sql's header comment) ----------
+// ---------- Quota (cost ceiling, not a cross-user isolation boundary; made atomic in SQL by
+// migrations/017_skins.sql's mdshare_reserve_skin_generate, review fixes 2026-12-01, MEDIUM-1 —
+// the earlier plain SELECT-count-then-INSERT shape here let 10 concurrent callers at 199/200 all
+// succeed, proven in an adversarial review; reserveSkinGenerate() does the count and the insert
+// as one statement under a per-owner advisory lock, the same shape migration 016 already uses for
+// the document-creation quota) ----------
 const DAY_MS = 24 * 3600 * 1000;
 function dailyLimit(me) {
   return uidOf(me) === SITE_OWNER_UID ? 200 : 20;
 }
 export async function reserveGeneration(me) {
   const max = dailyLimit(me);
-  const since = new Date(Date.now() - DAY_MS).toISOString();
-  const rows = await selectOwned('mdshare_skin_generates', me, `created_at=gte.${encodeURIComponent(since)}&select=created_at&order=created_at.asc&limit=${max}`);
-  if (rows.length >= max) {
-    const retryAfter = Math.max(1, Math.ceil((Date.parse(rows[0].created_at) + DAY_MS - Date.now()) / 1000));
+  const id = `skg_${nanoid(10)}`;
+  const allowed = await reserveSkinGenerate(uidOf(me), max, id);
+  if (!allowed) {
+    // Best-effort retry-after for the error message only (not a security boundary, so a racy read
+    // here is harmless): the oldest row inside the current 24h window.
+    const since = new Date(Date.now() - DAY_MS).toISOString();
+    const rows = await selectOwned('mdshare_skin_generates', me, `created_at=gte.${encodeURIComponent(since)}&select=created_at&order=created_at.asc&limit=1`);
+    const retryAfter = rows[0] ? Math.max(1, Math.ceil((Date.parse(rows[0].created_at) + DAY_MS - Date.now()) / 1000)) : Math.ceil(DAY_MS / 1000);
     throw new Refused(429, `Daily restyle limit reached: at most ${max} generations in 24 hours. Retry in ${Math.ceil(retryAfter / 60)} min.`, { retryAfter });
   }
-  return { commit: () => insertOwned('mdshare_skin_generates', me, { id: `skg_${nanoid(10)}` }) };
+  // The bookkeeping row is already inserted, atomically, by reserveSkinGenerate() above; commit()
+  // is a no-op kept only so generateSkin()'s `reservation.commit()` call site needs no change.
+  return { commit: () => Promise.resolve() };
 }
 
 // ---------- The one entry point that produces tokens a browser will ever receive from a model.
 // Always returns { name, why, base, dark, backdrop, css, raw, model } or throws GenerateError/Refused.
+// Fallback-quota decision (review fixes 2026-12-01, LOW-1, documented per the review's own "either
+// fix" allowance): reserveGeneration() above is called ONCE per generateSkin() call and counts as
+// ONE quota attempt, even when callOpenAI() internally falls back from gpt-5.5 to gpt-4o. This is
+// deliberate, not an oversight: the fallback only fires for a 'model'-kind failure (callOnce()'s
+// GenerateError('model', ...) — a 400/404/5xx HTTP response), and OpenAI's Chat Completions API
+// does not bill for a non-2xx response (no completion tokens were ever generated to pay for). A
+// user who can reliably provoke a gpt-5.5-only refusal therefore costs this app one counted
+// attempt and one real (free) OpenAI error response, then one real, billed gpt-4o call — the same
+// total bill as if gpt-4o had been called directly. If OpenAI's billing for a given error class
+// ever changes, the fix is to move the reservation inside callOpenAI()'s per-model loop instead.
 export async function generateSkin(me, { prompt, base, variation }) {
   const reservation = await reserveGeneration(me);
   let result;
@@ -273,8 +302,43 @@ export async function generateSkin(me, { prompt, base, variation }) {
 const MAX_SKINS_PER_USER = 50;
 const SELECT = 'id,created_at,name,prompt,base,tokens';
 
+// Belt-and-suspenders (review fixes 2026-12-01, HIGH-1): re-check a stored row's css/backdrop
+// shape on the way OUT too, not just on the way in at saveSkin()/generateSkin() time. Every row in
+// mdshare_skins is written exclusively through saveSkin() today, which always calls
+// validateTokens() first — so this isn't reachable through the shipped save/generate path. It is
+// reachable the instant any row's tokens.css contains something that isn't a bare hex/known font
+// stack/radius — a future validator bug (this codebase already shipped one real one: the
+// labelled-hex case above), a row inserted directly into the table, or any other bypass of
+// saveSkin(). The client (public/assets/restyle.js buildSwatch(), skins.js applyTokens()) also
+// re-checks independently — this is defense in depth, not a replacement for that check.
+const HEX_RE = /^#[0-9a-f]{6}$/i;
+const RADIUS_RE = /^(?:[0-9]|1[0-9]|2[0-4])px$/;
+const CSS_HEX_KEYS = ['paper', 'paper-2', 'card', 'card-2', 'ink', 'ink-2', 'ink-3', 'ink-4', 'line', 'line-2', 'accent', 'accent-ink', 'accent-soft', 'accent-line', 'accent-2'];
+const SAFE_FONT_VALUES = Object.values(FONT_STACKS);
+function sanitizeStoredCss(base, css) {
+  // validateTokens({ base }) with nothing else always returns a fully-derived, already-safe
+  // default css set for that base — reused here as the fallback for any one field that doesn't
+  // match its own shape, rather than duplicating the per-base default table.
+  const fallback = validateTokens({ base }).value.css;
+  const c = css && typeof css === 'object' ? css : {};
+  const out = {};
+  for (const k of CSS_HEX_KEYS) out[k] = (typeof c[k] === 'string' && HEX_RE.test(c[k])) ? c[k].toLowerCase() : fallback[k];
+  out.sans = SAFE_FONT_VALUES.includes(c.sans) ? c.sans : fallback.sans;
+  out.serif = SAFE_FONT_VALUES.includes(c.serif) ? c.serif : fallback.serif;
+  out.radius = (typeof c.radius === 'string' && RADIUS_RE.test(c.radius)) ? c.radius : fallback.radius;
+  return out;
+}
+
 function toApi(row) {
-  return { id: row.id, created_at: row.created_at, name: row.name, prompt: row.prompt, base: row.base, ...row.tokens };
+  const t = row.tokens || {};
+  const base = BASES.includes(t.base) ? t.base : (BASES.includes(row.base) ? row.base : 'warm');
+  return {
+    id: row.id, created_at: row.created_at, name: row.name, prompt: row.prompt, base,
+    dark: t.dark === true,
+    backdrop: BACKDROPS.includes(t.backdrop) ? t.backdrop : 'none',
+    css: sanitizeStoredCss(base, t.css),
+    raw: t.raw,
+  };
 }
 
 export async function listSkins(me) {

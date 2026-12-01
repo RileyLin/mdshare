@@ -492,3 +492,26 @@ for (const [id, label, file, fn] of restyleMutations) {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 }
+
+// HIGH-1 (adversarial review, 2026-12-01): restyle.js/skins.js (public/assets/) are the files an
+// untrusted skin's values reach; break-it proof that the new "restyle-no-raw-html" check actually
+// fires on the exact class of mistake the review found (string-concatenated HTML + .innerHTML).
+const restyleHtmlMutations = [
+  ['restyle-no-raw-html', 'restyle.js builds a swatch with string-concatenated HTML and .innerHTML', 'public/assets/restyle.js', (s) => s + "\nfunction sneakInnerHtml(el, c) { el.innerHTML = '<span style=\"background:' + c.paper + '\">' + c.name + '</span>'; }\n"],
+  ['restyle-no-raw-html', 'restyle.js uses insertAdjacentHTML for a card label', 'public/assets/restyle.js', (s) => s + "\nfunction sneakHtml(el, name) { el.insertAdjacentHTML('beforeend', '<b>' + name + '</b>'); }\n"],
+  ['restyle-no-raw-html', 'skins.js assigns outerHTML from a token value', 'public/assets/skins.js', (s) => s + "\nfunction sneakOuter(el, tokens) { el.outerHTML = '<div style=\"color:' + tokens.ink + '\"></div>'; }\n"],
+];
+for (const [id, label, file, fn] of restyleHtmlMutations) {
+  test(`invariant "${id}" fails when ${label}`, () => {
+    const dir = copyWithPublic();
+    try {
+      const before = readFileSync(join(dir, file), 'utf8');
+      edit(dir, file, fn);
+      assert.notEqual(readFileSync(join(dir, file), 'utf8'), before, 'the mutation applied');
+      const r = run(dir);
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, new RegExp(`✗ ${id.replace(/[-]/g, '\\-')} `), r.out);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+}
+

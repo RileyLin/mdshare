@@ -572,15 +572,15 @@ const checks = [
       if (listed.join() !== UNSCOPED.join()) errs.push(`${T}: UNSCOPED must be exactly [${UNSCOPED.join(', ')}] (got [${listed.join(', ')}]). A new unscoped read is a cross-user leak until proven otherwise: scope it with ownerFilter(me) instead.`);
       if ((src.match(/\bfetch\(/g) || []).length !== 1 || !/function request\(table, query, init = \{\}\) \{\n\s*if \(!USER_TABLES\.includes\(table\) && !ACCOUNT_PATHS\.includes\(table\)\) throw/.test(src)) errs.push(`${T}: exactly one fetch(), inside request(table, query, init), which throws for a table outside USER_TABLES and ACCOUNT_PATHS.`);
       // Accounts (P3): the users table and the stats rpc, only in the Accounts section, which touches nothing else.
-      if (!/const USERS = 'mdshare_users';\nconst STATS_RPC = 'rpc\/mdshare_user_stats';\nconst SIGNUP_RPC = 'rpc\/mdshare_signup_user';\nconst QUOTA_RPC = 'rpc\/mdshare_reserve_doc';\nconst ACCOUNT_PATHS = \[USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC\];/.test(src)) errs.push(`${T}: keep \`const USERS = 'mdshare_users'; const STATS_RPC = 'rpc/mdshare_user_stats'; const SIGNUP_RPC = 'rpc/mdshare_signup_user'; const QUOTA_RPC = 'rpc/mdshare_reserve_doc'; const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC];\`.`);
-      const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats'];
+      if (!/const USERS = 'mdshare_users';\nconst STATS_RPC = 'rpc\/mdshare_user_stats';\nconst SIGNUP_RPC = 'rpc\/mdshare_signup_user';\nconst QUOTA_RPC = 'rpc\/mdshare_reserve_doc';\nconst SKIN_QUOTA_RPC = 'rpc\/mdshare_reserve_skin_generate';\nconst ACCOUNT_PATHS = \[USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC\];/.test(src)) errs.push(`${T}: keep \`const USERS = 'mdshare_users'; const STATS_RPC = 'rpc/mdshare_user_stats'; const SIGNUP_RPC = 'rpc/mdshare_signup_user'; const QUOTA_RPC = 'rpc/mdshare_reserve_doc'; const SKIN_QUOTA_RPC = 'rpc/mdshare_reserve_skin_generate'; const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC];\`.`);
+      const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats'];
       const accList = ((/export const ACCOUNTS = \[([^\]]*)\];/.exec(src) || [])[1] || '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) || [];
       if (accList.join() !== ACCOUNTS.join()) errs.push(`${T}: ACCOUNTS must be exactly [${ACCOUNTS.join(', ')}] (got [${accList.join(', ')}]).`);
       const accAt = src.indexOf('\n// ---------- Accounts (');
       const accounts = accAt < 0 ? '' : src.slice(accAt);
       if (accAt < 0) errs.push(`${T}: keep the users-table code in a final "// ---------- Accounts (...) ----------" section.`);
-      for (const m of accounts.matchAll(/\brequest\((\w+)/g)) if (!['USERS', 'STATS_RPC', 'SIGNUP_RPC', 'QUOTA_RPC'].includes(m[1])) errs.push(`${T}: the Accounts section queries only USERS / STATS_RPC / SIGNUP_RPC / QUOTA_RPC (found request(${m[1]}, ...)); user tables go through the scoped helpers above.`);
-      for (const m of src.slice(0, accAt < 0 ? src.length : accAt).matchAll(/\brequest\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC)\b/g)) errs.push(`${T}: request(${m[1]}, ...) outside the Accounts section; add an ACCOUNTS function instead.`);
+      for (const m of accounts.matchAll(/\brequest\((\w+)/g)) if (!['USERS', 'STATS_RPC', 'SIGNUP_RPC', 'QUOTA_RPC', 'SKIN_QUOTA_RPC'].includes(m[1])) errs.push(`${T}: the Accounts section queries only USERS / STATS_RPC / SIGNUP_RPC / QUOTA_RPC / SKIN_QUOTA_RPC (found request(${m[1]}, ...)); user tables go through the scoped helpers above.`);
+      for (const m of src.slice(0, accAt < 0 ? src.length : accAt).matchAll(/\brequest\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC)\b/g)) errs.push(`${T}: request(${m[1]}, ...) outside the Accounts section; add an ACCOUNTS function instead.`);
       for (const m of accounts.matchAll(/\nexport (?:async )?function (\w+)\(/g)) if (!ACCOUNTS.includes(m[1]) && m[1] !== 'isAdmin' && m[1] !== 'maxUsers') errs.push(`${T}: ${m[1]}() is exported from the Accounts section but not listed in ACCOUNTS.`);
       if (/export (async )?function request\b/.test(src)) errs.push(`${T}: request() stays private; export scoped helpers instead.`);
       if (!/function ownerFilter\(me\) \{\n\s*return `owner_id=eq\.\$\{encodeURIComponent\(uidOf\(me\)\)\}`;\n\}/.test(src)) errs.push(`${T}: ownerFilter(me) returns \`owner_id=eq.\${encodeURIComponent(uidOf(me))}\`.`);
@@ -638,8 +638,8 @@ const checks = [
         if (!/if \(!PRINCIPALS\.has\(owner\) \|\| !isUid\(owner\.uid\)\) throw/.test(ins)) errs.push(`${T}: insertOwned() accepts only a principal minted by tenant.js (PRINCIPALS) as the owner.`);
         if (!/body: JSON\.stringify\(\{ \.\.\.row, owner_id: uid \}\)/.test(ins)) errs.push(`${T}: insertOwned() writes \`{ ...row, owner_id: uid }\` (the principal's uid last, so nothing in row overrides it).`);
       }
-      if ((src.match(/method: 'POST'/g) || []).length !== 1) errs.push(`${T}: insertOwned() is the only POST (insert) in this file; the Accounts section POSTs only with request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC, ..., jsonInit('POST', ...)).`);
-      src.split('\n').forEach((l, i) => { if (/jsonInit\('POST'/.test(l) && !/request\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC), /.test(l)) errs.push(`${T}:${i + 1}: jsonInit('POST', ...) only for request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC, ...) ("${l.trim()}").`); });
+      if ((src.match(/method: 'POST'/g) || []).length !== 1) errs.push(`${T}: insertOwned() is the only POST (insert) in this file; the Accounts section POSTs only with request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC, ..., jsonInit('POST', ...)).`);
+      src.split('\n').forEach((l, i) => { if (/jsonInit\('POST'/.test(l) && !/request\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC), /.test(l)) errs.push(`${T}:${i + 1}: jsonInit('POST', ...) only for request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC, ...) ("${l.trim()}").`); });
       if (!/function assertNoOwner|const assertNoOwner = /.test(src) || !/assertNoOwner\(patch, 'patchOwned'\);/.test(src)) errs.push(`${T}: patchOwned() refuses a patch that sets owner_id (assertNoOwner(patch, 'patchOwned')).`);
       // Creates: the owner is creatorOf(req, res, agentAuth) (the token's user, the cookie's, or the site owner for anonymous).
       for (const f of CREATE_ROUTES) {
@@ -1014,6 +1014,21 @@ const checks = [
       const saveFn = (/export async function saveSkin\([\s\S]*?\n\}/.exec(src) || [''])[0];
       if (!/validateTokens\(/.test(saveFn)) errs.push("api/_lib/skins.js: saveSkin() must re-validate its tokens through validateTokens(), never store a caller's object verbatim.");
       if (!/tokens: \{ base: value\.base, dark: value\.dark, backdrop: value\.backdrop, css: value\.css, raw: value\.raw \}/.test(saveFn)) errs.push("api/_lib/skins.js: saveSkin() must store only validateTokens()'s own output shape (base/dark/backdrop/css/raw from the validated `value`), never the request's raw tokens object.");
+      return errs;
+    },
+  },
+  {
+    id: 'restyle-no-raw-html',
+    why: 'HIGH-1 (adversarial review, 2026-12-01): swatchHtml() built a skin card\'s swatch (paper/ink/accent/font straight off a skinlist/skin-generate response) by string concatenation and assigned it with .innerHTML — a stored row that bypasses saveSkin()\'s validateTokens() (a future validator bug, a second writer, a direct DB write) runs attacker JS in the owner\'s own session the next time the Restyle panel opens (proven: a planted `""><img src=x onerror=...>` row executed). restyle.js/skins.js (public/assets/) are the files a skin\'s untrusted values reach; they build every dynamic node with createElement/textContent/style.setProperty, never innerHTML/outerHTML/insertAdjacentHTML, so a stored-row problem can never become running script regardless of how it got into the table.',
+    run() {
+      const errs = [];
+      for (const f of ['public/assets/restyle.js', 'public/assets/skins.js']) {
+        if (!exists(f)) continue;
+        lines(f).forEach((l, i) => {
+          if (isCommentLine(l)) return;
+          if (/\.(innerHTML|outerHTML)\s*=|\.insertAdjacentHTML\s*\(/.test(l)) errs.push(`${f}:${i + 1}: no innerHTML/outerHTML/insertAdjacentHTML here — build the node with createElement/textContent/style.setProperty instead ("${l.trim()}").`);
+        });
+      }
       return errs;
     },
   },

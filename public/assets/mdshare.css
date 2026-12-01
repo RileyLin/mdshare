@@ -412,7 +412,7 @@ body.overlay-open { overflow: hidden; }
 
 /* ---------- Enhanced blocks (automatic + directives) ---------- */
 .md-summary { position: relative; margin: 0 0 2.2em; padding: 18px 22px 6px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--accent); box-shadow: var(--shadow-2); }
-.md-summary > .md-label { font: 600 11px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 6px; }
+.md-summary > .md-label { font: 600 11px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--accent-ink); margin: 0 0 6px; }
 .md-summary > p, .md-summary li { color: var(--ink); font-size: 1.04em; }
 .md-callout { display: grid; grid-template-columns: 20px 1fr; gap: 0 12px; margin: 1.3em 0; padding: 14px 16px; border-radius: 13px; border: 1px solid var(--info-line); background: var(--info-soft); color: var(--ink-2); }
 .md-callout::before { content: 'i'; grid-row: 1 / span 9; display: grid; place-items: center; width: 20px; height: 20px; margin-top: .35em; border-radius: 50%; background: var(--info); color: #fff; font: 700 12px/1 var(--sans); }
@@ -510,7 +510,7 @@ abbr.md-gloss:hover .md-tip, abbr.md-gloss:focus .md-tip, abbr.md-gloss.open .md
 }
 /* Recap card (render.js recapCard): the last "## 要点回顾 / Key takeaways" section, answering the summary card. */
 .md-recap { position: relative; margin: 2.8em 0 1.2em; padding: 18px 22px 6px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--accent); box-shadow: var(--shadow-2); }
-.prose .md-recap > h2:first-child { display: flex; align-items: center; gap: 9px; margin: 0 0 10px; font: 600 11.5px/1.4 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.prose .md-recap > h2:first-child { display: flex; align-items: center; gap: 9px; margin: 0 0 10px; font: 600 11.5px/1.4 var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--accent-ink); }
 .prose .md-recap > h2:first-child::before { content: '✓'; display: grid; place-items: center; flex-shrink: 0; width: 18px; height: 18px; border-radius: 50%; background: var(--accent); color: var(--card); font: 700 11px/1 var(--sans); letter-spacing: 0; }
 .md-recap > p, .md-recap li { color: var(--ink); font-size: 1.04em; }
 .prose .md-recap > ul:not(.md-keys) { list-style: none; padding-left: 0; }

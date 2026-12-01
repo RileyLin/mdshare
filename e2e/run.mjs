@@ -2861,14 +2861,95 @@ async function runRestyle(ctx, ok) {
     ok(enStrings.chips.every((c) => !/[\u3400-\u9fff]/.test(c)), `the example chips on an English document are the English set, no stray Chinese (${JSON.stringify(enStrings.chips)})`);
   }, { viewport: { width: 1280, height: 900 } });
 
+  // ---------- View Transitions (HIGH-3, review fixes 2026-12-01): startViewTransition is actually
+  // called on a live switch, in a real Chromium that supports it ----------
+  await withContext(ctx, async (context) => {
+    await context.addInitScript(() => {
+      window.__vtCalls = 0;
+      if (document.startViewTransition) {
+        var real = document.startViewTransition.bind(document);
+        document.startViewTransition = function (cb) { window.__vtCalls++; return real(cb); };
+      }
+    });
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    const supportsNatively = await page.evaluate(() => typeof Document.prototype.startViewTransition === 'function');
+    ok(supportsNatively, 'this browser exposes startViewTransition natively (the spy wraps the real thing, not a stub)');
+    await openPanel(page);
+    ok((await page.evaluate(() => window.__vtCalls)) === 0, 'opening the panel alone does not fire a transition (nothing visible changed yet)');
+    await clickCard(page, CARD_IDX.studio);
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-skin') === 'studio', null, { timeout: 3000 });
+    ok((await page.evaluate(() => window.__vtCalls)) >= 1, 'tapping a card fires document.startViewTransition for the live switch');
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-skin') === 'editorial', null, { timeout: 3000 });
+    ok((await page.evaluate(() => window.__vtCalls)) >= 2, 'an arrow-key step fires another transition too');
+    const beforeUse = await page.evaluate(() => window.__vtCalls);
+    await page.click(RS.use);
+    await page.waitForFunction(() => document.getElementById('restyle-panel')?.hidden, null, { timeout: 3000 });
+    ok((await page.evaluate(() => window.__vtCalls)) > beforeUse, '"Use this" (commitSkin) also goes through a transition, not just previewSkin');
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- View Transitions: the clean cross-fade fallback when the browser lacks the API ----
+  await withContext(ctx, async (context) => {
+    await context.addInitScript(() => {
+      window.__animateCalls = 0;
+      // Shadow the prototype method with an own property so feature detection (`if
+      // (document.startViewTransition)`) sees it as genuinely missing — not a stub that still runs.
+      Object.defineProperty(document, 'startViewTransition', { configurable: true, value: undefined });
+      var realAnimate = Element.prototype.animate;
+      Element.prototype.animate = function () { window.__animateCalls++; return realAnimate.apply(this, arguments); };
+    });
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    ok(!(await page.evaluate(() => !!document.startViewTransition)), 'startViewTransition is genuinely absent on this page (feature-detection sees it missing)');
+    await openPanel(page);
+    await clickCard(page, CARD_IDX.studio);
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-skin') === 'studio', null, { timeout: 3000 });
+    ok(true, 'the skin still applies correctly when the View Transitions API does not exist at all');
+    ok((await page.evaluate(() => window.__animateCalls)) > 0, 'the fallback cross-fade (Element.animate, Web Animations API) actually ran instead of a bare instant swap');
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(overflow <= 0, 'the fallback cross-fade never causes horizontal overflow');
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- Rapid switching: never double-applies, never leaves a structural skin half-built --
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    // Settle any first-reveal count-up animation (render.js countUp(), 600ms) before snapshotting
+    // — otherwise the baseline itself could be mid-count, unrelated to this test's own switching.
+    await page.waitForTimeout(700);
+    const rapidBefore = await restyleContentText(page); // this context's own fresh baseline, not another context's
+    await openPanel(page);
+    // 12 arrow-key presses with NO wait between them — the panel only has 4 built-in cards in a
+    // fresh context, so this fires far more startViewTransition calls than the browser can ever
+    // run one at a time (the real-world case this guards: a reader mashing the arrow keys).
+    for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-skin') === 'terminal', null, { timeout: 5000 });
+    ok(true, 'after 12 rapid, unwaited ArrowRight presses the skin settles on the actual last card (terminal), not stuck mid-way');
+    const covers = await page.evaluate(() => document.querySelectorAll('#content > .doc-cover').length);
+    ok(covers === 0, `terminal needs no .doc-cover wrapper and rapid switching never leaves a stray one behind (found ${covers})`);
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft'); // terminal -> editorial -> studio -> warm
+    await page.waitForFunction(() => !document.documentElement.getAttribute('data-skin'), null, { timeout: 3000 });
+    const r = await restyleContentText(page);
+    ok(r === rapidBefore, 'after rapid switching through every skin and back to warm, #content is still byte-identical to the first render — no leftover wrapper, no half-applied structural skin');
+  }, { viewport: { width: 1280, height: 900 } });
+
   // ---------- Reduced motion: an instant swap, no animation ----------
   await withContext(ctx, async (context) => {
+    await context.addInitScript(() => {
+      window.__vtCalls = 0;
+      if (document.startViewTransition) {
+        var real = document.startViewTransition.bind(document);
+        document.startViewTransition = function (cb) { window.__vtCalls++; return real(cb); };
+      }
+    });
     const page = await openOwner(ctx, context, `/v/${doc.id}`);
     await waitRendered(page);
     await openPanel(page);
     await clickCard(page, CARD_IDX.studio);
     const skin = await skinAttr(page);
     ok(skin === 'studio', `under prefers-reduced-motion the skin still applies, immediately, with no transition to wait for (${skin})`);
+    ok((await page.evaluate(() => window.__vtCalls)) === 0, 'prefers-reduced-motion never calls document.startViewTransition at all — an instant swap, not a fast one');
 
     // The generating state's candidate-palette marquee + shimmer must not run at all under
     // prefers-reduced-motion (SPEC 1's "static, calm version") — checked with the real Web
@@ -2934,6 +3015,13 @@ async function runRestyle(ctx, ok) {
     const name1 = await page.textContent(RS.resultName);
     const why1 = await page.textContent(RS.resultWhy);
     ok(name1 === 'Kinfolk \u9759\u7269' && why1.length > 0, `the result card shows the model's name and one-line why ("${name1}": "${why1}")`);
+    // HIGH-3 (review fixes, 2026-12-01): previewSkin() now goes through
+    // document.startViewTransition(), whose updateCallback the browser runs as a QUEUED TASK, not
+    // synchronously (confirmed empirically — a plain DOM write inside the callback is still
+    // unapplied in the very next line after the call returns) — so a real custom-property change
+    // can land a tick or two after the result card itself becomes visible. Wait for the actual
+    // value, not just whatever's already there when this line runs.
+    await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--paper').trim().toLowerCase() === '#f4efe6', null, { timeout: 3000 });
     const livePaper = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--paper').trim());
     ok(livePaper.toLowerCase() === '#f4efe6', `the generated skin is already previewed live before any "\u4fdd\u7559" (--paper ${livePaper})`);
 
@@ -2958,6 +3046,8 @@ async function runRestyle(ctx, ok) {
     // "\u64a4\u9500" on the result reverts the live preview without saving anything.
     await page.click(RS.undo);
     await page.waitForFunction(() => document.getElementById('restyle-result').hidden, null, { timeout: 3000 });
+    // Same queued-task timing as livePaper above: wait for the real value, not a stale read.
+    await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue('--paper').trim().toLowerCase() === '#f8f5ef', null, { timeout: 3000 });
     const paperAfterUndo = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--paper').trim());
     ok(paperAfterUndo.toLowerCase() === '#f8f5ef', `\u64a4\u9500 reverts the live preview to the skin active before generating, not just hiding the card (--paper back to ${paperAfterUndo})`);
     // \u64a4\u9500 must also drop the draft card from the rail and put the selection back on the
@@ -3029,6 +3119,8 @@ async function runRestyle(ctx, ok) {
     await waitRendered(page);
     await openPanel(page);
     await page.evaluate(() => document.querySelectorAll('#restyle-rail .rs-card:not(.rs-add)')[1].click());
+    // Same queued-task timing as the owner-flow waits above (HIGH-3, review fixes 2026-12-01).
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-skin') === 'studio', null, { timeout: 3000 });
     ok((await skinAttr(page)) === 'studio', 'anonymous can still preview/use the built-in skins');
     await page.fill(RS.input, 'a sentence as a guest');
     await page.click('#restyle-form button[type="submit"]');
