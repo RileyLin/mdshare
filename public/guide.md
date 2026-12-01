@@ -226,6 +226,8 @@ skin: editorial
 
 `accent` is one of `terracotta` (default), `amber`, `teal` or `indigo`. `toc` is `true` or `false`; `layout` is `standard` or `wide`; `tables` is `auto` (default), `table`, `cards` or `compact`. `skin` is `warm` (default), `studio` (a bold product-launch page: hero band, full-bleed sections, a bento stat/card grid, indigo/coral), `editorial` (a magazine cover spread: huge display serif, a kicker, a standfirst deck, a drop cap, a numbered rail, pull-quotes that break out of the column) or `terminal` (a tmux/TUI look: a status bar, `#`/`##` heading prefixes, bordered panes, monospace, dark by default) — the words on the page never change, only the look and the surrounding chrome; a reader can also pick a skin for every document they read, in the Aa menu, which overrides this setting on their device. Unknown keys or values are ignored as plain text, so an ordinary document that starts with a horizontal rule is never affected.
 
+A signed-in reader can also tap the ✨ **Restyle** pill (bottom-right on a document, or the Aa menu's "Restyle…" link, or the `S` key) to live-preview every skin — arrow keys or a swipe flip through them with a visible morph, "Use this" keeps the choice — and to describe a feeling in one sentence ("GTA 6 neon sunset", "quiet, like a Kinfolk magazine") and get a one-off generated skin with its own colours, fonts and backdrop, saved to "My skins" for next time.
+
 ## Tables, code and diagrams
 
 | Feature | Plain Markdown | mdshare |

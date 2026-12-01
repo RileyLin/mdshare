@@ -206,6 +206,10 @@ tables: cards         (auto | table | cards | compact)
 skin: editorial       (warm | studio | editorial | terminal; a reader's own Aa choice overrides this)
 ---
 
+# Restyle (the live skin switcher + one-sentence custom skins a human reader uses in the browser,
+# /v/:id's ✨ pill / Aa menu / "S" key) is a browser-session feature with no agent-token scope: every
+# skingenerate/skinlist/skinsave/skindelete call needs the owner's signed-in cookie and answers any
+# Bearer token, any scope, with 403. Nothing here for an agent to call.
 ## Charts (```mermaid; drawn in the page colours, readable on a phone)
 
 Pick the chart for the reader's question; put the numbers in the text too.
