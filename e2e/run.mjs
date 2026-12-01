@@ -789,9 +789,14 @@ async function runSkins(ctx, ok) {
           const hero = await page.evaluate(() => {
             const cover = document.querySelector('#content > .doc-cover');
             const summary = document.querySelector('#content .md-summary');
-            return { coverH: cover ? cover.getBoundingClientRect().height : null, summaryTop: summary ? summary.getBoundingClientRect().top : null };
+            // Text inside the cover must be fully visible: each text block is unclipped itself and ends
+            // inside the cover's box (the cover's own scrollHeight is inflated by its decorative mesh).
+            const cb = cover ? cover.getBoundingClientRect() : null;
+            const clipped = cover ? [...cover.querySelectorAll('h1, .ed-deck, .doc-meta, p')].filter((el) => el.scrollHeight > el.clientHeight + 1 && getComputedStyle(el).overflowY !== 'visible' || el.getBoundingClientRect().bottom > cb.bottom + 1).map((el) => el.className || el.tagName) : ['no-cover'];
+            return { coverH: cover ? cover.getBoundingClientRect().height : null, summaryTop: summary ? summary.getBoundingClientRect().top : null, clipped };
           });
           ok(hero.coverH !== null && hero.coverH <= 844 * 0.55 + 1, `studio at 390px: the hero band is compressed to ~55% of viewport height or less (${hero.coverH}px of a 844px viewport, budget ${Math.round(844 * 0.55)}px)`);
+          ok(hero.clipped.length === 0, `studio at 390px: nothing inside the hero cover is clipped (clipped: ${JSON.stringify(hero.clipped)})`);
           ok(hero.summaryTop !== null && hero.summaryTop < 844, `studio at 390px: the first body block (the summary card) starts above the fold (top ${hero.summaryTop}px of an 844px viewport)`);
         }
         ok(r.mermaidDrawn === 1 && r.mermaidFailed === 0, `${label} at ${width}px: the mermaid diagram draws (drawn ${r.mermaidDrawn}, failed ${r.mermaidFailed})`);
