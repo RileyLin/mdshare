@@ -34,7 +34,7 @@ import http from 'node:http';
 // Migration 013: every user table has owner_id. A seeded row defaults to user #1 (what the
 // migration's DEFAULT 1 backfilled); an insert from the app must name its owner explicitly
 // (api/_lib/tenant.js insertOwned always does), so a code path that forgets is a loud 400 here.
-const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback'];
+const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates'];
 // mdshare_users (013) is the accounts table itself: no owner_id, ids from an identity.
 const KNOWN_TABLES = [...OWNER_TABLES, 'mdshare_users'];
 // User #1, the owner, as migrations 013 + 014 leave it (quotas NULL = unlimited, G2).
@@ -51,6 +51,8 @@ const TABLE_DEFAULTS = {
   mdshare_events: () => ({ owner_id: 1, created_at: new Date().toISOString(), detail: null, commit: null }),
   mdshare_reads: () => ({ owner_id: 1, first_opened_at: new Date().toISOString(), last_opened_at: new Date().toISOString(), open_count: 0, max_scroll: 0, active_seconds: 0 }),
   mdshare_feedback: () => ({ owner_id: 1, created_at: new Date().toISOString(), status: 'open', resolved_in: null, resolved_at: null, quote: null, note: null, context: null }),
+  mdshare_skins: () => ({ owner_id: 1, created_at: new Date().toISOString() }),
+  mdshare_skin_generates: () => ({ owner_id: 1, created_at: new Date().toISOString() }),
   mdshare_users: () => ({ created_at: new Date().toISOString(), label: null, entry_hash: null, disabled: false, quota_docs_per_day: 200, quota_bytes: 524288, sessions_valid_after: null }),
 };
 

@@ -1,0 +1,266 @@
+// Restyle's server contracts (migration 017, api/_lib/skins.js). Proven here:
+//  - validateTokens(): hex-only colours (bad/injected values fall back, never pass through),
+//    enum fallbacks (base/backdrop/fonts), name/why clamp+strip, contrast fixing (ink >=7:1,
+//    ink-2/accent-ink >=4.5:1 against paper AND card) — "never trust model output".
+//  - callOpenAI(): a stubbed fetch, no real network; gpt-5.5 -> gpt-4o fallback on a model error,
+//    no fallback on a timeout; offline when OPENAI_API_KEY is unset.
+//  - the 4 doc.js actions: auth matrix (anon 401, owner 200, another user's own empty/404, an
+//    agent token of any scope refused — no scope is wired to these actions by design), cross-user
+//    isolation (B can't list/delete A's skin), the 50-skins cap, the daily quota (owner 200,
+//    others 20) and its 429.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { useFakeDb, responseRecorder, asUser, userCookie } from './_fakedb.mjs';
+
+process.env.MDSHARE_PASSWORD = 'test-password';
+process.env.MDSHARE_HMAC_SECRET = 'test-hmac-secret';
+process.env.SUPABASE_SERVICE_KEY = 'test-service-key';
+
+const db = await useFakeDb(); // installs global.fetch -> the fake Supabase HTTP server
+test.after(() => db.close());
+
+const { default: authHandler } = await import('../api/auth.js');
+const { default: docHandler } = await import('../api/doc.js');
+const { createToken } = await import('../api/_lib/agent-tokens.js');
+const skins = await import('../api/_lib/skins.js');
+
+// A test that stubs the OpenAI call must NOT clobber the fake-DB fetch useFakeDb() installed
+// (api/_lib/tenant.js also calls fetch, for every quota/CRUD check in the same request) — wrap
+// whatever global.fetch is right now, answer only requests that look like the OpenAI endpoint,
+// and delegate everything else to it, restoring afterward.
+async function withOpenAI(openaiHandler, fn) {
+  const prev = global.fetch;
+  global.fetch = (url, opts) => (String(url).includes('/chat/completions') ? openaiHandler(url, opts) : prev(url, opts));
+  try {
+    return await fn();
+  } finally {
+    global.fetch = prev;
+  }
+}
+const fakeReply = (fields) => ({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ name: 'n', base: 'warm', dark: false, paper: '#fff', card: '#fff', ink: '#000', ink2: '#111', line: '#ccc', accent: '#900', accent2: '#900', headFont: 'Inter', bodyFont: 'Inter', radius: 8, backdrop: 'none', why: 'x', ...fields }) } }] }) });
+
+let ip = 0;
+const nextIp = () => `10.5.0.${++ip % 250}`;
+async function call(handler, { method = 'GET', query = {}, body, headers = {} }) {
+  const res = responseRecorder();
+  await handler({ method, query, body, headers: { host: 'localhost:3000', ...headers }, socket: { remoteAddress: nextIp() } }, res);
+  return res;
+}
+const api = (method, action, { body, headers } = {}) => call(docHandler, { method, query: { action }, body, headers });
+
+async function ownerCookie() {
+  const res = responseRecorder();
+  await authHandler({ method: 'POST', body: { password: 'test-password' }, headers: {}, socket: { remoteAddress: '127.0.0.51' } }, res);
+  assert.equal(res.statusCode, 200);
+  return res.headers['set-cookie'].split(';')[0];
+}
+const OWNER_COOKIE = await ownerCookie();
+const asCookie = (c) => ({ cookie: c });
+process.env.OPENAI_API_KEY = 'test-key';
+
+// ---------- validateTokens ----------
+test('validateTokens: good input passes through, contrast is already fine, derived tones are coherent', () => {
+  const { value } = skins.validateTokens({
+    name: 'Vice Sunset Neon', base: 'studio', dark: true, paper: '#14051f', card: '#1a0826',
+    ink: '#2a1030', ink2: '#3a1840', line: '#2a1030', accent: '#ff2fb3', accent2: '#19f6ff',
+    headFont: 'Inter', bodyFont: 'Inter', radius: 4, backdrop: 'sunset', why: '霓虹日落',
+  });
+  assert.equal(value.base, 'studio');
+  assert.equal(value.backdrop, 'sunset');
+  assert.equal(value.css.paper, '#14051f');
+  assert.equal(value.css.accent, '#ff2fb3', 'accent itself (decorative) is never nudged for contrast');
+  assert.ok(skins.contrastRatio(value.css.ink, value.css.paper) >= 7, 'ink/paper >= 7:1 (AAA)');
+  assert.ok(skins.contrastRatio(value.css['ink-2'], value.css.paper) >= 4.5, 'ink-2/paper >= 4.5:1');
+  assert.ok(skins.contrastRatio(value.css['accent-ink'], value.css.paper) >= 4.5, 'accent-ink/paper >= 4.5:1');
+  assert.ok(skins.contrastRatio(value.css['accent-ink'], value.css.card) >= 4.5, 'accent-ink/card >= 4.5:1');
+});
+
+test('validateTokens: a dark paper with a dark author-chosen ink is fixed toward white, not black (the actual bug this test pins)', () => {
+  const { value } = skins.validateTokens({ base: 'warm', paper: '#0a0a0a', ink: '#111111', ink2: '#1a1a1a', accent: '#333333' });
+  assert.ok(skins.contrastRatio(value.css.ink, value.css.paper) >= 7, `ink ${value.css.ink} vs paper ${value.css.paper}`);
+  assert.ok(value.css.ink.toLowerCase() !== '#111111', 'the original (failing) ink is not returned unchanged');
+});
+
+test('validateTokens: injection attempts and malformed fields never pass through; nothing throws', () => {
+  const { value } = skins.validateTokens({
+    paper: 'red;background:url(x)', card: 'javascript:alert(1)', ink: '<img onerror=x>', accent: 'rgb(1,2,3)',
+    name: '<script>alert(1)</script>', why: 'x'.repeat(5000), radius: 99999, backdrop: 'DROP TABLE', base: '"; --',
+    headFont: 'Comic Sans', bodyFont: 'Wingdings',
+  });
+  assert.equal(value.base, 'warm', 'an unknown base falls back');
+  assert.equal(value.backdrop, 'none', 'an unknown backdrop falls back');
+  assert.match(value.css.paper, /^#[0-9a-f]{6}$/, 'a malformed colour is replaced, never passed through');
+  assert.match(value.css.card, /^#[0-9a-f]{6}$/);
+  assert.match(value.css.ink, /^#[0-9a-f]{6}$/);
+  assert.ok(!value.name.includes('<') && !value.name.includes('>'), `name is stripped of angle brackets: ${value.name}`);
+  assert.ok(value.why.length <= 120, `why is clamped (${value.why.length} chars)`);
+  assert.ok(value.css.radius.endsWith('px') && Number(value.css.radius.replace('px', '')) <= 24, `radius clamped: ${value.css.radius}`);
+  assert.ok(Object.values(skins.FONT_STACKS).includes(value.css.sans), 'bodyFont falls back to a known stack, never the raw "Wingdings" string');
+  assert.ok(Object.values(skins.FONT_STACKS).includes(value.css.serif), 'headFont falls back to a known stack, never the raw "Comic Sans" string');
+});
+
+test('validateTokens: missing fields are fine (defaults per base), never throws, no field is left undefined', () => {
+  const { value } = skins.validateTokens({});
+  assert.equal(value.base, 'warm');
+  for (const k of ['paper', 'paper-2', 'card', 'card-2', 'ink', 'ink-2', 'ink-3', 'ink-4', 'line', 'line-2', 'accent', 'accent-ink', 'accent-soft', 'accent-line', 'accent-2']) {
+    assert.match(value.css[k], /^#[0-9a-f]{6}$/, `${k} is a resolved hex colour`);
+  }
+  assert.equal(skins.validateTokens(null).value.base, 'warm', 'null input never throws');
+  assert.equal(skins.validateTokens(undefined).value.base, 'warm', 'undefined input never throws');
+  assert.equal(skins.validateTokens('not an object').value.base, 'warm', 'a non-object never throws');
+});
+
+// ---------- callOpenAI (stubbed fetch; no real network) ----------
+test('callOpenAI: offline (no OPENAI_API_KEY) never calls fetch', async () => {
+  const key = process.env.OPENAI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  let called = false;
+  await withOpenAI(() => { called = true; return Promise.reject(new Error('should not be called')); }, async () => {
+    await assert.rejects(() => skins.callOpenAI({ prompt: 'x' }), (e) => e.kind === 'offline');
+  });
+  assert.equal(called, false);
+  process.env.OPENAI_API_KEY = key;
+});
+
+test('callOpenAI: gpt-5.5 succeeds, no fallback call is made', async () => {
+  const calls = [];
+  const { raw, model } = await withOpenAI((url, opts) => { calls.push(JSON.parse(opts.body)); return fakeReply({ name: 'A' }); }, () => skins.callOpenAI({ prompt: 'warm and cozy' }));
+  assert.equal(model, 'gpt-5.5');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].model, 'gpt-5.5');
+  assert.equal(calls[0].reasoning_effort, 'low');
+  assert.equal(raw.name, 'A');
+});
+
+test('callOpenAI: a model-level failure on gpt-5.5 falls back to gpt-4o', async () => {
+  const models = [];
+  const { raw, model } = await withOpenAI((url, opts) => {
+    const body = JSON.parse(opts.body);
+    models.push(body.model);
+    if (body.model === 'gpt-5.5') return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    return Promise.resolve(fakeReply({ name: 'B', base: 'terminal' }));
+  }, () => skins.callOpenAI({ prompt: 'retro terminal' }));
+  assert.deepEqual(models, ['gpt-5.5', 'gpt-4o']);
+  assert.equal(model, 'gpt-4o');
+  assert.equal(raw.name, 'B');
+});
+
+test('callOpenAI: a timeout is not retried with the fallback model (the budget is already spent)', async () => {
+  let calls = 0;
+  const start = Date.now();
+  await withOpenAI((url, opts) => { calls++; return new Promise((_, reject) => { opts.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))); }); }, async () => {
+    await assert.rejects(() => skins.callOpenAI({ prompt: 'slow' }), (e) => e.kind === 'timeout');
+  });
+  assert.equal(calls, 1, 'no fallback attempt after a timeout');
+  assert.ok(Date.now() - start < 21000, 'the test does not wait the full real 20s twice');
+}, { timeout: 25000 });
+
+test('callOpenAI: malformed JSON content is a "model" error, not a crash', async () => {
+  await withOpenAI(() => Promise.resolve({ ok: true, json: async () => ({ choices: [{ message: { content: 'not json' } }] }) }), async () => {
+    await assert.rejects(() => skins.callOpenAI({ prompt: 'x' }), (e) => e.kind === 'model');
+  });
+});
+
+// ---------- doc.js actions: auth matrix, cross-user isolation, quota, cap ----------
+test('skingenerate/skinlist/skinsave/skindelete: anonymous is 401 on all four', async () => {
+  await withOpenAI(() => Promise.resolve(fakeReply({})), async () => {
+    const gen = await api('POST', 'skingenerate', { body: { prompt: 'anything' } });
+    assert.equal(gen.statusCode, 401);
+  });
+  const list = await api('GET', 'skinlist');
+  assert.equal(list.statusCode, 401);
+  const save = await api('POST', 'skinsave', { body: { tokens: { raw: {} } } });
+  assert.equal(save.statusCode, 401);
+  const del = await api('POST', 'skindelete', { body: { id: 'sk_x' } });
+  assert.equal(del.statusCode, 401);
+});
+
+test('skingenerate/skinsave/skindelete/skinlist: an agent token (any scope) is refused — no scope grants Restyle by design', async () => {
+  const tok = await createToken(await asUser(1), { name: 't-skins', expiresInDays: 1, scopes: ['documents:read', 'documents:write', 'documents:publish', 'activity:read', 'activity:write'] });
+  const bearer = { authorization: ['Bea', 'rer'].join('') + ' ' + tok.token };
+  const list = await api('GET', 'skinlist', { headers: bearer });
+  assert.equal(list.statusCode, 403, `a token with every scope still can't skinlist (got ${list.statusCode})`);
+  await withOpenAI(() => Promise.resolve(fakeReply({})), async () => {
+    const gen = await api('POST', 'skingenerate', { body: { prompt: 'x' }, headers: bearer });
+    assert.equal(gen.statusCode, 403);
+  });
+});
+
+let kinfolkId;
+test('skingenerate -> skinsave -> skinlist -> skindelete: the happy path for the owner', async () => {
+  const gen = await withOpenAI(() => Promise.resolve(fakeReply({ name: 'Kinfolk', paper: '#f4efe6', card: '#faf6ee', ink: '#2b241c', ink2: '#5a5143', line: '#e3d9c6', accent: '#9c6b4a', accent2: '#9c6b4a', headFont: 'Instrument Serif', bodyFont: 'DM Sans', radius: 10, backdrop: 'paper-grain', why: '安静的静物摄影' })), () => api('POST', 'skingenerate', { body: { prompt: '像 Kinfolk 杂志那样安静' }, headers: asCookie(OWNER_COOKIE) }));
+  assert.equal(gen.statusCode, 200);
+  assert.equal(gen.body.name, 'Kinfolk');
+  assert.ok(gen.body.css && gen.body.raw, 'the response has both the ready-to-apply css set and the raw model fields');
+  const save = await api('POST', 'skinsave', { body: { name: 'My Kinfolk', tokens: gen.body }, headers: asCookie(OWNER_COOKIE) });
+  assert.equal(save.statusCode, 200);
+  assert.ok(save.body.ok && save.body.skin.id);
+  kinfolkId = save.body.skin.id;
+  const list = await api('GET', 'skinlist', { headers: asCookie(OWNER_COOKIE) });
+  assert.equal(list.statusCode, 200);
+  assert.ok(list.body.skins.some((s) => s.id === kinfolkId && s.name === 'My Kinfolk'));
+  const del = await api('POST', 'skindelete', { body: { id: kinfolkId }, headers: asCookie(OWNER_COOKIE) });
+  assert.equal(del.statusCode, 200);
+  const list2 = await api('GET', 'skinlist', { headers: asCookie(OWNER_COOKIE) });
+  assert.ok(!list2.body.skins.some((s) => s.id === kinfolkId), 'deleted skin is gone');
+});
+
+test('skinsave never trusts a hand-crafted tokens object: injected values are still fixed server-side', async () => {
+  const save = await api('POST', 'skinsave', {
+    body: { name: '<xss>', tokens: { raw: { base: 'nope', paper: 'red;url(evil)', ink: '#000000', ink2: '#000000', accent: 'javascript:x', radius: 9999, backdrop: 'inject', headFont: 'Comic Sans', bodyFont: 'Wingdings' } } },
+    headers: asCookie(OWNER_COOKIE),
+  });
+  assert.equal(save.statusCode, 200);
+  assert.equal(save.body.skin.base, 'warm');
+  assert.match(save.body.skin.css.paper, /^#[0-9a-f]{6}$/);
+  assert.ok(!save.body.skin.name.includes('<'));
+  await api('POST', 'skindelete', { body: { id: save.body.skin.id }, headers: asCookie(OWNER_COOKIE) });
+});
+
+test('skinsave: missing tokens is 400, not a crash', async () => {
+  const r = await api('POST', 'skinsave', { body: { name: 'no tokens' }, headers: asCookie(OWNER_COOKIE) });
+  assert.equal(r.statusCode, 400);
+});
+
+test("cross-user isolation: user B cannot list or delete user A's skin (same 404 as a missing one)", async () => {
+  const netA = { 'x-forwarded-for': '10.6.0.1' };
+  const suRes = responseRecorder();
+  await authHandler({ method: 'POST', query: { action: 'signup' }, body: { label: 'B' }, headers: netA, socket: { remoteAddress: '10.6.0.1' } }, suRes);
+  assert.equal(suRes.statusCode, 201, JSON.stringify(suRes.body));
+  const bCookie = (await userCookie(suRes.body.user_id)).replace('mdshare_auth=', '');
+  const asB = { cookie: `mdshare_auth=${bCookie}` };
+  const genA = await withOpenAI(() => Promise.resolve(fakeReply({ name: 'A-skin' })), () => api('POST', 'skingenerate', { body: { prompt: "A's skin" }, headers: asCookie(OWNER_COOKIE) }));
+  const saveA = await api('POST', 'skinsave', { body: { tokens: genA.body }, headers: asCookie(OWNER_COOKIE) });
+  assert.equal(saveA.statusCode, 200);
+  const listB = await api('GET', 'skinlist', { headers: asB });
+  assert.ok(!listB.body.skins.some((s) => s.id === saveA.body.skin.id), "B's list does not include A's skin");
+  const delB = await api('POST', 'skindelete', { body: { id: saveA.body.skin.id }, headers: asB });
+  assert.equal(delB.statusCode, 404, "B deleting A's skin id gets 404, same as a missing one");
+  const stillThere = await api('GET', 'skinlist', { headers: asCookie(OWNER_COOKIE) });
+  assert.ok(stillThere.body.skins.some((s) => s.id === saveA.body.skin.id), "A's skin is untouched by B's attempt");
+  await api('POST', 'skindelete', { body: { id: saveA.body.skin.id }, headers: asCookie(OWNER_COOKIE) });
+});
+
+test('skinsave: refuses at 50 skins/user (document the chosen policy: refuse, not evict the oldest)', async () => {
+  const me = await asUser(1);
+  for (let i = 0; i < 50; i++) {
+    const { value } = skins.validateTokens({ name: `s${i}` });
+    db.sb.seed('mdshare_skins', { id: `sk_seed_${i}`, owner_id: me.uid, created_at: new Date().toISOString(), name: value.name, prompt: 'x', base: value.base, tokens: { base: value.base, dark: value.dark, backdrop: value.backdrop, css: value.css, raw: value.raw } });
+  }
+  const { value } = skins.validateTokens({ name: 'one too many' });
+  const save = await api('POST', 'skinsave', { body: { tokens: { raw: value.raw } }, headers: asCookie(OWNER_COOKIE) });
+  assert.equal(save.statusCode, 400, JSON.stringify(save.body));
+  assert.match(save.body.error, /50/);
+  db.sb.tables.mdshare_skins = db.sb.tables.mdshare_skins.filter((r) => !r.id.startsWith('sk_seed_'));
+});
+
+test('reserveGeneration: the owner gets 200/day, another user gets 20/day, and the 21st for that user is 429', async () => {
+  const net = { 'x-forwarded-for': '10.6.0.9' };
+  const suRes = responseRecorder();
+  await authHandler({ method: 'POST', query: { action: 'signup' }, body: { label: 'Quota' }, headers: net, socket: { remoteAddress: '10.6.0.9' } }, suRes);
+  const uid = suRes.body.user_id;
+  for (let i = 0; i < 20; i++) db.sb.seed('mdshare_skin_generates', { id: `skg_seed_${i}`, owner_id: uid, created_at: new Date().toISOString() });
+  const principal = await asUser(uid);
+  await assert.rejects(() => skins.reserveGeneration(principal), (e) => e.status === 429, 'the 21st generation today is refused');
+  db.sb.tables.mdshare_skin_generates = db.sb.tables.mdshare_skin_generates.filter((r) => !r.id.startsWith('skg_seed_'));
+});

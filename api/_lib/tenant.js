@@ -26,7 +26,7 @@
 import { sessionUid, sessionIssuedAt, rejectSession, sessionRejected, safeHexEqual } from './session.js';
 import { sanitizeSvg, SvgRejected } from './svg-sanitize.js';
 
-export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback'];
+export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates'];
 export const CONTENT_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify'];
 export const SITE_OWNER_UID = 1;
 // Not scoped to one user, on purpose: a document's own page (then isVisible), the credential
@@ -209,9 +209,10 @@ export async function patchOwned(table, me, filter, patch) {
   return { ok: true, rows: await rowsOf(res) };
 }
 
-// Delete one of `me`'s content rows. Returns the deleted rows (empty: missing or not yours).
+// Delete one of `me`'s rows (content tables and bookkeeping-only user tables alike — e.g.
+// mdshare_skins). Returns the deleted rows (empty: missing or not yours).
 export async function deleteOwned(table, me, id) {
-  if (!CONTENT_TABLES.includes(table)) throw new Error(`tenant: ${table} is not a content table`);
+  if (!USER_TABLES.includes(table)) throw new Error(`tenant: ${table} is not a user table`);
   if (me === null) return [];
   const res = await request(table, `${ownerFilter(me)}&id=eq.${encodeURIComponent(id)}`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
   if (!res.ok) throw new Error(`Supabase delete failed: ${res.status}`);

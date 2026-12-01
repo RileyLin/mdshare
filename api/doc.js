@@ -38,6 +38,7 @@ import {
   canLinkTranslation, translationFields, translationRoot, parseLang,
 } from './_lib/activity.js';
 import { parseCollection, SLUG_HINT, canEditMeta, familyFilter, patchMeta, listCollections, collectionToc } from './_lib/collections.js';
+import { validatePromptInput, validateSaveInput, generateSkin, listSkins, saveSkin, deleteSkin } from './_lib/skins.js';
 
 // Reads cost real queries (search: a LIKE scan over every row; collection: a 5000-row index scan or
 // a 3-query TOC) and documents:read / activity:read tokens go to third-party agents, so every GET
@@ -176,6 +177,48 @@ const ACTIONS = {
       if (!Object.keys(patch).length) return [400, { error: 'Send translation_of (an id, or null to unlink) and/or lang' }];
       const w = await patchMeta(me, familyFilter(e.row, e.owner ? null : agentAuth.id), patch);
       return w.dbError ? [503, { error: 'Temporarily unavailable' }] : [200, { ok: true, id: e.row.id, ...patch, group: patch.translation_of === undefined ? translationRoot(e.row) : (patch.translation_of || null), updated: w.ids }];
+    },
+  },
+  // Restyle (migration 017, api/_lib/skins.js): owner-session-only, no agent-token scope (SPEC
+  // default — a token's own-document scopes have nothing to do with the reader's own skin
+  // preference, so none of documents:*/activity:* is a sensible fit; a future scope can be added
+  // deliberately if an agent use case shows up). skingenerate never writes mdshare_skins itself —
+  // only skinsave does — and never returns anything but validateTokens()'s output (skins.js).
+  skingenerate: {
+    auth: 'owner', httpMethod: 'POST',
+    async run({ body, me }) {
+      const v = validatePromptInput(body);
+      if (v.error) return [400, { error: v.error }];
+      try {
+        const skin = await generateSkin(me, v.value);
+        return [200, skin];
+      } catch (e) {
+        if (e && e.kind) return [e.kind === 'timeout' ? 504 : e.kind === 'offline' ? 503 : 502, { error: e.message, kind: e.kind }];
+        throw e;
+      }
+    },
+  },
+  skinlist: {
+    auth: 'owner', httpMethod: 'GET', rate: readLimiter('skin lookups'),
+    async run({ me }) {
+      return [200, { skins: await listSkins(me) }];
+    },
+  },
+  skinsave: {
+    auth: 'owner', httpMethod: 'POST',
+    async run({ body, me }) {
+      const v = validateSaveInput(body);
+      if (v.error) return [400, { error: v.error }];
+      const skin = await saveSkin(me, v.value);
+      return [200, { ok: true, skin }];
+    },
+  },
+  skindelete: {
+    auth: 'owner', httpMethod: 'POST',
+    async run({ body, me }) {
+      if (!isValidId(body.id)) return [400, { error: 'Missing or invalid id' }];
+      const ok = await deleteSkin(me, body.id);
+      return ok ? [200, { ok: true }] : [404, { error: 'Not found' }];
     },
   },
 };
