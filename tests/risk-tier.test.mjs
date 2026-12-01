@@ -1,5 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+
+// A git hook (e.g. pre-push) exports GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE. Inheriting them makes
+// `git -C <tmpdir>` operate on the REAL repository, so a scratch repo's commits land on the branch
+// being pushed. Always strip the repo-locating variables before running git in a scratch dir.
+for (const k of Object.keys(process.env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|PREFIX|NAMESPACE|CEILING_DIRECTORIES)$/.test(k)) delete process.env[k]; // also for scripts this test calls
+function cleanGitEnv() {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|PREFIX|NAMESPACE|CEILING_DIRECTORIES)$/.test(k)) delete env[k];
+  return env;
+}
+
 const { classify } = await import('../scripts/risk-tier.mjs');
 const f = (path, added = 1, deleted = 0) => ({ path, added, deleted });
 
@@ -31,7 +42,7 @@ test('a sensitive file renamed to an innocent path is still owner tier (git diff
   const { join } = await import('node:path');
   const { changedFiles } = await import('../scripts/risk-tier.mjs');
   const d = mkdtempSync(join(tmpdir(), 'tier-'));
-  const git = (...a) => execFileSync('git', ['-C', d, ...a], { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+  const git = (...a) => execFileSync('git', ['-C', d, ...a], { encoding: 'utf8', env: { ...cleanGitEnv(), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
   git('init', '-q', '-b', 'main');
   mkdirSync(join(d, 'api'));
   writeFileSync(join(d, 'api', 'auth.js'), 'export const x = 1;\n'.repeat(20));

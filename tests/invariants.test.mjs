@@ -8,6 +8,17 @@ import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+// A git hook (e.g. pre-push) exports GIT_DIR / GIT_INDEX_FILE / GIT_WORK_TREE. Inheriting them makes
+// `git -C <tmpdir>` operate on the REAL repository, so a scratch repo's commits land on the branch
+// being pushed. Always strip the repo-locating variables before running git in a scratch dir.
+for (const k of Object.keys(process.env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|PREFIX|NAMESPACE|CEILING_DIRECTORIES)$/.test(k)) delete process.env[k]; // also for scripts this test calls
+function cleanGitEnv() {
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|OBJECT_DIRECTORY|ALTERNATE_OBJECT_DIRECTORIES|COMMON_DIR|PREFIX|NAMESPACE|CEILING_DIRECTORIES)$/.test(k)) delete env[k];
+  return env;
+}
+
+
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = join(ROOT, 'scripts', 'check-invariants.mjs');
 
@@ -320,9 +331,9 @@ test('invariant "no-secrets" skips a symlinked node_modules in a git checkout (n
     writeFileSync(join(target, 'x.js'), 'export {};\n');
     writeFileSync(join(dir, '.gitignore'), 'node_modules/\n');
     symlinkSync(target, join(dir, 'node_modules'));
-    const g = spawnSync('git', ['init', '-q'], { cwd: dir, encoding: 'utf8' });
+    const g = spawnSync('git', ['init', '-q'], { cwd: dir, encoding: 'utf8', env: cleanGitEnv() });
     assert.equal(g.status, 0, g.stderr);
-    const listed = spawnSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: dir, encoding: 'utf8' }).stdout.split('\n');
+    const listed = spawnSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: dir, encoding: 'utf8', env: cleanGitEnv() }).stdout.split('\n');
     assert.ok(listed.includes('node_modules'), 'git lists the symlink itself (the case that crashed)');
     const r = run(dir);
     assert.equal(r.code, 0, r.out);
