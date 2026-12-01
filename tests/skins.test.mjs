@@ -110,6 +110,13 @@ test('validateTokens: missing fields are fine (defaults per base), never throws,
   assert.equal(skins.validateTokens('not an object').value.base, 'warm', 'a non-object never throws');
 });
 
+test('validateTokens: a labelled hex ("Tokyo asphalt #0b0f14", a real gpt-5.5 answer seen while tuning the system prompt) still extracts the colour, not the base default', () => {
+  const { value } = skins.validateTokens({ base: 'studio', paper: 'Tokyo asphalt #0B0F14', ink: 'konbini warm white #F4F1E8', accent: 'Lawson cyan #00B7E8' });
+  assert.equal(value.css.paper, '#0b0f14');
+  assert.equal(value.css.ink, '#f4f1e8');
+  assert.equal(value.css.accent, '#00b7e8');
+});
+
 // ---------- callOpenAI (stubbed fetch; no real network) ----------
 test('callOpenAI: offline (no OPENAI_API_KEY) never calls fetch', async () => {
   const key = process.env.OPENAI_API_KEY;

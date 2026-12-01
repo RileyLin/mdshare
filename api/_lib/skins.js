@@ -31,7 +31,6 @@ export const BODY_FONTS = ['Inter', 'DM Sans', 'Fraunces', 'JetBrains Mono'];
 const DEFAULT_HEAD = 'Fraunces';
 const DEFAULT_BODY = 'DM Sans';
 
-const HEX = /^#[0-9a-f]{6}$/i;
 // Strips control characters and angle brackets (plain text only; this is never rendered as HTML,
 // but the client applies it via textContent-equivalent paths, and a stray `<`/`>` has no reason
 // to be in a skin name or one-line "why") without an eslint-flagged literal control-char regex.
@@ -76,7 +75,13 @@ function ensureContrast(hex, bg, min) {
 
 function safeHex(v, fallback) {
   const s = typeof v === 'string' ? v.trim() : '';
-  return HEX.test(s) ? s.toLowerCase() : fallback;
+  // The model sometimes answers a colour field with a label plus the hex ("Tokyo asphalt
+  // #0b0f14", confirmed in a real taste-tuning run) rather than the bare hex the schema's plain
+  // `string` type doesn't actually enforce the shape of — pull the hex out of wherever it sits
+  // rather than discard a perfectly good colour choice. The extracted value is still always
+  // exactly `#rrggbb`, so this is strictly MORE restrictive than a raw pass-through, never less.
+  const m = /#[0-9a-f]{6}/i.exec(s);
+  return m ? m[0].toLowerCase() : fallback;
 }
 
 // ---------- The validator (never throws; always returns a safe, fully-derived token set) ----------
