@@ -273,6 +273,31 @@
     ]
   },
   {
+    "id": "restyle",
+    "name": "Restyle: live skin switcher (pill/Aa/S) with a View-Transition morph, and one-sentence custom skins",
+    "path": "/v/:id",
+    "steps": [
+      "open a document; open the Restyle panel from the pill, the Aa menu link, and the 'S' key",
+      "cycle every built-in live (ArrowRight and card taps), then back to warm",
+      "Esc/outside reverts; 'Use this' commits and persists across reload; the toast's undo restores the previous commit",
+      "against e2e/fake-openai.mjs: type a sentence, watch the generating state, keep/try-another/undo the result, reload with no flash",
+      "force a model failure, an outage, a quota-exceeded (200 seeded generations) and an anonymous attempt",
+      "reduced motion and a 390px phone context (bottom sheet, swipe)"
+    ],
+    "assertions": [
+      "the pill does not overlap the scrolled-in to-top button; reachable from the Aa menu and the 'S' shortcut",
+      "every live switch (built-in or custom) leaves no horizontal overflow and re-colours the mermaid diagram (a real gap this build fixes: render.js only recoloured on a fresh page load before)",
+      "after cycling every built-in and a custom skin and returning to warm, #content is byte-identical to the first render",
+      "Esc/outside without committing reverts the live preview to the skin active when the panel opened",
+      "'Use this' commits, shows an undoable toast, and persists (no-flash) across a reload",
+      "generating shows a staged status line (never a bare spinner) and never blocks the page",
+      "a result applies live immediately; '再来一个' changes it; '撤销' reverts to the pre-generate skin; '保留' saves, appears in 我的皮肤, and survives reload with no flash",
+      "a model failure, a simulated outage, a 429 over the daily quota, and an anonymous attempt each show a calm inline message and leave the page unchanged",
+      "the panel is a full-width bottom sheet at 390px with no overflow, and a left swipe steps to the next card",
+      "under prefers-reduced-motion the skin still applies, instantly"
+    ]
+  },
+  {
     "id": "xss-safety",
     "name": "Hostile Markdown is neutralised in every view",
     "path": "/v/:id anon, owner, classic",

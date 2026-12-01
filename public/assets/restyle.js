@@ -107,7 +107,7 @@
     var chips = $('restyle-chips');
     (zhPage() ? CHIPS_ZH : CHIPS_EN).forEach(function (c) {
       var b = document.createElement('button'); b.type = 'button'; b.className = 'rs-chip'; b.textContent = c;
-      b.addEventListener('click', function () { $('restyle-input').value = c; generate(c); });
+      b.addEventListener('click', function () { $('restyle-input').value = c; $('restyle-input').focus(); });
       chips.appendChild(b);
     });
 
@@ -358,7 +358,7 @@
     $('restyle-again').addEventListener('click', again);
     $('restyle-undo-result').addEventListener('click', undoResult);
     $('restyle-keep').addEventListener('click', keepResult);
-    bindSwipe(rail); bindSwipe(panel);
+    bindSwipe(panel);
   }
 
   // ---------- Global "S" shortcut (ignored while typing or editing a document) ----------

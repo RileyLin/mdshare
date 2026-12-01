@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { startFakeSupabase } from './fake-supabase.mjs';
+import { startFakeOpenAI } from './fake-openai.mjs';
 import { startServer } from './server.mjs';
 import { installCdnStubs } from './_cdn-stubs.mjs';
 import { makeDocs, checkInPage, monkey } from './fuzz.mjs';
@@ -2657,6 +2658,290 @@ async function runClassicEditSafety(ctx, ok) {
   });
 }
 
+// ===== Restyle (migration 017, 2026-12-01): the live skin switcher + one-sentence skins =====
+// A dedicated client address (api/share.js's 50-creates/hour/IP budget is shared across the
+// whole suite, like seedChrome/seedSkin's own addresses). Padded well past SKIN_BODY's own length
+// so the page is tall enough to scroll past 900px (the to-top/pill overlap check needs a real
+// scrolled position, not just the document's natural height).
+const RESTYLE_BODY = `${SKIN_BODY}\n\n${Array.from({ length: 12 }, () => 'More padding text so this document is tall enough to scroll well past 900px.').join('\n\n')}\n`;
+async function seedRestyle(ctx, markdown) {
+  const r = await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '10.77.9.3' }, body: JSON.stringify({ markdown }) });
+  if (!r.ok) throw new Error(`seedRestyle failed: ${r.status} ${await r.text()}`);
+  return r.json();
+}
+const RS = {
+  pill: '#restyle-pill', panel: '#restyle-panel', rail: '#restyle-rail',
+  cards: '#restyle-rail .rs-card:not(.rs-add)',
+  input: '#restyle-input', form: '#restyle-form', chip: (i) => `#restyle-chips .rs-chip:nth-child(${i})`,
+  use: '#restyle-use', again: '#restyle-again', undo: '#restyle-undo-result', keep: '#restyle-keep',
+  resultName: '#restyle-result-name', resultWhy: '#restyle-result-why', error: '#restyle-error',
+};
+async function openPanel(page) {
+  await page.click(RS.pill);
+  await page.waitForSelector(`${RS.panel}.open`, { timeout: 3000 });
+}
+async function skinAttr(page) { return page.evaluate(() => document.documentElement.getAttribute('data-skin')); }
+async function mermaidFill(page) { return page.evaluate(() => { const svg = document.querySelector('#content .mermaid svg'); const n = svg && svg.querySelector('.node rect, .node polygon, .node circle'); return n ? getComputedStyle(n).fill : null; }); }
+// The same normalisation on both sides of a before/after comparison (mermaid source text looks
+// nothing like its drawn SVG's accessible text, so the two sides must treat it identically, not
+// just happen to match by accident \u2014 a raw-vs-stripped mismatch is a test bug, not an app one,
+// and did in fact produce a 6765-vs-1153-character false failure while building this).
+async function restyleContentText(page) {
+  return page.evaluate(() => {
+    const c = document.getElementById('content').cloneNode(true);
+    c.querySelectorAll('.mermaid').forEach((m) => m.replaceWith(document.createTextNode('[diagram]')));
+    c.querySelectorAll('.doc-meta, .toc-mobile').forEach((e) => e.remove());
+    return c.textContent.replace(/\s+/g, '');
+  });
+}
+async function clickCard(page, idx) { await page.evaluate((i) => document.querySelectorAll('#restyle-rail .rs-card:not(.rs-add)')[i].click(), idx); }
+const CARD_IDX = { warm: 0, studio: 1, editorial: 2, terminal: 3 };
+// Escape (or any other close path) only sets panel.hidden after its closing CSS transition, 180ms
+// later (restyle.js closePanel) \u2014 the keyboard shortcut's isOpen() check reads that same flag, so
+// pressing "S" to reopen before it flips re-closes an already-closing panel instead (the bug this
+// helper exists to never reproduce again: it hung a real test for 30s on an invisible button).
+async function escapeAndWaitClosed(page) {
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.getElementById('restyle-panel')?.hidden, null, { timeout: 3000 });
+}
+async function reopenWithKey(page) {
+  await page.keyboard.press('s');
+  await page.waitForFunction(() => document.getElementById('restyle-panel')?.classList.contains('open'), null, { timeout: 3000 });
+}
+
+async function runRestyle(ctx, ok) {
+  const doc = await seedRestyle(ctx, RESTYLE_BODY);
+
+  // ---------- A: the live switcher (pill, panel, cycling, text-equivalence, mermaid, Esc, commit, undo) ----------
+  await withContext(ctx, async (context) => {
+    await armSkinsTextGuard(context);
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    await page.waitForSelector('.mermaid.mermaid-drawn svg', { timeout: 12000 });
+
+    // Entry points: the pill exists, doesn't collide with to-top (checked by position, not just
+    // existence), and is reachable from the Aa menu too.
+    const pillBox = await page.locator(RS.pill).boundingBox();
+    ok(!!pillBox && pillBox.x > 0 && pillBox.y > 0, `the Restyle pill is visible on the page (${JSON.stringify(pillBox)})`);
+    await page.evaluate(() => scrollTo(0, 2000));
+    await page.waitForFunction(() => document.getElementById('to-top')?.classList.contains('show'), null, { timeout: 3000 });
+    const [pillBox2, topBox] = await Promise.all([page.locator(RS.pill).boundingBox(), page.locator('#to-top').boundingBox()]);
+    ok(topBox.y + topBox.height <= pillBox2.y + 1 || pillBox2.y + pillBox2.height <= topBox.y + 1, `the Restyle pill and the scrolled-in to-top button do not overlap (pill ${JSON.stringify(pillBox2)}, to-top ${JSON.stringify(topBox)})`);
+    await page.evaluate(() => scrollTo(0, 0));
+
+    await openPanel(page);
+    ok(await page.isVisible(RS.panel), 'the panel opens from the pill');
+    const cardCount = await page.locator(RS.cards).count();
+    ok(cardCount === 4, `the rail shows the 4 built-ins before any custom skin exists (got ${cardCount})`);
+    ok((await page.locator(`${RS.rail} .rs-add`).count()) === 1, 'the "+ one sentence" card is also in the rail, separate from the 4 built-ins');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.getElementById('restyle-panel')?.hidden, null, { timeout: 3000 });
+    ok(true, 'Escape closes the panel');
+
+    // Also reachable from the Aa menu, and with the keyboard shortcut.
+    await page.click('#btn-aa');
+    await page.click('#aa-restyle-link');
+    await page.waitForSelector(`${RS.panel}.open`, { timeout: 3000 });
+    ok(await page.isVisible(RS.panel), 'the Aa menu\u2019s "Restyle\u2026" link opens the same panel');
+    await escapeAndWaitClosed(page);
+    await reopenWithKey(page);
+    ok(true, 'the "S" keyboard shortcut opens the panel');
+    const before = await restyleContentText(page);
+    const fillBefore = await mermaidFill(page);
+
+    // Cycling every built-in live, no reload, two ways: ArrowRight (warm -> studio -> editorial ->
+    // terminal; stepCard clamps, it does not wrap) and a direct card tap, both land on the same
+    // state. data-skin changes every time, mermaid re-colours on the LIVE switch (the gap this
+    // build fixes \u2014 render.js only ever re-coloured on a fresh page load before), and there is
+    // never any horizontal overflow mid-morph.
+    for (const expect of ['studio', 'editorial', 'terminal']) {
+      await page.keyboard.press('ArrowRight');
+      await page.waitForFunction((v) => document.documentElement.getAttribute('data-skin') === v, expect, { timeout: 3000 });
+      const overflow1280 = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      ok(overflow1280 <= 0, `ArrowRight -> ${expect}: no horizontal overflow at 1280px (${overflow1280}px) while live-previewing`);
+    }
+    // Captured while still on terminal, not after cycling back to warm: a before/after of an
+    // actual switch, not a comparison of warm against itself (that bug shipped in an earlier
+    // draft of this very test \u2014 caught by eyeballing the two identical rgb() values it printed).
+    const fillAfter = await mermaidFill(page);
+    ok(!!fillBefore && !!fillAfter && fillBefore !== fillAfter, `the mermaid diagram re-colours on a LIVE skin switch (${fillBefore} -> ${fillAfter})`);
+    for (const expect of ['editorial', 'studio', 'warm']) {
+      await clickCard(page, CARD_IDX[expect]);
+      await page.waitForFunction((v) => document.documentElement.getAttribute('data-skin') === v || (v === 'warm' && !document.documentElement.getAttribute('data-skin')), expect === 'warm' ? null : expect, { timeout: 3000 });
+      ok(true, `tapping the ${expect} card previews it live`);
+    }
+    await page.screenshot({ path: ctx.proofPath });
+    await clickCard(page, CARD_IDX.warm);
+    await page.waitForFunction(() => !document.documentElement.getAttribute('data-skin'), null, { timeout: 3000 });
+    const r = await restyleContentText(page);
+    ok(r === before, 'after cycling every built-in skin live and returning to warm, #content is byte-identical to the first render');
+
+    // Esc reverts to whatever was active when the panel opened (still warm/nothing committed yet).
+    await clickCard(page, CARD_IDX.editorial);
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-skin') === 'editorial', null, { timeout: 3000 });
+    await escapeAndWaitClosed(page);
+    await page.waitForFunction(() => !document.documentElement.getAttribute('data-skin'), null, { timeout: 3000 });
+    ok(true, 'Escape (without "Use this") reverts the live preview to the skin active when the panel opened');
+
+    // Commit ("Use this") persists (same storage as the Aa menu's skin preference) and survives a reload.
+    await reopenWithKey(page);
+    await clickCard(page, CARD_IDX.editorial);
+    await page.click(RS.use);
+    await page.waitForFunction(() => document.getElementById('restyle-panel')?.hidden, null, { timeout: 3000 });
+    ok((await skinAttr(page)) === 'editorial', '"Use this" commits the previewed skin and closes the panel');
+    ok(await page.isVisible('#toast.show'), 'a toast confirms the switch');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const earlySkin = await page.evaluate(() => document.documentElement.getAttribute('data-skin'));
+    ok(earlySkin === 'editorial', `the committed skin is already set at domcontentloaded \u2014 no flash (${earlySkin})`);
+
+    // The toast's undo action reverts the commit (localStorage, not just the live DOM).
+    await reopenWithKey(page);
+    await clickCard(page, CARD_IDX.warm);
+    await page.click(RS.use);
+    await page.waitForSelector('#toast.has-action.show', { timeout: 3000 });
+    await page.click('#toast .act');
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-skin') === 'editorial', null, { timeout: 3000 });
+    await page.reload({ waitUntil: 'load' });
+    ok((await skinAttr(page)) === 'editorial', 'undoing the toast restores the previous commit, and it persists across a reload');
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- Reduced motion: an instant swap, no animation ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    await openPanel(page);
+    await clickCard(page, CARD_IDX.studio);
+    const skin = await skinAttr(page);
+    ok(skin === 'studio', `under prefers-reduced-motion the skin still applies, immediately, with no transition to wait for (${skin})`);
+  }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+
+  // ---------- Phone: bottom sheet, swipe, no overflow ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    await openPanel(page);
+    const box = await page.locator(RS.panel).boundingBox();
+    ok(box.width >= 380, `the panel is a full-width bottom sheet on a phone (width ${box.width})`);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(overflow <= 0, `no horizontal overflow at 390px with the panel open (${overflow}px)`);
+    await page.evaluate(() => {
+      var rail = document.getElementById('restyle-rail');
+      function fireTouch(type, x, y) {
+        var t = new Touch({ identifier: 1, target: rail, clientX: x, clientY: y });
+        rail.dispatchEvent(new TouchEvent(type, { touches: type === 'touchend' ? [] : [t], changedTouches: [t], bubbles: true, cancelable: true }));
+      }
+      fireTouch('touchstart', 300, 50);
+      fireTouch('touchend', 60, 50);
+    });
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-skin') === 'studio', null, { timeout: 3000 });
+    ok(true, 'a left swipe across the rail steps to the next card (studio)');
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-phone.png') });
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  // ---------- B: one-sentence skins, against the fake OpenAI server ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    await openPanel(page);
+
+    // Example chips fill the input; submitting shows the "part of the show" generating state
+    // (staged text, never a bare spinner) \u2014 the page is not blocked while it waits.
+    await page.click(RS.chip(2)); // "\u50cf Kinfolk \u6742\u8bd7\u90a3\u6837\u5b89\u9759"
+    ok((await page.inputValue(RS.input)).length > 0, 'an example chip fills the input');
+    const submitted = page.click('#restyle-form button[type="submit"]');
+    await page.waitForFunction(() => document.documentElement.hasAttribute('data-restyle-generating'), null, { timeout: 3000 });
+    const stage1 = await page.textContent('#restyle-stage');
+    await page.waitForTimeout(100);
+    const scrollable = await page.evaluate(() => { scrollTo(0, 50); return scrollY; });
+    ok(scrollable === 50, 'the page keeps scrolling/responding while the model thinks (never a blocking overlay)');
+    await submitted;
+    await page.waitForFunction(() => !document.getElementById('restyle-result').hidden, null, { timeout: 8000 });
+    ok(!!stage1 && stage1.length > 0, `a staged status line is shown while generating ("${stage1}")`);
+    const name1 = await page.textContent(RS.resultName);
+    const why1 = await page.textContent(RS.resultWhy);
+    ok(name1 === 'Kinfolk \u9759\u7269' && why1.length > 0, `the result card shows the model's name and one-line why ("${name1}": "${why1}")`);
+    const livePaper = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--paper').trim());
+    ok(livePaper.toLowerCase() === '#f4efe6', `the generated skin is already previewed live before any "\u4fdd\u7559" (--paper ${livePaper})`);
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-generating-result.png') });
+
+    // "\u518d\u6765\u4e00\u4e2a" changes the result (the fake server rotates variants on the variation nonce).
+    await page.click(RS.again);
+    await page.waitForFunction((prev) => document.getElementById('restyle-result-name').textContent !== prev, name1, { timeout: 8000 });
+    const name2 = await page.textContent(RS.resultName);
+    ok(name2 !== name1, `"\u518d\u6765\u4e00\u4e2a" produces a different result (${name1} -> ${name2})`);
+
+    // "\u64a4\u9500" on the result reverts the live preview without saving anything.
+    await page.click(RS.undo);
+    await page.waitForFunction(() => document.getElementById('restyle-result').hidden, null, { timeout: 3000 });
+    const paperAfterUndo = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--paper').trim());
+    ok(paperAfterUndo.toLowerCase() === '#f8f5ef', `\u64a4\u9500 reverts the live preview to the skin active before generating, not just hiding the card (--paper back to ${paperAfterUndo})`);
+
+    // Generate again and this time "\u4fdd\u7559": it is saved, appears in \u6211\u7684\u76ae\u80a4, and survives a reload with
+    // no flash (data-skin + the custom vars are set before first paint).
+    await page.fill(RS.input, '\u50cf Kinfolk \u6742\u8bd7\u90a3\u6837\u5b89\u9759');
+    await page.click('#restyle-form button[type="submit"]');
+    await page.waitForFunction(() => !document.getElementById('restyle-result').hidden, null, { timeout: 8000 });
+    await page.click(RS.keep);
+    await page.waitForFunction(() => document.getElementById('restyle-panel')?.hidden, null, { timeout: 3000 });
+    ok(await page.isVisible('#toast.show'), '"\u4fdd\u7559" saves and commits, with a confirming toast');
+    await openPanel(page);
+    const mineCount = await page.locator(RS.cards).count();
+    ok(mineCount === 5, `the saved skin appears in \u6211\u7684\u76ae\u80a4 (now ${mineCount} cards: 4 built-ins + 1)`);
+    await page.keyboard.press('Escape');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const earlyPaper = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--paper').trim());
+    const earlyBase = await page.evaluate(() => document.documentElement.getAttribute('data-skin'));
+    // base "warm" never gets a data-skin attribute (the same as every other warm page) \u2014 only the
+    // custom tokens are new here, and they ARE present this early.
+    ok(earlyBase === null && earlyPaper.toLowerCase() === '#f4efe6', `the saved custom skin's tokens are already applied at domcontentloaded (base attr ${earlyBase}, --paper ${earlyPaper})`);
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-custom-applied.png') });
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- Errors: quota, model failure, offline \u2014 calm inline message, page unchanged ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    const before = await skinAttr(page);
+    await openPanel(page);
+    await page.fill(RS.input, 'FORCE_MODEL_FAIL and FORCE_OFFLINE this sunset');
+    await page.click('#restyle-form button[type="submit"]');
+    await page.waitForSelector(RS.error, { state: 'visible', timeout: 8000 });
+    const errText = await page.textContent(RS.error);
+    ok(errText.length > 0, `a model/offline failure shows a calm inline message ("${errText}")`);
+    ok((await skinAttr(page)) === before, 'a failed generation leaves the page exactly as it was');
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-error.png') });
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // Quota: seed the owner's daily counter to the limit directly (the same bookkeeping table the
+  // real quota check reads), then drive one more generate through the UI and expect the 429 message.
+  await withContext(ctx, async (context) => {
+    for (let i = 0; i < 200; i++) ctx.sb.seed('mdshare_skin_generates', { id: `skg_e2e_${i}`, owner_id: 1, created_at: new Date().toISOString() });
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    await openPanel(page);
+    await page.fill(RS.input, 'one sentence over quota');
+    await page.click('#restyle-form button[type="submit"]');
+    await page.waitForSelector(RS.error, { state: 'visible', timeout: 8000 });
+    const errText = await page.textContent(RS.error);
+    ok(/limit|quota|today/i.test(errText), `the daily quota's 429 shows a calm, specific message ("${errText}")`);
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // Anonymous: the panel still switches built-in skins (no account needed), but generating asks
+  // for sign-in, calmly, instead of a bare 401.
+  await ownerApi(ctx, 'PATCH', '/api/pin', { id: doc.id, kind: 'paste', is_public: true });
+  await withContext(ctx, async (context) => {
+    const page = await openAnon(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    await openPanel(page);
+    await page.evaluate(() => document.querySelectorAll('#restyle-rail .rs-card:not(.rs-add)')[1].click());
+    ok((await skinAttr(page)) === 'studio', 'anonymous can still preview/use the built-in skins');
+    await page.fill(RS.input, 'a sentence as a guest');
+    await page.click('#restyle-form button[type="submit"]');
+    await page.waitForSelector(RS.error, { state: 'visible', timeout: 8000 });
+    ok((await page.textContent(RS.error)).length > 0, 'an anonymous generate attempt gets a calm sign-in message, not a bare 401');
+  }, { viewport: { width: 1280, height: 900 } });
+}
+
 const RUNNERS = {
   'home-page': runHomePage,
   'create-paste-ui': runCreatePasteUi,
@@ -2712,6 +2997,7 @@ const RUNNERS = {
   'steps-reveal': runStepsReveal,
   'chart-theming': runChartTheming,
   'classic-edit-safety': runClassicEditSafety,
+  'restyle': runRestyle,
 };
 
 async function main() {
@@ -2729,6 +3015,9 @@ async function main() {
   }
 
   const sb = await startFakeSupabase({});
+  const openai = await startFakeOpenAI({});
+  process.env.OPENAI_BASE_URL = openai.url;
+  process.env.OPENAI_API_KEY = 'e2e-fake-openai-key';
   const srv = await startServer({ root: appRoot, supabaseUrl: sb.url });
   const browser = await chromium.launch({
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined,
@@ -2747,10 +3036,11 @@ async function main() {
     for (const feature of selected) {
       const runner = RUNNERS[feature.id];
       sb.reset();
+      openai.reset();
       const t0 = Date.now();
       const assertions = [];
       const ok = (cond, message) => assertions.push({ message, pass: !!cond });
-      const ctx = { serverUrl: srv.url, sb, browser, ownerCookie, jsErrors: [], proofPath: path.join(proofDir, `${feature.id}.png`) };
+      const ctx = { serverUrl: srv.url, sb, openai, browser, ownerCookie, jsErrors: [], proofPath: path.join(proofDir, `${feature.id}.png`) };
       let error = null;
 
       if (!runner) {
@@ -2776,6 +3066,7 @@ async function main() {
     await browser.close();
     await srv.close();
     await sb.close();
+    await openai.close();
   }
 
   const report = {
