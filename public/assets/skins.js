@@ -7,19 +7,30 @@
  * HTML (DOMPurify ran first), and nothing in here ever runs anything the document supplies (no
  * eval, no innerHTML from doc content, no script constructed from it).
  *
- * Only `studio` and `editorial` need any #content restructuring at all (a hero/cover band, and for
- * studio, full-bleed section bands) — `warm` and `terminal` never touch #content's structure, so
- * every existing assumption elsewhere in the app (CSS selectors like `.prose > p`, e2e checks like
- * `#content > p`) keeps working for them unchanged. `build(c, skin)` is called from app.js's
- * `applySkin()` — both at render time AND every time a reader changes the Aa-menu skin live, so it
- * always FIRST DISSOLVES whatever wrapping currently exists (a cheap no-op if there is none) and
- * THEN re-wraps only what the target skin actually needs. That two-step "flatten, then rebuild"
- * is what makes it safe to call repeatedly and in any order.
+ * Taste follow-ups (2026-12-01, title glide): `.doc-cover` (h1 + meta + an aria-hidden decorative
+ * `.hero-mesh` + an optional lead-paragraph "deck") is now built for EVERY skin, not just studio/
+ * editorial — the whole point is that the view-transition group named `rs-title` (mdshare.css)
+ * always captures the SAME wrapper element with the SAME children across a skin switch, instead
+ * of sometimes being a bare `<h1>` and sometimes a `.doc-cover` div with extra content folded in.
+ * Before this, switching (say) warm -> editorial named `h1` as the OLD image and `.doc-cover` (h1
+ * + meta + deck, a much taller box with genuinely different content) as the NEW one; the browser
+ * still interpolates one group between the two rects, but the two snapshotted IMAGES disagree on
+ * what "the title" even contains, which is what read as a blurred ghost sitting in the old title's
+ * place rather than one element gliding cleanly. `warm`'s own CSS gives `.doc-cover` no layout
+ * rules at all (mdshare.css), so it renders exactly as if it weren't there — this is a structural,
+ * not a visual, change for warm. `terminal` already HAD unused `.doc-cover`/`.doc-cover h1::before`
+ * rules in skins.css (a "# " prefix on the title, matching its own h2/h3 "## "/"### " prefixes) —
+ * they were simply dead code because nothing ever built the wrapper for it; enabling this activates
+ * a real, already-authored piece of terminal's own design, not a new look invented for this pass.
+ * `build(c, skin)` is called from app.js's `applySkin()` — both at render time AND every time a
+ * reader changes the Aa-menu skin live, so it always FIRST DISSOLVES whatever wrapping currently
+ * exists (a cheap no-op if there is none) and THEN re-wraps. Only `studio` additionally needs
+ * full-bleed section bands (`.doc-section`) — `editorial`/`terminal`/`warm` never group sections.
  */
 (function () {
   'use strict';
 
-  var NEEDS = { studio: { cover: true, sections: true }, editorial: { cover: true, sections: false } };
+  var NEEDS = { studio: { sections: true } };
 
   // ---------- .doc-cover: h1 + the meta line + (if present) the lead paragraph as a "deck" ----------
   // DOM order never changes relative to today's (h1, then meta): a skin that wants the kicker
@@ -146,12 +157,13 @@
   }, { passive: true });
 
   // Called from app.js's applySkin(), both at render time and on every live Aa-menu change.
+  // `buildCover` always runs now (title glide, 2026-12-01) — see the file header.
   function build(c, skin) {
     if (!c) return;
     dissolveSections(c);
     dissolveCover(c);
+    var cover = buildCover(c);
     var need = NEEDS[skin] || {};
-    var cover = need.cover ? buildCover(c) : null;
     if (need.sections) buildSections(c, cover);
     markLastParagraph(c);
     updateStatus(c);
@@ -165,18 +177,23 @@
   // string-concatenated CSS, no innerHTML of model text"). Anything that doesn't match is simply
   // skipped (the built-in skin's own stylesheet value for that token keeps showing through), never
   // concatenated into a style string.
-  var CUSTOM_COLOR_KEYS = ['paper', 'paper-2', 'card', 'card-2', 'ink', 'ink-2', 'ink-3', 'ink-4', 'line', 'line-2', 'accent', 'accent-ink', 'accent-soft', 'accent-line', 'accent-2'];
+  var CUSTOM_COLOR_KEYS = ['paper', 'paper-2', 'card', 'card-2', 'ink', 'ink-2', 'ink-3', 'ink-4', 'line', 'line-2', 'accent', 'accent-ink', 'accent-soft', 'accent-line', 'accent-2', 'chrome-ink', 'chrome-ink-2', 'chrome-line'];
   var SAFE_HEX = /^#[0-9a-f]{6}$/i;
   var SAFE_RADIUS = /^(?:[0-9]|1[0-9]|2[0-4])px$/;
   // The exact font stacks api/_lib/skins.js's FONT_STACKS can send (kept in lockstep: a change to
   // one without the other just means a custom font is quietly ignored, never a broken page) —
-  // only these literal strings are ever accepted, never an arbitrary font-family value.
+  // only these literal strings are ever accepted, never an arbitrary font-family value. Space
+  // Grotesk/Archivo/Space Mono added 2026-12-01 (taste follow-ups) — self-hosted the same way as
+  // Inter/Fraunces/JetBrains Mono (public/fonts/README.md), OFL, Latin + Latin-Ext only.
   var SAFE_FONT_STACKS = [
     "'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif",
     "'DM Sans', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif",
     "'Fraunces', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif",
     "'Instrument Serif', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif",
     "'JetBrains Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', ui-monospace, monospace",
+    "'Space Grotesk', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif",
+    "'Archivo', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif",
+    "'Space Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', ui-monospace, monospace",
   ];
   var BACKDROP_VALUES = ['glow', 'sunset', 'grid', 'paper-grain', 'scanlines'];
   // A pure-CSS background layer (public/assets/skins.css, :root[data-skin-backdrop="..."] body),

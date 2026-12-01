@@ -63,6 +63,57 @@ const OWNER_COOKIE = await ownerCookie();
 const asCookie = (c) => ({ cookie: c });
 process.env.OPENAI_API_KEY = 'test-key';
 
+// ---------- Chrome contrast (taste follow-ups, 2026-12-01) ----------
+// Header/pill/panel chrome (public/assets/mdshare.css .btn/.pill/.restyle-pill/.restyle-panel)
+// paints itself on --card, not --paper. ink/ink2 are only ever contrast-checked against PAPER
+// (the tests below), so a model-chosen CARD that isn't paper's own close neighbour can leave
+// chrome illegible even when the document's own text is perfectly readable. chrome-ink/
+// chrome-ink-2/chrome-line are nudged independently against CARD for exactly this; the jazz-bar
+// case below (skin-data-2026-12-01/REPORT.md, a near-black #050303 paper that left header
+// Share/Edit pill buttons nearly illegible, grey-on-near-black) is the real repro, with a card
+// that is NOT simply paper's own close neighbour — a plausible real model answer, not a
+// contrived edge case.
+test("validateTokens: the jazz-bar case (near-black #050303 paper, a card that is not paper's own close neighbour) still derives chrome-ink/chrome-ink-2/chrome-line that pass 4.5:1 against card", () => {
+  const { value } = skins.validateTokens({
+    base: 'terminal', dark: true, paper: '#050303', card: '#241b14', ink: '#efe8dc', ink2: '#2a2018', line: '#3a2c1e', accent: '#caa24e',
+  });
+  assert.equal(value.css.paper, '#050303');
+  assert.ok(skins.contrastRatio(value.css.ink, value.css.paper) >= 7, 'document text (ink) still passes its own floor against paper, unaffected by the chrome fix');
+  assert.ok(skins.contrastRatio(value.css['chrome-ink'], value.css.card) >= 4.5, `chrome-ink/card >= 4.5:1 (got ${skins.contrastRatio(value.css['chrome-ink'], value.css.card)}, ink ${value.css.ink} on card ${value.css.card})`);
+  assert.ok(skins.contrastRatio(value.css['chrome-ink-2'], value.css.card) >= 4.5, `chrome-ink-2/card >= 4.5:1 (got ${skins.contrastRatio(value.css['chrome-ink-2'], value.css.card)})`);
+  assert.ok(skins.contrastRatio(value.css['chrome-line'], value.css.card) >= 4.5, `chrome-line/card >= 4.5:1 (got ${skins.contrastRatio(value.css['chrome-line'], value.css.card)})`);
+});
+
+test("validateTokens: when card already is a close, coherent neighbour of paper (the common/built-in-skin shape), chrome-ink/chrome-ink-2/chrome-line just equal ink/ink2/line -- the fix is inert, not a second ramp", () => {
+  const { value } = skins.validateTokens({ base: 'warm', paper: '#f8f5ef', card: '#fffdf9', ink: '#1f1b16', ink2: '#4a4339', line: '#e6dfd2', accent: '#b4532a' });
+  assert.equal(value.css['chrome-ink'], value.css.ink, 'chrome-ink equals ink when ink already passes 4.5:1 against card (the built-in-skin shape)');
+  assert.equal(value.css['chrome-ink-2'], value.css['ink-2'], 'chrome-ink-2 equals ink-2 in the same shape');
+});
+
+test('mdshare.css: header/chrome buttons, the Restyle pill and the Restyle panel read the chrome-specific tokens, not the plain ink/line a generated card color could fail against', () => {
+  const css = readFileSync(join(ROOT, 'public/assets/mdshare.css'), 'utf8');
+  const rule = (selector) => { const m = new RegExp('(?:^|\\n)' + selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ' \\{([^}]*)\\}', 'm').exec(css); assert.ok(m, `selector not found: ${selector}`); return m[1]; };
+  assert.match(rule('.btn'), /color:\s*var\(--chrome-ink\)/, '.btn colours its text with --chrome-ink');
+  assert.match(rule('.btn'), /border:\s*1px solid var\(--chrome-line\)/, '.btn borders with --chrome-line');
+  assert.match(rule('.restyle-pill'), /color:\s*var\(--chrome-ink\)/, '.restyle-pill colours its text with --chrome-ink');
+  assert.match(rule('.restyle-panel'), /border:\s*1px solid var\(--chrome-line\)/, '.restyle-panel borders with --chrome-line');
+  assert.match(css, /--chrome-ink:\s*var\(--ink\);.*--chrome-ink-2:\s*var\(--ink-2\);.*--chrome-line:\s*var\(--line\);/, ':root declares the chrome tokens as plain references to ink/ink-2/line, so a built-in skin (where card is already a coherent neighbour of paper) sees zero visual change');
+});
+
+// ---------- New fonts (taste follow-ups, 2026-12-01) ----------
+test('HEAD_FONTS/BODY_FONTS: Space Grotesk, Archivo and Space Mono are real, selectable enum values with a resolved font stack each', () => {
+  for (const f of ['Space Grotesk', 'Archivo', 'Space Mono']) {
+    assert.ok(skins.HEAD_FONTS.includes(f), `${f} is a valid headFont`);
+    assert.ok(skins.BODY_FONTS.includes(f), `${f} is a valid bodyFont`);
+    assert.ok(skins.FONT_STACKS[f] && skins.FONT_STACKS[f].startsWith(`'${f}'`), `${f} has its own font stack, self-hosted first in the chain`);
+  }
+  const { value: swiss } = skins.validateTokens({ base: 'studio', headFont: 'Archivo', bodyFont: 'Archivo' });
+  assert.equal(swiss.css.serif, skins.FONT_STACKS.Archivo);
+  assert.equal(swiss.css.sans, skins.FONT_STACKS.Archivo);
+  const { value: retro } = skins.validateTokens({ base: 'terminal', headFont: 'Space Mono', bodyFont: 'Space Mono' });
+  assert.equal(retro.css.serif, skins.FONT_STACKS['Space Mono']);
+});
+
 // ---------- validateTokens ----------
 test('validateTokens: good input passes through, contrast is already fine, derived tones are coherent', () => {
   const { value } = skins.validateTokens({
@@ -131,7 +182,7 @@ test('validateTokens: injection attempts and malformed fields never pass through
 test('validateTokens: missing fields are fine (defaults per base), never throws, no field is left undefined', () => {
   const { value } = skins.validateTokens({});
   assert.equal(value.base, 'warm');
-  for (const k of ['paper', 'paper-2', 'card', 'card-2', 'ink', 'ink-2', 'ink-3', 'ink-4', 'line', 'line-2', 'accent', 'accent-ink', 'accent-soft', 'accent-line', 'accent-2']) {
+  for (const k of ['paper', 'paper-2', 'card', 'card-2', 'ink', 'ink-2', 'ink-3', 'ink-4', 'line', 'line-2', 'accent', 'accent-ink', 'accent-soft', 'accent-line', 'accent-2', 'chrome-ink', 'chrome-ink-2', 'chrome-line']) {
     assert.match(value.css[k], /^#[0-9a-f]{6}$/, `${k} is a resolved hex colour`);
   }
   assert.equal(skins.validateTokens(null).value.base, 'warm', 'null input never throws');
@@ -313,7 +364,7 @@ test("skinlist: a row planted directly in the table (bypassing saveSkin()'s vali
   assert.equal(list.statusCode, 200);
   const evil = list.body.skins.find((s) => s.id === 'sk_evil_1');
   assert.ok(evil, 'the planted row is still listed (sanitised, not refused — same "nudge, don\'t reject" spirit as validateTokens())');
-  for (const k of ['paper', 'paper-2', 'card', 'card-2', 'ink', 'ink-2', 'ink-3', 'ink-4', 'line', 'line-2', 'accent', 'accent-ink', 'accent-soft', 'accent-line', 'accent-2']) {
+  for (const k of ['paper', 'paper-2', 'card', 'card-2', 'ink', 'ink-2', 'ink-3', 'ink-4', 'line', 'line-2', 'accent', 'accent-ink', 'accent-soft', 'accent-line', 'accent-2', 'chrome-ink', 'chrome-ink-2', 'chrome-line']) {
     assert.match(evil.css[k], /^#[0-9a-f]{6}$/i, `css[${k}] is a bare hex colour, never the planted value (got ${JSON.stringify(evil.css[k])})`);
   }
   assert.notEqual(evil.css.paper, marker, 'the planted markup never comes back as-is');

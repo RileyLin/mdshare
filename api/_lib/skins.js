@@ -25,9 +25,17 @@ export const FONT_STACKS = {
   Fraunces: "'Fraunces', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif",
   'Instrument Serif': "'Instrument Serif', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif",
   'JetBrains Mono': "'JetBrains Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', ui-monospace, monospace",
+  // Taste follow-ups (2026-12-01): a geometric-tech display, a neutral Swiss/poster grotesk and a
+  // second (typewriter-voiced) mono — self-hosted the same way as the five above, OFL, Latin +
+  // Latin-Ext only (public/fonts/README.md). Kept in lockstep with public/assets/skins.js's
+  // SAFE_FONT_STACKS and api/_lib/ui.js's PREFS_BOOT — a change here without those just means a
+  // custom skin's font is quietly ignored on the client, never a broken page.
+  'Space Grotesk': "'Space Grotesk', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif",
+  Archivo: "'Archivo', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif",
+  'Space Mono': "'Space Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', ui-monospace, monospace",
 };
-export const HEAD_FONTS = ['Inter', 'Fraunces', 'JetBrains Mono', 'DM Sans', 'Instrument Serif'];
-export const BODY_FONTS = ['Inter', 'DM Sans', 'Fraunces', 'JetBrains Mono'];
+export const HEAD_FONTS = ['Inter', 'Fraunces', 'JetBrains Mono', 'DM Sans', 'Instrument Serif', 'Space Grotesk', 'Archivo', 'Space Mono'];
+export const BODY_FONTS = ['Inter', 'DM Sans', 'Fraunces', 'JetBrains Mono', 'Space Grotesk', 'Archivo', 'Space Mono'];
 const DEFAULT_HEAD = 'Fraunces';
 const DEFAULT_BODY = 'DM Sans';
 
@@ -132,6 +140,22 @@ export function validateTokens(raw) {
   let accentInk = safeHex(r.accentInk, accent);
   accentInk = ensureContrast(ensureContrast(accentInk, paper, 4.5), card, 4.5);
 
+  // ---------- Chrome contrast (taste follow-ups, 2026-12-01) ----------
+  // `ink`/`ink2` above are only guaranteed against PAPER — correct for real document text, which
+  // always sits on paper. But the app's own chrome (header buttons, the Restyle pill, the Restyle
+  // panel — public/assets/mdshare.css's `.btn`/`.pill`/`.restyle-pill`/`.restyle-panel`) sits on
+  // CARD, a colour the model picks independently of paper. The jazz-bar case found this for real:
+  // a near-black paper (#050303) with a card that wasn't an equally-dark neighbour left the
+  // header's own buttons reading grey-on-near-black — ink/ink2 passed their OWN floor (vs paper)
+  // while never being checked against the surface they're actually painted on inside a button.
+  // `ink3`/`ink4` above have NO floor at all (plain blends toward paper), so anything reusing them
+  // for chrome text is even more exposed. These three are nudged independently against CARD and
+  // used ONLY by chrome CSS (never by real document text, which keeps reading ink/ink2 unchanged)
+  // — "nudge the chrome-specific derived tokens", not the author's own ink/ink2 ramp.
+  const chromeInk = ensureContrast(ink, card, 4.5);
+  const chromeInk2 = ensureContrast(ink2, card, 4.5);
+  const chromeLine = ensureContrast(line, card, 4.5);
+
   return {
     value: {
       base, dark, name, why,
@@ -140,6 +164,7 @@ export function validateTokens(raw) {
         ink, 'ink-2': ink2, 'ink-3': ink3, 'ink-4': ink4,
         line, 'line-2': line2,
         accent, 'accent-ink': accentInk, 'accent-soft': accentSoft, 'accent-line': accentLine, 'accent-2': accent2,
+        'chrome-ink': chromeInk, 'chrome-ink-2': chromeInk2, 'chrome-line': chromeLine,
         sans: FONT_STACKS[bodyFont], serif: FONT_STACKS[headFont],
         radius: `${radius}px`,
       },
@@ -176,7 +201,7 @@ const SCHEMA = {
 };
 // A senior editorial/UI designer's brief: bold and specific to the vibe, never generic blue/gray,
 // choose the base layout deliberately (it is not just a palette), reply in the user's language.
-const SYSTEM_PROMPT = `You are a senior editorial and UI designer restyling a long-form reading app (mdshare) in one shot from a short, casual description of a vibe. The documents are often long and Chinese-heavy. Pick a "base" layout deliberately: "editorial" for a magazine/print feel, "studio" for a product/launch feel, "terminal" for a code/TUI/retro-computing feel, "warm" for a plain readable feel when nothing bolder fits. Choose real, specific, named colours — never generic blue or gray, never a default Bootstrap/Tailwind palette, never beige-and-navy unless the prompt is literally about paper. Push the palette to actually match the vibe (neon can be neon; muted can be properly muted). "dark" should usually be true when the paper colour you chose is dark. Pick headFont/bodyFont from the given enum to match the mood (a serif display font for editorial/elegant moods, a geometric sans for clean/modern, mono for code/terminal/retro). "why" is one short, specific sentence in the same language as the user's prompt, explaining the one or two choices that make this skin match their words — not a generic design-system blurb.`;
+const SYSTEM_PROMPT = `You are a senior editorial and UI designer restyling a long-form reading app (mdshare) in one shot from a short, casual description of a vibe. The documents are often long and Chinese-heavy. Pick a "base" layout deliberately: "editorial" for a magazine/print feel, "studio" for a product/launch feel, "terminal" for a code/TUI/retro-computing feel, "warm" for a plain readable feel when nothing bolder fits. Choose real, specific, named colours — never generic blue or gray, never a default Bootstrap/Tailwind palette, never beige-and-navy unless the prompt is literally about paper. Push the palette to actually match the vibe (neon can be neon; muted can be properly muted). "dark" should usually be true when the paper colour you chose is dark. Pick headFont/bodyFont from the given enum to match the mood (a serif display font for editorial/elegant moods — Fraunces sturdier, Instrument Serif more delicate; a geometric sans for clean/modern — Inter or DM Sans by default, Space Grotesk for a more technical/startup edge, Archivo for a neutral Swiss-poster/brutalist grotesk; mono for code/terminal/retro — JetBrains Mono for a modern-coder look, Space Mono for a typewriter/vintage NASA-manual or zine feel). "why" is one short, specific sentence in the same language as the user's prompt, explaining the one or two choices that make this skin match their words — not a generic design-system blurb.`;
 const MODELS = [{ model: 'gpt-5.5', reasoning_effort: 'low' }, { model: 'gpt-4o' }];
 const TIMEOUT_MS = 20000;
 // A generous cap for a schema this small (name/why are the only free-text fields, 40/120 chars):
@@ -313,7 +338,7 @@ const SELECT = 'id,created_at,name,prompt,base,tokens';
 // re-checks independently — this is defense in depth, not a replacement for that check.
 const HEX_RE = /^#[0-9a-f]{6}$/i;
 const RADIUS_RE = /^(?:[0-9]|1[0-9]|2[0-4])px$/;
-const CSS_HEX_KEYS = ['paper', 'paper-2', 'card', 'card-2', 'ink', 'ink-2', 'ink-3', 'ink-4', 'line', 'line-2', 'accent', 'accent-ink', 'accent-soft', 'accent-line', 'accent-2'];
+const CSS_HEX_KEYS = ['paper', 'paper-2', 'card', 'card-2', 'ink', 'ink-2', 'ink-3', 'ink-4', 'line', 'line-2', 'accent', 'accent-ink', 'accent-soft', 'accent-line', 'accent-2', 'chrome-ink', 'chrome-ink-2', 'chrome-line'];
 const SAFE_FONT_VALUES = Object.values(FONT_STACKS);
 function sanitizeStoredCss(base, css) {
   // validateTokens({ base }) with nothing else always returns a fully-derived, already-safe

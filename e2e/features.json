@@ -269,7 +269,8 @@
       "skins.js's structural wrappers (.doc-cover/.doc-section) never change #content's textContent, for any skin",
       "skin: neon (unknown) falls back to the default, same as an unknown accent today",
       "a reader's explicit Aa skin choice overrides the document's declared skin; Auto restores it",
-      "studio's hero-mesh animation and terminal's cursor blink are both off under prefers-reduced-motion"
+      "studio's hero-mesh animation and terminal's cursor blink are both off under prefers-reduced-motion",
+      "taste follow-ups (2026-12-01): at 390px studio's hero band compresses to ~55% of viewport height or less, and the first body block (the summary card) starts above the fold, so the first screen shows the title AND the start of the document"
     ]
   },
   {
@@ -297,7 +298,24 @@
       "under prefers-reduced-motion the skin still applies, instantly",
       "motion pass (2026-12-01): the title/cover, header, contents rail, status line and summary card each keep a stable, unique view-transition-name across every structural skin (warm/studio/editorial/terminal) so they glide/resize instead of flatly cross-fading",
       "the body never shows two readable layers mid-switch — a slowed-down sample proves the old root fully fades to 0 opacity before the new root starts fading in (fade-through, not a cross-fade)",
-      "a rapid-switching storm leaves no stray view-transition class/attribute on <html>, and a transition started right after it still completes normally"
+      "a rapid-switching storm leaves no stray view-transition class/attribute on <html>, and a transition started right after it still completes normally",
+      "taste follow-ups (2026-12-01): the title (and kicker/meta/deck) share one `.doc-cover` structure across every skin, including custom ones, so the named rs-title group always captures the SAME element — sampled mid-transition, its box is genuinely interpolating between the old and new rects (not frozen at the old size, not snapped straight to the new one) and exactly one element carries the name at that instant"
+    ]
+  },
+  {
+    "id": "tap-targets",
+    "name": "Touch tap targets: header/chrome buttons, the Restyle pill/panel and the feedback bar reach >=44x44 on a coarse pointer, unchanged on a mouse",
+    "path": "/v/:id",
+    "steps": [
+      "open a document at 390x844 with isMobile/hasTouch",
+      "measure the effective hit box (own rect + the computed ::before hit-slop) of the Aa/More/sharing-status/Edit header buttons, the Restyle pill, the panel's close/Generate/chip controls, and each feedback-bar button",
+      "re-check the same page at 390px with a plain mouse/trackpad pointer (no isMobile/hasTouch)"
+    ],
+    "assertions": [
+      "every one of those controls reaches >=44x44 on a coarse (touch) pointer",
+      "the button's own VISIBLE box is unchanged (the Aa button stays 34x34) — only the invisible hit area grows",
+      "the enlarged hit areas introduce no horizontal overflow at 390px",
+      "a mouse/trackpad pointer at the same 390px width gets no hit-slop expansion at all"
     ]
   },
   {

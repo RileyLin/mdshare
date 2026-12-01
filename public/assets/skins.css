@@ -67,6 +67,57 @@
   src: url('/fonts/jbmono-latin-ext.woff2') format('woff2');
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
+/* Taste follow-ups (2026-12-01): Space Grotesk / Archivo / Space Mono, added to the skin
+   generator's font enum (api/_lib/skins.js HEAD_FONTS/BODY_FONTS) so a one-sentence custom skin
+   can reach a geometric-tech display, a neutral Swiss/poster grotesk, and a second (typewriter-
+   voiced) mono distinct from JetBrains Mono's modern-coder look — none of the 8 fonts above cover
+   those three moods (skin-data-2026-12-01/REPORT.md's own recommendation). Self-hosted the exact
+   same way as Inter/Fraunces/JetBrains Mono: Latin + Latin-Extended woff2 subsets only, fetched
+   straight from fonts.gstatic.com on 2026-12-01, `wOF2` magic bytes verified after download,
+   licences verified against google/fonts' own ofl/ directory (SIL Open Font License 1.1, same
+   class as the existing three) — see public/fonts/README.md for the per-file detail. Not used by
+   any BUILT-IN skin (warm/studio/editorial/terminal keep their own fonts unchanged); these three
+   only ever reach the page through a generated custom skin's --sans/--serif tokens. */
+@font-face {
+  font-family: 'Space Grotesk'; font-style: normal; font-weight: 300 700; font-display: swap;
+  src: url('/fonts/spacegrotesk-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Space Grotesk'; font-style: normal; font-weight: 300 700; font-display: swap;
+  src: url('/fonts/spacegrotesk-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Archivo'; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url('/fonts/archivo-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Archivo'; font-style: normal; font-weight: 100 900; font-display: swap;
+  src: url('/fonts/archivo-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Space Mono'; font-style: normal; font-weight: 400; font-display: swap;
+  src: url('/fonts/spacemono-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Space Mono'; font-style: normal; font-weight: 400; font-display: swap;
+  src: url('/fonts/spacemono-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: 'Space Mono'; font-style: normal; font-weight: 700; font-display: swap;
+  src: url('/fonts/spacemono-bold-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Space Mono'; font-style: normal; font-weight: 700; font-display: swap;
+  src: url('/fonts/spacemono-bold-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
 
 /* ===========================================================================
    STUDIO — a product-launch page (Stripe / Linear): a hero band with an
@@ -141,6 +192,41 @@ html.motion-ok :root[data-skin="studio"] .doc-cover .hero-mesh, html.motion-ok [
   box-shadow: var(--shadow-1); font-size: 1.08em; color: var(--ink-2);
 }
 :root[data-skin="studio"] .doc-cover h1 { order: 1; }
+
+/* ---------- Mobile hero compression (taste follow-ups, 2026-12-01) ----------
+   The audit's own finding #7 (motion-2026-12-01/REPORT.md): at 390px the hero band (title + meta
+   + the lead-paragraph "deck" card) could run the ENTIRE first viewport, with no heading, TOC or
+   body content visible before scrolling -- the brief's bar is the first screen shows the title
+   AND the start of the document (the auto summary card or the first paragraph). Compressing the
+   padding/type/margins below keeps studio's own signature look (full-bleed banner, animated mesh,
+   centred title, glass subtitle card) -- nothing here removes a visual element, only its SIZE on
+   a narrow screen, the same "shrink, don't delete" treatment runReaderPrefs already gives the
+   plain warm h1 at this width. `max-height: 55vh` is a hard ceiling (the brief's own number) for a
+   reader's own very long title/deck; the deck's own `max-height: 42px` clip (2 lines at a fixed
+   14px/1.4) is what actually keeps that case
+   from happening for realistic content, so the ceiling is a safety net, not the normal path
+   (confirmed empirically -- see the e2e assertion and the before/after 390 screenshots,
+   taste-2026-12-01/). */
+@media (max-width: 720px) {
+  :root[data-skin="studio"] .prose > .doc-cover {
+    max-height: 55vh;
+    padding: clamp(26px, 6vw, 40px) clamp(16px, 4vw, 40px) 22px;
+    margin-bottom: 26px;
+  }
+  :root[data-skin="studio"] .doc-cover h1 { line-height: 1.12; }
+  :root[data-skin="studio"] .doc-cover .doc-meta { margin-top: 10px; }
+  :root[data-skin="studio"] .doc-cover .ed-deck {
+    margin-top: 12px; padding: 12px 16px; font-size: 14px; line-height: 1.4;
+    /* A fixed max-height can land its hard edge mid-glyph (confirmed empirically — a first pass
+       with an exact "24px padding + 2 lines" calculation still sliced through a line's
+       ascenders/descenders by a couple of px, browser line-box rounding being what it is). A
+       soft mask fade over the clipped edge reads as an intentional "read more" fade instead of a
+       glitchy cut, regardless of exactly which pixel the box's own height lands on. */
+    max-height: 60px; overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, #000 65%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 65%, transparent 100%);
+  }
+}
 
 /* ---------- Slim sticky nav + a gradient reading-progress bar ---------- */
 :root[data-skin="studio"] .app-header { height: 52px; background: color-mix(in oklab, var(--paper) 78%, transparent); }

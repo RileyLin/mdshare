@@ -14,7 +14,27 @@ no multi-megabyte CJK webfont ships to anyone.
   skin (v1) for every text role (`--sans`/`--serif`/`--head`/`--mono` all point at it) — CJK runs
   fall back to the system sans automatically because this font's charset has no CJK glyphs at all,
   no `:lang()` override needed.
+- `spacegrotesk-latin.woff2`, `spacegrotesk-latin-ext.woff2` — Google Fonts `Space Grotesk`
+  (variable, weights 300-700 in one file per subset), SIL Open Font License 1.1
+  (github.com/floriankarsten/space-grotesk, verified against google/fonts' own `ofl/spacegrotesk`
+  licence file on 2026-12-01). A geometric-tech display distinct from DM Sans/Inter, for
+  startup/cyberpunk/tech vibes.
+- `archivo-latin.woff2`, `archivo-latin-ext.woff2` — Google Fonts `Archivo` (variable, weights
+  100-900 in one file per subset), SIL Open Font License 1.1 (github.com/Omnibus-Type/Archivo,
+  verified against google/fonts' own `ofl/archivo` licence file on 2026-12-01). A neutral grotesk
+  for Swiss/poster/brutalist moods.
+- `spacemono-latin.woff2`, `spacemono-latin-ext.woff2` (regular) and `spacemono-bold-latin.woff2`,
+  `spacemono-bold-latin-ext.woff2` (bold) — Google Fonts `Space Mono` (static weights only, no
+  variable axis in Google's catalog), SIL Open Font License 1.1
+  (github.com/googlefonts/spacemono, verified against google/fonts' own `ofl/spacemono` licence
+  file on 2026-12-01). A second, typewriter-voiced mono for retro/NASA-manual/zine moods, distinct
+  from JetBrains Mono's modern-coder look.
 
-All three are downloaded as-is from `fonts.gstatic.com` (the same files Google Fonts serves), only
-re-hosted here so the page doesn't depend on a third-party request and the CSP can stay
-`font-src 'self'` for them. No glyphs, hinting or metadata were modified.
+The last three families (added 2026-12-01, taste follow-ups) are used **only** by Restyle's
+one-sentence custom skin generator (`api/_lib/skins.js` HEAD_FONTS/BODY_FONTS) — no built-in skin
+(warm/studio/editorial/terminal) references them; a generated skin's own `--sans`/`--serif` tokens
+are the only way they ever reach a page.
+
+All seven font families are downloaded as-is from `fonts.gstatic.com` (the same files Google Fonts
+serves), only re-hosted here so the page doesn't depend on a third-party request and the CSP can
+stay `font-src 'self'` for them. No glyphs, hinting or metadata were modified.

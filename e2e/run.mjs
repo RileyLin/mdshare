@@ -781,6 +781,19 @@ async function runSkins(ctx, ok) {
         });
         ok(r.skin === expectSkin, `${label} at ${width}px: data-skin is ${JSON.stringify(expectSkin)} (got ${JSON.stringify(r.skin)})`);
         ok(r.overflow <= 0, `${label} at ${width}px: no horizontal overflow (${r.overflow}px)`);
+        // Taste follow-ups (2026-12-01, task 2): studio's hero band used to be able to run the
+        // entire first 390px viewport (audit finding #7) — the first screen must show the title
+        // AND the start of the document (here, the auto-detected summary card SKIN_BODY/
+        // directives.md's `:::summary` produces). Pinned at the width this actually matters at.
+        if (label === 'studio' && width === 390) {
+          const hero = await page.evaluate(() => {
+            const cover = document.querySelector('#content > .doc-cover');
+            const summary = document.querySelector('#content .md-summary');
+            return { coverH: cover ? cover.getBoundingClientRect().height : null, summaryTop: summary ? summary.getBoundingClientRect().top : null };
+          });
+          ok(hero.coverH !== null && hero.coverH <= 844 * 0.55 + 1, `studio at 390px: the hero band is compressed to ~55% of viewport height or less (${hero.coverH}px of a 844px viewport, budget ${Math.round(844 * 0.55)}px)`);
+          ok(hero.summaryTop !== null && hero.summaryTop < 844, `studio at 390px: the first body block (the summary card) starts above the fold (top ${hero.summaryTop}px of an 844px viewport)`);
+        }
         ok(r.mermaidDrawn === 1 && r.mermaidFailed === 0, `${label} at ${width}px: the mermaid diagram draws (drawn ${r.mermaidDrawn}, failed ${r.mermaidFailed})`);
         ok(!r.fmLeak, `${label} at ${width}px: the skin frontmatter is not shown as text`);
         ok(r.skinsTextStable, `${label} at ${width}px: MDShareSkins.build() does not change #content's textContent`);
@@ -2926,8 +2939,11 @@ async function runRestyle(ctx, ok) {
     for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight');
     await page.waitForFunction(() => document.documentElement.getAttribute('data-skin') === 'terminal', null, { timeout: 5000 });
     ok(true, 'after 12 rapid, unwaited ArrowRight presses the skin settles on the actual last card (terminal), not stuck mid-way');
+    // Taste follow-ups (2026-12-01, title glide): every skin, including terminal, now gets exactly
+    // ONE stable `.doc-cover` wrapper (previously terminal had none at all) — rapid switching must
+    // never leave a stray second one behind or dissolve it to zero.
     const covers = await page.evaluate(() => document.querySelectorAll('#content > .doc-cover').length);
-    ok(covers === 0, `terminal needs no .doc-cover wrapper and rapid switching never leaves a stray one behind (found ${covers})`);
+    ok(covers === 1, `terminal gets exactly one stable .doc-cover wrapper and rapid switching never leaves a stray one behind (found ${covers})`);
     for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft'); // terminal -> editorial -> studio -> warm
     await page.waitForFunction(() => !document.documentElement.getAttribute('data-skin'), null, { timeout: 3000 });
     const r = await restyleContentText(page);
@@ -2954,9 +2970,11 @@ async function runRestyle(ctx, ok) {
     // Every one of these keeps the SAME view-transition-name across every structural skin
     // (skins.js only ever moves these nodes, never recreates them), which is what lets the
     // browser glide/resize the SAME element between layouts instead of a flat cross-fade.
+    // Taste follow-ups (2026-12-01): `.doc-cover` is now built for every skin, so the title's
+    // named element is ALWAYS `.doc-cover` — never a bare `h1` for warm/terminal anymore.
     for (const skin of ['warm', 'studio', 'editorial', 'terminal']) {
       await setSkin(skin);
-      const title = await morphName('#content > h1:first-child, #content > .doc-cover');
+      const title = await morphName('#content > .doc-cover');
       const header = await morphName('.app-header');
       const summary = await morphName('.md-summary'); // RESTYLE_BODY/directives.md has a :::summary block
       ok(title === 'rs-title', `${skin}: the title/cover keeps a stable rs-title view-transition-name (got ${title})`);
@@ -2985,6 +3003,34 @@ async function runRestyle(ctx, ok) {
     });
     const dupes = Object.entries(nameCounts).filter(([, c]) => c > 1);
     ok(dupes.length === 0, `no view-transition-name is used twice in the live tree (${JSON.stringify(nameCounts)})`);
+
+    // ---------- Taste follow-ups (2026-12-01, task 4): the title GLIDES as one element, it does
+    // not leave a ghost ----------
+    // Direct proof of the fix (not just "the name stays stable", which the loop above already
+    // pins): sample the real view-transition-group pseudo-element's animated box MID-transition
+    // and show it is genuinely INTERPOLATING between the old (warm) and new (editorial) rects —
+    // neither frozen at the start nor snapped straight to the end — and that exactly one element
+    // carries the name at that instant (the spec's own guarantee against a stray second image).
+    await setSkin('warm');
+    const oldTitleRect = await page.evaluate(() => document.querySelector('#content > .doc-cover').getBoundingClientRect().toJSON());
+    await page.evaluate(() => document.documentElement.style.setProperty('--rs-slowmo', '30'));
+    // 30x: the title group's 420ms glide becomes 12.6s — a wide, reliable window to sample inside.
+    const titleSwitchDone = page.evaluate(() => window.MDSharePrefs.previewSkin('editorial'));
+    await page.waitForTimeout(6300); // ~half of the 12.6s glide — the ease-in-out curve's fastest-moving midpoint, a convincingly "mid" sample, not just technically past the start
+    const midSample = await page.evaluate(() => {
+      const cs = getComputedStyle(document.documentElement, '::view-transition-group(rs-title)');
+      const names = Array.prototype.filter.call(document.querySelectorAll('*'), (el) => getComputedStyle(el).viewTransitionName === 'rs-title');
+      return { width: parseFloat(cs.width), height: parseFloat(cs.height), namedCount: names.length };
+    });
+    ok(midSample.namedCount === 1, `mid-transition: exactly one element carries the rs-title name (found ${midSample.namedCount}) — no second title image sharing or stealing the name`);
+    await titleSwitchDone;
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-skin') === 'editorial', null, { timeout: 5000 });
+    const newTitleRect = await page.evaluate(() => document.querySelector('#content > .doc-cover').getBoundingClientRect().toJSON());
+    await page.evaluate(() => document.documentElement.style.removeProperty('--rs-slowmo'));
+    const lo = (a, b) => Math.min(a, b), hi = (a, b) => Math.max(a, b);
+    const widthInterpolating = midSample.width > lo(oldTitleRect.width, newTitleRect.width) + 1 && midSample.width < hi(oldTitleRect.width, newTitleRect.width) - 1;
+    const heightInterpolating = midSample.height > lo(oldTitleRect.height, newTitleRect.height) + 1 && midSample.height < hi(oldTitleRect.height, newTitleRect.height) - 1;
+    ok(widthInterpolating || heightInterpolating, `mid-transition: the title group's box is genuinely BETWEEN the old (warm, ${oldTitleRect.width}x${oldTitleRect.height}) and new (editorial, ${newTitleRect.width}x${newTitleRect.height}) rects (sampled ${midSample.width}x${midSample.height}) — it glides/resizes as one element, it is not frozen at the old size nor snapped straight to the new one`);
 
     // The body (everything NOT named above) must never show two READABLE (sharp) layers at once.
     // First draft of this fix used a hard fade-through gap (old to 0, THEN new from 0) — caught by
@@ -3237,6 +3283,82 @@ async function runRestyle(ctx, ok) {
   }, { viewport: { width: 1280, height: 900 } });
 }
 
+// ---------- Taste follow-ups (2026-12-01): touch tap targets ----------
+// Measures the EFFECTIVE hit box the ::before "hit slop" (public/assets/mdshare.css, `@media
+// (pointer: coarse)`) produces, not just the element's own visible box — a pseudo-element has no
+// `getBoundingClientRect()` of its own, so this combines the element's own rect with the computed
+// size of its `::before` (resolved to a concrete px value by the browser, `max(44px, 100%)` and
+// all), both centred on the same point by construction (the CSS itself centres the pseudo on the
+// element with `left/top: 50%; transform: translate(-50%, -50%)`).
+async function tapBox(page, sel) {
+  return page.evaluate((s) => {
+    const el = document.querySelector(s);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    const cs = getComputedStyle(el, '::before');
+    const hitW = parseFloat(cs.width) || 0, hitH = parseFloat(cs.height) || 0;
+    return { width: Math.max(r.width, hitW), height: Math.max(r.height, hitH), visW: Math.round(r.width), visH: Math.round(r.height) };
+  }, sel);
+}
+
+async function runTapTargets(ctx, ok) {
+  // A dedicated spoofed IP (same idea as seedSkin's/seedChrome's own) so this feature's one seed
+  // never eats into the shared anon-create-per-IP budget other features (including cross-user)
+  // rely on — anonymous creates go to the site owner (CLAUDE.md), so openOwner() still works.
+  const r = await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '10.63.21.14' }, body: JSON.stringify({ markdown: fixture('loop-doc.md') }) });
+  if (!r.ok) throw new Error(`runTapTargets seed failed: ${r.status} ${await r.text()}`);
+  const d = await r.json();
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${d.id}`);
+    await waitRendered(page);
+
+    // ---------- Header/chrome buttons ----------
+    for (const [label, sel] of [['Aa reading settings', '#btn-aa'], ['More menu', '#btn-more'], ['Sharing status pill', '#status-pill'], ['Edit', '#btn-edit']]) {
+      const box = await tapBox(page, sel);
+      ok(!!box, `header: ${label} (${sel}) exists on the page`);
+      ok(box.width >= 44 && box.height >= 44, `header: ${label} reaches >=44x44 hit area on a coarse pointer (hit ${box.width}x${box.height}, visible ${box.visW}x${box.visH})`);
+    }
+    // The visible button itself is NOT bloated — same 34x34 icon-button size as desktop, today.
+    const aaVisual = await tapBox(page, '#btn-aa');
+    ok(aaVisual.visW === 34 && aaVisual.visH === 34, `the Aa button's own visible box is unchanged at 34x34 (got ${aaVisual.visW}x${aaVisual.visH}) — only the invisible hit area grew`);
+
+    // ---------- Restyle pill + panel controls ----------
+    const pillBox = await tapBox(page, RS.pill);
+    ok(pillBox.width >= 44 && pillBox.height >= 44, `the Restyle pill reaches >=44x44 hit area on a coarse pointer (${pillBox.width}x${pillBox.height})`);
+    await openPanel(page);
+    for (const [label, sel] of [['Close (✕)', '#restyle-close'], ['Generate', '#restyle-form button[type="submit"]'], ['first example chip', RS.chip(1)]]) {
+      const box = await tapBox(page, sel);
+      ok(!!box, `panel control: ${label} (${sel}) exists`);
+      ok(box.width >= 44 && box.height >= 44, `panel control: ${label} reaches >=44x44 hit area on a coarse pointer (${box.width}x${box.height})`);
+    }
+    // The panel's own visible card rail is unaffected (hit-slop is invisible, never shifts layout).
+    const panelOverflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(panelOverflow <= 0, `the enlarged hit areas introduce no horizontal overflow at 390px (${panelOverflow}px)`);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.getElementById('restyle-panel')?.hidden, null, { timeout: 3000 });
+
+    // ---------- Feedback bar buttons ----------
+    const quote = await dragSelect(page, 'LOOPMARK', 15);
+    await page.waitForTimeout(300);
+    ok(quote && quote.startsWith('LOOPMARK') && (await barOnScreen(page)), 'selecting text shows the feedback bar, fully on screen');
+    const kinds = await page.$$eval('#fb-bar > button[data-kind]', (bs) => bs.map((b) => b.getAttribute('data-kind')));
+    for (const kind of kinds) {
+      const box = await tapBox(page, `#fb-bar [data-kind="${kind}"]`);
+      ok(box.width >= 44 && box.height >= 44, `feedback bar: "${kind}" button reaches >=44x44 hit area on a coarse pointer (${box.width}x${box.height})`);
+    }
+    await page.screenshot({ path: ctx.proofPath });
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  // A mouse/trackpad context at the same 390px width must NOT get the hit-slop expansion (desktop
+  // visuals stay exactly as today — the whole point of scoping this to `(pointer: coarse)`).
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${d.id}`);
+    await waitRendered(page);
+    const box = await tapBox(page, '#btn-aa');
+    ok(box.width === 34 && box.height === 34, `a mouse/trackpad pointer at 390px width gets no hit-slop expansion (${box.width}x${box.height}, still the plain 34x34 button)`);
+  }, { viewport: { width: 390, height: 844 } });
+}
+
 const RUNNERS = {
   'home-page': runHomePage,
   'create-paste-ui': runCreatePasteUi,
@@ -3293,6 +3415,7 @@ const RUNNERS = {
   'chart-theming': runChartTheming,
   'classic-edit-safety': runClassicEditSafety,
   'restyle': runRestyle,
+  'tap-targets': runTapTargets,
 };
 
 async function main() {
