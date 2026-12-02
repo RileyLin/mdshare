@@ -1,7 +1,7 @@
 {
   "name": "mdshare",
-  "version": "1.0.1",
-  "description": "The output layer for AI agents \u2014 turn any markdown into a beautiful shareable link. MCP server for Claude Desktop & AI assistants.",
+  "version": "1.0.3",
+  "description": "The output layer for AI agents — turn any markdown into a beautiful shareable link. MCP server for Claude Desktop & AI assistants.",
   "type": "module",
   "bin": {
     "mdshare": "./dist/index.js",
