@@ -22,11 +22,26 @@
 }
 :root[data-variant-title] .doc-cover::before, :root[data-variant-title] .doc-cover::after { content: none; }
 :root[data-variant-title] .doc-cover .hero-mesh { display: none; }
+/* Several skins' native look decorates h1/.doc-meta DIRECTLY with a pseudo-element (terminal's
+   "# " prefix, origin's underline rule + pulsing dot, raft's meta bullet) rather than the shared
+   .doc-cover wrapper above — clear those too, or an explicit variant on that skin would show both
+   the chosen variant's own look AND a leftover fragment of the skin's native one (found in dev:
+   titleVariant: cover on the terminal skin rendered the magazine headline with a stray "# " still
+   glued in front of it, because only .doc-cover's own ::before/::after had been cleared). */
+:root[data-variant-title] .doc-cover h1::before, :root[data-variant-title] .doc-cover h1::after,
+:root[data-variant-title] .doc-cover .doc-meta::before, :root[data-variant-title] .doc-cover .doc-meta::after { content: none; animation: none; }
 :root[data-variant-title] .doc-cover h1,
 :root[data-variant-title] .doc-cover .doc-meta,
 :root[data-variant-title] .doc-cover .ed-deck { order: 0; margin: 0; max-width: none; color: var(--ink); text-align: left; }
 :root[data-variant-title] .doc-cover h1 { font-family: var(--head); }
-:root[data-variant-title] .doc-cover .doc-meta { order: 2; margin-top: 8px; color: var(--ink-3); font-size: 12px; }
+/* raft paints .doc-meta as a solid accent banner (background/padding/border/font-weight/gap) and
+   origin centers it with a pulsing dot (cleared above); reset every property a skin's native
+   .doc-meta rule touches, not just the ones the shared cover reset already shares with h1/ed-deck
+   (found in dev: titleVariant: plain on the raft skin still showed a leftover yellow meta banner). */
+:root[data-variant-title] .doc-cover .doc-meta {
+  order: 2; margin-top: 8px; color: var(--ink-3); font-size: 12px; font-weight: 400;
+  background: none; padding: 0; border: 0; justify-content: flex-start; gap: 6px 14px;
+}
 :root[data-variant-title] .doc-cover .ed-deck { order: 3; margin-top: 10px; color: var(--ink-2); }
 
 /* plain (A, "工作室 Plain"): the shared reset above IS the look — nothing further to add. */
