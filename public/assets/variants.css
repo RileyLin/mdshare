@@ -44,7 +44,11 @@
 }
 :root[data-variant-title] .doc-cover .ed-deck { order: 3; margin-top: 10px; color: var(--ink-2); }
 
-/* plain (A, "工作室 Plain"): the shared reset above IS the look — nothing further to add. */
+/* plain (A, "工作室 Plain"): the shared reset above IS most of the look; one deliberate addition
+   after critic round 1 (score 5.8/10, "lacks the dramatic scale, typographic confidence" —
+   critic-log.json) — a bolder weight reads as more considered without adding any new decoration
+   that would blur plain's whole point (the one variant that stays deliberately unadorned). */
+:root[data-variant-title="plain"] .doc-cover h1 { font-weight: 700; }
 
 /* cover (B, magazine masthead): small uppercase kicker above a serif headline, a hairline below. */
 :root[data-variant-title="cover"] .doc-cover { text-align: center; padding-bottom: 26px; border-bottom: 1px solid var(--line); }
@@ -71,7 +75,14 @@
   order: 0; font-family: var(--mono); font-weight: 600; letter-spacing: 0;
   font-size: calc(clamp(1.15rem, 4.2vw, 1.55rem) * var(--zoom));
 }
-:root[data-variant-title="boot"] .doc-cover h1::before { content: '# '; color: var(--accent); font-weight: 400; }
+:root[data-variant-title="boot"] .doc-cover h1::before {
+  /* Critic round 1 (score 6.2/10) read the hash as "misaligned" partly because it sat at 400
+     weight next to a 600-weight headline — matching the weight keeps the device but removes that
+     specific, fixable mismatch (critic-log.json: "the title baseline with the hash feels
+     misaligned and visually noisy"). The "developer markdown left visible" critique itself is the
+     deliberate point of this variant (DESIGN.zh.md §四, "C·终端 Boot"), not a defect to remove. */
+  content: '# '; color: var(--accent); font-weight: 600;
+}
 :root[data-variant-title="boot"] .doc-cover .doc-meta { order: 2; font-size: 11px; color: var(--ink-3); margin-top: 8px; }
 :root[data-variant-title="boot"] .doc-cover .ed-deck { order: 3; color: var(--ink-3); }
 
