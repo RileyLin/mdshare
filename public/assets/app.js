@@ -427,11 +427,50 @@
     docMeta = MDShareRender.render(D.content, c, renderOpts()) || {};
     afterRender(c);
   }
+  // Round 2 (2026-12-02, design pass): keep a quoted phrase in a titleVariant headline on ONE
+  // line. `word-break: keep-all`/`line-break: strict` (variants.css) turned out NOT to be enough
+  // on their own -- proven wrong empirically, not assumed right: straight ASCII quote marks,
+  // what every fixture and most authored titles actually use, aren't resolved as CJK-aware
+  // quotation punctuation by Chromium's line breaker, so a Hanzi-Hanzi pair INSIDE the quotes
+  // (the two characters in the middle of a 3-character quoted phrase) is exactly as breakable as
+  // one outside them -- which pair `text-wrap: balance` actually picks depends on how much the
+  // line overflows, so a narrower column (found on the `boot` variant combined with the
+  // `editorial` skin's own layout) can still land the break inside the quote even with
+  // keep-all/strict set. This wraps each "..." run already in the title's OWN text (built from
+  // text nodes only, via document.createTextNode/createElement -- no innerHTML, so nothing here
+  // can introduce markup the title didn't already have) in a span with `white-space: nowrap`,
+  // making the quoted phrase a single atomic unit the line breaker cannot split, while leaving
+  // every other character exactly where keep-all/balance already puts it. Scoped to an explicit
+  // titleVariant only (the caller's guard below) -- `auto` documents are untouched.
+  function wrapQuotedSpans(h1) {
+    if (!h1 || h1.querySelector('a, code, strong, em, b, i')) return; // leave inline markup alone; never risk splitting a tag
+    var QUOTE_RE = /"([^"\n]{1,40})"/g;
+    Array.prototype.slice.call(h1.childNodes).forEach(function (node) {
+      if (node.nodeType !== 3) return; // text nodes only
+      var text = node.nodeValue;
+      if (text.indexOf('"') === -1) return;
+      QUOTE_RE.lastIndex = 0;
+      var frag = document.createDocumentFragment(), last = 0, m, any = false;
+      while ((m = QUOTE_RE.exec(text))) {
+        if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+        var span = document.createElement('span');
+        span.className = 'h1-nowrap';
+        span.textContent = m[0]; // the quote marks AND their content, verbatim -- no text invented or dropped
+        frag.appendChild(span);
+        last = m.index + m[0].length;
+        any = true;
+      }
+      if (!any) return;
+      if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+      node.parentNode.replaceChild(frag, node);
+    });
+  }
   function afterRender(c) {
     if (docMeta.accent && docMeta.accent !== 'terracotta') root.setAttribute('data-accent', docMeta.accent); else root.removeAttribute('data-accent');
     if (docMeta.titleVariant && docMeta.titleVariant !== 'auto') root.setAttribute('data-variant-title', docMeta.titleVariant); else root.removeAttribute('data-variant-title');
     if (docMeta.layout === 'wide' && !store.get('mdshare-width')) root.setAttribute('data-width', 'wide');
     var h1 = c.querySelector('h1');
+    if (docMeta.titleVariant && docMeta.titleVariant !== 'auto') wrapQuotedSpans(h1);
     var crumb = $('crumb-title'); if (crumb && h1) crumb.textContent = h1.textContent;
     if (h1) D.title = h1.textContent.trim();
     tagMorphSummary(c);

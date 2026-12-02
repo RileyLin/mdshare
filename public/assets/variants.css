@@ -17,7 +17,15 @@
 /* ---------- Title block: plain / cover / boot (any explicit choice resets the skin's own band,
    mesh and pseudo-decoration first, then the chosen variant re-adds only what it wants) --------- */
 :root[data-variant-title] .doc-cover {
-  display: block; text-align: left; padding: 0 0 20px; margin: 0 0 1.6em; border: 0; background: none;
+  /* flex column, not block (round 2, 2026-12-02): every variant below sets `order` on h1/.doc-meta/
+     .ed-deck, but `order` is a no-op outside a flex/grid container — block kept it a no-op, so
+     `cover`'s kicker-order:0/h1-order:1 never actually moved the kicker above the headline; the
+     kicker rendered in its DOM position (after h1) regardless, which is the root cause of "meta row
+     cramped right under the title" rather than reading as a kicker. Every native skin that uses
+     `order` on `.doc-cover` (notion/origin/linear, skins2.css) already makes it flex for the same
+     reason; this file just hadn't, because plain/boot's order values happen to match DOM order
+     already (h1, then meta, then deck) so the bug was invisible there. */
+  display: flex; flex-direction: column; text-align: left; padding: 0 0 20px; margin: 0 0 1.6em; border: 0; background: none;
   box-shadow: none; border-radius: 0;
 }
 :root[data-variant-title] .doc-cover::before, :root[data-variant-title] .doc-cover::after { content: none; }
@@ -33,7 +41,29 @@
 :root[data-variant-title] .doc-cover h1,
 :root[data-variant-title] .doc-cover .doc-meta,
 :root[data-variant-title] .doc-cover .ed-deck { order: 0; margin: 0; max-width: none; color: var(--ink); text-align: left; }
-:root[data-variant-title] .doc-cover h1 { font-family: var(--head); }
+:root[data-variant-title] .doc-cover h1 {
+  font-family: var(--head);
+  /* Balanced CJK wrapping (round 2, 2026-12-02): without this, a Chinese h1 with no spaces is
+     breakable between ANY two characters (UA default), so a quoted phrase like 搭建起"可持续"的
+     could — and did, on zh-learning.md's real title — break mid-word between 可 and 持续, splitting
+     the quoted phrase itself across two lines. `word-break: keep-all` disables breaks between two
+     adjoining CJK ideographs (treating a run of them, including one wrapped in ASCII quotes, as a
+     single unbreakable unit except at actual punctuation boundaries); `line-break: strict` applies
+     the stricter East-Asian line-breaking class rules, which additionally keeps a quote mark glued
+     to its adjacent character rather than starting/ending a line on its own. `text-wrap: balance`
+     (already used by .prose h1/h2 in mdshare.css) then distributes whatever lines remain evenly
+     instead of one long line + one short orphan. `overflow-wrap: break-word` is the safety net for
+     the one case keep-all can't solve — a single unbroken run wider than the viewport (a long
+     unspaced URL-like string) — so phone width still can't overflow. */
+  text-wrap: balance; word-break: keep-all; line-break: strict; overflow-wrap: break-word;
+}
+:root[data-variant-title] .doc-cover h1 .h1-nowrap {
+  /* app.js's wrapQuotedSpans(): a belt-and-suspenders fix for the same bug the comment above
+     describes — keep-all/strict alone can still land a break between two Hanzi INSIDE a quoted
+     phrase when the column is narrow enough (found on boot+editorial); this makes the quoted run
+     (quote marks included) one atomic, unbreakable unit regardless of available width. */
+  white-space: nowrap;
+}
 /* raft paints .doc-meta as a solid accent banner (background/padding/border/font-weight/gap) and
    origin centers it with a pulsing dot (cleared above); reset every property a skin's native
    .doc-meta rule touches, not just the ones the shared cover reset already shares with h1/ed-deck
@@ -50,18 +80,28 @@
    that would blur plain's whole point (the one variant that stays deliberately unadorned). */
 :root[data-variant-title="plain"] .doc-cover h1 { font-weight: 700; }
 
-/* cover (B, magazine masthead): small uppercase kicker above a serif headline, a hairline below. */
-:root[data-variant-title="cover"] .doc-cover { text-align: center; padding-bottom: 26px; border-bottom: 1px solid var(--line); }
+/* cover (B, magazine masthead): kicker, a short rule, then the scaled headline — three distinct
+   beats, not just a centered h1 (round 2, 2026-12-02: round 1's kicker never actually rendered
+   above the headline — see the flex fix above — so the "opening" was just a title with a small
+   line of grey text wedged underneath it; this version is the first time the masthead sequence has
+   actually been visible). Top padding + the larger kicker/rule/headline gaps give the opening real
+   vertical rhythm instead of starting flush against the page's own top chrome. */
+:root[data-variant-title="cover"] .doc-cover { text-align: center; padding: 8px 0 30px; border-bottom: 1px solid var(--line); }
 :root[data-variant-title="cover"] .doc-cover .doc-meta {
-  order: 0; font: 650 11px var(--sans); letter-spacing: .16em; text-transform: uppercase;
-  color: var(--accent-ink); justify-content: center; margin-top: 0; margin-bottom: 10px;
+  order: 0; font: 650 11px var(--sans); letter-spacing: .18em; text-transform: uppercase;
+  color: var(--accent-ink); justify-content: center; margin: 0 0 16px;
+}
+:root[data-variant-title="cover"] .doc-cover .doc-meta::after {
+  /* the short rule between kicker and headline (cleared by the shared reset above for every
+     variant; re-added here only for cover, where it is part of the masthead's own structure). */
+  content: ''; display: block; width: 30px; height: 2px; margin: 16px auto 0; background: var(--accent-ink);
 }
 :root[data-variant-title="cover"] .doc-cover h1 {
   order: 1; font-family: var(--serif); font-weight: 650; letter-spacing: -.01em;
   font-size: calc(clamp(1.9rem, 6vw, 2.6rem) * var(--zoom)); text-align: center;
 }
 :root[data-variant-title="cover"] .doc-cover .ed-deck {
-  order: 2; margin: 14px auto 0; max-width: 46em; text-align: center; font-style: italic;
+  order: 2; margin: 22px auto 0; max-width: 46em; text-align: center; font-style: italic;
 }
 :root[data-variant-title="cover"] .doc-cover .ed-deck:lang(zh),
 :root[data-variant-title="cover"] .cjk .ed-deck,

@@ -985,11 +985,72 @@ async function runTitleVariants(ctx, ok) {
     ok(r.variant === 'cover' && r.coverVisible, 'the cover title variant is unaffected by opening a reading-mode panel');
     ok(r.overflow <= 0, `no horizontal overflow with the concept-graph panel open (${r.overflow}px)`);
   }, { viewport: { width: 1280, height: 900 } });
+
+  // Round 2 (2026-12-02): a quoted phrase in the headline never breaks across two lines (this is
+  // the actual bug -- "...搭建起"可 / 持续"..." -- found by looking at a real screenshot, not
+  // reasoned about in the abstract; word-break:keep-all/line-break:strict alone were NOT enough,
+  // see app.js's wrapQuotedSpans comment, so this pins the actual visible property -- one quoted
+  // run stays on one line -- rather than just the CSS properties that were tried on the way
+  // there). Both cases below are proven-reliable repros (checked with the fix disabled first: the
+  // short single-heading fixture elsewhere in this file does NOT reliably wrap at every
+  // width/skin, so it would have been a check that can't fail): `cover` wraps this real headline
+  // at phone width on every skin because `cover` centers and scales the title up; `boot` wraps it
+  // at 1280px specifically on `editorial`, whose own persistent contents rail narrows the column
+  // enough that boot's smaller mono type still needs 2 lines.
+  const QUOTED_TITLE = '如何在三周内搭建起"可持续"的日语学习节奏';
+  const QUOTED_TITLE_SECTIONS = '\n\n## 第一节：复习永远排第一\n\n正文第一段。\n\n## 第二节：新词控制在十个以内\n\n正文第二段。\n\n## 第三节：十分钟精听，不求听懂全部\n\n正文第三段。\n';
+  async function assertQuoteOnOneLine(ctx, ok, docId, label, viewport, skin) {
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${docId}`);
+      if (skin) { await page.evaluate((s) => localStorage.setItem('mdshare-skin', s), skin); await page.reload({ waitUntil: 'load' }); }
+      await waitRendered(page);
+      const r = await page.evaluate(() => {
+        const h1 = document.querySelector('#content > .doc-cover h1');
+        const text = h1.textContent;
+        const qStart = text.indexOf('"'), qEnd = text.indexOf('"', qStart + 1);
+        if (qStart === -1 || qEnd === -1) return { ok: false, reason: 'no quote found in rendered text' };
+        // Walk h1's text nodes to find the Range covering the quoted run (quote marks included),
+        // then read every character's own line via getClientRects() -- one line means one `top`.
+        const walker = document.createTreeWalker(h1, NodeFilter.SHOW_TEXT);
+        let seen = 0, startNode = null, startOff = 0, endNode = null, endOff = 0, node;
+        while ((node = walker.nextNode())) {
+          const len = node.nodeValue.length;
+          if (startNode === null && seen + len > qStart) { startNode = node; startOff = qStart - seen; }
+          if (endNode === null && seen + len >= qEnd + 1) { endNode = node; endOff = qEnd + 1 - seen; }
+          seen += len;
+        }
+        if (!startNode || !endNode) return { ok: false, reason: 'quote spans a non-text node (unexpected markup)' };
+        const range = document.createRange();
+        range.setStart(startNode, startOff); range.setEnd(endNode, endOff);
+        const tops = [...range.getClientRects()].map((rect) => Math.round(rect.top));
+        return { ok: true, lines: new Set(tops).size, overflow: document.documentElement.scrollWidth - innerWidth };
+      });
+      ok(r.ok, `${label}: the quoted phrase's Range resolves to real text nodes (${r.reason || 'ok'})`);
+      ok(r.ok && r.lines === 1, `${label}: the quoted phrase stays on ONE line (spans ${r.ok ? r.lines : '?'} lines)`);
+      ok(r.ok && r.overflow <= 0, `${label}: no horizontal overflow (${r.ok ? r.overflow : '?'}px)`);
+    }, { viewport, isMobile: viewport.width < 600, hasTouch: viewport.width < 600, reducedMotion: 'reduce' });
+  }
+  const quotedCover = await seedVariant(ctx, `---\ntitleVariant: cover\n---\n# ${QUOTED_TITLE}${QUOTED_TITLE_SECTIONS}`);
+  for (const skin of [null, 'editorial', 'terminal']) {
+    await assertQuoteOnOneLine(ctx, ok, quotedCover.id, `cover (390px${skin ? `, ${skin}` : ''})`, { width: 390, height: 844 }, skin);
+  }
+  const quotedBoot = await seedVariant(ctx, `---\ntitleVariant: boot\n---\n# ${QUOTED_TITLE}${QUOTED_TITLE_SECTIONS}`);
+  await assertQuoteOnOneLine(ctx, ok, quotedBoot.id, 'boot (1280px, editorial)', { width: 1280, height: 900 }, 'editorial');
 }
 
 const SUMMARY_LIST_BODY = '- 3 个可开放的层\n- 576 个官方 mod\n- 一半 mdshare 已有底子';
 const SUMMARY_SPLIT_BODY = '外观和干活分开。外观全是文件。再配一份给 agent 看的说明书。';
 const SUMMARY_LINK_BODY = '查看 [示例文档](https://example.com/doc) 了解更多，这段话里有一个链接，不该被拆开。';
+// A 2-item list where one item mixes a link with text: enough real items (2) for chips to apply,
+// so this is the fixture that still proves "never split inside the <a>, href survives" (the old
+// single-paragraph version of this check no longer applies — see SUMMARY_LINK_BODY's own test
+// below, round 2).
+const SUMMARY_LIST_LINK_BODY = '- 查看 [示例文档](https://example.com/doc) 了解更多\n- 这段话里有一个链接，不该被拆开';
+// Round 2 (2026-12-02): a summary with only ONE real item — a single sentence, no list, nothing
+// to split further — is the fixture that exposed chips degenerating to a single wide pill, weaker
+// than the `box` look it replaced (found on en-research.md's real one-sentence TL;DR, not invented
+// for this test).
+const SUMMARY_ONE_SENTENCE_BODY = 'Benchmark gains come mostly from distillation and better data curation, not from new architectures.';
 function summaryVariantDoc(variant, body) {
   const fm = variant ? `---\nsummaryVariant: ${variant}\n---\n` : '';
   return `${fm}# 摘要变体测试\n\n:::summary 一句话结论\n${body}\n:::\n\n## 正文第一节\n\n${ZH_P}\n\n${ZH_P}\n\n## 正文第二节\n\n${ZH_P}\n`;
@@ -1001,6 +1062,8 @@ async function runSummaryVariants(ctx, ok) {
   const chipsList = await seedVariant(ctx, summaryVariantDoc('chips', SUMMARY_LIST_BODY));
   const chipsSplit = await seedVariant(ctx, summaryVariantDoc('chips', SUMMARY_SPLIT_BODY));
   const chipsLink = await seedVariant(ctx, summaryVariantDoc('chips', SUMMARY_LINK_BODY));
+  const chipsListLink = await seedVariant(ctx, summaryVariantDoc('chips', SUMMARY_LIST_LINK_BODY));
+  const chipsOneSentence = await seedVariant(ctx, summaryVariantDoc('chips', SUMMARY_ONE_SENTENCE_BODY));
   const quote = await seedVariant(ctx, summaryVariantDoc('quote', SUMMARY_SPLIT_BODY));
   const quoteAuto = await seedVariant(ctx, summaryVariantDoc(null, SUMMARY_SPLIT_BODY));
   const unknown = await seedVariant(ctx, summaryVariantDoc('metrics', SUMMARY_LIST_BODY));
@@ -1048,12 +1111,48 @@ async function runSummaryVariants(ctx, ok) {
     ok(r.n === 3, `chips (single 3-sentence paragraph): splits at its own sentence punctuation into 3 chips (got ${r.n})`);
     ok(r.text === '外观和干活分开。外观全是文件。再配一份给 agent 看的说明书。', `chips (single paragraph split): every chip's text concatenated is byte-identical to the original sentence (got ${JSON.stringify(r.text)})`);
   });
+  // Round 2 (2026-12-02): a SINGLE paragraph mixing a link with text is only ONE real item — the
+  // same "not enough structure for pills" case as a one-sentence summary — so this now falls back
+  // to `box` rather than rendering a single wide pill-as-chip (the old round-1 behaviour; see the
+  // SUMMARY_LIST_LINK_BODY case below for the still-covered "never split inside the <a>" property,
+  // now tested in a genuine 2+-item chips context instead of a degenerate 1-item one).
   await withContext(ctx, async (context) => {
     const page = await openOwner(ctx, context, `/v/${chipsLink.id}`);
     await waitRendered(page);
+    const r = await page.evaluate(() => ({
+      variant: document.querySelector('.md-summary')?.getAttribute('data-variant'),
+      chips: document.querySelectorAll('.summary-chip').length,
+      href: document.querySelector('.md-summary a')?.getAttribute('href'),
+    }));
+    ok(r.variant === 'box', `chips requested on a single link-mixed paragraph (one real item) falls back to 'box' (got ${JSON.stringify(r.variant)})`);
+    ok(r.chips === 0, `no .summary-chip is rendered for the one-item link-paragraph fallback case (got ${r.chips})`);
+    ok(r.href === 'https://example.com/doc', "the link's href survives the fallback (the paragraph itself is never touched)");
+  });
+  // The protective property itself — chips never splits inside an <a>, and the href survives —
+  // still holds when there genuinely ARE 2+ items (a 2-item list, one item containing the link).
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${chipsListLink.id}`);
+    await waitRendered(page);
     const r = await page.evaluate(() => ({ n: document.querySelectorAll('.summary-chip').length, href: document.querySelector('.summary-chip a')?.getAttribute('href') }));
-    ok(r.n === 1, `chips (a paragraph mixing a link with text): stays ONE chip, never split inside the <a> (got ${r.n})`);
-    ok(r.href === 'https://example.com/doc', 'the link inside the un-split chip still has its href');
+    ok(r.n === 2, `chips (2-item list, one item has a link): 2 real items still become 2 chips (got ${r.n})`);
+    ok(r.href === 'https://example.com/doc', 'the link inside its own chip still has its href, never split inside the <a>');
+  });
+
+  // Round 2 (2026-12-02): an explicit `chips` request that can't find 2+ real items (one sentence,
+  // no list) falls back to the `box` look instead of rendering a single wide pill — confirmed both
+  // by the data-variant attribute AND by the absence of any `.summary-chip` element (box never
+  // creates one; chips-of-one would have created exactly one).
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${chipsOneSentence.id}`);
+    await waitRendered(page);
+    const r = await page.evaluate(() => ({
+      variant: document.querySelector('.md-summary')?.getAttribute('data-variant'),
+      chips: document.querySelectorAll('.summary-chip').length,
+      text: document.querySelector('.md-summary')?.textContent.replace(/\s+/g, ''),
+    }));
+    ok(r.variant === 'box', `chips requested on a one-sentence summary falls back to 'box' (got ${JSON.stringify(r.variant)})`);
+    ok(r.chips === 0, `no .summary-chip is rendered for the one-item fallback case (got ${r.chips})`);
+    ok(!!r.text && r.text.includes('Benchmarkgainscomemostly'), 'the summary text itself is unchanged by the fallback');
   });
 
   await withContext(ctx, async (context) => {

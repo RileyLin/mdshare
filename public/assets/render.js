@@ -302,6 +302,15 @@
   // paragraphs, or — only when the single body paragraph is plain text with no child elements —
   // that one paragraph split at its own sentence punctuation). A paragraph that mixes inline markup
   // (a link, `<strong>`) is left as one chip rather than risk splitting inside a tag.
+  // Round 2 (2026-12-02, design pass): a summary whose own structure has only ONE real item (a
+  // single list item, or a single paragraph that doesn't split into 2+ sentences) produced exactly
+  // ONE chip — a flat, borderless box with no shadow and no accent, objectively WEAKER than the
+  // `box` look it replaced (confirmed on the en-research.md fixture's one-sentence TL;DR). `chips`
+  // is a device for showing real plurality; with nothing to pluralize it has no reason to exist, so
+  // buildChips() now returns whether it actually found 2+ items, and an explicit `chips` request
+  // that can't clear that bar quietly becomes `box` instead (applySummaryVariant below) — the
+  // reader never sees a worse-than-auto card, the same "never degrade below auto" rule the rest of
+  // this phase's contrast checks already hold title variants to.
   function onlyTextChild(p) {
     return p.childNodes.length > 0 && Array.prototype.every.call(p.childNodes, function (n) { return n.nodeType === 3; });
   }
@@ -325,6 +334,7 @@
       var parts = splitSentences(pieces[0].node.textContent);
       if (parts.length > 1 && parts.length <= 5) pieces = parts.map(function (t) { return { text: t }; });
     }
+    if (pieces.length < 2) return false; // one item: a pill row of one is not a real chips layout
     var wrap = el('div', 'summary-chips');
     pieces.forEach(function (piece) {
       var chip = el('div', 'summary-chip');
@@ -334,13 +344,14 @@
     });
     body.forEach(function (n) { if (n.parentNode === card) n.remove(); });
     card.appendChild(wrap);
+    return true;
   }
   function applySummaryVariant(root, variant) {
     root.querySelectorAll('.md-summary').forEach(function (card) {
       var label = card.querySelector(':scope > .md-label');
       var v = variant && variant !== 'auto' ? variant : 'box';
+      if (v === 'chips' && !buildChips(card, label)) v = 'box'; // <2 real items: fall back to auto's own box, not a single wide pill
       card.setAttribute('data-variant', v);
-      if (v === 'chips') buildChips(card, label);
     });
   }
 
