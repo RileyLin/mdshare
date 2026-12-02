@@ -329,7 +329,16 @@
   function ensurePillReserve() {
     if (pillReserveBound) return;
     pillReserveBound = true;
-    var recompute = function () { if (panelHandle) reserveBottomForPills(panelHandle.body); };
+    // v3d (2026-12-02): reserveBottomForPills' own clamp isn't static -- `.rm-panel`'s
+    // `position: sticky` engages/disengages as the reader scrolls, and the window itself can be
+    // resized, both changing how much room `.rm-panel-body` actually has. Re-running the concept
+    // map's fit-to-panel step (applyGraphFit) right after every recompute keeps the graph correct
+    // at the CURRENT clamp, not just the one in effect when the panel first mounted.
+    var recompute = function () {
+      if (!panelHandle) return;
+      reserveBottomForPills(panelHandle.body);
+      if (mode === 'graph' && graphStage && graphInner && graphLayout) applyGraphFit(graphStage, graphInner, graphLayout, panelHandle.body.clientHeight);
+    };
     addEventListener('resize', recompute);
     addEventListener('scroll', recompute, { passive: true });
   }
@@ -377,6 +386,15 @@
   // preview, a mini read-progress ring per node).
   // ======================================================================
   var panelHandle = null, graphSeq = 0, flyingClones = [];
+  // v3d follow-up (2026-12-02): the fit-to-panel step (`applyGraphFit` below) needs to be able
+  // to re-run on resize/scroll (reserveBottomForPills' own clamp changes as `.rm-panel`'s own
+  // `position: sticky` engages/disengages -- see that function's header), without rebuilding the
+  // whole graph from scratch each time. These three hold exactly the state that re-run needs:
+  // the two stage elements (`graphStage`, the outer one the panel body actually scrolls, the
+  // thing `applyGraphFit` resizes/scales) and `graphInner` (the one holding the actual nodes at
+  // their natural, never-rescaled coordinates), plus `graphLayout` (layoutGraph's own return
+  // value: `acrossExtent`, `root`, `topDown`, `rootExtent`).
+  var graphStage = null, graphInner = null, graphLayout = null;
 
   function clearFlying() {
     flyingClones.forEach(function (c) { if (c.anim) c.anim.cancel(); if (c.el.isConnected) c.el.remove(); });
@@ -567,7 +585,60 @@
     // clipping an unusually bushy document's extra siblings off the bottom.
     var acrossExtent = acrossOffset + finalSize + marginAcross;
 
-    return { root: rootPos, positions: positions, topDown: topDown, acrossExtent: acrossExtent, half: HALF };
+    return { root: rootPos, positions: positions, topDown: topDown, acrossExtent: acrossExtent, half: HALF, rootExtent: EXTENT[0] };
+  }
+
+  // v3d fit-to-panel (2026-12-02, owner review of graph-wide-1280-v3c.png): layoutGraph's own
+  // breadth-axis compression above (shrink SIB_GAP to 0, then accept the overflow) guarantees no
+  // OVERLAP, but it does nothing about VISIBILITY once `reserveBottomForPills` (v3c) clamps
+  // `.rm-panel-body`'s own height for the floating pills -- a document bushy enough to overflow
+  // ends up with its ROOT (centred, by construction, over the MIDPOINT of its own top-level
+  // children -- see `place()` above) sitting whatever position that midpoint lands at in the
+  // tree's full, uncompressed extent, which for a wide document can be well past the clamped
+  // body's own bottom edge on first open, no scroll having happened yet -- the owner's exact
+  // finding (root bottom-left, its last line clipped by the panel's own bottom edge).
+  //
+  // This runs the actual fit: it leaves layoutGraph's own node positions (and therefore the
+  // overlap guarantee) completely untouched, and instead scales the whole already-laid-out tree
+  // as ONE rigid unit via a single CSS `transform: scale()` on `graphInner` -- a wrapper INSIDE
+  // `graphStage` that holds the real nodes/links at their natural, uncompressed coordinates.
+  // `graphStage` itself (the element `.rm-panel-body`'s `overflow-y: auto` actually scrolls) gets
+  // its own `min-height` set to the SCALED size, not the natural one, specifically so the body's
+  // scrollable area matches what's visually there -- a naive `transform` on the scrolled element
+  // itself would shrink the painted content without shrinking the LAYOUT box the scroll
+  // container reserves for it (CSS transforms are paint-time only), leaving a large dead scroll
+  // gap below a now-tiny tree; splitting outer (sized, scrolled) from inner (positioned, scaled)
+  // avoids that.
+  //
+  // Scale picks the largest value that makes the WHOLE tree fit (never above 1 -- this never
+  // enlarges a tree that already fits), floored at `MIN_GRAPH_SCALE` so text never shrinks past
+  // readability. If even that floor still leaves the ROOT ITSELF below the visible body (a
+  // document whose top-level breadth is lopsided enough that the midpoint sits unusually far
+  // down), the floor is overridden -- shrinking further, below `MIN_GRAPH_SCALE` if genuinely
+  // required -- because root visibility is the hard requirement here, not a preference; the rest
+  // of the tree remaining a scroll away is fine (every node is still reachable by construction:
+  // `graphStage`'s own min-height always covers the full scaled extent).
+  var MIN_GRAPH_SCALE = 0.72; // matches layoutGraph's own along-axis shrink floor above, for the
+                              // same reason: a readable lower bound, not a guess.
+  function applyGraphFit(stage, inner, layout, availH) {
+    if (!stage || !inner || !layout || !availH) return;
+    var acrossExtent = layout.acrossExtent;
+    if (layout.topDown || !acrossExtent || acrossExtent <= availH) {
+      // Fits at natural scale (or the dead `topDown` branch -- see layoutGraph's own comment on
+      // why no real panel this feature renders at ever takes that path): no shrink needed; undo
+      // any transform/min-height a PREVIOUS, taller state left behind (e.g. the pill reserve
+      // shrank then grew back on resize) so the stage falls back to its own natural CSS sizing.
+      inner.style.transform = '';
+      inner.style.transformOrigin = '';
+      stage.style.minHeight = '';
+      return;
+    }
+    var scale = Math.max(MIN_GRAPH_SCALE, Math.min(1, availH / acrossExtent));
+    var rootAcrossEnd = layout.root.y + (layout.rootExtent || 92);
+    if (rootAcrossEnd * scale > availH) scale = Math.min(scale, Math.max(0.01, availH / rootAcrossEnd));
+    inner.style.transformOrigin = 'top left';
+    inner.style.transform = 'scale(' + scale + ')';
+    stage.style.minHeight = (acrossExtent * scale) + 'px';
   }
 
   function enterGraphMode() {
@@ -600,6 +671,7 @@
       if (seq !== graphSeq) return;
       var w = stage.clientWidth, h = stage.clientHeight;
       var built = buildGraph(stage, concepts, w, h, zh);
+      graphStage = stage; graphInner = built.inner; graphLayout = built.layout;
       if (!motionOk()) { built.nodes.forEach(function (n) { n.el.classList.add('ready'); }); return; }
       requestAnimationFrame(function () { if (seq === graphSeq) flyIn(built.nodes, startRects, seq); });
     });
@@ -612,22 +684,31 @@
   }
 
   function buildGraph(stage, concepts, w, h, zh) {
+    // v3d (2026-12-02): nodes/links go into `inner`, not `stage`, directly — see applyGraphFit's
+    // own header for why the fit-to-panel scale has to land on an inner wrapper (natural-size,
+    // scaled via CSS transform) rather than on `stage` itself (the thing `.rm-panel-body` actually
+    // scrolls, which needs its own min-height set to the SCALED size, not the natural one).
+    var inner = ce('div', { className: 'rm-stage-inner', id: 'rm-stage-inner' });
+    inner.style.position = 'relative';
+    inner.style.width = w + 'px';
+    inner.style.height = Math.max(h, 1) + 'px';
+    stage.appendChild(inner);
     var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('class', 'rm-links');
-    stage.appendChild(svg);
+    inner.appendChild(svg);
     var layout = layoutGraph(concepts, w, h);
     // An unusually bushy document can need more room along the breadth axis than the panel's
     // current viewport gives it — grow the stage (and let the panel body scroll) rather than
     // either overlapping nodes or silently clipping the last few off the bottom. Only ever the
     // scrollable axis (see layoutGraph's minScale comment) — never the width, so this can never
     // introduce the one thing this layout must not produce: horizontal scroll.
-    if (!layout.topDown && layout.acrossExtent > h) stage.style.minHeight = layout.acrossExtent + 'px';
+    if (!layout.topDown && layout.acrossExtent > h) inner.style.height = layout.acrossExtent + 'px';
     var nodes = [];
     var rootEl = ce('div', { className: 'rm-node root', id: 'rm-n-root', tabindex: '-1' }, [
       ce('div', { className: 'bub' }, [ce('div', { className: 'label', text: (D.title || '').slice(0, 28) })]),
     ]);
     rootEl.style.left = layout.root.x + 'px'; rootEl.style.top = layout.root.y + 'px';
-    stage.appendChild(rootEl);
+    inner.appendChild(rootEl);
     nodes.push({ el: rootEl, x: layout.root.x, y: layout.root.y, id: null, anchor: null });
     concepts.forEach(function (c) {
       var pos = layout.positions[c.id] || layout.root;
@@ -656,11 +737,16 @@
       el.style.left = pos.x + 'px'; el.style.top = pos.y + 'px';
       el.addEventListener('click', function () { nodeClicked(c); });
       el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nodeClicked(c); } });
-      stage.appendChild(el);
+      inner.appendChild(el);
       nodes.push({ el: el, x: pos.x, y: pos.y, id: c.id, anchor: c.anchor, parent: c.parent });
     });
     drawLinks(svg, layout, concepts, zh);
-    return { nodes: nodes, svg: svg, layout: layout };
+    // The actual fit-to-panel step: `h` here is the panel body's height AT THIS EXACT MOMENT
+    // (measured in enterGraphMode right after reserveBottomForPills' own clamp ran, so it's
+    // already the real, pill-reserved height, not the panel's full un-clamped one) — see
+    // applyGraphFit's own header for the scale/root-visibility rules.
+    applyGraphFit(stage, inner, layout, h);
+    return { nodes: nodes, svg: svg, layout: layout, inner: inner };
   }
 
   // Relation labels sit at the MIDPOINT of each edge, inside the gap between two depth columns
@@ -809,6 +895,7 @@
     readListeners = [];
     if (panelHandle && panelHandle.panel.isConnected) panelHandle.panel.remove();
     panelHandle = null;
+    graphStage = null; graphInner = null; graphLayout = null;
   }
 
   // ======================================================================

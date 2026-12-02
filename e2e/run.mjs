@@ -971,6 +971,62 @@ async function conceptNodeOverlapCount(page) {
   });
 }
 
+// v3d follow-up (2026-12-02, owner review of graph-wide-1280-v3c.png): `reserveBottomForPills`
+// (v3c) clamps `.rm-panel-body`'s own height for the floating desktop pills, but the concept
+// map's own breadth-axis overflow fallback (layoutGraph's own "shrink gaps to 0, then accept the
+// overflow" comment) centres the ROOT over the midpoint of its own top-level children in the
+// tree's full, UNCLAMPED extent -- which can land well past the clamped body's bottom edge with
+// zero scroll having happened yet (the owner's exact finding: root bottom-left, its last line
+// clipped by the panel's own bottom edge). `applyGraphFit` (reading-modes.js) is the fix; this
+// reads the real, rendered geometry needed to assert it actually works, directly -- not by
+// eyeballing a screenshot.
+async function conceptMapFit(page) {
+  return page.evaluate(() => {
+    const body = document.getElementById('rm-panel-body');
+    const inner = document.getElementById('rm-stage-inner');
+    const root = document.getElementById('rm-n-root');
+    if (!body || !inner || !root) return null;
+    const bodyRect = body.getBoundingClientRect();
+    const rootRect = root.getBoundingClientRect();
+    const EPS = 1; // sub-pixel rendering slack, not a real tolerance for an actual defect
+    const rootVisible = rootRect.top >= bodyRect.top - EPS && rootRect.bottom <= bodyRect.bottom + EPS
+      && rootRect.left >= bodyRect.left - EPS && rootRect.right <= bodyRect.right + EPS;
+    // Every node must stay within `#rm-stage-inner`'s own NATURAL (pre-scale, pre-scroll) box --
+    // i.e. reachable by scrolling `body` (which `applyGraphFit`, reading-modes.js, always sizes
+    // `#rm-stage` to match exactly), never actually outside it. Read via each node's own inline
+    // `left`/`top` (the point its `translate(-50%,-50%)` centres on) plus its own `offsetWidth`/
+    // `offsetHeight` (layout-box sizes -- unaffected by any ancestor CSS `transform`, so this
+    // stays correct whether or not the fit-to-panel scale kicked in) against `inner`'s own
+    // explicit `style.width`/`style.height` (also natural/unscaled, set directly by
+    // reading-modes.js) -- robust to current scroll position or scale, unlike a raw
+    // `getBoundingClientRect()` comparison would be.
+    const naturalW = parseFloat(inner.style.width) || 0;
+    const naturalH = parseFloat(inner.style.height) || 0;
+    const nodeBoxes = Array.from(inner.querySelectorAll('.rm-node')).map((n) => {
+      const left = parseFloat(n.style.left) || 0, top = parseFloat(n.style.top) || 0;
+      const w = n.offsetWidth, h = n.offsetHeight;
+      return { left: left - w / 2, top: top - h / 2, right: left + w / 2, bottom: top + h / 2 };
+    });
+    const outOfReach = nodeBoxes.filter((r) => r.left < -EPS || r.right > naturalW + EPS || r.top < -EPS || r.bottom > naturalH + EPS);
+    // Root centring: its own `top` (this narrow-but-tall panel is always a left-to-right tree --
+    // see layoutGraph's own `topDown` comment) must lie within the span of its DIRECT children's
+    // own tops (top-level concepts only, not every descendant leaf).
+    const topLevel = Array.from(inner.querySelectorAll('.rm-node:not(.root):not(.child)'));
+    const rootTop = parseFloat(root.style.top || '0');
+    const tops = topLevel.map((n) => parseFloat(n.style.top || '0')).filter((v) => !Number.isNaN(v));
+    const minTop = tops.length ? Math.min(...tops) : rootTop;
+    const maxTop = tops.length ? Math.max(...tops) : rootTop;
+    return {
+      rootVisible,
+      outOfReachCount: outOfReach.length,
+      rootCentred: rootTop >= minTop - EPS && rootTop <= maxTop + EPS,
+      bodyRect: { top: Math.round(bodyRect.top), bottom: Math.round(bodyRect.bottom) },
+      rootRect: { top: Math.round(rootRect.top), bottom: Math.round(rootRect.bottom) },
+      rootTop, minTop, maxTop,
+    };
+  });
+}
+
 async function runReadingModes(ctx, ok) {
   const doc = await seedReadingModes(ctx);
   await ownerApi(ctx, 'PATCH', '/api/pin', { id: doc.id, kind: 'paste', is_public: true });
@@ -1337,6 +1393,17 @@ async function runReadingModes(ctx, ok) {
         await pickMode(page, '概念图');
         await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 10000 });
         ok(!(await anyPillOverlapsBox(page, '#rm-stage .rm-node')), `[${fx.name}] at ${viewport.width}x${viewport.height}: neither desktop pill (阅读模式/✨换个读法) covers any concept-graph node`);
+
+        // v3d follow-up (2026-12-02, owner review of graph-wide-1280-v3c.png): the fit-to-panel
+        // guarantee `applyGraphFit` (reading-modes.js) adds on top of reserveBottomForPills'
+        // (v3c) own body-height clamp -- the root must be visible on open (no scroll), every
+        // node must stay reachable (inside the stage's own scrollable extent), and the root must
+        // stay centred over its direct children (confirmed not a centring bug by this pass's own
+        // debug run; kept covered going forward as a real assertion, not just a diagnosis note).
+        const fit = await conceptMapFit(page);
+        ok(!!fit && fit.rootVisible, `[${fx.name}] at ${viewport.width}x${viewport.height}: the root node is fully visible inside the panel body on open (root ${JSON.stringify(fit && fit.rootRect)} vs body ${JSON.stringify(fit && fit.bodyRect)})`);
+        ok(!!fit && fit.outOfReachCount === 0, `[${fx.name}] at ${viewport.width}x${viewport.height}: every concept-graph node is reachable inside the stage's own scrollable extent (${fit && fit.outOfReachCount} offenders)`);
+        ok(!!fit && fit.rootCentred, `[${fx.name}] at ${viewport.width}x${viewport.height}: the root's own centre lies within its direct children's centre span (root top ${fit && fit.rootTop}, span [${fit && fit.minTop}, ${fit && fit.maxTop}])`);
 
         await pickMode(page, '时间线');
         await page.waitForSelector(`${RM.timelinePanel} .rm-tl-event.in`, { timeout: 8000 });
