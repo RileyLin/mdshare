@@ -2,7 +2,7 @@
 // card, and message pages. Visual styles live in /assets/mdshare.css; behaviour in /assets/app.js.
 // Underscore directory: not a Vercel function.
 
-export const ASSET_V = '20261201sv2';
+export const ASSET_V = '20261202p1';
 
 export function esc(s) {
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -113,6 +113,7 @@ ${alternate ? `<link rel="alternate" type="text/markdown" href="${esc(alternate)
 <link rel="stylesheet" href="/assets/cjk-fonts.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/skins2.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/reading-modes.css?v=${ASSET_V}">
+<link rel="stylesheet" href="/assets/variants.css?v=${ASSET_V}">
 ${extraHead}
 <script>${PREFS_BOOT}</script>
 <script src="/assets/errors.js?v=${ASSET_V}"></script>

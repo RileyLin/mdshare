@@ -1,0 +1,84 @@
+/* public/assets/variants.css — layer 2 "component variants" (design-system-2026-12-01/DESIGN.zh.md
+ * §三/§四): an explicit `titleVariant`/`summaryVariant` frontmatter value (render.js FRONT_KEYS)
+ * always wins over whichever of the 9 skins is active, so the SAME variant looks coherent on
+ * warm/studio/editorial/terminal/notion/digest/origin/linear/raft alike. That coherence comes from
+ * reading only shared semantic tokens here (--ink/--ink-2/--ink-3/--accent-ink/--line/--card-2/
+ * --sans/--serif/--mono/--radius/--zoom) — never a literal colour — the same discipline
+ * skins.css/skins2.css already follow for every skin-specific rule.
+ *
+ * Loaded LAST (api/_lib/ui.js, after skins.css/cjk-fonts.css/skins2.css/reading-modes.css): every
+ * selector below has the SAME specificity as the per-skin rule it overrides (one `:root[attr]` +
+ * the same descendant chain), so file ORDER, not specificity, is what makes an explicit variant win
+ * — this file never needs `!important`. `[data-variant-title]`/`[data-variant-summary]` are only
+ * ever present when the frontmatter value is NOT `auto` (app.js/render.js): omit the key, or write
+ * `auto`, and NONE of these rules match — every existing document keeps today's exact look.
+ */
+
+/* ---------- Title block: plain / cover / boot (any explicit choice resets the skin's own band,
+   mesh and pseudo-decoration first, then the chosen variant re-adds only what it wants) --------- */
+:root[data-variant-title] .doc-cover {
+  display: block; text-align: left; padding: 0 0 20px; margin: 0 0 1.6em; border: 0; background: none;
+  box-shadow: none; border-radius: 0;
+}
+:root[data-variant-title] .doc-cover::before, :root[data-variant-title] .doc-cover::after { content: none; }
+:root[data-variant-title] .doc-cover .hero-mesh { display: none; }
+:root[data-variant-title] .doc-cover h1,
+:root[data-variant-title] .doc-cover .doc-meta,
+:root[data-variant-title] .doc-cover .ed-deck { order: 0; margin: 0; max-width: none; color: var(--ink); text-align: left; }
+:root[data-variant-title] .doc-cover h1 { font-family: var(--head); }
+:root[data-variant-title] .doc-cover .doc-meta { order: 2; margin-top: 8px; color: var(--ink-3); font-size: 12px; }
+:root[data-variant-title] .doc-cover .ed-deck { order: 3; margin-top: 10px; color: var(--ink-2); }
+
+/* plain (A, "工作室 Plain"): the shared reset above IS the look — nothing further to add. */
+
+/* cover (B, magazine masthead): small uppercase kicker above a serif headline, a hairline below. */
+:root[data-variant-title="cover"] .doc-cover { text-align: center; padding-bottom: 26px; border-bottom: 1px solid var(--line); }
+:root[data-variant-title="cover"] .doc-cover .doc-meta {
+  order: 0; font: 650 11px var(--sans); letter-spacing: .16em; text-transform: uppercase;
+  color: var(--accent-ink); justify-content: center; margin-top: 0; margin-bottom: 10px;
+}
+:root[data-variant-title="cover"] .doc-cover h1 {
+  order: 1; font-family: var(--serif); font-weight: 650; letter-spacing: -.01em;
+  font-size: calc(clamp(1.9rem, 6vw, 2.6rem) * var(--zoom)); text-align: center;
+}
+:root[data-variant-title="cover"] .doc-cover .ed-deck {
+  order: 2; margin: 14px auto 0; max-width: 46em; text-align: center; font-style: italic;
+}
+:root[data-variant-title="cover"] .doc-cover .ed-deck:lang(zh),
+:root[data-variant-title="cover"] .cjk .ed-deck,
+:root[data-variant-title="cover"] .doc-cover .ed-deck.cjk { font-style: normal; } /* no synthetic italic on CJK */
+
+/* boot (C, terminal boot): a generalised version of terminal's own "# " device, on any skin's mono
+   token/line colour — terminal itself is unaffected (its skins.css rule already does this; this
+   selector only fires when a DIFFERENT skin explicitly asks for the boot look). */
+:root[data-variant-title="boot"] .doc-cover { font-family: var(--mono); border-bottom: 1px solid var(--line); padding-bottom: 18px; }
+:root[data-variant-title="boot"] .doc-cover h1 {
+  order: 0; font-family: var(--mono); font-weight: 600; letter-spacing: 0;
+  font-size: calc(clamp(1.15rem, 4.2vw, 1.55rem) * var(--zoom));
+}
+:root[data-variant-title="boot"] .doc-cover h1::before { content: '# '; color: var(--accent); font-weight: 400; }
+:root[data-variant-title="boot"] .doc-cover .doc-meta { order: 2; font-size: 11px; color: var(--ink-3); margin-top: 8px; }
+:root[data-variant-title="boot"] .doc-cover .ed-deck { order: 3; color: var(--ink-3); }
+
+/* ---------- Summary / TL;DR: box (today's look, no extra CSS needed) / chips / quote ----------- */
+.md-summary[data-variant="chips"] { background: none; border: 0; box-shadow: none; padding: 0; }
+.md-summary[data-variant="chips"] > .md-label { color: var(--ink-3); margin-bottom: 10px; }
+.summary-chips { display: flex; flex-wrap: wrap; gap: 10px; }
+.summary-chip {
+  flex: 1 1 140px; min-width: 0; background: var(--card-2); border: 1px solid var(--line);
+  border-radius: calc(var(--radius) * .8); padding: 12px 14px; font-size: .96em; color: var(--ink-2);
+}
+@media (max-width: 480px) { .summary-chip { flex-basis: 100%; } } /* never force 3 pills into one phone row */
+
+.md-summary[data-variant="quote"] {
+  background: none; border: 0; border-radius: 0; box-shadow: none; padding: 14px 0 0;
+  border-top: 2px solid var(--ink);
+}
+.md-summary[data-variant="quote"] > .md-label {
+  font: 600 11px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 8px;
+}
+.md-summary[data-variant="quote"] > p, .md-summary[data-variant="quote"] li {
+  font-family: var(--serif); font-style: italic; font-size: 1.08em; color: var(--ink);
+}
+.md-summary[data-variant="quote"] > p:lang(zh), .cjk .md-summary[data-variant="quote"] > p,
+.md-summary[data-variant="quote"] li:lang(zh), .cjk .md-summary[data-variant="quote"] li { font-style: normal; } /* no synthetic italic on CJK */
