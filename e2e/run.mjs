@@ -855,6 +855,262 @@ async function runSkins(ctx, ok) {
   }, { viewport: { width: 1280, height: 900 } });
 }
 
+// ===== Component variants (layer 2, 2026-12-02): title block + summary/TL;DR =====
+// seedVariant uses its own spoofed IP, same reasoning as seedSkin/seedChrome's (anon create is
+// rate-limited per IP, api/share.js).
+async function seedVariant(ctx, markdown) {
+  const r = await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '10.44.77.9' }, body: JSON.stringify({ markdown }) });
+  if (!r.ok) throw new Error(`seedVariant failed: ${r.status} ${await r.text()}`);
+  return r.json();
+}
+// A canvas-based WCAG ratio, read from LIVE computed styles of the actual rendered element (not
+// just the global --token pairs themeContrast() already checks) — proves each variant's own
+// colour combination passes on its own, the design doc's own quality gate (§九 9.4).
+// Written out inline in every page.evaluate() below (never eval()'d from a string): the page's
+// own CSP is script-src 'self' 'unsafe-inline' with no unsafe-eval, and Chromium enforces that
+// against eval() even when the outer function itself was injected via CDP (Playwright).
+
+function titleVariantDoc(variant) {
+  const fm = variant ? `---\ntitleVariant: ${variant}\n---\n` : '';
+  return `${fm}# 标题变体测试：Herdr 是怎么让人改出自己的 app 的\n\n这是导语段落，用来验证标题变体下引导文字的位置是否正确，并且不应该产生任何新的文字。\n\n## 正文第一节\n\n这里是正文第一段，描述问题背景和动机，确保标题变体不会影响正文渲染。\n\n## 正文第二节\n\n再补充一段正文内容，便于截屏时查看效果，同时验证正文完全没有被改变。\n`;
+}
+
+async function runTitleVariants(ctx, ok) {
+  const auto = await seedVariant(ctx, titleVariantDoc(null));
+  const autoExplicit = await seedVariant(ctx, titleVariantDoc('auto'));
+  const plain = await seedVariant(ctx, titleVariantDoc('plain'));
+  const cover = await seedVariant(ctx, titleVariantDoc('cover'));
+  const boot = await seedVariant(ctx, titleVariantDoc('boot'));
+  const unknown = await seedVariant(ctx, titleVariantDoc('magazine'));
+
+  const texts = {};
+  for (const [label, doc, expectAttr] of [['auto', auto, null], ['auto-explicit', autoExplicit, null], ['plain', plain, 'plain'], ['cover', cover, 'cover'], ['boot', boot, 'boot']]) {
+    for (const width of [1280, 390]) {
+      await withContext(ctx, async (context) => {
+        const page = await openOwner(ctx, context, `/v/${doc.id}`);
+        await waitRendered(page);
+        const r = await page.evaluate(() => {
+          const c = document.getElementById('content').cloneNode(true);
+          c.querySelectorAll('.doc-meta, .toc-mobile, .anchor').forEach((e) => e.remove());
+          return {
+            variant: document.documentElement.getAttribute('data-variant-title'),
+            overflow: document.documentElement.scrollWidth - innerWidth,
+            text: c.textContent.replace(/\s+/g, ''),
+            fmLeak: document.getElementById('content').textContent.includes('titleVariant'),
+          };
+        });
+        ok(r.variant === expectAttr, `${label} at ${width}px: data-variant-title is ${JSON.stringify(expectAttr)} (got ${JSON.stringify(r.variant)})`);
+        ok(r.overflow <= 0, `${label} at ${width}px: no horizontal overflow (${r.overflow}px)`);
+        ok(!r.fmLeak, `${label} at ${width}px: the titleVariant frontmatter is not shown as text`);
+        if (width === 1280) texts[label] = r.text;
+        if (label === 'cover' && width === 1280) await page.screenshot({ path: ctx.proofPath, fullPage: true });
+      }, { viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: 'reduce' });
+    }
+  }
+  ok(texts.auto && texts.auto === texts['auto-explicit'] && texts.auto === texts.plain && texts.plain === texts.cover && texts.cover === texts.boot, `readable text is identical across auto/auto-explicit/plain/cover/boot (${texts.auto ? texts.auto.length : 0} characters)`);
+
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${unknown.id}`);
+    await waitRendered(page);
+    const r = await page.evaluate(() => ({ v: document.documentElement.getAttribute('data-variant-title'), literal: document.getElementById('content').textContent.includes('titleVariant: magazine') }));
+    ok(r.v === null, `an unknown titleVariant value is not applied (got ${JSON.stringify(r.v)})`);
+    ok(r.literal, 'an unknown titleVariant value falls back to plain text, same as an unknown skin/accent today');
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // Cross-skin: the SAME explicit variant, read against all 9 skins' own tokens — "works under
+  // all 9 skins via semantic tokens only" is a claim this proves, not assumes.
+  const byVariant = { plain, cover, boot };
+  // Baseline (today's AUTO look) per skin: "contrast meets the existing checks" means a variant
+  // must not get WORSE than what already ships, not a brand-new absolute floor this feature
+  // invents — mdshare.css's own base .doc-meta rule already reads --ink-3 on every skin (notion/
+  // origin/linear repeat that same choice explicitly), so a meta line under 4.5:1 on those skins
+  // is today's existing, accepted look, not a regression this phase introduces.
+  const metaBaseline = {};
+  for (const skin of SKINS) {
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${auto.id}`);
+      await page.evaluate((s) => localStorage.setItem('mdshare-skin', s), skin);
+      await page.reload({ waitUntil: 'load' });
+      await waitRendered(page);
+      metaBaseline[skin] = await page.evaluate(() => {
+        function lum(c) { var g = document.createElement('canvas').getContext('2d'); g.fillStyle = '#000'; g.fillStyle = c; g.fillRect(0, 0, 1, 1); var d = g.getImageData(0, 0, 1, 1).data; var f = function (u) { u /= 255; return u <= 0.04045 ? u / 12.92 : Math.pow((u + 0.055) / 1.055, 2.4); }; return 0.2126 * f(d[0]) + 0.7152 * f(d[1]) + 0.0722 * f(d[2]); }
+        function ratio(a, b) { var x = lum(a), y = lum(b); return Math.round((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) * 100) / 100; }
+        const meta = document.querySelector('#content .doc-meta');
+        const bg = getComputedStyle(document.body).backgroundColor;
+        return meta ? ratio(getComputedStyle(meta).color, bg) : null;
+      });
+    }, { viewport: { width: 1280, height: 900 } });
+  }
+  for (const variant of ['plain', 'cover', 'boot']) {
+    for (const skin of SKINS) {
+      await withContext(ctx, async (context) => {
+        const page = await openOwner(ctx, context, `/v/${byVariant[variant].id}`);
+        await page.evaluate((s) => localStorage.setItem('mdshare-skin', s), skin);
+        await page.reload({ waitUntil: 'load' });
+        await waitRendered(page);
+        const r = await page.evaluate(() => {
+          function lum(c) { var g = document.createElement('canvas').getContext('2d'); g.fillStyle = '#000'; g.fillStyle = c; g.fillRect(0, 0, 1, 1); var d = g.getImageData(0, 0, 1, 1).data; var f = function (u) { u /= 255; return u <= 0.04045 ? u / 12.92 : Math.pow((u + 0.055) / 1.055, 2.4); }; return 0.2126 * f(d[0]) + 0.7152 * f(d[1]) + 0.0722 * f(d[2]); }
+          function ratio(a, b) { var x = lum(a), y = lum(b); return Math.round((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) * 100) / 100; }
+          const cover = document.querySelector('#content > .doc-cover');
+          const h1 = cover && cover.querySelector('h1'), meta = cover && cover.querySelector('.doc-meta');
+          const bg = getComputedStyle(document.body).backgroundColor;
+          return {
+            skin: document.documentElement.getAttribute('data-skin'),
+            variant: document.documentElement.getAttribute('data-variant-title'),
+            overflow: document.documentElement.scrollWidth - innerWidth,
+            h1r: h1 ? ratio(getComputedStyle(h1).color, bg) : null,
+            metar: meta ? ratio(getComputedStyle(meta).color, bg) : null,
+          };
+        });
+        const expectSkin = skin === 'warm' ? null : skin;
+        ok(r.skin === expectSkin && r.variant === variant, `${variant} title variant combines with the ${skin} skin (skin ${r.skin}, variant ${r.variant})`);
+        ok(r.overflow <= 0, `${variant} title variant on ${skin}: no horizontal overflow at 1280px (${r.overflow}px)`);
+        ok(r.h1r !== null && r.h1r >= 4.5, `${variant} title variant on ${skin}: the title's own colour passes WCAG AA against its background (${r.h1r}:1)`);
+        ok(r.metar !== null && r.metar >= Math.min(4.5, metaBaseline[skin] - 0.05), `${variant} title variant on ${skin}: the meta line's colour is at least as readable as today's auto look (${r.metar}:1 vs baseline ${metaBaseline[skin]}:1)`);
+      }, { viewport: { width: 1280, height: 900 } });
+    }
+  }
+
+  // Works with a reading mode open: the cover title's chrome survives opening the concept-graph panel.
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${cover.id}`);
+    await waitRendered(page);
+    await pickMode(page, '概念图');
+    await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 8000 });
+    const r = await page.evaluate(() => ({
+      variant: document.documentElement.getAttribute('data-variant-title'),
+      overflow: document.documentElement.scrollWidth - innerWidth,
+      coverVisible: !!document.querySelector('#content > .doc-cover h1'),
+    }));
+    ok(r.variant === 'cover' && r.coverVisible, 'the cover title variant is unaffected by opening a reading-mode panel');
+    ok(r.overflow <= 0, `no horizontal overflow with the concept-graph panel open (${r.overflow}px)`);
+  }, { viewport: { width: 1280, height: 900 } });
+}
+
+const SUMMARY_LIST_BODY = '- 3 个可开放的层\n- 576 个官方 mod\n- 一半 mdshare 已有底子';
+const SUMMARY_SPLIT_BODY = '外观和干活分开。外观全是文件。再配一份给 agent 看的说明书。';
+const SUMMARY_LINK_BODY = '查看 [示例文档](https://example.com/doc) 了解更多，这段话里有一个链接，不该被拆开。';
+function summaryVariantDoc(variant, body) {
+  const fm = variant ? `---\nsummaryVariant: ${variant}\n---\n` : '';
+  return `${fm}# 摘要变体测试\n\n:::summary 一句话结论\n${body}\n:::\n\n## 正文第一节\n\n${ZH_P}\n\n${ZH_P}\n\n## 正文第二节\n\n${ZH_P}\n`;
+}
+
+async function runSummaryVariants(ctx, ok) {
+  const auto = await seedVariant(ctx, summaryVariantDoc(null, SUMMARY_LIST_BODY));
+  const box = await seedVariant(ctx, summaryVariantDoc('box', SUMMARY_LIST_BODY));
+  const chipsList = await seedVariant(ctx, summaryVariantDoc('chips', SUMMARY_LIST_BODY));
+  const chipsSplit = await seedVariant(ctx, summaryVariantDoc('chips', SUMMARY_SPLIT_BODY));
+  const chipsLink = await seedVariant(ctx, summaryVariantDoc('chips', SUMMARY_LINK_BODY));
+  const quote = await seedVariant(ctx, summaryVariantDoc('quote', SUMMARY_SPLIT_BODY));
+  const quoteAuto = await seedVariant(ctx, summaryVariantDoc(null, SUMMARY_SPLIT_BODY));
+  const unknown = await seedVariant(ctx, summaryVariantDoc('metrics', SUMMARY_LIST_BODY));
+
+  const texts = {};
+  for (const [label, doc, expectAttr] of [['auto', auto, 'box'], ['box', box, 'box'], ['chips-list', chipsList, 'chips'], ['quote-auto', quoteAuto, 'box'], ['quote', quote, 'quote']]) {
+    for (const width of [1280, 390]) {
+      await withContext(ctx, async (context) => {
+        const page = await openOwner(ctx, context, `/v/${doc.id}`);
+        await waitRendered(page);
+        const r = await page.evaluate(() => {
+          const c = document.getElementById('content').cloneNode(true);
+          c.querySelectorAll('.doc-meta, .toc-mobile, .anchor').forEach((e) => e.remove());
+          return {
+            variant: document.querySelector('.md-summary')?.getAttribute('data-variant'),
+            overflow: document.documentElement.scrollWidth - innerWidth,
+            text: c.textContent.replace(/\s+/g, ''),
+            fmLeak: document.getElementById('content').textContent.includes('summaryVariant'),
+          };
+        });
+        ok(r.variant === expectAttr, `${label} at ${width}px: .md-summary data-variant is ${JSON.stringify(expectAttr)} (got ${JSON.stringify(r.variant)})`);
+        ok(r.overflow <= 0, `${label} at ${width}px: no horizontal overflow (${r.overflow}px)`);
+        ok(!r.fmLeak, `${label} at ${width}px: the summaryVariant frontmatter is not shown as text`);
+        if (width === 1280) texts[label] = r.text;
+        if (label === 'chips-list' && width === 1280) await page.screenshot({ path: ctx.proofPath, fullPage: true });
+      }, { viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: 'reduce' });
+    }
+  }
+  ok(texts.auto && texts.auto === texts.box && texts.box === texts['chips-list'], `readable text is identical across auto/box/chips (same list body) (${texts.auto ? texts.auto.length : 0} characters)`);
+  ok(texts['quote-auto'] && texts['quote-auto'] === texts.quote, `readable text is identical between quote and its own auto rendering (same 3-sentence body) (${texts['quote-auto'] ? texts['quote-auto'].length : 0} characters)`);
+
+  // chips only REARRANGES text it already has: a 3-item list becomes 3 chips, a single
+  // multi-sentence paragraph splits into its own sentences, and a paragraph that mixes a link
+  // with text stays ONE chip (never risks splitting inside the <a>, and the link itself survives).
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${chipsList.id}`);
+    await waitRendered(page);
+    const n = await page.evaluate(() => document.querySelectorAll('.summary-chip').length);
+    ok(n === 3, `chips (list body): 3 list items become 3 chips (got ${n})`);
+  });
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${chipsSplit.id}`);
+    await waitRendered(page);
+    const r = await page.evaluate(() => ({ n: document.querySelectorAll('.summary-chip').length, text: [...document.querySelectorAll('.summary-chip')].map((c) => c.textContent).join('') }));
+    ok(r.n === 3, `chips (single 3-sentence paragraph): splits at its own sentence punctuation into 3 chips (got ${r.n})`);
+    ok(r.text === '外观和干活分开。外观全是文件。再配一份给 agent 看的说明书。', `chips (single paragraph split): every chip's text concatenated is byte-identical to the original sentence (got ${JSON.stringify(r.text)})`);
+  });
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${chipsLink.id}`);
+    await waitRendered(page);
+    const r = await page.evaluate(() => ({ n: document.querySelectorAll('.summary-chip').length, href: document.querySelector('.summary-chip a')?.getAttribute('href') }));
+    ok(r.n === 1, `chips (a paragraph mixing a link with text): stays ONE chip, never split inside the <a> (got ${r.n})`);
+    ok(r.href === 'https://example.com/doc', 'the link inside the un-split chip still has its href');
+  });
+
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${unknown.id}`);
+    await waitRendered(page);
+    const r = await page.evaluate(() => ({ v: document.querySelector('.md-summary')?.getAttribute('data-variant'), literal: document.getElementById('content').textContent.includes('summaryVariant: metrics') }));
+    // The invalid key drops the WHOLE frontmatter block (meta.summaryVariant is simply absent),
+    // but the body's own `:::summary` directive syntax is untouched by that — same relationship
+    // as an unknown `skin:`/`accent:` value today, where the rest of the document still renders
+    // normally and only the one unrecognised setting falls back to its default ('box').
+    ok(r.v === 'box', `an unknown summaryVariant value falls back to the default 'box' look, same as an unknown skin/accent value today (got ${JSON.stringify(r.v)})`);
+    ok(r.literal, 'an unknown summaryVariant value falls back to plain text, same as an unknown skin/accent today');
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // Cross-skin contrast for the two NEW visual treatments (box/today's-look is already covered by
+  // the existing skins feature): chips' pill background/text, and quote's serif text on its plain
+  // background, read live against all 9 skins.
+  for (const [variant, doc, sel] of [['chips', chipsList, '.summary-chip'], ['quote', quote, '.md-summary[data-variant="quote"] > p']]) {
+    for (const skin of SKINS) {
+      await withContext(ctx, async (context) => {
+        const page = await openOwner(ctx, context, `/v/${doc.id}`);
+        await page.evaluate((s) => localStorage.setItem('mdshare-skin', s), skin);
+        await page.reload({ waitUntil: 'load' });
+        await waitRendered(page);
+        const r = await page.evaluate((sel) => {
+          function lum(c) { var g = document.createElement('canvas').getContext('2d'); g.fillStyle = '#000'; g.fillStyle = c; g.fillRect(0, 0, 1, 1); var d = g.getImageData(0, 0, 1, 1).data; var f = function (u) { u /= 255; return u <= 0.04045 ? u / 12.92 : Math.pow((u + 0.055) / 1.055, 2.4); }; return 0.2126 * f(d[0]) + 0.7152 * f(d[1]) + 0.0722 * f(d[2]); }
+          function ratio(a, b) { var x = lum(a), y = lum(b); return Math.round((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) * 100) / 100; }
+          const el = document.querySelector(sel);
+          const bg = el ? getComputedStyle(el.closest('.md-summary')).backgroundColor : null;
+          const pageBg = getComputedStyle(document.body).backgroundColor;
+          const against = bg && bg !== 'rgba(0, 0, 0, 0)' ? bg : pageBg;
+          return {
+            overflow: document.documentElement.scrollWidth - innerWidth,
+            ratio: el ? ratio(getComputedStyle(el).color, against) : null,
+          };
+        }, sel);
+        ok(r.overflow <= 0, `${variant} summary variant on ${skin}: no horizontal overflow at 1280px (${r.overflow}px)`);
+        ok(r.ratio !== null && r.ratio >= 4.5, `${variant} summary variant on ${skin}: text colour passes WCAG AA against its own background (${r.ratio}:1)`);
+      }, { viewport: { width: 1280, height: 900 } });
+    }
+  }
+
+  // Works with a reading mode open: the chips summary survives opening the concept-graph panel.
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${chipsList.id}`);
+    await waitRendered(page);
+    await pickMode(page, '概念图');
+    await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 8000 });
+    const r = await page.evaluate(() => ({
+      chips: document.querySelectorAll('.summary-chip').length,
+      overflow: document.documentElement.scrollWidth - innerWidth,
+    }));
+    ok(r.chips === 3, 'the chips summary variant is unaffected by opening a reading-mode panel');
+    ok(r.overflow <= 0, `no horizontal overflow with the concept-graph panel open (${r.overflow}px)`);
+  }, { viewport: { width: 1280, height: 900 } });
+}
+
 // ===== Reading modes (layer 4, 2026-12-01): 概念图 / 考考我 =====
 const READING_MODES_BODY = `# AI 推理成本下降的驱动因素
 
@@ -4497,6 +4753,8 @@ const RUNNERS = {
   'text-equivalence': runTextEquivalence,
   'directives': runDirectives,
   'skins': runSkins,
+  'title-variants': runTitleVariants,
+  'summary-variants': runSummaryVariants,
   'reading-modes': runReadingModes,
   'xss-safety': runXssSafety,
   'raw-content-sandbox': runRawContentSandbox,

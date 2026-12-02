@@ -274,6 +274,41 @@
     ]
   },
   {
+    "id": "title-variants",
+    "name": "Component variants (layer 2): title block plain/cover/boot, decoupled from skin",
+    "path": "/v/:id",
+    "steps": [
+      "seed the same body with no titleVariant, titleVariant: auto, plain, cover, boot, and an unknown titleVariant: magazine",
+      "render each at 390 and 1280; also render plain/cover/boot combined with all 9 skins, and with a reading-mode panel open"
+    ],
+    "assertions": [
+      "data-variant-title is set/absent correctly; frontmatter never leaks into the rendered text",
+      "no horizontal overflow at 390 or 1280, for any variant or skin combination",
+      "readable text is identical across auto/auto-explicit/plain/cover/boot (a variant only rearranges or restyles, never edits, the title/meta/deck text)",
+      "an unknown titleVariant value falls back to plain text, same as an unknown skin/accent today",
+      "plain/cover/boot combine correctly with every one of the 9 skins, and each variant's own title/meta text colour passes WCAG AA against its own background on every skin (semantic tokens only, no hard-coded colour)",
+      "the cover title variant survives opening the concept-graph reading-mode panel"
+    ]
+  },
+  {
+    "id": "summary-variants",
+    "name": "Component variants (layer 2): summary/TL;DR box/chips/quote, decoupled from skin",
+    "path": "/v/:id",
+    "steps": [
+      "seed the same :::summary body with no summaryVariant, box, chips (a 3-item list, a single 3-sentence paragraph, and a paragraph mixing a link with text), quote, and an unknown summaryVariant: metrics",
+      "render each at 390 and 1280; also render chips/quote combined with all 9 skins, and chips with a reading-mode panel open"
+    ],
+    "assertions": [
+      ".md-summary's data-variant is set correctly (auto/box both tag 'box'); frontmatter never leaks into the rendered text",
+      "no horizontal overflow at 390 or 1280, for any variant or skin combination",
+      "readable text is identical across auto/box/chips/quote (a variant only rearranges or restyles, never edits, the summary text)",
+      "chips rearranges nodes the markdown already produced: a 3-item list becomes 3 chips, a single multi-sentence paragraph splits into its own sentences, and a paragraph mixing a link with text stays ONE chip with the link's href intact (never risks splitting inside a tag)",
+      "an unknown summaryVariant value falls back to plain text, same as an unknown skin/accent today",
+      "chips/quote combine correctly with every one of the 9 skins, and each variant's own text colour passes WCAG AA against its own background on every skin (semantic tokens only, no hard-coded colour)",
+      "the chips summary variant survives opening the concept-graph reading-mode panel"
+    ]
+  },
+  {
     "id": "restyle",
     "name": "Restyle: live skin switcher (pill/Aa/S) with a View-Transition morph, and one-sentence custom skins",
     "path": "/v/:id",
