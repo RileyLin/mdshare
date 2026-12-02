@@ -28,6 +28,19 @@ export function expiryFields(ttlSeconds, keep) {
     : { expires_at: new Date(Date.now() + ttlSeconds * 1000).toISOString(), pinned: false };
 }
 
+// Inbox v0 (migration 018, 2026-12-01): a short, agent-set label for the inbox's "kind" chip.
+// Stored as mdshare_pastes.doc_kind (named to avoid colliding with the unrelated
+// paste|diagram|archify discriminator api/pastes.js calls "kind"). Free text column with this
+// allowlist enforced here, not a DB CHECK, so a new kind needs no migration — see
+// api/_lib/activity.js buildInbox() and public/llms.txt "Origin convention".
+export const DOC_KINDS = ['brief', 'report', 'study', 'research', 'answer'];
+// 'brief'|... | null (absent) | undefined (anything else — the caller answers 400), like parseLang.
+export function parseKind(v) {
+  if (v === undefined || v === null || v === '') return null;
+  const s = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  return DOC_KINDS.includes(s) ? s : undefined;
+}
+
 // Links inside error/hint bodies (the guide) point at the canonical site, or at a loopback dev
 // server; never at whatever Host header the request sent (adversarial review 2026-11-26).
 export const SITE_ORIGIN = 'https://mdshare-rileylins-projects.vercel.app';

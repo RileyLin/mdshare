@@ -35,7 +35,9 @@ const FONTS = 'https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0
 const PREFS_BOOT = `(function(){try{var d=document.documentElement,s=localStorage,m=function(q){return matchMedia(q).matches;};var t=s.getItem('mdshare-theme');if(t!=='light'&&t!=='dark'&&t!=='paper')t=m('(prefers-color-scheme: dark)')?'dark':'light';d.setAttribute('data-theme',t);var z=parseFloat(s.getItem('mdshare-zoom'));if(z>=0.85&&z<=1.6)d.style.setProperty('--zoom',z);var w=s.getItem('mdshare-width');if(w==='wide')d.setAttribute('data-width','wide');var f=s.getItem('mdshare-font');if(f==='serif')d.setAttribute('data-font','serif');var l=s.getItem('mdshare-leading');if(l==='compact'||l==='loose')d.setAttribute('data-leading',l);if(s.getItem('mdshare-motion')==='off')d.setAttribute('data-motion','off');else if(!m('(prefers-reduced-motion: reduce)')&&'IntersectionObserver' in window)d.classList.add('motion-ok');var sk=s.getItem('mdshare-skin');if(sk==='warm'||sk==='studio'||sk==='editorial'||sk==='terminal')d.setAttribute('data-skin',sk);else if(sk==='custom'){try{var cs=JSON.parse(s.getItem('mdshare-skin-custom')||'null');var HEX=/^#[0-9a-f]{6}$/i,RAD=/^(?:[0-9]|1[0-9]|2[0-4])px$/,FONTS=["'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif","'DM Sans', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif","'Fraunces', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif","'Instrument Serif', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif","'JetBrains Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', ui-monospace, monospace","'Space Grotesk', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif","'Archivo', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif","'Space Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', ui-monospace, monospace"];if(cs&&cs.css&&typeof cs.css==='object'){if(cs.base==='warm'||cs.base==='studio'||cs.base==='editorial'||cs.base==='terminal')d.setAttribute('data-skin',cs.base);['paper','paper-2','card','card-2','ink','ink-2','ink-3','ink-4','line','line-2','accent','accent-ink','accent-soft','accent-line','accent-2','chrome-ink','chrome-ink-2','chrome-line'].forEach(function(k){var v=cs.css[k];if(typeof v==='string'&&HEX.test(v))d.style.setProperty('--'+k,v);});if(FONTS.indexOf(cs.css.sans)>-1)d.style.setProperty('--sans',cs.css.sans);if(FONTS.indexOf(cs.css.serif)>-1)d.style.setProperty('--serif',cs.css.serif);if(typeof cs.css.radius==='string'&&RAD.test(cs.css.radius))d.style.setProperty('--radius',cs.css.radius);if(cs.backdrop&&['glow','sunset','grid','paper-grain','scanlines'].indexOf(cs.backdrop)>-1)d.setAttribute('data-skin-backdrop',cs.backdrop);}}catch(e){}}}catch(e){}})();`;
 
 // `alternate`: the raw Markdown URL, only for a page the viewer is allowed to read (api/render.js).
-export function head({ title, description = '', alternate = '' }) {
+// `extraHead`: additional markup appended just before `</head>` (e.g. a page-specific stylesheet
+// link); never raw user content.
+export function head({ title, description = '', alternate = '', extraHead = '' }) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -52,6 +54,7 @@ ${alternate ? `<link rel="alternate" type="text/markdown" href="${esc(alternate)
 <link rel="stylesheet" href="${FONTS}">
 <link rel="stylesheet" href="/assets/mdshare.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/skins.css?v=${ASSET_V}">
+${extraHead}
 <script>${PREFS_BOOT}</script>
 <script src="/assets/errors.js?v=${ASSET_V}"></script>
 </head>`;
@@ -68,6 +71,7 @@ export function scripts(list) {
     restyle: `/assets/restyle.js?v=${ASSET_V}`,
     library: `/assets/library.js?v=${ASSET_V}`,
     loop: `/assets/loop.js?v=${ASSET_V}`,
+    inbox: `/assets/inbox.js?v=${ASSET_V}`,
   };
   return list.map((k) => `<script src="${map[k]}"></script>`).join('\n');
 }
@@ -84,7 +88,7 @@ export function header({ crumbs = '', right = '', nav = '' }) {
 
 export function libraryNav(current) {
   const item = (href, label, key) => `<a href="${href}"${current === key ? ' aria-current="page"' : ''}>${label}</a>`;
-  return `<nav class="hdr-nav hide-sm" aria-label="Main">${item('/dashboard', 'Library', 'library')}${item('/c', 'Collections', 'collections')}${item('/settings', 'Settings', 'settings')}</nav>`;
+  return `<nav class="hdr-nav hide-sm" aria-label="Main">${item('/inbox', 'Inbox', 'inbox')}${item('/dashboard', 'Library', 'library')}${item('/c', 'Collections', 'collections')}${item('/settings', 'Settings', 'settings')}</nav>`;
 }
 
 // "Aa" reading settings — used by every reading surface (owner and reader). Settings → Reading

@@ -126,6 +126,10 @@ node {baseDir}/scripts/mdshare.mjs publish <file-or-"-"> [--title "Title"] [--pu
 - `--public` additionally makes the page public (`PATCH /api/pin`). Only use this when the user
   asked for a public/shareable link; otherwise leave it private.
 
+Optional: `--origin "agent:<your-agent-id>:main"` (or `:cron:<job>` / `:telegram:group:<id>` /
+`:subagent:<task>`) tags where this came from, so the document's owner can tell at a glance in
+their mdshare Inbox (`/inbox`) which agent/job it's from. See `/llms.txt` "Origin convention".
+
 The command prints JSON including a `url` field. **Reply in chat with ONLY the link plus a
 2-line summary of what's in it** — do not also paste the full long text you just published.
 

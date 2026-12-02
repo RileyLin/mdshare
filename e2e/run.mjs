@@ -1429,6 +1429,103 @@ async function runAgentReadV(ctx, ok) {
   }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
 }
 
+// ===== Inbox (migration 018, 2026-12-01): sections, agent/job filters, mark done, mobile =====
+async function runInboxView(ctx, ok) {
+  const now = Date.now();
+  const iso = (hoursAgo) => new Date(now - hoursAgo * 3600000).toISOString();
+  const FAR = '2999-01-01T00:00:00Z';
+
+  const pNew = `inb_new_${rand()}`;
+  ctx.sb.seed('mdshare_pastes', { id: pNew, owner_id: 1, title: 'Scout 版 Territory Intel 日报', content: '# x\n\nbody', created_at: iso(2), expires_at: FAR, origin: 'agent:scout:cron:territory-intel-daily', doc_kind: 'report' });
+
+  const pOld = `inb_old_${rand()}`;
+  ctx.sb.seed('mdshare_pastes', { id: pOld, owner_id: 1, title: 'Kit 群里发的旧简报', content: '# x\n\nbody', created_at: iso(96), expires_at: FAR, origin: 'agent:main:telegram:group:-1' });
+
+  const pPartial = `inb_partial_${rand()}`;
+  ctx.sb.seed('mdshare_pastes', { id: pPartial, owner_id: 1, title: '读了一半的调研', content: '# x\n\nbody', created_at: iso(10), expires_at: FAR, origin: 'agent:main:main' });
+  ctx.sb.seed('mdshare_reads', { doc_id: pPartial, owner_id: 1, open_count: 1, max_scroll: 35 });
+
+  const pRevising = `inb_revising_${rand()}`;
+  ctx.sb.seed('mdshare_pastes', { id: pRevising, owner_id: 1, title: '预算方案，有一条意见还没改', content: '# x\n\nbody', created_at: iso(20), expires_at: FAR, origin: 'agent:ops:telegram:dm:7' });
+  ctx.sb.seed('mdshare_reads', { doc_id: pRevising, owner_id: 1, open_count: 2, max_scroll: 100 });
+  ctx.sb.seed('mdshare_feedback', { id: `fb_${rand()}`, owner_id: 1, doc_id: pRevising, kind: 'wrong', status: 'open', quote: 'x', created_at: iso(19) });
+
+  const v1 = `inb_v1_${rand()}`;
+  ctx.sb.seed('mdshare_pastes', { id: v1, owner_id: 1, title: '工资谈判话术（第一版）', content: '# x\n\nbody', created_at: iso(30), expires_at: FAR, origin: 'agent:main:main' });
+  const v2 = `inb_v2_${rand()}`;
+  ctx.sb.seed('mdshare_pastes', { id: v2, owner_id: 1, title: '工资谈判话术（已改好）', content: '# x\n\nbody', created_at: iso(5), expires_at: FAR, parent_id: v1, root_id: v1, version_no: 2, origin: 'agent:main:main' });
+
+  const pDone = `inb_done_${rand()}`;
+  ctx.sb.seed('mdshare_pastes', { id: pDone, owner_id: 1, title: '已经处理完的任务', content: '# x\n\nbody', created_at: iso(240), expires_at: FAR, origin: 'agent:trader:cron:investment-premarket-brief' });
+  ctx.sb.seed('mdshare_reads', { doc_id: pDone, owner_id: 1, open_count: 3, max_scroll: 100, archived_at: iso(1) });
+
+  // ---- API: state grouping, agent/job breakdown, auth ----
+  const inboxApi = await ownerApi(ctx, 'GET', '/api/doc?action=inbox');
+  ok(inboxApi.status === 200, 'GET /api/doc?action=inbox succeeds for the owner');
+  const find = (id) => Object.values(inboxApi.json.groups).flat().find((x) => x.id === id);
+  ok(find(pNew)?.state === 'waiting' && find(pNew)?.isNew === true, 'a brand-new, unopened document is "waiting" and flagged new');
+  ok(find(pOld)?.state === 'waiting' && find(pOld)?.isNew === false, 'an old, unopened document is "waiting" but not "new"');
+  ok(find(pPartial)?.state === 'waiting', 'a partially-read (<80%) document is still "waiting"');
+  ok(find(pRevising)?.state === 'revising' && find(pRevising).openFeedbackKind === 'wrong', 'open feedback on the head keeps it "revising" even though it was fully read');
+  ok(find(v2)?.state === 'revised' && find(v1) === undefined, 'an unopened newer version is "revised"; the older version itself is not a separate inbox item');
+  ok(find(pDone)?.state === 'archived' && find(pDone).done === true, 'an explicitly-marked document is archived and reported as "done"');
+  ok(inboxApi.json.agents.includes('scout') && inboxApi.json.agents.includes('trader'), 'agents from the seeded origins are listed for filtering');
+  ok(inboxApi.json.digest.some((d) => d.agent === 'scout' && d.waiting === 1), 'the per-agent digest counts scout\u2019s one active item');
+
+  const anonInbox = await fetch(`${ctx.serverUrl}/api/doc?action=inbox`);
+  ok(anonInbox.status === 401, 'anonymous cannot list the inbox');
+  const readToken = (await ownerApi(ctx, 'POST', '/api/auth', { action: 'create_token', name: 'inbox-ro', scopes: ['activity:read'], expires_in_days: 1 })).json.token;
+  const tokenInbox = await fetch(`${ctx.serverUrl}/api/doc?action=inbox`, { headers: { Authorization: 'Bearer ' + readToken } });
+  ok(tokenInbox.status === 200, 'an activity:read token may list the inbox');
+  const tokenDone = await fetch(`${ctx.serverUrl}/api/doc?action=done`, { method: 'POST', headers: { Authorization: 'Bearer ' + readToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: pNew }) });
+  ok(tokenDone.status === 403, 'an activity:read token may list but not mark done; only the owner may');
+
+  // ---- UI: sections, badges, digest, filters, mark done persisting across reload ----
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, '/inbox');
+    await page.waitForSelector('#list-waiting .inbox-item, #list-waiting .empty-note', { timeout: 5000 });
+    const waitingCount = Number(await page.textContent('#count-waiting'));
+    ok(waitingCount >= 3, `the waiting section shows the seeded waiting items (count ${waitingCount})`);
+    ok(await page.isVisible(`.inbox-item[data-id="${pNew}"] .badge-new`), 'the brand-new item carries the "new" badge');
+    ok(await page.isVisible(`.inbox-item[data-id="${pNew}"] .badge-kind`), 'the report kind chip shows on the new item');
+    ok((await page.textContent(`.inbox-item[data-id="${v2}"] .badge-v`)).includes('v2'), 'the revised item shows its version badge');
+    ok((await page.textContent(`.inbox-item[data-id="${pRevising}"] .fb-kind`)).length > 0, 'the revising item shows which feedback kind is open');
+    ok(await page.isVisible('.digest-chip'), 'the per-agent digest shows at the top');
+    await page.click('.inbox-group[data-state="archived"] .group-head');
+    await page.waitForSelector('#list-archived:not([hidden])', { timeout: 3000 });
+    ok(await page.isVisible(`.inbox-item[data-id="${pDone}"]`), 'the explicitly-done item is in the archived group once expanded');
+    await page.screenshot({ path: ctx.proofPath });
+
+    await page.click('#agent-filter button[data-v="scout"]');
+    await page.waitForTimeout(150);
+    ok(await page.isVisible(`.inbox-item[data-id="${pNew}"]`), 'filtering by the scout agent keeps scout\u2019s item visible');
+    ok(!(await page.isVisible(`.inbox-item[data-id="${pOld}"]`)), 'and hides a different agent\u2019s item');
+    await page.click('#agent-filter button[data-v=""]');
+    await page.waitForTimeout(150);
+    ok(await page.isVisible(`.inbox-item[data-id="${pOld}"]`), 'clearing the filter shows every agent again');
+
+    await page.click(`.inbox-item[data-id="${pOld}"] [data-act="done"]`);
+    await page.waitForFunction(() => document.getElementById('toast').classList.contains('show'), null, { timeout: 3000 });
+    const row = ctx.sb.tables.mdshare_reads.find((r) => r.doc_id === pOld);
+    ok(row && row.archived_at, 'clicking "✓ 完成" persists archived_at on the server');
+    await gotoResilient(page, `${ctx.serverUrl}/inbox`, { waitUntil: 'load' });
+    await page.waitForSelector('#list-waiting .inbox-item, #list-waiting .empty-note', { timeout: 5000 });
+    ok(!(await page.$(`#list-waiting .inbox-item[data-id="${pOld}"]`)), 'after reload, the marked-done item is no longer in "waiting"');
+    await page.click('.inbox-group[data-state="archived"] .group-head');
+    await page.waitForSelector('#list-archived:not([hidden])', { timeout: 3000 });
+    ok(await page.isVisible(`.inbox-item[data-id="${pOld}"]`), 'and shows up in "archived" instead');
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // Mobile: no sideways scroll, same data.
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, '/inbox');
+    await page.waitForSelector('#list-waiting .inbox-item, #list-waiting .empty-note', { timeout: 5000 });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    ok(overflow <= 0, `no sideways scroll at 390px (${overflow})`);
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-phone.png') });
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+}
+
 async function runSettingsSignout(ctx, ok) {
   await withContext(ctx, async (context) => {
     const page = await openOwner(ctx, context, '/settings');
@@ -3394,6 +3491,7 @@ const RUNNERS = {
   'settings-reading': runSettingsReading,
   'edit-save': runEditSave,
   'library': runLibrary,
+  'inbox-view': runInboxView,
   'settings-signout': runSettingsSignout,
   'guide-llms': runGuideAndLlms,
   'shells-and-errors': runShells,

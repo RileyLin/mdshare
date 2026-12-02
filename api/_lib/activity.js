@@ -266,3 +266,147 @@ export async function resolveFeedback(me, { ids, status, resolvedIn }) {
   });
   return { updated: rows.map((r) => r.id) };
 }
+
+// ---------- Inbox (migration 018, 2026-12-01) ----------
+// "What did my agents deliver, what needs me, what have I read" in one glanceable view, over
+// data that already existed (origin/parent_id/root_id/version_no on mdshare_pastes, mdshare_reads,
+// mdshare_feedback) plus the two additive columns 018 adds (doc_kind, archived_at). See
+// inbox-v0-2026-12-01/REPORT.md for the full state-model writeup; this is that rule as code.
+//
+// Origin convention (documented for agents in public/llms.txt "Origin convention"):
+//   agent:<agentId>:cron:<jobName>          a scheduled job published its own output
+//   agent:<agentId>:telegram:group:<chatId> a reply/publish from a Telegram group chat
+//   agent:<agentId>:telegram:dm:<chatId>    a reply/publish from a Telegram DM
+//   agent:<agentId>:subagent:<taskName>     a delegated subagent's own publish
+//   agent:<agentId>:main                    the main interactive chat, no specific job
+// Anything else (empty, or an older shape like a bare "cron:<id>") is source "other": the inbox
+// still shows it (grouped under its raw origin text, or "no origin" when there is none), it just
+// has no agent/job breakdown to filter or label by.
+const ORIGIN_RE = /^agent:([A-Za-z0-9_-]+):(cron|telegram|subagent|main)(?::(.+))?$/;
+// Riley's current agents (2026-12-01): main = Kit, plus scout/ops/trader. A friendly label for an
+// agentId this map doesn't know falls back to title-casing the id, so a new agent needs no code
+// change to show up — only a nicer label is optional.
+const AGENT_LABELS = { main: 'Kit', scout: 'Scout', ops: 'Ops', trader: 'Trader' };
+// A few of Riley's real job names (2026-12-01) get a friendly label; anything else is title-cased.
+const JOB_LABELS = {
+  'morning-brief': 'Morning brief', 'chinese-ai-daily-digest': '中文 AI 日报',
+  'investment-premarket-brief': 'Pre-market brief', 'territory-intel-daily': 'Territory intel',
+  'nightly-learning-brief': 'Nightly learning brief', 'gtm-indie-hacker-brief': 'GTM indie-hacker brief',
+  'overnight-idea-research': 'Overnight idea research', 'openclaw-wave-intel': 'OpenClaw wave intel',
+  'content-repurposer': 'Content repurposer', 'glm-zai-daily-study': 'GLM/Z.ai daily study',
+};
+const titleCase = (s) => String(s || '').replace(/[-_]+/g, ' ').trim().replace(/\b\w/g, (c) => c.toUpperCase());
+
+// Parses one document's `origin` into { agent, agentLabel, source, job, jobLabel, raw }. `job` is
+// a stable filter key (e.g. "cron:morning-brief", "telegram:group:-5096572127", "subagent:x",
+// "main"); `jobLabel` is what the inbox prints. Never throws; a missing/unmatched origin is
+// source "other" with no agent and no job to filter by.
+export function parseOrigin(origin) {
+  const raw = typeof origin === 'string' && origin ? origin : null;
+  const m = raw && ORIGIN_RE.exec(raw);
+  if (!m) return { agent: null, agentLabel: null, source: 'other', job: raw ? `other:${raw}` : null, jobLabel: raw, raw };
+  const [, agent, source, detail] = m;
+  const job = `${source}${detail ? `:${detail}` : ''}`;
+  const jobLabel = source === 'cron' ? (JOB_LABELS[detail] || titleCase(detail || ''))
+    : source === 'telegram' ? (detail ? `Telegram · ${detail.replace(':', ' ')}` : 'Telegram')
+      : source === 'subagent' ? `Subagent · ${titleCase(detail || '')}`
+        : 'Main chat';
+  return { agent, agentLabel: AGENT_LABELS[agent] || titleCase(agent), source, job, jobLabel, raw };
+}
+
+// The state rule (inbox-2026-12-01/PROPOSAL.zh.md section 2), in order, first match wins:
+//   1. open feedback on the HEAD itself                      -> revising (你提了意见、在改)
+//   2. the owner explicitly archived this HEAD (archived_at)  -> archived (explicit "done")
+//   3. version_no > 1 and the HEAD was never opened           -> revised  (已改好)
+//   4. never opened, or opened but max_scroll < 80            -> waiting  (等你看)
+//   5. opened, max_scroll >= 80, no open feedback             -> archived (已读完/归档, inferred)
+// Rule 2 sits ahead of 3/4 on purpose: an explicit "mark done" always wins over the inferred
+// read-progress rules, but never over real open feedback (rule 1) — archiving a document you still
+// owe a revision to would hide the thing that needs attention most.
+function deriveState({ openFeedbackKind, isDone, versionNo, openedFlag, maxScroll }) {
+  if (openFeedbackKind) return 'revising';
+  if (isDone) return 'archived';
+  if (versionNo > 1 && !openedFlag) return 'revised';
+  if (!openedFlag || maxScroll < 80) return 'waiting';
+  return 'archived';
+}
+
+const INBOX_LIMIT = 500;
+
+// The owner's (or an activity:read token's) inbox: one "head" row per version family (the newest
+// alive version), each decorated with its read/feedback/origin facts and sorted into the four
+// groups, plus a per-agent digest of the three active (non-archived) groups. Three queries
+// (pastes, reads, feedback) however many families there are — the same O(1)-in-chain-length shape
+// as versionInfo()/versionChain() above, just over every family at once instead of one.
+export async function buildInbox(me) {
+  const rows = await selectOwned('mdshare_pastes', me, `select=id,title,created_at,origin,doc_kind,root_id,version_no,pinned,expires_at&order=created_at.desc&limit=${INBOX_LIMIT}`);
+  const live = rows.filter(alive);
+  // Keep only the newest alive version per family (root_id, or the row's own id for a v1 with no
+  // family yet) — the same "head" every reader page banner already points at (versionInfo()).
+  const heads = new Map();
+  for (const r of live) {
+    const key = r.root_id || r.id;
+    const cur = heads.get(key);
+    if (!cur || versionNoOf(r) > versionNoOf(cur) || (versionNoOf(r) === versionNoOf(cur) && new Date(r.created_at) > new Date(cur.created_at))) heads.set(key, r);
+  }
+  const headRows = [...heads.values()];
+  const groups = { waiting: [], revising: [], revised: [], archived: [] };
+  if (!headRows.length) return { digest: [], groups, agents: [], jobs: [] };
+  const ids = headRows.map((h) => h.id);
+  const [reads, feedback] = await Promise.all([
+    selectOwned('mdshare_reads', me, `doc_id=in.${inList(ids)}&select=doc_id,open_count,max_scroll,archived_at`),
+    selectOwned('mdshare_feedback', me, `doc_id=in.${inList(ids)}&status=eq.open&select=doc_id,kind`),
+  ]);
+  const readByDoc = new Map(reads.map((r) => [r.doc_id, r]));
+  const openFeedbackByDoc = new Map();
+  for (const f of feedback) if (!openFeedbackByDoc.has(f.doc_id)) openFeedbackByDoc.set(f.doc_id, f.kind);
+  const now = Date.now();
+  const items = headRows.map((h) => {
+    const read = readByDoc.get(h.id) || null;
+    const openedFlag = !!read && (read.open_count || 0) > 0;
+    const maxScroll = read ? (read.max_scroll || 0) : 0;
+    const versionNo = versionNoOf(h);
+    const openFeedbackKind = openFeedbackByDoc.get(h.id) || null;
+    const isDone = !!(read && read.archived_at);
+    const state = deriveState({ openFeedbackKind, isDone, versionNo, openedFlag, maxScroll });
+    const origin = parseOrigin(h.origin);
+    const isNew = state === 'waiting' && !openedFlag && (now - new Date(h.created_at).getTime()) < 48 * 3600000;
+    return {
+      id: h.id, title: h.title || 'Untitled', createdAt: h.created_at, versionNo, kind: h.doc_kind || null,
+      state, isNew, maxScroll, openCount: read ? (read.open_count || 0) : 0, openFeedbackKind, done: isDone,
+      agent: origin.agent, agentLabel: origin.agentLabel, source: origin.source, job: origin.job, jobLabel: origin.jobLabel, originRaw: origin.raw,
+    };
+  });
+  for (const it of items) groups[it.state].push(it);
+  for (const k of Object.keys(groups)) groups[k].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+  // Digest: per-agent counts across the three active (non-archived) states — "what's currently
+  // active, per agent", the glanceable summary at the top of the page.
+  const byAgent = new Map();
+  for (const it of items) {
+    if (it.state === 'archived') continue;
+    const key = it.agent || '(none)';
+    if (!byAgent.has(key)) byAgent.set(key, { agent: it.agent, agentLabel: it.agentLabel || 'Other', waiting: 0, revising: 0, revised: 0 });
+    byAgent.get(key)[it.state]++;
+  }
+  const digest = [...byAgent.values()].sort((a, b) => (b.waiting + b.revising + b.revised) - (a.waiting + a.revising + a.revised));
+  const agents = [...new Set(items.map((i) => i.agent).filter(Boolean))].sort();
+  const jobs = [...new Set(items.map((i) => i.job).filter(Boolean))].sort();
+  return { digest, groups, agents, jobs };
+}
+
+// The owner's explicit "mark done"/"un-mark" in the inbox. Upserts the read row (a document the
+// owner archives without ever opening — marking a FYI done straight from the list, a real and
+// expected path — gets a reads row with open_count 0; this document then also starts showing as
+// "opened" to readsFor()/listReads() elsewhere, same as a real open would; a documented, accepted
+// v0 gap — see REPORT.md). Only the owner may call this (api/doc.js "done" action, auth: 'owner');
+// an activity:read token may list the inbox but never archive on the owner's behalf.
+export async function markDone(me, id, done) {
+  const rows = await selectOwned('mdshare_reads', me, `doc_id=eq.${encodeURIComponent(id)}&select=doc_id`);
+  const t = nowIso();
+  if (!rows[0]) {
+    await activityWrite('mdshare_reads', me, 'POST', '', { doc_id: id, first_opened_at: t, last_opened_at: t, open_count: 0, max_scroll: 0, active_seconds: 0, archived_at: done ? t : null });
+    return;
+  }
+  await activityWrite('mdshare_reads', me, 'PATCH', `doc_id=eq.${encodeURIComponent(id)}`, { archived_at: done ? t : null });
+}
+

@@ -1,0 +1,101 @@
+/* Inbox (/inbox, migration 018) -- built only on the existing design tokens from mdshare.css
+   (--paper, --ink, --accent, --ok/--warn/--bad/--info, --line, --shadow, --sans/--serif/--mono).
+   No new colours invented, so a future skin (studio/editorial/terminal) carries over automatically.
+   Adapted from the inbox-2026-12-01 prototype (projects/mdshare/wt-inbox/public/proto-inbox/). */
+
+#inbox { max-width: 760px; }
+#inbox-summary { margin: 0 0 18px; font-size: 13px; color: var(--ink-3); }
+#inbox-summary b { color: var(--ink-2); font-weight: 500; }
+#inbox-summary .sum-new { color: var(--accent-ink); }
+
+/* ---- Digest: per-agent counts at the top ---- */
+.inbox-digest { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+.inbox-digest:empty, .inbox-digest[hidden] { display: none; }
+.digest-chip {
+  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--card); cursor: pointer;
+  font: 500 13px var(--sans); color: var(--ink); box-shadow: var(--shadow-1);
+}
+.digest-chip:hover { border-color: var(--accent-line); }
+.digest-chip .n { font: 500 12px var(--mono); color: var(--ink-3); background: var(--paper-2); border-radius: 999px; padding: 1px 7px; }
+.digest-chip .dot { width: 6px; height: 6px; border-radius: 50%; }
+.digest-chip .dot.revising { background: var(--info); }
+.digest-chip .dot.revised { background: var(--ok); }
+
+/* ---- Filters: agent / job ---- */
+.inbox-filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; }
+.inbox-filters .seg { flex-wrap: wrap; }
+
+/* ---- Groups ---- */
+.inbox-group { margin-bottom: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); overflow: hidden; box-shadow: var(--shadow-1); }
+.group-head {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 44px; padding: 0 16px;
+  background: transparent; border: 0; cursor: pointer; text-align: left; font: inherit;
+}
+.group-head:hover { background: var(--card-2); }
+.dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.dot.waiting { background: var(--accent); }
+.dot.revising { background: var(--info); }
+.dot.revised { background: var(--ok); }
+.dot.archived { background: var(--ink-4); }
+.g-title { font: 500 14px var(--sans); color: var(--ink); }
+.g-count { font: 500 12px var(--mono); color: var(--ink-3); background: var(--paper-2); border-radius: 999px; padding: 1px 8px; }
+.g-chev { margin-left: auto; color: var(--ink-4); font-size: 13px; transition: transform .15s var(--ease); }
+.inbox-group.collapsed .g-chev { transform: rotate(-90deg); }
+.group-list { border-top: 1px solid var(--line); }
+.inbox-group:has(.group-list[hidden]) .group-list { border-top: 0; }
+
+/* ---- Rows ---- */
+.inbox-item {
+  display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: start; gap: 2px 12px;
+  padding: 12px 16px; border-top: 1px solid var(--line); position: relative;
+}
+.group-list > .inbox-item:first-child { border-top: 0; }
+.inbox-item:hover { background: var(--card-2); }
+.inbox-item .rail { width: 3px; border-radius: 3px; align-self: stretch; margin-top: 1px; }
+.inbox-item[data-state="waiting"].is-new .rail { background: var(--accent); }
+.inbox-item[data-state="waiting"]:not(.is-new) .rail { background: var(--accent-line); }
+.inbox-item[data-state="revising"] .rail { background: var(--info); }
+.inbox-item[data-state="revised"] .rail { background: var(--ok); }
+.inbox-item[data-state="archived"] .rail { background: var(--line-2); }
+
+.inbox-item .main { min-width: 0; }
+.inbox-item .title-row { display: flex; align-items: baseline; gap: 7px; min-width: 0; }
+.inbox-item .title { font: 500 14.5px var(--sans); color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
+.inbox-item .title:hover { text-decoration: underline; }
+.inbox-group[data-state="archived"] .inbox-item .title { color: var(--ink-2); font-weight: 400; }
+.badge-new { font: 700 10px var(--mono); letter-spacing: .04em; color: #fff; background: var(--accent); border-radius: 5px; padding: 1.5px 5px; flex: none; }
+.badge-v { font: 500 11px var(--mono); color: var(--ink-3); background: var(--paper-2); border: 1px solid var(--line); border-radius: 5px; padding: 0 5px; flex: none; }
+.badge-kind { font: 500 10.5px var(--sans); color: var(--accent-ink); background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 5px; padding: 1px 6px; flex: none; }
+
+.inbox-item .meta { margin-top: 3px; display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--ink-3); flex-wrap: wrap; }
+.inbox-item .meta .origin { display: inline-flex; align-items: center; gap: 4px; }
+.inbox-item .meta .origin .ic { width: 14px; height: 14px; border-radius: 4px; background: var(--accent-soft); color: var(--accent-ink); display: inline-grid; place-items: center; font-size: 9px; font-weight: 700; flex: none; }
+.inbox-item .meta .sep { color: var(--ink-4); }
+.inbox-item .meta .fb-kind { color: var(--info); }
+
+.progress-mini { margin-top: 7px; display: flex; align-items: center; gap: 7px; max-width: 220px; }
+.progress-mini .bar { flex: 1; height: 4px; border-radius: 3px; background: var(--paper-2); overflow: hidden; }
+.progress-mini .bar i { display: block; height: 100%; border-radius: 3px; background: var(--ink-4); }
+.progress-mini .pct { font: 500 11px var(--mono); color: var(--ink-3); flex: none; }
+
+.inbox-item .side { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.inbox-item .when { font-size: 12px; color: var(--ink-3); white-space: nowrap; }
+.inbox-item .acts { display: flex; gap: 4px; }
+.inbox-item .acts a.btn, .inbox-item .acts button { height: 26px; padding: 0 9px; font-size: 11.5px; border-radius: 7px; border: 1px solid var(--line); background: var(--card); color: var(--ink-2); cursor: pointer; white-space: nowrap; text-decoration: none; display: inline-flex; align-items: center; }
+.inbox-item .acts button:hover, .inbox-item .acts a.btn:hover { border-color: var(--accent-line); color: var(--accent-ink); background: var(--accent-soft); }
+.inbox-item .acts button.done:hover { border-color: var(--ok-line); color: var(--ok); background: var(--ok-soft); }
+
+.empty-note { padding: 28px 16px; text-align: center; color: var(--ink-3); font-size: 13px; }
+
+@media (max-width: 480px) {
+  .inbox-item { grid-template-columns: 14px minmax(0,1fr); }
+  .inbox-item .side { grid-column: 1 / -1; flex-direction: row; justify-content: space-between; align-items: center; margin-top: 8px; }
+  .inbox-item .acts button, .inbox-item .acts a.btn { background: var(--paper-2); border-color: var(--line-2); }
+  .progress-mini { max-width: none; }
+  .inbox-filters { gap: 6px; flex-wrap: nowrap; }
+  .inbox-filters .seg { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; max-width: 100%; }
+  .inbox-filters .seg::-webkit-scrollbar { display: none; }
+  .inbox-filters .seg button { flex: none; }
+  .digest-chip { height: 30px; padding: 0 10px; }
+}

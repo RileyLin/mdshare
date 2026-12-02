@@ -16,6 +16,11 @@
 //   GET  ?action=stats     the owner (user #1) only: cookie, or a user-#1 token with activity:read.
 //                          Per user: label, created_at, disabled, documents this/last week and total,
 //                          documents the user opened, last active; seats. Counts only, no titles.
+//   GET  ?action=inbox     owner | activity:read. "What did my agents deliver, what needs me, what
+//                          have I read": one head per version family, grouped waiting/revising/
+//                          revised/archived, a per-agent digest (api/_lib/activity.js buildInbox()).
+//   POST ?action=done      owner only. {id, done?: bool (default true)} -> {ok, id, done}. The
+//                          explicit "mark done/un-done" quick action in the inbox (migration 018).
 // Every action is declared in ACTIONS with its `auth`, and every GET action with its own `rate`
 // limiter (READ_RATE_LIMIT a minute per token, or per IP for the owner session -> 429, checked in
 // handler() after the auth check and before run()); scripts/check-invariants.mjs fails if one
@@ -35,7 +40,7 @@ import { refusalHint, authHint, HINTS } from './_lib/raw.js';
 import { rateLimiter, clientIp } from './_lib/rate-limit.js';
 import {
   allowed, recordRead, listReads, validateFeedback, createFeedback, listFeedback, resolveFeedback, versionChain, FEEDBACK_STATUSES,
-  canLinkTranslation, translationFields, translationRoot, parseLang,
+  canLinkTranslation, translationFields, translationRoot, parseLang, buildInbox, markDone,
 } from './_lib/activity.js';
 import { parseCollection, SLUG_HINT, canEditMeta, familyFilter, patchMeta, listCollections, collectionToc } from './_lib/collections.js';
 import { validatePromptInput, validateSaveInput, generateSkin, listSkins, saveSkin, deleteSkin } from './_lib/skins.js';
@@ -113,6 +118,24 @@ const ACTIONS = {
     async run({ body, me }) {
       const r = await resolveFeedback(me, { ids: body.ids || body.id, status: body.status || 'resolved', resolvedIn: body.resolved_in ?? null });
       return r.error ? [400, { error: r.error }] : [200, { ok: true, ...r }];
+    },
+  },
+  inbox: {
+    auth: 'owner|activity:read', httpMethod: 'GET', rate: readLimiter('inbox lookups'),
+    async run({ me }) {
+      return [200, await buildInbox(me)];
+    },
+  },
+  done: {
+    auth: 'owner', httpMethod: 'POST',
+    async run({ body, me }) {
+      if (!isValidId(body.id)) return [400, { error: 'Missing or invalid id' }];
+      const { row, dbError } = await readOwned('mdshare_pastes', me, body.id, 'id');
+      if (dbError) return [503, { error: 'Temporarily unavailable' }];
+      if (!row) return [404, { error: 'Not found or expired' }];
+      const done = body.done !== false;
+      await markDone(me, body.id, done);
+      return [200, { ok: true, id: body.id, done }];
     },
   },
   versions: {

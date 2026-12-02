@@ -10,7 +10,7 @@ import { sendRawMarkdown, authHint, HINTS } from './_lib/raw.js';
 import { parseJsonBody } from './_lib/body.js';
 import { resolveAgentToken, hasScope, isLegacyToken } from './_lib/agent-tokens.js';
 import { randomBytes } from 'crypto';
-import { wantsKeep, expiryFields, baseUrl, guideUrl, FORMAT_GUIDE_PATH, CREATES_PER_HOUR, MAX_PASTE_SIZE } from './_lib/content.js';
+import { wantsKeep, expiryFields, baseUrl, guideUrl, FORMAT_GUIDE_PATH, CREATES_PER_HOUR, MAX_PASTE_SIZE, DOC_KINDS, parseKind } from './_lib/content.js';
 import { withErrors } from './_lib/events.js';
 import { lintMarkdown } from './_lib/lint.js';
 import { canUseParent, canLinkTranslation, versionFields, translationFields, parseLang, detectLang } from './_lib/activity.js';
@@ -74,7 +74,7 @@ async function supabaseSet(me, id, content, ttlSeconds, createdByToken, keep, li
     // lang/translation_of/collection (migration 012): translation_of only from translationFields()
     // of a row canLinkTranslation() allowed, or inherited from the gated parent ("translation-gated").
     // owner_id: insertOwned() sets it from `me` (creatorOf(req)), never from this row or the body.
-    { id, content, expires_at: expiresAt, pinned, title, is_public: false, created_by_token: createdByToken || null, parent_id: links.parentId || null, root_id: links.rootId || null, version_no: links.versionNo || null, origin: links.origin || null, lang: links.lang || null, translation_of: links.translationOf || null, collection: links.collection || null });
+    { id, content, expires_at: expiresAt, pinned, title, is_public: false, created_by_token: createdByToken || null, parent_id: links.parentId || null, root_id: links.rootId || null, version_no: links.versionNo || null, origin: links.origin || null, lang: links.lang || null, translation_of: links.translationOf || null, collection: links.collection || null, doc_kind: links.docKind || null });
 }
 
 // Note: DELETE/PATCH here are auth-gated (owner-only) and already used encodeURIComponent for
@@ -211,7 +211,14 @@ async function handler(req, res) {
     // for the owner or a valid token; anonymous creates can't plant routing data.
     const origin = trusted ? cleanOrigin(body?.origin) : null;
 
-    await supabaseSet(creatorOf(req, res, agentAuth), id, markdown, ttl, agentAuth.valid ? agentAuth.id : null, keep, { parentId, rootId: version.root_id, versionNo: version.version_no, origin, lang: docLang, translationOf, collection });
+    // Inbox v0 (migration 018): the short "kind" chip (brief/report/study/research/answer), stored
+    // only for a trusted creator like origin — purely descriptive metadata, never inherited from a
+    // parent (a revision can change kind; Kit resends it when it matters, same as origin).
+    const kindParsed = parseKind(body?.kind);
+    if (kindParsed === undefined) return res.status(400).json({ error: `kind must be one of ${DOC_KINDS.join(', ')}`, guide: guideUrl(req) });
+    const docKind = trusted ? kindParsed : null;
+
+    await supabaseSet(creatorOf(req, res, agentAuth), id, markdown, ttl, agentAuth.valid ? agentAuth.id : null, keep, { parentId, rootId: version.root_id, versionNo: version.version_no, origin, lang: docLang, translationOf, collection, docKind });
 
     const base = baseUrl(req);
     const out = { url: `${base}/v/${id}`, id, expires_in: keep ? null : ttl, kept: keep, format_guide: `${base}${FORMAT_GUIDE_PATH}`, checks: lintMarkdown(markdown) };
@@ -221,6 +228,7 @@ async function handler(req, res) {
     if (docLang) out.lang = docLang;
     if (translationOf) out.translation_of = translationOf;
     if (collection) out.collection = collection;
+    if (docKind) out.kind = docKind;
     if (coll && !trusted) out.collection_ignored = 'collection needs the owner session or an agent token (Authorization: Bearer <token>); this document is in no collection.';
     return res.status(200).json(out);
   }

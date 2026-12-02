@@ -457,6 +457,26 @@
     ]
   },
   {
+    "id": "inbox-view",
+    "name": "Inbox: sections, filters, mark done, mobile",
+    "path": "/inbox, GET/POST /api/doc?action=inbox|done",
+    "steps": [
+      "seed documents in each state (waiting/new, waiting/old, waiting/partial-read, revising via open feedback, revised via an unopened v2, archived via explicit done) with agent:<id>:cron|telegram|subagent|main origins and a doc_kind",
+      "open /inbox as the owner; check section counts, badges (new/vN/kind chip) and the per-agent digest",
+      "filter by agent, then by job, and back to all",
+      "click a quick-action done button on a waiting item; reload; confirm it persisted (via the API and the archived section)",
+      "re-open at 390px: no sideways scroll, rows and the digest stay inside the viewport",
+      "anonymous and an activity:read-only token: list but cannot mark done (403/401)"
+    ],
+    "assertions": [
+      "each seeded document lands in the section the state rule predicts",
+      "agent/job filters narrow the visible rows and clear back to all",
+      "mark done persists across reload and moves the item to the archived section",
+      "mobile layout has no horizontal overflow",
+      "auth: owner and activity:read may view; only the owner may mark done"
+    ]
+  },
+  {
     "id": "settings-signout",
     "name": "Settings and sign out",
     "path": "/settings",

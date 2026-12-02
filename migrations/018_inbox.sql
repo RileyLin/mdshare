@@ -1,0 +1,23 @@
+-- 018: Inbox v0 (2026-12-01, owner-approved direction: "I like the inbox concept -- can we start
+-- trying it out by how we use OpenClaw right now and our other agents?"). Additive only: two
+-- nullable columns, no new table. Both tables already have RLS on and anon/authenticated revoked
+-- (mdshare_pastes: migration 004; mdshare_reads: migration 009), so no grant statement is needed
+-- here (invariant "migration-grants-locked" is satisfied by those earlier statements).
+-- NOT APPLIED TO PRODUCTION by this change: per the task's "LOCAL ONLY" / "write any migration
+-- file but don't apply it" instruction, this file is written and re-runnable but the agent did not
+-- call the Supabase management API for it. Applying it is a one-line additive step whenever the
+-- owner is ready to flip the inbox on for real data (see inbox-v0-2026-12-01/REPORT.md).
+--
+--   1. mdshare_pastes.doc_kind: a short, agent-set label for the inbox's "kind" chip -- one of
+--      api/_lib/content.js DOC_KINDS (brief | report | study | research | answer) or NULL for
+--      unset. Free text column with an app-level allowlist in api/share.js, not a DB CHECK, so a
+--      new kind needs no migration. Named doc_kind (not "kind") to avoid colliding with the
+--      unrelated paste|diagram|archify "kind" discriminator api/pastes.js already returns.
+--   2. mdshare_reads.archived_at: the owner's explicit "mark done" in the inbox (POST
+--      /api/doc?action=done). NULL = not archived. A later version of the same document is a
+--      different mdshare_pastes row with its own (so far absent) mdshare_reads row, so marking a
+--      head done never carries forward onto its next revision -- the inbox naturally un-archives a
+--      document the moment a newer version exists, with no extra logic (see
+--      api/_lib/activity.js buildInbox()).
+ALTER TABLE mdshare_pastes ADD COLUMN IF NOT EXISTS doc_kind text;
+ALTER TABLE mdshare_reads ADD COLUMN IF NOT EXISTS archived_at timestamptz;

@@ -1,22 +1,57 @@
-// GET /api/dashboard (/dashboard) — the owner's Library; ?view=settings (/settings) — Settings.
-// Both are owner-only; without the owner cookie the same URL shows the sign-in card (401), which
-// reloads in place after login. Data comes from /api/pastes, /api/pin, /api/auth (see
+// GET /api/dashboard (/dashboard) -- the owner's Library; ?view=settings (/settings) -- Settings;
+// ?view=inbox (/inbox) -- the Inbox (migration 018): "what did my agents deliver, what needs me,
+// what have I read", one glanceable view across every agent/job. All owner-only; without the owner
+// cookie the same URL shows the sign-in card (401), which reloads in place after login. Data comes
+// from /api/doc?action=inbox|done (see /assets/inbox.js), /api/pastes, /api/pin, /api/auth (see
 // /assets/library.js); this handler only renders the shell.
 import { checkAuthAndRefresh } from './auth.js';
 import { sessionOwner, SITE_OWNER_UID } from './_lib/tenant.js';
-import { head, header, libraryNav, toast, scripts, loginPage, CSP_PAGE } from './_lib/ui.js';
+import { head, header, libraryNav, toast, scripts, loginPage, CSP_PAGE, ASSET_V } from './_lib/ui.js';
 import { withErrors } from './_lib/events.js';
 
-function shell({ current, body, title }) {
+function shell({ current, body, title, extraHead = '', scriptList = ['app', 'library'] }) {
   const right = '<a class="btn primary" href="/#new" id="btn-new">New</a>';
-  return `${head({ title: `${title} — mdshare` })}
+  return `${head({ title: `${title} — mdshare`, extraHead })}
 <body data-view="${current}">
 ${header({ nav: libraryNav(current), right })}
 ${body}
 ${toast()}
-${scripts(['app', 'library'])}
+${scripts(scriptList)}
 </body></html>`;
 }
+
+const INBOX = `<main class="page" id="inbox">
+  <div class="page-head"><div><h1>Inbox</h1><p id="inbox-summary">What your agents delivered, what needs you, what you've read.</p></div></div>
+  <div class="inbox-digest" id="inbox-digest" aria-label="Per-agent summary"></div>
+  <div class="inbox-filters">
+    <div class="seg" id="agent-filter" role="group" aria-label="Filter by agent"><button type="button" data-v="" aria-pressed="true">All agents</button></div>
+    <div class="seg" id="job-filter" role="group" aria-label="Filter by job"><button type="button" data-v="" aria-pressed="true">All jobs</button></div>
+  </div>
+  <section class="inbox-group" data-state="waiting">
+    <button class="group-head" type="button" data-target="list-waiting" aria-expanded="true">
+      <span class="dot waiting"></span><span class="g-title">等你看</span><span class="g-count" id="count-waiting"></span><span class="g-chev">⌄</span>
+    </button>
+    <div class="group-list" id="list-waiting"></div>
+  </section>
+  <section class="inbox-group" data-state="revising">
+    <button class="group-head" type="button" data-target="list-revising" aria-expanded="true">
+      <span class="dot revising"></span><span class="g-title">你提了意见、在改</span><span class="g-count" id="count-revising"></span><span class="g-chev">⌄</span>
+    </button>
+    <div class="group-list" id="list-revising"></div>
+  </section>
+  <section class="inbox-group" data-state="revised">
+    <button class="group-head" type="button" data-target="list-revised" aria-expanded="true">
+      <span class="dot revised"></span><span class="g-title">已改好</span><span class="g-count" id="count-revised"></span><span class="g-chev">⌄</span>
+    </button>
+    <div class="group-list" id="list-revised"></div>
+  </section>
+  <section class="inbox-group collapsed" data-state="archived">
+    <button class="group-head" type="button" data-target="list-archived" aria-expanded="false">
+      <span class="dot archived"></span><span class="g-title">已读 / 归档</span><span class="g-count" id="count-archived"></span><span class="g-chev">⌄</span>
+    </button>
+    <div class="group-list" id="list-archived" hidden></div>
+  </section>
+</main>`;
 
 const LIBRARY = `<main class="page" id="library">
   <div class="page-head"><div><h1>Library</h1><p id="lib-summary">Everything you and your agents have published.</p></div></div>
@@ -116,9 +151,12 @@ async function handler(req, res) {
     return res.status(401).send(loginPage({ title: 'Sign in', heading: 'Welcome back', sub: 'Sign in to open your library.' }));
   }
   res.setHeader('Content-Security-Policy', CSP_PAGE);
-  const settings = req.query && req.query.view === 'settings';
+  const view = req.query && req.query.view;
   const me = sessionOwner(req, res);
-  return res.status(200).send(settings
+  if (view === 'inbox') {
+    return res.status(200).send(shell({ current: 'inbox', title: 'Inbox', body: INBOX, scriptList: ['app', 'inbox'], extraHead: `<link rel="stylesheet" href="/assets/inbox.css?v=${ASSET_V}">` }));
+  }
+  return res.status(200).send(view === 'settings'
     ? shell({ current: 'settings', title: 'Settings', body: SETTINGS(!!me && me.uid === SITE_OWNER_UID) })
     : shell({ current: 'library', title: 'Library', body: LIBRARY }));
 }

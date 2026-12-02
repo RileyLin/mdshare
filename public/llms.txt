@@ -22,7 +22,19 @@ Authorization: Bearer <token>        (optional; required for "keep")
   parent (documents:read, or it created the parent); otherwise 404 and nothing is created.
 - origin: your session or chat id (letters, digits, : . @ / # + - _; max 200). Stored only for a
   token or the owner. Reader feedback on this document is listed with it, so it can be routed back.
+  Origin convention (so the owner's Inbox at /inbox can show "who published this, from where" and
+  filter by agent/job -- api/_lib/activity.js parseOrigin()):
+    agent:<agentId>:cron:<jobName>           a scheduled job published its own output
+    agent:<agentId>:telegram:group:<chatId>  a reply/publish from a Telegram group chat
+    agent:<agentId>:telegram:dm:<chatId>     a reply/publish from a Telegram DM
+    agent:<agentId>:subagent:<taskName>      a delegated subagent's own publish
+    agent:<agentId>:main                     the main interactive chat, no specific job
+  Any other shape still works (stored and shown as plain text), it just has no agent/job filter in
+  the Inbox. Set it every time you publish or revise; it's the only way the Inbox knows which agent
+  and which job a document came from.
 - lang: "zh" or "en" (anything else is 400).
+- kind: a short label for the Inbox's kind chip: brief | report | study | research | answer.
+  Optional; stored only for a token or the owner, like origin. Anything else is 400.
 - translation_of: id of the same text in the other language. Both pages then show a 中文 / English
   switch (a reader sees it only when the other page is public too). The owner can link any two
   documents; a token only documents it created itself (the target and the original it belongs to;
@@ -34,7 +46,7 @@ Authorization: Bearer <token>        (optional; required for "keep")
   A new version (parent) keeps the parent's lang, translation_of and collection; a translation
   joins its original's collection.
 Response: {"url", "id", "kept", "expires_in", "format_guide", "checks", "parent"?, "origin"?,
-"lang"?, "translation_of"?, "collection"?, "keep_ignored"?}. Give the user the url. Read "checks" first: {"ok", "warnings": [{"rule",
+"lang"?, "translation_of"?, "collection"?, "kind"?, "keep_ignored"?}. Give the user the url. Read "checks" first: {"ok", "warnings": [{"rule",
 "severity": "warn"|"info", "line", "message"}], "stats": {"minutes", "tables", "maxColumns", ...}}.
 "warn" means the page will look broken (unclosed code block or :::block, a table row with extra
 cells, a mermaid block that won't draw, a redaction placeholder, a local file link). Fix and
@@ -74,7 +86,14 @@ new link (the old one stops working). Beta limits: 200 documents a day (429) and
 
 ## Reading loop: did they read it, what did they ask for
 
-The owner's opens and reader feedback are recorded; readers' (anyone else's) never are.
+The owner's opens and reader feedback are recorded; readers' (anyone else's) never are. The owner's
+/inbox page (migration 018) turns this into one glanceable view, grouped by what needs them --
+"等你看"/waiting (new or unread), "你提了意见、在改"/revising (open feedback), "已改好"/revised (a
+newer unopened version exists), "已读/归档"/archived -- with a per-agent, per-job digest built from
+the origin convention above. GET /api/doc?action=inbox returns that same grouping as JSON
+(owner | activity:read); POST /api/doc?action=done {"id", "done"?: bool} marks (or un-marks) a
+document done from the inbox (owner only -- an activity:read token may list but never archive on
+the owner's behalf).
 GET  /api/doc?action=reads&unread=1&days=7   documents the owner hasn't opened yet (activity:read)
 GET  /api/doc?action=reads&ids=a,b          opens, last opened, max scroll %, active seconds
 GET  /api/doc?action=feedback&status=open   open feedback: {id, doc_id, doc_title, origin, kind,

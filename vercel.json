@@ -30,6 +30,10 @@
       "destination": "/api/dashboard"
     },
     {
+      "source": "/inbox",
+      "destination": "/api/dashboard?view=inbox"
+    },
+    {
       "source": "/settings",
       "destination": "/api/dashboard?view=settings"
     },
