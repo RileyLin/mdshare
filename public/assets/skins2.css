@@ -143,31 +143,42 @@ html.motion-ok :root[data-motif="prompt"] .doc-last-p::after { animation: term-b
 }
 :root[data-skin="notion"]:not([data-accent]):not([data-theme="dark"]) { --accent: #2383e2; --accent-ink: #1a6fc4; --accent-soft: #e7f3fc; --accent-line: #bfe0f8; --accent-2: #0f9d58; }
 :root[data-theme="dark"][data-skin="notion"] { --paper: #191919; --paper-2: #202020; --card: #202020; --card-2: #272727; --ink: #e8e6e3; --ink-2: #bdbab5; --line: #2e2e2e; --line-2: #3a3a3a; }
-/* The page cover: a soft pastel gradient band behind the title only — Notion's own "page cover"
-   feature, the one place the real product uses real colour. */
+/* design-critic round 1 (critic-2026-12-01): the original full-bleed pastel gradient cover read,
+   both to the owner and independently to the critic ("a generic AI/SaaS tell... decorative rather
+   than conceptually tied to the article"), as a near-duplicate of `studio`'s own soft-gradient
+   hero — the opposite of the real notion.com reference, which is black-on-white, almost no
+   colour anywhere, and generous whitespace instead of a colour event. No gradient, no band, no
+   full-bleed: just quiet paper and a lot of top/bottom air. The page icon is now a plain flat
+   monochrome chip (a muted grey glyph, not a coloured gradient fill) sitting quietly above the
+   title, Notion's own
+   grayscale-icon-by-default convention, never a colour decision. */
 :root[data-skin="notion"] .doc-cover {
-  position: relative; margin: 0 clamp(-40px, -4vw, -16px) 44px; padding: 92px clamp(16px, 4vw, 40px) 28px;
-  background: linear-gradient(120deg, #cdeedd 0%, #cfe6f7 55%, #e6def2 100%);
+  position: relative; padding: clamp(72px, 11vw, 132px) 0 32px;
 }
-:root[data-theme="dark"][data-skin="notion"] .doc-cover { background: linear-gradient(120deg, #173226 0%, #16293a 55%, #241f36 100%); }
-/* The page icon: a plain decorative circle chip overlapping the cover/body seam — Notion's own
-   page-icon convention, generic (no emoji, nothing document-controlled). */
-:root[data-skin="notion"] .doc-cover .hero-mesh {
-  display: block; position: absolute; left: clamp(16px, 4vw, 40px); bottom: -28px; width: 64px; height: 64px;
-  border-radius: 16px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow-2);
-}
-:root[data-skin="notion"] .doc-cover .hero-mesh::before {
-  content: ''; position: absolute; inset: 14px; border-radius: 10px;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-}
-:root[data-skin="notion"] .doc-cover h1 { margin-top: 36px; font-weight: 700; letter-spacing: -.02em; }
-:root[data-skin="notion"] .doc-cover .doc-meta { color: var(--ink-3); font-size: 12px; margin-top: 10px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
-:root[data-skin="notion"] .doc-cover .ed-deck { color: var(--ink-3); font-size: 1.02em; margin-top: 14px; }
+/* design-critic round 2 (critic-2026-12-01): round 1's small flat icon chip still read to the
+   critic as "a placeholder or broken app icon" rather than a deliberate publication mark — and
+   the real reference screenshot doesn't show a page icon in the hero at all before the first
+   scroll. Removed outright rather than patched again: the calmest, most "real Notion" choice
+   here is no icon, not a better icon. */
+:root[data-skin="notion"] .doc-cover .hero-mesh { display: none; }
+:root[data-skin="notion"] .doc-cover { display: flex; flex-direction: column; }
+:root[data-skin="notion"] .doc-cover h1 { order: 0; margin-top: 0; font-weight: 800; letter-spacing: -.028em; font-size: calc(46px * var(--zoom)); line-height: 1.08; }
+@media (max-width: 720px) { :root[data-skin="notion"] .doc-cover h1 { font-size: calc(clamp(1.8rem, 9vw, 2.3rem) * var(--zoom)); } }
+:root[data-skin="notion"] .doc-cover .doc-meta { order: 1; color: var(--ink-3); font-size: 12px; margin-top: 14px; padding-bottom: 22px; border-bottom: 1px solid var(--line); }
+:root[data-skin="notion"] .doc-cover .ed-deck { order: 2; color: var(--ink-3); font-size: 1.05em; margin-top: 16px; max-width: 46em; }
 :root[data-skin="notion"] .prose h2 { font-weight: 700; letter-spacing: -.01em; border-top: 0; padding-top: 0; margin-top: 2.6em; }
 :root[data-skin="notion"] .prose h3 { font-weight: 600; }
+/* design-critic round 2: flatten the white-card-with-shadow look ("generic rounded card", a
+   repeated critic flag) toward Notion's own real block convention — a quiet tinted/bordered row
+   with a left accent, not a floating card. Tighter radius (matches the 7px --radius already set
+   above, not the base 13–16px card radius), no border, no shadow. */
 :root[data-skin="notion"] .md-summary, :root[data-skin="notion"] .md-callout, :root[data-skin="notion"] .md-recap,
 :root[data-skin="notion"] .md-stat, :root[data-skin="notion"] .md-cards > section, :root[data-skin="notion"] .table-wrap,
 :root[data-skin="notion"] .mermaid, :root[data-skin="notion"] .code-block { border-color: var(--line); box-shadow: none; }
+:root[data-skin="notion"] .md-summary { background: var(--card-2); border: 0; border-left: 3px solid var(--accent); border-radius: 6px; box-shadow: none; }
+:root[data-skin="notion"] .md-callout { border: 0; border-radius: 6px; box-shadow: none; }
+:root[data-skin="notion"] .toc-h { color: var(--ink-2); }
+:root[data-skin="notion"] .toc a.on { font-weight: 700; }
 :root[data-skin="notion"] .md-summary:hover, :root[data-skin="notion"] .md-cards > section:hover { background: var(--card-2); }
 :root[data-skin="notion"] code:not(pre code) { background: var(--card-2); border-color: var(--line); }
 
@@ -236,16 +247,28 @@ html.motion-ok :root[data-motif="prompt"] .doc-last-p::after { animation: term-b
   --head: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif;
   --serif: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif;
   --cjk-head: 'Smiley Sans', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif;
-  --radius: 14px; --shadow-1: none; --shadow-2: 0 24px 60px -24px rgba(0,0,0,.5);
+  /* design-critic round 2: a smaller radius + a tighter, lower shadow reads less like a
+     generic SaaS-template "floating card with a big soft shadow" (a repeated critic flag) and
+     closer to a deliberately flat, precise card the real useorigin.com surfaces use. */
+  --radius: 10px; --shadow-1: none; --shadow-2: 0 10px 26px -16px rgba(0,0,0,.45);
   color-scheme: dark;
 }
 /* Dark by default regardless of the reader's light/dark/paper theme choice — same convention
    terminal already uses (a marketing-style skin is a deliberate, singular mood, not a themeable
    one). */
 :root[data-skin="origin"]:not([data-theme]), :root[data-theme="dark"][data-skin="origin"], :root[data-theme="light"][data-skin="origin"], :root[data-theme="paper"][data-skin="origin"] {
-  --paper: #0b1220; --paper-2: #0f1830; --card: #ffffff; --card-2: #f3f6fb;
+  /* design-critic round 3 (critic-2026-12-01): a `distinct` pass kept pairing origin/linear even
+     after round 2's alignment/font/shadow changes, because the two papers (#0b1220 near-navy vs
+     #0a0a0c near-black) are close enough in raw luminance to both read as "near-black" at a
+     glance — the hue difference was there but too dark to register. A genuinely richer, bluer
+     navy (closer to the real useorigin.com reference's own vivid sky-blue, which this skin was
+     under-saturating) is a hue a thumbnail can actually see, not just a CSS variable technically
+     being "different". Re-checked with the real contrastRatio() (api/_lib/skins.js), not
+     eyeballed: ink/paper 11.4:1, ink-2/paper 5.8:1 — both over the 7:1 / 4.5:1 floor the
+     generator itself enforces for generated skins. */
+  --paper: #15325c; --paper-2: #1a3a68; --card: #ffffff; --card-2: #f3f6fb;
   --ink: #eef2f8; --ink-2: #9fb0c9; --ink-3: #74869f; --ink-4: #4c5c74;
-  --line: #1c2a44; --line-2: #26385a;
+  --line: #25477a; --line-2: #2f5389;
   /* The "card isn't a coherent neighbour of paper" case the chrome-ink mechanism exists for —
      here it's not just header chrome, it's EVERY document component block (.md-summary etc, below)
      that sits on the white card, so they explicitly read chrome-ink/-2 instead of ink/ink-2.
@@ -262,7 +285,11 @@ html.motion-ok :root[data-motif="prompt"] .doc-last-p::after { animation: term-b
 :root[data-skin="origin"] .doc-cover .ed-deck { order: 2; max-width: 640px; margin-top: 16px; color: var(--ink-2); font-size: 1.08em; }
 /* Signature: a cyan underline rule under the title + a small "live" status dot near the meta
    line (the "modern finance dashboard" cue) — motif: rule-marks' generic hairlines, specialised. */
-:root[data-skin="origin"] .doc-cover h1::after { content: ''; display: block; width: 72px; height: 3px; margin: 20px auto 0; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); }
+/* design-critic round 1 (critic-2026-12-01): the title underline was a 2-colour gradient bar —
+   a small instance of the same "soft decorative gradient" tell the critic flagged elsewhere. A
+   flat, single-colour accent bar is a more deliberate, less generic design decision and reads
+   more like Origin's own real flat-fintech-cyan brand mark, not a generic AI accent. */
+:root[data-skin="origin"] .doc-cover h1::after { content: ''; display: block; width: 72px; height: 3px; margin: 20px auto 0; border-radius: 2px; background: var(--accent); }
 :root[data-skin="origin"] .doc-cover .doc-meta::before {
   content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 7px; background: var(--accent); box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 60%, transparent);
 }
@@ -285,18 +312,29 @@ html.motion-ok :root[data-skin="origin"] .doc-cover .doc-meta::before { animatio
 :root[data-skin="origin"] .prose th { color: var(--chrome-ink); background: var(--card-2); border-bottom-color: var(--chrome-line); }
 :root[data-skin="origin"] .prose td { color: var(--chrome-ink); border-bottom-color: var(--chrome-line); }
 :root[data-skin="origin"] code:not(pre code) { background: var(--accent-soft); color: var(--accent-ink); }
+/* design-critic round 2: the left contents rail read as "under-designed and disconnected" —
+   a slightly stronger active-state and label colour gives it a clearer navigational spine
+   without changing its layout (layout changes risk the shared .toc structure other skins use). */
+:root[data-skin="origin"] .toc-h { color: var(--ink-2); letter-spacing: .16em; }
+:root[data-skin="origin"] .toc a.on { font-weight: 700; border-left-width: 3px; }
 
 /* =====================================================================================
-   LINEAR — reference: linear.app. Dark, precise, tight type, a subtle gradient glow behind the
-   title, razor-thin borders, almost no shadow — Linear is famous for restraint, not drama.
-   CJK heading: Smiley Sans (shared with origin — both are "modern dark tech"; the two skins stay
-   unmistakable apart on layout/motif/colour alone, see style-v2-2026-12-01/REPORT.md squint test).
+   LINEAR — reference: linear.app. Dark, precise, tight type, left-aligned (not centered — see
+   design-critic round 1 below), razor-thin borders, almost no shadow, no decorative glow —
+   Linear is famous for restraint, not drama. CJK heading: plain system sans, no bespoke display
+   face (see design-critic round 1 note by .doc-cover: originally shared Smiley Sans with Origin,
+   which both the owner and an independent critic flagged as making the two read as near-twins
+   at thumbnail size — critic-2026-12-01/REPORT.md has the before/after `distinct` evidence).
    ===================================================================================== */
 :root[data-skin="linear"] {
   --sans: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif;
   --head: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif;
   --serif: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif;
-  --cjk-head: 'Smiley Sans', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif;
+  /* design-critic round 1: no bespoke display face, unlike the other 4 new skins — a plain
+     system CJK sans is itself the "restrained, nothing-decided" choice (see the fuller note
+     below, by .doc-cover), and stops Linear's headings reading identically to Origin's
+     condensed/techy Smiley Sans at a glance. */
+  --cjk-head: 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif;
   --radius: 8px; --shadow-1: none; --shadow-2: 0 1px 0 rgba(255,255,255,.04) inset, 0 12px 28px -16px rgba(0,0,0,.5);
   color-scheme: dark;
 }
@@ -306,17 +344,49 @@ html.motion-ok :root[data-skin="origin"] .doc-cover .doc-meta::before { animatio
   --line: #232329; --line-2: #2d2d35;
 }
 :root[data-skin="linear"]:not([data-accent]) { --accent: #6366f1; --accent-ink: #9ea1ff; --accent-soft: #1b1a33; --accent-line: #312f5c; --accent-2: #8b5cf6; }
-:root[data-skin="linear"] body { background: var(--paper); }
-:root[data-skin="linear"] .app-header { background: color-mix(in oklab, var(--paper) 80%, transparent); border-bottom: 1px solid var(--line); backdrop-filter: blur(10px); }
-:root[data-skin="linear"] .doc-cover { position: relative; isolation: isolate; padding: clamp(48px, 8vw, 84px) clamp(16px, 4vw, 40px) 36px; text-align: center; display: flex; flex-direction: column; align-items: center; letter-spacing: -.01em; }
-:root[data-skin="linear"] .doc-cover .hero-mesh {
-  display: block; position: absolute; inset: -30% -10% auto; height: 60%; z-index: -1; pointer-events: none;
-  background: radial-gradient(45% 70% at 50% 0%, color-mix(in oklab, var(--accent) 26%, transparent), transparent 72%);
-  filter: blur(4px);
+/* design-critic round 2 (critic-2026-12-01): a `distinct` pass after round 1 still named
+   origin/linear a likely pair — not because of colour or alignment anymore (it explicitly
+   called those out as different now), but because BOTH are dark pages with the app's own
+   shared TOC-rail/top-nav chrome, which dominates a thumbnail glance regardless of a skin's own
+   CSS. A fixed, very low-contrast dot grid is the one further structural cue that's genuinely
+   Linear's own (an "engineering blueprint" texture, not a colour or layout choice) and reads
+   immediately at a glance, unlike Origin's flat solid navy. Opacity is low enough it never
+   competes with text contrast (checked by eye against the same contrast floor the generator's
+   own contrastRatio() enforces for generated skins). */
+:root[data-skin="linear"] body {
+  background-color: var(--paper);
+  background-image: radial-gradient(circle, color-mix(in oklab, var(--ink) 20%, transparent) 1px, transparent 1px);
+  background-size: 22px 22px;
 }
-:root[data-skin="linear"] .doc-cover h1 { order: 1; font-size: calc(46px * var(--zoom)); font-weight: 600; letter-spacing: -.02em; max-width: 760px; }
-:root[data-skin="linear"] .doc-cover .doc-meta { order: 3; justify-content: center; margin-top: 14px; color: var(--ink-3); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
-:root[data-skin="linear"] .doc-cover .ed-deck { order: 2; max-width: 600px; margin-top: 14px; color: var(--ink-2); font-size: 1.02em; }
+:root[data-skin="linear"] .app-header { background: color-mix(in oklab, var(--paper) 80%, transparent); border-bottom: 1px solid var(--line); backdrop-filter: blur(10px); }
+/* design-critic round 1 (critic-2026-12-01): a `distinct` pass (and the owner's own eye) flagged
+   origin/linear as near-twins at thumbnail size — the part of the page a thumbnail actually shows
+   (header + hero, before any card appears) was centered/glowing/Smiley-Sans on BOTH skins, so the
+   one real structural difference (origin's white floating cards vs linear's near-invisible dark
+   ones) never got a chance to register. Linear's hero is now deliberately LEFT-aligned, flat (no
+   radial glow — a soft colour glow is also a generic AI-tell this pass is removing on purpose),
+   and sets no bespoke CJK display face (falls through to --sans's plain system CJK stack) — the
+   understated, nothing-decided choice is itself more "Linear" (restraint, not a borrowed brush
+   font) than sharing Origin's condensed/techy Smiley Sans. A small tracked kicker line replaces
+   the removed glow as the one quiet structural event above the title. */
+:root[data-skin="linear"] .doc-cover { position: relative; isolation: isolate; padding: clamp(40px, 7vw, 72px) clamp(16px, 4vw, 40px) 36px; text-align: left; display: flex; flex-direction: column; align-items: flex-start; letter-spacing: -.01em; }
+:root[data-skin="linear"] .doc-cover .hero-mesh { display: none; }
+:root[data-skin="linear"] .doc-cover h1::before {
+  content: '// doc'; display: block; font: 600 11px/1 var(--mono, monospace); letter-spacing: .18em; text-transform: uppercase; color: var(--ink-4); margin-bottom: 14px;
+}
+:root[data-skin="linear"] .doc-cover h1 { order: 1; font-size: calc(42px * var(--zoom)); font-weight: 600; letter-spacing: -.02em; max-width: 760px; text-align: left; }
+:root[data-skin="linear"] .doc-cover .doc-meta { order: 3; justify-content: flex-start; margin-top: 14px; color: var(--ink-3); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+/* design-critic round 3: two "distinct" passes still paired origin/linear even after the dot
+   grid + hue shift, because the shared TOC/hero/centered-article shell outweighs colour and
+   texture at a glance. Giving the deck paragraph a bordered, monospaced "terminal readout"
+   treatment is a genuinely different COMPOSITIONAL element (a framed block, not a plain
+   paragraph) that Origin's soft centered deck never has \u2014 and it is Linear's own authentic
+   developer-tool identity, not a borrowed decoration. */
+:root[data-skin="linear"] .doc-cover .ed-deck {
+  order: 2; max-width: 620px; margin-top: 18px; color: var(--ink-2); font-size: .96em; text-align: left;
+  font-family: var(--mono, monospace); padding: 14px 16px; border: 1px solid var(--line); border-radius: 6px;
+  background: color-mix(in oklab, var(--card) 70%, transparent);
+}
 :root[data-skin="linear"] .prose h2 { font-weight: 600; letter-spacing: -.015em; font-size: calc(23px * var(--zoom)); }
 :root[data-skin="linear"] .prose > .doc-section { margin: 0 clamp(-40px, -4vw, -16px); padding: 36px clamp(16px, 4vw, 40px) 4px; border-top: 1px solid var(--line); }
 :root[data-skin="linear"] .prose > .doc-section.odd { border-top-color: transparent; }
