@@ -18,6 +18,7 @@
     t.innerHTML = '';
     var span = document.createElement('span'); span.textContent = msg; t.appendChild(span);
     if (action) {
+      var sep = document.createElement('span'); sep.className = 'sep'; sep.textContent = '·'; t.appendChild(sep);
       var b = document.createElement('button'); b.type = 'button'; b.className = 'act'; b.textContent = action.label;
       b.addEventListener('click', function () { t.classList.remove('show'); action.onClick(); });
       t.appendChild(b);

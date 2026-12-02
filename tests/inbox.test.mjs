@@ -230,3 +230,157 @@ test('markDone: upserts when no read row exists, patches archived_at when one do
   const v2 = await seedPaste({ origin: 'agent:main:main', parent_id: id, root_id: id, version_no: 2 });
   assert.equal(db.sb.tables.mdshare_reads.find((r) => r.doc_id === v2), undefined);
 });
+
+// ---------- Batch clean (2026-12-01): markDoneBulk / archiveByRule / the extended done action ----------
+test('done (bulk ids): archives a mix of never-opened and already-read docs in one call, skips another owner\'s and a missing id, and undo restores exactly those ids', async () => {
+  const { markDoneBulk } = await import('../api/_lib/activity.js');
+  const me = await asUser(1);
+  const never = await seedPaste({ origin: 'agent:main:cron:morning-brief' }); // no mdshare_reads row yet
+  const partially = await seedPaste({ origin: 'agent:main:main' });
+  db.sb.seed('mdshare_reads', { doc_id: partially, open_count: 1, max_scroll: 40 }); // has a row, not archived
+  const alreadyDone = await seedPaste({ origin: 'agent:main:main' });
+  db.sb.seed('mdshare_reads', { doc_id: alreadyDone, open_count: 1, max_scroll: 100, archived_at: new Date().toISOString() });
+
+  db.sb.seed('mdshare_users', { id: 7, label: 'otherUser', entry_hash: null, disabled: false, quota_docs_per_day: null, quota_bytes: null, sessions_valid_after: null });
+  const otherOwner = await asUser(7);
+  db.sb.seed('mdshare_pastes', { id: 'other_doc01', owner_id: 7, content: '# x', title: 'not mine', expires_at: '2999-01-01T00:00:00Z' });
+
+  const callsBefore = db.calls.length;
+  const r = await markDoneBulk(me, [never, partially, alreadyDone, 'other_doc01', 'missingxxxx'], true);
+  const writesDuring = db.calls.slice(callsBefore).filter((c) => c.method !== 'GET').length;
+  assert.ok(writesDuring <= 2, `at most one bulk PATCH + one bulk INSERT, not one call per id (got ${writesDuring})`);
+
+  assert.equal(r.skipped.length, 2, 'the other owner\'s id and the missing id are both skipped, not errors');
+  assert.ok(r.skipped.includes('other_doc01') && r.skipped.includes('missingxxxx'));
+  assert.deepEqual(new Set(r.ids), new Set([never, partially]), 'alreadyDone was already archived, so it is not reported as "changed"');
+  assert.equal(r.done, 2);
+
+  assert.ok(db.sb.tables.mdshare_reads.find((x) => x.doc_id === never)?.archived_at, 'a never-opened doc got a new reads row with archived_at set');
+  assert.equal(db.sb.tables.mdshare_reads.find((x) => x.doc_id === partially).max_scroll, 40, 'the existing row\'s unrelated fields (max_scroll) are untouched by the bulk archive');
+  assert.ok(db.sb.tables.mdshare_reads.find((x) => x.doc_id === partially).archived_at);
+  assert.ok(db.sb.tables.mdshare_pastes.find((p) => p.id === 'other_doc01'));
+  const otherReadsBefore = db.sb.tables.mdshare_reads.filter((x) => x.doc_id === 'other_doc01').length;
+  assert.equal(otherReadsBefore, 0, 'the other owner\'s document was never touched');
+
+  // Undo: re-call with exactly the changed ids and done:false restores precisely those, leaving
+  // the already-done one (never included in `ids`) alone.
+  const undo = await markDoneBulk(me, r.ids, false);
+  assert.equal(undo.done, 2);
+  assert.deepEqual(new Set(undo.ids), new Set([never, partially]));
+  assert.equal(db.sb.tables.mdshare_reads.find((x) => x.doc_id === never).archived_at, null);
+  assert.equal(db.sb.tables.mdshare_reads.find((x) => x.doc_id === partially).archived_at, null);
+  assert.ok(db.sb.tables.mdshare_reads.find((x) => x.doc_id === alreadyDone).archived_at, 'untouched by the undo, since it was never part of the original batch\'s changed ids');
+  void otherOwner;
+});
+
+test('done (bulk ids): re-archiving the same ids a second time changes nothing (idempotent, "done" count is 0)', async () => {
+  const { markDoneBulk } = await import('../api/_lib/activity.js');
+  const me = await asUser(1);
+  const id = await seedPaste({ origin: 'agent:main:main' });
+  const first = await markDoneBulk(me, [id], true);
+  assert.equal(first.done, 1);
+  const second = await markDoneBulk(me, [id], true);
+  assert.equal(second.done, 0, 'already archived: not a change, not re-written');
+  assert.deepEqual(second.ids, []);
+});
+
+test('archiveByRule: matches the exact "waiting" items buildInbox() would show, by age and agent/job, and dryRun never writes', async () => {
+  const { archiveByRule, buildInbox } = await import('../api/_lib/activity.js');
+  const me = await asUser(1);
+  const old7 = await seedPaste({ origin: 'agent:scout:cron:territory-intel-daily', created_at: new Date(Date.now() - 10 * 86400000).toISOString() });
+  const recent = await seedPaste({ origin: 'agent:scout:cron:territory-intel-daily', created_at: new Date(Date.now() - 1 * 86400000).toISOString() });
+  const oldOtherAgent = await seedPaste({ origin: 'agent:ops:cron:nightly-learning-brief', created_at: new Date(Date.now() - 10 * 86400000).toISOString() });
+  const oldNoOrigin = await seedPaste({ created_at: new Date(Date.now() - 10 * 86400000).toISOString() }); // no origin -> source "other"
+  const alreadyArchived = await seedPaste({ origin: 'agent:scout:cron:territory-intel-daily', created_at: new Date(Date.now() - 20 * 86400000).toISOString() });
+  db.sb.seed('mdshare_reads', { doc_id: alreadyArchived, open_count: 0, max_scroll: 0, archived_at: new Date().toISOString() });
+
+  const preview = await archiveByRule(me, { days: 7, agent: 'scout', job: null, dryRun: true });
+  assert.equal(preview.count, 1, 'only the old scout item is 7+ days old and still waiting (the already-archived one is not "waiting")');
+  assert.deepEqual(db.sb.tables.mdshare_reads.find((r) => r.doc_id === old7), undefined, 'a dry run never writes');
+
+  const applied = await archiveByRule(me, { days: 7, agent: 'scout', job: null, dryRun: false });
+  assert.ok(applied.ids.includes(old7), 'the old scout item was archived by the rule');
+  assert.ok(db.sb.tables.mdshare_reads.find((r) => r.doc_id === old7)?.archived_at);
+  assert.equal(db.sb.tables.mdshare_reads.find((r) => r.doc_id === recent), undefined, 'too recent (< 7 days): left alone');
+  assert.equal(db.sb.tables.mdshare_reads.find((r) => r.doc_id === oldOtherAgent), undefined, 'a different agent: left alone');
+
+  // "整理所有未标来源的（其他）": days:0 (any age) + agent:'other' (no parsed agent at all). This
+  // DB is shared across the whole test file (see other tests above), so other "other"-origin docs
+  // may already exist; assert this test's own fixture is included/excluded correctly, not an
+  // exact total (the same style markDone's own cross-test isolation test uses elsewhere).
+  const otherRule = await archiveByRule(me, { days: 0, agent: 'other', job: null, dryRun: false });
+  assert.ok(otherRule.ids.includes(oldNoOrigin), 'the no-origin item is archived by the "other" rule');
+  assert.ok(db.sb.tables.mdshare_reads.find((r) => r.doc_id === oldNoOrigin)?.archived_at);
+  assert.ok(!otherRule.ids.includes(oldOtherAgent), 'agent:other never matches a real, parsed agent');
+  assert.equal(db.sb.tables.mdshare_reads.find((r) => r.doc_id === oldOtherAgent), undefined, 'agent:other never matches a real, parsed agent');
+
+  const after = await buildInbox(me);
+  assert.ok(!after.groups.waiting.find((x) => x.id === old7), 'the rule-archived item is no longer "waiting"');
+  assert.ok(after.groups.archived.find((x) => x.id === old7));
+});
+
+test('parseArchiveRule: validates rule/days/agent/job shapes', async () => {
+  const { parseArchiveRule } = await import('../api/_lib/activity.js');
+  assert.ok(parseArchiveRule({ rule: 'older_than', days: 7 }).value);
+  assert.ok(parseArchiveRule({ rule: 'older_than', days: 0, agent: 'other' }).value);
+  assert.match(parseArchiveRule({ rule: 'not-a-rule', days: 7 }).error, /older_than/);
+  assert.match(parseArchiveRule({ rule: 'older_than', days: -1 }).error, /days/);
+  assert.match(parseArchiveRule({ rule: 'older_than', days: 99999 }).error, /days/);
+  assert.match(parseArchiveRule({ rule: 'older_than', days: 7, agent: 'not ok!' }).error, /agent/);
+  assert.match(parseArchiveRule({ rule: 'older_than', days: 7, job: 'bad job!' }).error, /job|Invalid/);
+  assert.equal(parseArchiveRule({ rule: 'older_than', days: '3' }).value.days, 3, 'days coerces from a numeric string');
+});
+
+// ---------- done action: bulk shapes through the real HTTP surface, auth + cross-user isolation ----------
+test('done action (bulk ids): owner-only, validates/caps ids, cross-user isolation, and the response shape', async () => {
+  const a = await seedPaste({ origin: 'agent:main:main' });
+  const b = await seedPaste({ origin: 'agent:main:main' });
+  const actRead = await tok(['activity:read']);
+
+  assert.equal((await doc({ action: 'done' }, { method: 'POST', body: { ids: [a, b] } })).statusCode, 401, 'anonymous: 401');
+  assert.equal((await doc({ action: 'done' }, { method: 'POST', body: { ids: [a, b] }, headers: bearer(actRead) })).statusCode, 403, 'activity:read may list the inbox but not archive in bulk either');
+  assert.equal((await doc({ action: 'done' }, { method: 'POST', body: { ids: [] }, headers: { cookie: COOKIE } })).statusCode, 400, 'an empty ids array is a 400, not a silent no-op');
+  const tooMany = await doc({ action: 'done' }, { method: 'POST', body: { ids: Array.from({ length: 501 }, (_, i) => `id${i}`) }, headers: { cookie: COOKIE } });
+  assert.equal(tooMany.statusCode, 400, 'more than 500 ids is a 400 (DONE_BULK_LIMIT)');
+
+  const r = await doc({ action: 'done' }, { method: 'POST', body: { ids: [a, b] }, headers: { cookie: COOKIE } });
+  assert.equal(r.statusCode, 200);
+  assert.equal(r.body.ok, true);
+  assert.equal(r.body.done, 2);
+  assert.deepEqual(new Set(r.body.ids), new Set([a, b]));
+  assert.deepEqual(r.body.skipped, []);
+
+  // Cross-user isolation: a mix of this owner's and another owner's ids archives only the first.
+  db.sb.seed('mdshare_users', { id: 8, label: 'userC', entry_hash: null, disabled: false, quota_docs_per_day: null, quota_bytes: null, sessions_valid_after: null });
+  const { userCookie } = await import('./_fakedb.mjs');
+  const cCookie = await userCookie(8);
+  const cId = (await call(shareHandler, { method: 'POST', body: { markdown: '# c doc' }, headers: { cookie: cCookie } })).body.id;
+  const mixed = await doc({ action: 'done' }, { method: 'POST', body: { ids: [a, cId] }, headers: { cookie: COOKIE } });
+  assert.equal(mixed.statusCode, 200);
+  assert.deepEqual(mixed.body.skipped, [cId]);
+  const cStillUntouched = await doc({ action: 'done' }, { method: 'POST', body: { id: cId }, headers: { cookie: cCookie } });
+  assert.equal(cStillUntouched.statusCode, 200, 'c\'s own owner can still act on it normally -- it was never written by the mixed call above');
+});
+
+test('done action (rule): dryRun previews a count, owner-only, and the applied rule matches the preview', async () => {
+  const old = await seedPaste({ origin: 'agent:scout:cron:territory-intel-daily', created_at: new Date(Date.now() - 30 * 86400000).toISOString() });
+  const actRead = await tok(['activity:read']);
+
+  const anonPreview = await doc({ action: 'done' }, { method: 'POST', body: { rule: 'older_than', days: 7, dryRun: true } });
+  assert.equal(anonPreview.statusCode, 401);
+  assert.equal((await doc({ action: 'done' }, { method: 'POST', body: { rule: 'older_than', days: 7, dryRun: true }, headers: bearer(actRead) })).statusCode, 403);
+
+  const badRule = await doc({ action: 'done' }, { method: 'POST', body: { rule: 'nonsense' }, headers: { cookie: COOKIE } });
+  assert.equal(badRule.statusCode, 400);
+
+  const preview = await doc({ action: 'done' }, { method: 'POST', body: { rule: 'older_than', days: 7, agent: 'scout', dryRun: true }, headers: { cookie: COOKIE } });
+  assert.equal(preview.statusCode, 200);
+  assert.equal(preview.body.count, 1);
+  assert.equal(db.sb.tables.mdshare_reads.find((r) => r.doc_id === old), undefined, 'the preview did not write anything');
+
+  const apply = await doc({ action: 'done' }, { method: 'POST', body: { rule: 'older_than', days: 7, agent: 'scout' }, headers: { cookie: COOKIE } });
+  assert.equal(apply.statusCode, 200);
+  assert.equal(apply.body.done, 1);
+  assert.deepEqual(apply.body.ids, [old]);
+  assert.ok(db.sb.tables.mdshare_reads.find((r) => r.doc_id === old)?.archived_at);
+});

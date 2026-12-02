@@ -228,7 +228,8 @@ code.inline, .mono { font-family: var(--mono); font-size: .88em; }
   transition: opacity .2s var(--ease), transform .25s var(--ease); max-width: calc(100vw - 32px); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.err { background: var(--bad); color: #fff; }
-.toast.has-action { pointer-events: auto; display: flex; align-items: center; gap: 10px; }
+.toast.has-action { pointer-events: auto; display: flex; align-items: center; gap: 8px; }
+.toast .sep { flex: none; opacity: .6; }
 .toast .act { flex: none; background: none; border: 0; padding: 0; color: inherit; font-weight: 700; font-size: 13.5px; cursor: pointer; text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
 .toast .act:hover { opacity: .85; }
 

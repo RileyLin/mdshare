@@ -458,22 +458,28 @@
   },
   {
     "id": "inbox-view",
-    "name": "Inbox: sections, filters, mark done, mobile",
+    "name": "Inbox: sections, filters, mark done, batch clean, mobile",
     "path": "/inbox, GET/POST /api/doc?action=inbox|done",
     "steps": [
       "seed documents in each state (waiting/new, waiting/old, waiting/partial-read, revising via open feedback, revised via an unopened v2, archived via explicit done) with agent:<id>:cron|telegram|subagent|main origins and a doc_kind",
       "open /inbox as the owner; check section counts, badges (new/vN/kind chip) and the per-agent digest",
       "filter by agent, then by job, and back to all",
       "click a quick-action done button on a waiting item; reload; confirm it persisted (via the API and the archived section)",
-      "re-open at 390px: no sideways scroll, rows and the digest stay inside the viewport",
-      "anonymous and an activity:read-only token: list but cannot mark done (403/401)"
+      "batch clean (2026-12-01): toggle select mode, check two rows, confirm the sticky bar's count, select-all a section and clear it, bulk-archive the two rows and undo via the toast's action button",
+      "\u6574\u7406 menu: dry-run preview the 7-day-old rule's count before confirming, apply it, then the agent:other (no-origin) rule",
+      "desktop keyboard: x selects the focused row (entering select mode), e archives the selection, Esc exits select mode",
+      "re-open at 390px: no sideways scroll, rows and the digest stay inside the viewport; select mode's sticky bulk bar fits the viewport too",
+      "anonymous and an activity:read-only token: list but cannot mark done or bulk-archive (403/401)"
     ],
     "assertions": [
       "each seeded document lands in the section the state rule predicts",
       "agent/job filters narrow the visible rows and clear back to all",
       "mark done persists across reload and moves the item to the archived section",
-      "mobile layout has no horizontal overflow",
-      "auth: owner and activity:read may view; only the owner may mark done"
+      "bulk archive moves every selected row to \u5df2\u8bfb / \u5f52\u6863 in one call, persists archived_at for each id, and undo restores exactly those ids",
+      "the \u6574\u7406 rule previews its exact match count (a dry run writes nothing) before archiving, and archives only the items the rule predicts",
+      "x/e/Esc keyboard shortcuts select, archive and exit select mode on desktop",
+      "mobile layout (including the sticky bulk bar) has no horizontal overflow",
+      "auth: owner and activity:read may view; only the owner may mark done or bulk-archive"
     ]
   },
   {

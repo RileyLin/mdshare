@@ -589,7 +589,7 @@ const checks = [
       const fns = [...src.matchAll(/\nexport (?:async )?function (\w+)\([^)]*\) \{\n([\s\S]*?)\n\}/g)];
       for (const [, name, body] of fns) {
         const queries = /\b(request|byId)\(/.test(body);
-        if (!queries || name === 'insertOwned' || UNSCOPED.includes(name) || ACCOUNTS.includes(name)) continue;
+        if (!queries || name === 'insertOwned' || name === 'insertManyOwned' || UNSCOPED.includes(name) || ACCOUNTS.includes(name)) continue;
         if (!/\$\{ownerFilter\(me\)\}/.test(body)) errs.push(`${T}: ${name}() queries without \${ownerFilter(me)}; every per-user query starts with the owner filter.`);
       }
       // 3. readForView (unscoped by id) is only for routes that then call isVisible().
@@ -619,7 +619,7 @@ const checks = [
   },
   {
     id: 'owner-on-insert',
-    why: 'Multi-user beta (2026-11-27): a row\'s owner decides who can see it, so owner_id is set in exactly one place (tenant.js insertOwned) from the request\'s principal (ownerOf/creatorOf), never from the request body or any other code.',
+    why: 'Multi-user beta (2026-11-27): a row\'s owner decides who can see it, so owner_id is set only from the request\'s principal (ownerOf/creatorOf), never from the request body or any other code. Batch clean (2026-12-01) added the one other sanctioned insert, insertManyOwned, for small activity-table batches only -- it refuses CONTENT_TABLES outright so a bulk path can never skip insertOwned\'s per-document quota check.',
     run() {
       const errs = [];
       const T = 'api/_lib/tenant.js';
@@ -638,7 +638,15 @@ const checks = [
         if (!/if \(!PRINCIPALS\.has\(owner\) \|\| !isUid\(owner\.uid\)\) throw/.test(ins)) errs.push(`${T}: insertOwned() accepts only a principal minted by tenant.js (PRINCIPALS) as the owner.`);
         if (!/body: JSON\.stringify\(\{ \.\.\.row, owner_id: uid \}\)/.test(ins)) errs.push(`${T}: insertOwned() writes \`{ ...row, owner_id: uid }\` (the principal's uid last, so nothing in row overrides it).`);
       }
-      if ((src.match(/method: 'POST'/g) || []).length !== 1) errs.push(`${T}: insertOwned() is the only POST (insert) in this file; the Accounts section POSTs only with request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC, ..., jsonInit('POST', ...)).`);
+      const insM = (/export async function insertManyOwned\(table, owner, rows, \{ returning = false \} = \{\}\) \{\n([\s\S]*?)\n\}/.exec(src) || [])[1];
+      if (!insM) errs.push(`${T}: keep \`export async function insertManyOwned(table, owner, rows, { returning = false } = {})\`, the only other insert.`);
+      else {
+        if (!/^\s*if \(CONTENT_TABLES\.includes\(table\)\) throw/.test(insM)) errs.push(`${T}: insertManyOwned() starts by refusing CONTENT_TABLES -- a bulk path must never skip insertOwned's per-document quota.`);
+        if (!/rows\.forEach\(\(row\) => assertNoOwner\(row, 'insertManyOwned'\)\);/.test(insM)) errs.push(`${T}: insertManyOwned() runs assertNoOwner on every row so none can carry its own owner_id.`);
+        if (!/if \(!PRINCIPALS\.has\(owner\) \|\| !isUid\(owner\.uid\)\) throw/.test(insM)) errs.push(`${T}: insertManyOwned() accepts only a principal minted by tenant.js (PRINCIPALS) as the owner.`);
+        if (!/body: JSON\.stringify\(rows\.map\(\(row\) => \(\{ \.\.\.cleanStored\(table, row\), owner_id: uid \}\)\)\)/.test(insM)) errs.push(`${T}: insertManyOwned() writes \`{ ...cleanStored(table, row), owner_id: uid }\` per row (the principal's uid last, so nothing in a row overrides it).`);
+      }
+      if ((src.match(/method: 'POST'/g) || []).length !== 2) errs.push(`${T}: insertOwned() and insertManyOwned() are the only two POSTs (inserts) in this file; the Accounts section POSTs only with request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC, ..., jsonInit('POST', ...)).`);
       src.split('\n').forEach((l, i) => { if (/jsonInit\('POST'/.test(l) && !/request\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC), /.test(l)) errs.push(`${T}:${i + 1}: jsonInit('POST', ...) only for request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC, ...) ("${l.trim()}").`); });
       if (!/function assertNoOwner|const assertNoOwner = /.test(src) || !/assertNoOwner\(patch, 'patchOwned'\);/.test(src)) errs.push(`${T}: patchOwned() refuses a patch that sets owner_id (assertNoOwner(patch, 'patchOwned')).`);
       // Creates: the owner is creatorOf(req, res, agentAuth) (the token's user, the cookie's, or the site owner for anonymous).
@@ -653,7 +661,7 @@ const checks = [
           if (!isCommentLine(l) && /\bcreatorOf\(/.test(l)) errs.push(`${f}:${i + 1}: creatorOf() (which maps anonymous to the site owner) is only for the create routes; reads use ownerOf()/sessionOwner() ("${l.trim()}").`);
         });
       }
-      const other = { 'api/_lib/agent-tokens.js': /await insertOwned\(TABLE, me, insertBody, \{ returning: true \}\)/, 'api/_lib/activity.js': /if \(method === 'POST'\) return insertOwned\(table, me, body, \{ returning: true \}\);/, 'api/_lib/events.js': /await insertOwned\('mdshare_events', owner, /};
+      const other = { 'api/_lib/agent-tokens.js': /await insertOwned\(TABLE, me, insertBody, \{ returning: true \}\)/, 'api/_lib/activity.js': /if \(method === 'POST'\) return Array\.isArray\(body\) \? insertManyOwned\(table, me, body, \{ returning: true \}\) : insertOwned\(table, me, body, \{ returning: true \}\);/, 'api/_lib/events.js': /await insertOwned\('mdshare_events', owner, /};
       for (const [f, re] of Object.entries(other)) if (exists(f) && !re.test(read(f))) errs.push(`${f}: insert through insertOwned(<table>, <principal>, ...) (${re.source}).`);
       return errs;
     },

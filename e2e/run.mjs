@@ -1429,6 +1429,19 @@ async function runAgentReadV(ctx, ok) {
   }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
 }
 
+// Runs `action` (a click or a key press) and waits for the POST /api/doc?action=done round trip
+// it triggers to actually complete, then returns its parsed JSON -- a deterministic signal, unlike
+// waiting on toast text: batch clean can fire several same-shaped toasts in a row ("\u5df2\u5f52\u6863 1 \u7bc7 \u00b7
+// \u撤销" for more than one rule/action), so "the toast now says X" can resolve on a still-showing
+// PREVIOUS toast with identical text instead of waiting for this specific action.
+async function doneRoundTrip(page, action) {
+  const [resp] = await Promise.all([
+    page.waitForResponse((r) => r.url().includes('action=done') && r.request().method() === 'POST', { timeout: 3000 }),
+    action(),
+  ]);
+  return resp.json();
+}
+
 // ===== Inbox (migration 018, 2026-12-01): sections, agent/job filters, mark done, mobile =====
 async function runInboxView(ctx, ok) {
   const now = Date.now();
@@ -1459,6 +1472,23 @@ async function runInboxView(ctx, ok) {
   ctx.sb.seed('mdshare_pastes', { id: pDone, owner_id: 1, title: '已经处理完的任务', content: '# x\n\nbody', created_at: iso(240), expires_at: FAR, origin: 'agent:trader:cron:investment-premarket-brief' });
   ctx.sb.seed('mdshare_reads', { doc_id: pDone, owner_id: 1, open_count: 3, max_scroll: 100, archived_at: iso(1) });
 
+  // Batch clean (owner request, 2026-12-01): "there should be a batch clean option in the inbox
+  // itself". Fixtures for select-mode + bulk archive + undo, the 整理 rule cleanups (7-day-old,
+  // and "no origin" / agent:other), and the desktop keyboard shortcuts -- kept separate from the
+  // fixtures above so none of the counts/assertions already written for v0 need to change.
+  const pSelA = `inb_sela_${rand()}`;
+  ctx.sb.seed('mdshare_pastes', { id: pSelA, owner_id: 1, title: '待批量归档 A', content: '# x\n\nbody', created_at: iso(1), expires_at: FAR, origin: 'agent:main:main' });
+  const pSelB = `inb_selb_${rand()}`;
+  ctx.sb.seed('mdshare_pastes', { id: pSelB, owner_id: 1, title: '待批量归档 B', content: '# x\n\nbody', created_at: iso(1), expires_at: FAR, origin: 'agent:main:main' });
+  const pKey = `inb_key_${rand()}`;
+  ctx.sb.seed('mdshare_pastes', { id: pKey, owner_id: 1, title: '键盘归档测试', content: '# x\n\nbody', created_at: iso(1), expires_at: FAR, origin: 'agent:main:main' });
+  const pRuleOld = `inb_ruleold_${rand()}`;
+  ctx.sb.seed('mdshare_pastes', { id: pRuleOld, owner_id: 1, title: '8 天前的旧简报（整理测试）', content: '# x\n\nbody', created_at: iso(8 * 24), expires_at: FAR, origin: 'agent:cleanup:cron:weekly-sweep' });
+  const pRuleRecent = `inb_rulerecent_${rand()}`;
+  ctx.sb.seed('mdshare_pastes', { id: pRuleRecent, owner_id: 1, title: '3 天前的新简报（整理测试）', content: '# x\n\nbody', created_at: iso(3 * 24), expires_at: FAR, origin: 'agent:cleanup:cron:weekly-sweep' });
+  const pRuleOther = `inb_ruleother_${rand()}`;
+  ctx.sb.seed('mdshare_pastes', { id: pRuleOther, owner_id: 1, title: '没有来源标记的文档（整理测试）', content: '# x\n\nbody', created_at: iso(2), expires_at: FAR });
+
   // ---- API: state grouping, agent/job breakdown, auth ----
   const inboxApi = await ownerApi(ctx, 'GET', '/api/doc?action=inbox');
   ok(inboxApi.status === 200, 'GET /api/doc?action=inbox succeeds for the owner');
@@ -1479,6 +1509,13 @@ async function runInboxView(ctx, ok) {
   ok(tokenInbox.status === 200, 'an activity:read token may list the inbox');
   const tokenDone = await fetch(`${ctx.serverUrl}/api/doc?action=done`, { method: 'POST', headers: { Authorization: 'Bearer ' + readToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ id: pNew }) });
   ok(tokenDone.status === 403, 'an activity:read token may list but not mark done; only the owner may');
+
+  // ---- API: batch clean -- bulk ids, the "older_than" rule (dry-run + apply), auth, cross-agent isolation ----
+  const tokenBulk = await fetch(`${ctx.serverUrl}/api/doc?action=done`, { method: 'POST', headers: { Authorization: 'Bearer ' + readToken, 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: [pSelA, pSelB] }) });
+  ok(tokenBulk.status === 403, 'an activity:read token may not bulk-archive either; only the owner may');
+  const ruleDry = await ownerApi(ctx, 'POST', '/api/doc?action=done', { rule: 'older_than', days: 7, agent: 'cleanup', dryRun: true });
+  ok(ruleDry.status === 200 && ruleDry.json.count === 1, `the rule preview counts only the 7+ day old cleanup item, not the 3-day-old one (count ${ruleDry.json && ruleDry.json.count})`);
+  ok(!ctx.sb.tables.mdshare_reads.find((r) => r.doc_id === pRuleOld), 'a dry run never writes');
 
   // ---- UI: sections, badges, digest, filters, mark done persisting across reload ----
   await withContext(ctx, async (context) => {
@@ -1514,6 +1551,87 @@ async function runInboxView(ctx, ok) {
     await page.click('.inbox-group[data-state="archived"] .group-head');
     await page.waitForSelector('#list-archived:not([hidden])', { timeout: 3000 });
     ok(await page.isVisible(`.inbox-item[data-id="${pOld}"]`), 'and shows up in "archived" instead');
+
+    // ---- Batch clean: select mode, select-all, bulk archive, undo ----
+    await page.click('#btn-select-mode');
+    ok((await page.getAttribute('#btn-select-mode', 'aria-pressed')) === 'true', '"选择" toggles select mode on');
+    await page.waitForSelector(`.inbox-item[data-id="${pSelA}"] .item-check`, { timeout: 3000 });
+    ok(await page.isVisible(`.inbox-item[data-id="${pSelA}"] .item-check`), 'a checkbox appears on every row in select mode');
+
+    await page.check(`.inbox-item[data-id="${pSelA}"] .item-check`);
+    await page.check(`.inbox-item[data-id="${pSelB}"] .item-check`);
+    await page.waitForSelector('#inbox-bulkbar:not([hidden])', { timeout: 3000 });
+    ok((await page.textContent('#inbox-bulkbar-count')).includes('2'), 'the sticky bar shows the selected count (2)');
+    ok((await page.textContent('#btn-bulk-archive')).includes('2'), 'the archive button repeats the count');
+
+    const waitingCountNow = Number(await page.textContent('#count-waiting'));
+    await page.check('.sel-all[data-section="waiting"] input');
+    await page.waitForTimeout(150);
+    ok((await page.textContent('#inbox-bulkbar-count')).includes(String(waitingCountNow)), `select-all selects every visible waiting item (${waitingCountNow})`);
+    await page.uncheck('.sel-all[data-section="waiting"] input');
+    await page.waitForTimeout(150);
+    ok(await page.isHidden('#inbox-bulkbar'), 'unchecking select-all clears the selection; the bar hides at 0');
+
+    await page.check(`.inbox-item[data-id="${pSelA}"] .item-check`);
+    await page.check(`.inbox-item[data-id="${pSelB}"] .item-check`);
+    const archiveResp = await doneRoundTrip(page, () => page.click('#btn-bulk-archive'));
+    ok(archiveResp.ok === true && archiveResp.done === 2 && archiveResp.ids.length === 2, `the bulk archive call reports {ok, done:2, ids} (got ${JSON.stringify(archiveResp)})`);
+    await page.waitForFunction(() => document.getElementById('toast').textContent.includes('已归档'), null, { timeout: 3000 });
+    const archiveToast = await page.textContent('#toast');
+    ok(/已归档 2 篇/.test(archiveToast) && /撤销/.test(archiveToast), `the toast reports the count and offers undo ("${archiveToast.trim()}")`);
+    ok(!(await page.$(`#list-waiting .inbox-item[data-id="${pSelA}"]`)) && !(await page.$(`#list-waiting .inbox-item[data-id="${pSelB}"]`)), 'both archived rows leave "waiting" at once');
+    const bulkReadRows = ctx.sb.tables.mdshare_reads.filter((r) => r.doc_id === pSelA || r.doc_id === pSelB);
+    ok(bulkReadRows.length === 2 && bulkReadRows.every((r) => r.archived_at), 'the bulk archive persisted archived_at for both ids on the server');
+    ok(await page.isHidden('#inbox-bulkbar'), 'the sticky bar hides once the selection is archived');
+
+    const undoResp = await doneRoundTrip(page, () => page.click('#toast .act'));
+    ok(undoResp.ok === true && undoResp.done === 2, `undo re-calls the same bulk endpoint with done:false on exactly those ids (got ${JSON.stringify(undoResp)})`);
+    await page.waitForFunction(() => document.getElementById('toast').textContent.includes('已撤销'), null, { timeout: 3000 });
+    ok(await page.isVisible(`#list-waiting .inbox-item[data-id="${pSelA}"]`) && await page.isVisible(`#list-waiting .inbox-item[data-id="${pSelB}"]`), 'undo restores exactly those two ids to "waiting"');
+    ok(!ctx.sb.tables.mdshare_reads.find((r) => r.doc_id === pSelA)?.archived_at && !ctx.sb.tables.mdshare_reads.find((r) => r.doc_id === pSelB)?.archived_at, 'undo clears archived_at on the server too');
+
+    // ---- Batch clean: 整理 menu, count preview before confirming, then apply ----
+    await page.click('#btn-tidy');
+    await page.waitForSelector('#tidy-menu.open', { timeout: 3000 });
+    ok(await page.isVisible('#tidy-menu .menu-item[data-rule="older7"]'), 'the 整理 menu lists the one-tap cleanups');
+    const previewResp = await doneRoundTrip(page, () => page.click('#tidy-menu .menu-item[data-rule="older7"]'));
+    ok(previewResp.ok === true && previewResp.count === 1, `the dry-run preview reports {ok, count:1} for the 7-day rule (got ${JSON.stringify(previewResp)})`);
+    await page.waitForFunction(() => document.getElementById('tidy-confirm-text').textContent !== '计算中…', null, { timeout: 3000 });
+    const confirmText = await page.textContent('#tidy-confirm-text');
+    ok(/1\s*篇/.test(confirmText), `the confirm step previews the count before archiving anything ("${confirmText.trim()}")`);
+    ok(!ctx.sb.tables.mdshare_reads.find((r) => r.doc_id === pRuleOld), 'the preview itself never writes');
+    const olderApply = await doneRoundTrip(page, () => page.click('#tidy-confirm-ok'));
+    ok(olderApply.ok === true && olderApply.done === 1 && olderApply.ids[0] === pRuleOld, `applying the rule archives exactly the previewed item (got ${JSON.stringify(olderApply)})`);
+    await page.waitForFunction(() => document.getElementById('toast').textContent.includes('已归档'), null, { timeout: 3000 });
+    ok(/已归档 1 篇/.test(await page.textContent('#toast')), 'applying the rule archives exactly the previewed count');
+    ok(!(await page.$(`#list-waiting .inbox-item[data-id="${pRuleOld}"]`)), 'the 7+ day old item leaves "waiting"');
+    ok(await page.isVisible(`#list-waiting .inbox-item[data-id="${pRuleRecent}"]`), 'the 3-day-old item (too recent for the rule) is untouched');
+
+    await page.click('#btn-tidy');
+    await page.waitForSelector('#tidy-menu.open', { timeout: 3000 });
+    const otherPreview = await doneRoundTrip(page, () => page.click('#tidy-menu .menu-item[data-rule="other"]'));
+    ok(otherPreview.ok === true && otherPreview.count === 1, `the "其他" rule previews exactly the one no-origin item (got ${JSON.stringify(otherPreview)})`);
+    await page.waitForFunction(() => document.getElementById('tidy-confirm-text').textContent !== '计算中…', null, { timeout: 3000 });
+    const otherApply = await doneRoundTrip(page, () => page.click('#tidy-confirm-ok'));
+    ok(otherApply.ok === true && otherApply.done === 1 && otherApply.ids[0] === pRuleOther, `"归档所有未标来源的（其他）" archives exactly the no-origin item (got ${JSON.stringify(otherApply)})`);
+    ok(!(await page.$(`#list-waiting .inbox-item[data-id="${pRuleOther}"]`)), '"归档所有未标来源的（其他）" archives the no-origin item');
+
+    // ---- Batch clean: desktop keyboard -- x selects the focused row, e archives, Esc exits select mode ----
+    await page.focus(`.inbox-item[data-id="${pKey}"]`);
+    await page.keyboard.press('x');
+    await page.waitForSelector(`.inbox-item[data-id="${pKey}"].is-selected`, { timeout: 3000 });
+    ok(await page.isChecked(`.inbox-item[data-id="${pKey}"] .item-check`), '"x" selects the focused row');
+    ok((await page.getAttribute('#btn-select-mode', 'aria-pressed')) === 'true', '"x" also enters select mode if it wasn\u2019t already on');
+    const keyApply = await doneRoundTrip(page, () => page.keyboard.press('e'));
+    ok(keyApply.ok === true && keyApply.done === 1 && keyApply.ids[0] === pKey, `"e" archives exactly the keyboard-selected row (got ${JSON.stringify(keyApply)})`);
+    ok(!(await page.$(`#list-waiting .inbox-item[data-id="${pKey}"]`)), '"e" archives the current keyboard selection');
+
+    ok((await page.getAttribute('#btn-select-mode', 'aria-pressed')) === 'true', 'select mode stays on after "e" archives the selection (nothing left selected, but still in select mode)');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.getElementById('btn-select-mode').getAttribute('aria-pressed') === 'false', null, { timeout: 3000 });
+    ok(!(await page.isVisible(`.inbox-item[data-id="${pRuleRecent}"] .item-check`)), 'Esc exits select mode; checkboxes disappear again');
+    const finalOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    ok(finalOverflow <= 0, `batch-clean UI adds no horizontal overflow at 1280px (${finalOverflow})`);
   }, { viewport: { width: 1280, height: 900 } });
 
   // Mobile: no sideways scroll, same data.
@@ -1523,6 +1641,17 @@ async function runInboxView(ctx, ok) {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     ok(overflow <= 0, `no sideways scroll at 390px (${overflow})`);
     await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-phone.png') });
+
+    // Batch clean on a phone: select mode's sticky bottom bar fits, still no sideways scroll.
+    await page.click('#btn-select-mode');
+    await page.waitForSelector(`.inbox-item[data-id="${pRuleRecent}"] .item-check`, { timeout: 3000 });
+    await page.check(`.inbox-item[data-id="${pRuleRecent}"] .item-check`);
+    await page.waitForSelector('#inbox-bulkbar:not([hidden])', { timeout: 3000 });
+    ok(await page.isVisible('#inbox-bulkbar'), 'the sticky bulk bar shows on a 390px phone once something is selected');
+    const bar = await page.locator('#inbox-bulkbar').boundingBox();
+    ok(bar && bar.x >= 0 && bar.x + bar.width <= 390, `the sticky bar stays inside the 390px viewport (x ${bar && bar.x}, width ${bar && bar.width})`);
+    const selectOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    ok(selectOverflow <= 0, `select mode + the sticky bar add no sideways scroll at 390px (${selectOverflow})`);
   }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 }
 

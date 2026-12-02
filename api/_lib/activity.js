@@ -8,7 +8,7 @@
 // Multi-user (2026-11-27): every query goes through api/_lib/tenant.js scoped to `me`, the
 // request's principal (ownerOf): a user's reads, feedback, versions and translations are their own.
 import { hasScope } from './agent-tokens.js';
-import { isValidId, ownerOf, rowOwner, readOwned, selectOwned, patchOwned, insertOwned, SITE_OWNER_UID } from './tenant.js';
+import { isValidId, ownerOf, rowOwner, readOwned, selectOwned, patchOwned, insertOwned, insertManyOwned, SITE_OWNER_UID } from './tenant.js';
 import { randomBytes } from 'crypto';
 
 export const ACTIVITY_TABLES = ['mdshare_reads', 'mdshare_feedback'];
@@ -16,9 +16,11 @@ export const FEEDBACK_KINDS = ['example', 'unclear', 'wrong', 'expand', 'note'];
 export const FEEDBACK_STATUSES = ['open', 'resolved', 'dismissed'];
 
 // The only write path in this module. Refuses anything but the activity tables; rows are `me`'s.
+// A POST body is one row (insertOwned) or an array of rows (insertManyOwned, batch clean's bulk
+// archive, 2026-12-01) — both are tenant.js's own sanctioned insert paths, this just picks one.
 export async function activityWrite(table, me, method, query, body) {
   if (!ACTIVITY_TABLES.includes(table)) throw new Error(`activityWrite: ${table} is not an activity table`);
-  if (method === 'POST') return insertOwned(table, me, body, { returning: true });
+  if (method === 'POST') return Array.isArray(body) ? insertManyOwned(table, me, body, { returning: true }) : insertOwned(table, me, body, { returning: true });
   if (method !== 'PATCH') throw new Error(`activityWrite: unsupported method ${method}`);
   const r = await patchOwned(table, me, query, body);
   if (!r.ok) throw new Error(`Supabase PATCH ${table} failed: ${r.error}`);
@@ -408,5 +410,100 @@ export async function markDone(me, id, done) {
     return;
   }
   await activityWrite('mdshare_reads', me, 'PATCH', `doc_id=eq.${encodeURIComponent(id)}`, { archived_at: done ? t : null });
+}
+
+// ---------- Batch clean (2026-12-01): bulk mark/un-mark, and "archive by rule" ----------
+// Owner request: "there should be a batch clean option in the inbox itself." Both paths below are
+// variants of markDone()'s own upsert/patch rule, applied to many ids in few round trips instead
+// of one call per id: one query to find which ids are the owner's at all (selectOwned on
+// mdshare_pastes), one to find which already have a mdshare_reads row, then at most one bulk
+// PATCH (the ones that do) and one bulk INSERT (the ones that don't, via insertManyOwned) — four
+// queries however many ids are in the batch, the same O(1)-in-batch-size shape buildInbox() uses
+// for a whole inbox. Only the owner may call this (api/doc.js "done" action, auth: 'owner').
+export const DONE_BULK_LIMIT = 500;
+
+// Validates the "整理" menu's one-tap cleanup body (api/doc.js's done action, body.rule). `days`
+// 0..3650 (0 = every waiting item, however old); `agent`/`job` are the same filter keys the inbox
+// UI already uses (buildInbox()'s per-item `agent`/`job`, "other" for no parsed agent); `dryRun`
+// previews the count instead of writing. { error } | { value: { days, agent, job, dryRun } }.
+export function parseArchiveRule(body) {
+  if (body.rule !== 'older_than') return { error: `rule must be "older_than" (got ${JSON.stringify(body.rule)})` };
+  const days = Number(body.days);
+  if (!Number.isFinite(days) || days < 0 || days > 3650) return { error: 'days must be a number from 0 to 3650' };
+  const agent = body.agent == null ? null : String(body.agent);
+  if (agent !== null && !/^[A-Za-z0-9_-]{1,40}$/.test(agent)) return { error: 'agent must be "other" or an agent id' };
+  const job = body.job == null ? null : String(body.job);
+  if (job !== null && !/^[A-Za-z0-9_:-]{1,100}$/.test(job)) return { error: 'Invalid job' };
+  return { value: { days: Math.round(days), agent, job, dryRun: body.dryRun === true } };
+}
+
+// `me`'s ids among `ids` that actually exist (one query); the rest are reported back as
+// `skipped` — missing, expired, or not this owner's, same as a single markDone()'s 404.
+async function ownedIds(me, ids) {
+  if (!ids.length) return new Set();
+  const rows = await selectOwned('mdshare_pastes', me, `id=in.${inList(ids)}&select=id,expires_at,pinned`);
+  return new Set(rows.filter(alive).map((r) => r.id));
+}
+
+// The shared write: given a set of ids already proven to be `me`'s, split by whether a
+// mdshare_reads row exists yet and apply `done` to all of them in at most one PATCH + one INSERT.
+// Returns the ids whose archived state actually changed (so the caller can offer an exact undo —
+// re-calling this with the same ids and `!done` restores precisely those rows, nothing else).
+async function applyDoneToOwnedIds(me, validIds, done) {
+  if (!validIds.length) return [];
+  const reads = await selectOwned('mdshare_reads', me, `doc_id=in.${inList(validIds)}&select=doc_id,archived_at`);
+  const existing = new Map(reads.map((r) => [r.doc_id, r]));
+  const changed = [];
+  const toPatch = [];
+  for (const id of validIds) {
+    const r = existing.get(id);
+    const was = !!(r && r.archived_at);
+    if (was === done) continue; // already in the requested state: not a change, not re-written
+    changed.push(id);
+    if (r) toPatch.push(id);
+  }
+  // Marking "not done" an id with no read row yet is already a no-op (there is nothing to clear),
+  // same as markDone()'s single-id path; only marking "done" ever creates a new row.
+  const toInsert = done ? changed.filter((id) => !existing.has(id)) : [];
+  const t = nowIso();
+  const ops = [];
+  if (toPatch.length) ops.push(activityWrite('mdshare_reads', me, 'PATCH', `doc_id=in.${inList(toPatch)}`, { archived_at: done ? t : null }));
+  if (toInsert.length) ops.push(activityWrite('mdshare_reads', me, 'POST', '', toInsert.map((id) => ({ doc_id: id, first_opened_at: t, last_opened_at: t, open_count: 0, max_scroll: 0, active_seconds: 0, archived_at: t }))));
+  await Promise.all(ops);
+  return changed;
+}
+
+// Explicit id list (the inbox's select-mode "归档 N 篇" / "撤销完成", and the undo of a bulk
+// archive — re-called with the exact `ids` a previous call changed and `done: false`).
+// { done: n, ids: [...changed...], skipped: [...not this owner's / missing...] }
+export async function markDoneBulk(me, ids, done) {
+  const list = [...new Set((ids || []).filter(isValidId))].slice(0, DONE_BULK_LIMIT);
+  const owned = await ownedIds(me, list);
+  const skipped = list.filter((id) => !owned.has(id));
+  const valid = list.filter((id) => owned.has(id));
+  const changed = await applyDoneToOwnedIds(me, valid, done);
+  return { done: changed.length, ids: changed, skipped };
+}
+
+// "Archive by rule": the inbox's one-tap cleanups ("整理" menu) over the SAME waiting group
+// buildInbox() would show right now, so the rule always matches what's on screen — no separate
+// filter logic to keep in sync. `days` 0 matches every waiting item regardless of age (the
+// "归档所有未标来源的" cleanup is `{ days: 0, agent: 'other' }`); `agent: 'other'` matches an item
+// with no parsed agent (an unrecognised or missing origin, buildInbox()'s source "other");
+// anything else matches that exact agent/job key. `dryRun` returns the count only, for the menu's
+// confirm-before-archiving preview — the owner sees the number before anything is written.
+export async function archiveByRule(me, { days, agent, job, dryRun }) {
+  const { groups } = await buildInbox(me);
+  const cutoff = Date.now() - Math.max(0, days) * 86400000;
+  const matches = (groups.waiting || []).filter((it) => {
+    if (new Date(it.createdAt).getTime() > cutoff) return false;
+    if (agent === 'other' ? it.agent !== null : agent && it.agent !== agent) return false;
+    if (job && it.job !== job) return false;
+    return true;
+  });
+  const ids = matches.map((it) => it.id).slice(0, DONE_BULK_LIMIT);
+  if (dryRun) return { count: ids.length, ids: [] };
+  const changed = await applyDoneToOwnedIds(me, ids, true); // every match came straight from this owner's own inbox
+  return { done: changed.length, ids: changed, skipped: [] };
 }
 

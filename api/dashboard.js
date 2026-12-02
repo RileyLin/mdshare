@@ -21,36 +21,78 @@ ${scripts(scriptList)}
 }
 
 const INBOX = `<main class="page" id="inbox">
-  <div class="page-head"><div><h1>Inbox</h1><p id="inbox-summary">What your agents delivered, what needs you, what you've read.</p></div></div>
+  <div class="page-head"><div><h1>Inbox</h1><p id="inbox-summary">What your agents delivered, what needs you, what you've read.</p></div>
+    <div class="page-head-tools">
+      <button type="button" class="btn sm" id="btn-select-mode" aria-pressed="false">选择</button>
+      <div class="menu-wrap pop-anchor" id="tidy-menu-wrap">
+        <button type="button" class="btn sm" id="btn-tidy" aria-haspopup="true" aria-expanded="false">整理 ⌄</button>
+        <div class="popover" id="tidy-menu" role="menu">
+          <button type="button" class="menu-item" data-rule="older7" role="menuitem">归档 7 天前的</button>
+          <button type="button" class="menu-item" data-rule="older14" role="menuitem">归档 14 天前的</button>
+          <button type="button" class="menu-item" data-rule="other" role="menuitem">归档所有未标来源的（其他）</button>
+          <div class="menu-confirm" id="tidy-confirm" hidden>
+            <p id="tidy-confirm-text"></p>
+            <div class="menu-confirm-acts">
+              <button type="button" class="btn sm" id="tidy-confirm-cancel">取消</button>
+              <button type="button" class="btn sm primary" id="tidy-confirm-ok">归档</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
   <div class="inbox-digest" id="inbox-digest" aria-label="Per-agent summary"></div>
   <div class="inbox-filters">
     <div class="seg" id="agent-filter" role="group" aria-label="Filter by agent"><button type="button" data-v="" aria-pressed="true">All agents</button></div>
     <div class="seg" id="job-filter" role="group" aria-label="Filter by job"><button type="button" data-v="" aria-pressed="true">All jobs</button></div>
   </div>
   <section class="inbox-group" data-state="waiting">
-    <button class="group-head" type="button" data-target="list-waiting" aria-expanded="true">
-      <span class="dot waiting"></span><span class="g-title">等你看</span><span class="g-count" id="count-waiting"></span><span class="g-chev">⌄</span>
-    </button>
+    <div class="group-head-row">
+      <button class="group-head" type="button" data-target="list-waiting" aria-expanded="true">
+        <span class="dot waiting"></span><span class="g-title">等你看</span><span class="g-count" id="count-waiting"></span>
+        <span class="g-chev">⌄</span>
+      </button>
+      <label class="sel-all" data-section="waiting" hidden><input type="checkbox" aria-label="全选本组"></label>
+    </div>
     <div class="group-list" id="list-waiting"></div>
   </section>
   <section class="inbox-group" data-state="revising">
-    <button class="group-head" type="button" data-target="list-revising" aria-expanded="true">
-      <span class="dot revising"></span><span class="g-title">你提了意见、在改</span><span class="g-count" id="count-revising"></span><span class="g-chev">⌄</span>
-    </button>
+    <div class="group-head-row">
+      <button class="group-head" type="button" data-target="list-revising" aria-expanded="true">
+        <span class="dot revising"></span><span class="g-title">你提了意见、在改</span><span class="g-count" id="count-revising"></span>
+        <span class="g-chev">⌄</span>
+      </button>
+      <label class="sel-all" data-section="revising" hidden><input type="checkbox" aria-label="全选本组"></label>
+    </div>
     <div class="group-list" id="list-revising"></div>
   </section>
   <section class="inbox-group" data-state="revised">
-    <button class="group-head" type="button" data-target="list-revised" aria-expanded="true">
-      <span class="dot revised"></span><span class="g-title">已改好</span><span class="g-count" id="count-revised"></span><span class="g-chev">⌄</span>
-    </button>
+    <div class="group-head-row">
+      <button class="group-head" type="button" data-target="list-revised" aria-expanded="true">
+        <span class="dot revised"></span><span class="g-title">已改好</span><span class="g-count" id="count-revised"></span>
+        <span class="g-chev">⌄</span>
+      </button>
+      <label class="sel-all" data-section="revised" hidden><input type="checkbox" aria-label="全选本组"></label>
+    </div>
     <div class="group-list" id="list-revised"></div>
   </section>
   <section class="inbox-group collapsed" data-state="archived">
-    <button class="group-head" type="button" data-target="list-archived" aria-expanded="false">
-      <span class="dot archived"></span><span class="g-title">已读 / 归档</span><span class="g-count" id="count-archived"></span><span class="g-chev">⌄</span>
-    </button>
+    <div class="group-head-row">
+      <button class="group-head" type="button" data-target="list-archived" aria-expanded="false">
+        <span class="dot archived"></span><span class="g-title">已读 / 归档</span><span class="g-count" id="count-archived"></span>
+        <span class="g-chev">⌄</span>
+      </button>
+      <label class="sel-all" data-section="archived" hidden><input type="checkbox" aria-label="全选本组"></label>
+    </div>
     <div class="group-list" id="list-archived" hidden></div>
   </section>
+  <div class="inbox-bulkbar" id="inbox-bulkbar" hidden>
+    <span id="inbox-bulkbar-count"></span>
+    <div class="inbox-bulkbar-acts">
+      <button type="button" class="btn sm" id="btn-bulk-cancel">取消</button>
+      <button type="button" class="btn sm primary" id="btn-bulk-archive">归档 0 篇</button>
+    </div>
+  </div>
 </main>`;
 
 const LIBRARY = `<main class="page" id="library">

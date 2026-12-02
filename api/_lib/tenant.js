@@ -259,6 +259,28 @@ export async function insertOwned(table, owner, row, { returning = false } = {})
   return returning ? rowsOf(res) : [];
 }
 
+// Insert many rows in one request, each owned by `owner` (the same principal rule as
+// insertOwned). The ONLY other sanctioned insert path (invariant "owner-on-insert" now expects
+// exactly two POST inserts in this file: this one and insertOwned's). Refuses a
+// CONTENT_TABLES table outright: a content row's quota is checked per document inside
+// insertOwned (enforceQuota), and a bulk path must never become a way to create 500 documents in
+// one request without paying for each — so this exists only for small activity-table batches
+// (api/_lib/activity.js's inbox bulk-archive, migration 018, 2026-12-01).
+export async function insertManyOwned(table, owner, rows, { returning = false } = {}) {
+  if (CONTENT_TABLES.includes(table)) throw new Error(`insertManyOwned: ${table} is a content table; insert one at a time through insertOwned (per-document quota)`);
+  if (!Array.isArray(rows) || !rows.length) throw new Error('insertManyOwned: rows must be a non-empty array');
+  rows.forEach((row) => assertNoOwner(row, 'insertManyOwned'));
+  if (!PRINCIPALS.has(owner) || !isUid(owner.uid)) throw new Error('insertManyOwned: the owner must be a principal from ownerOf()/creatorOf()/sessionOwner()');
+  const uid = owner.uid;
+  const res = await request(table, '', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Prefer: returning ? 'return=representation' : 'return=minimal' },
+    body: JSON.stringify(rows.map((row) => ({ ...cleanStored(table, row), owner_id: uid }))),
+  });
+  if (!res.ok) throw new Error(`Supabase insert into ${table} failed: ${res.status} — ${await res.text()}`);
+  return returning ? rowsOf(res) : [];
+}
+
 // ---------- Quotas (users other than #1; mdshare_users quota_* columns, NULL = unlimited) ----------
 const BODY_FIELDS = ['content', 'svg', 'html', 'markdown', 'ir'];
 const DAY_MS = 24 * 3600 * 1000;

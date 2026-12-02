@@ -223,6 +223,12 @@ const tenantMutations = [
   ['owner-on-insert', 'share.js takes the owner from the body', 'api/share.js', (s) => s.replace('origin: links.origin || null,', 'origin: links.origin || null, owner_id: body?.owner_id,')],
   ['owner-on-insert', 'insertOwned lets the row carry its own owner', 'api/_lib/tenant.js', (s) => s.replace("  assertNoOwner(row, 'insertOwned');\n", '')],
   ['owner-on-insert', 'insertOwned lets the row override the owner', 'api/_lib/tenant.js', (s) => s.replace('body: JSON.stringify({ ...row, owner_id: uid }),', 'body: JSON.stringify({ owner_id: uid, ...row }),')],
+  // Batch clean (2026-12-01): insertManyOwned is the one other sanctioned insert; the same four
+  // break-it mutations as insertOwned above, plus the CONTENT_TABLES guard that is only its own.
+  ['owner-on-insert', 'insertManyOwned lets a row carry its own owner', 'api/_lib/tenant.js', (s) => s.replace("  rows.forEach((row) => assertNoOwner(row, 'insertManyOwned'));\n", '')],
+  ['owner-on-insert', 'insertManyOwned lets a row override the owner', 'api/_lib/tenant.js', (s) => s.replace('body: JSON.stringify(rows.map((row) => ({ ...cleanStored(table, row), owner_id: uid }))),', 'body: JSON.stringify(rows.map((row) => ({ owner_id: uid, ...cleanStored(table, row) }))),')],
+  ['owner-on-insert', 'insertManyOwned accepts a lookalike principal', 'api/_lib/tenant.js', (s) => s.replace("if (!PRINCIPALS.has(owner) || !isUid(owner.uid)) throw new Error('insertManyOwned: the owner must be a principal from ownerOf()/creatorOf()/sessionOwner()');", 'if (!isUid(owner.uid)) throw new Error(\'nope\');')],
+  ['owner-on-insert', 'insertManyOwned drops its CONTENT_TABLES guard (a bulk path could skip the per-document quota)', 'api/_lib/tenant.js', (s) => s.replace("  if (CONTENT_TABLES.includes(table)) throw new Error(`insertManyOwned: ${table} is a content table; insert one at a time through insertOwned (per-document quota)`);\n", '')],
   ['owner-on-insert', 'insertOwned accepts a lookalike principal', 'api/_lib/tenant.js', (s) => s.replace('if (!PRINCIPALS.has(owner) || !isUid(owner.uid)) throw', 'if (!isUid(owner.uid)) throw')],
   ['owner-on-insert', 'a diagram create stops naming its owner', 'api/diagram.js', (s) => s.replace('await supabaseSet(creatorOf(req, res, agentAuth), id,', 'await supabaseSet(null, id,')],
   ['owner-on-insert', 'tenant.js grows a second insert path', 'api/_lib/tenant.js', (s) => s + "\nexport function rawInsert(table, row) {\n  return request(table, '', { method: 'POST', body: JSON.stringify(row) });\n}\n"],

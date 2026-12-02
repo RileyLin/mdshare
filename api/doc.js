@@ -19,8 +19,11 @@
 //   GET  ?action=inbox     owner | activity:read. "What did my agents deliver, what needs me, what
 //                          have I read": one head per version family, grouped waiting/revising/
 //                          revised/archived, a per-agent digest (api/_lib/activity.js buildInbox()).
-//   POST ?action=done      owner only. {id, done?: bool (default true)} -> {ok, id, done}. The
-//                          explicit "mark done/un-done" quick action in the inbox (migration 018).
+//   POST ?action=done      owner only. {id, done?: bool (default true)} -> {ok, id, done}; or a
+//                          batch clean: {ids: [...up to 500], done?} -> {ok, done: n, ids, skipped}
+//                          or {rule: 'older_than', days, agent?, job?, dryRun?} -> same shape (or
+//                          {ok, count} when dryRun) over the current waiting group (migration 018,
+//                          2026-12-01 "batch clean" api/_lib/activity.js markDoneBulk/archiveByRule).
 // Every action is declared in ACTIONS with its `auth`, and every GET action with its own `rate`
 // limiter (READ_RATE_LIMIT a minute per token, or per IP for the owner session -> 429, checked in
 // handler() after the auth check and before run()); scripts/check-invariants.mjs fails if one
@@ -40,7 +43,7 @@ import { refusalHint, authHint, HINTS } from './_lib/raw.js';
 import { rateLimiter, clientIp } from './_lib/rate-limit.js';
 import {
   allowed, recordRead, listReads, validateFeedback, createFeedback, listFeedback, resolveFeedback, versionChain, FEEDBACK_STATUSES,
-  canLinkTranslation, translationFields, translationRoot, parseLang, buildInbox, markDone,
+  canLinkTranslation, translationFields, translationRoot, parseLang, buildInbox, markDone, markDoneBulk, archiveByRule, parseArchiveRule, DONE_BULK_LIMIT,
 } from './_lib/activity.js';
 import { parseCollection, SLUG_HINT, canEditMeta, familyFilter, patchMeta, listCollections, collectionToc } from './_lib/collections.js';
 import { validatePromptInput, validateSaveInput, generateSkin, listSkins, saveSkin, deleteSkin } from './_lib/skins.js';
@@ -129,7 +132,18 @@ const ACTIONS = {
   done: {
     auth: 'owner', httpMethod: 'POST',
     async run({ body, me }) {
-      if (!isValidId(body.id)) return [400, { error: 'Missing or invalid id' }];
+      if (Array.isArray(body.ids)) {
+        if (!body.ids.length || body.ids.length > DONE_BULK_LIMIT) return [400, { error: `ids must be a non-empty array of at most ${DONE_BULK_LIMIT}` }];
+        const done = body.done !== false;
+        return [200, { ok: true, ...(await markDoneBulk(me, body.ids, done)) }];
+      }
+      if (body.rule !== undefined) {
+        const v = parseArchiveRule(body);
+        if (v.error) return [400, { error: v.error }];
+        const r = await archiveByRule(me, v.value);
+        return [200, v.value.dryRun ? { ok: true, count: r.count } : { ok: true, ...r }];
+      }
+      if (!isValidId(body.id)) return [400, { error: 'Missing or invalid id (or send ids: [...] / rule: "older_than")' }];
       const { row, dbError } = await readOwned('mdshare_pastes', me, body.id, 'id');
       if (dbError) return [503, { error: 'Temporarily unavailable' }];
       if (!row) return [404, { error: 'Not found or expired' }];
