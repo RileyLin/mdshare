@@ -48,6 +48,7 @@ import {
 import { parseCollection, SLUG_HINT, canEditMeta, familyFilter, patchMeta, listCollections, collectionToc } from './_lib/collections.js';
 import { validatePromptInput, validateSaveInput, generateSkin, listSkins, saveSkin, deleteSkin } from './_lib/skins.js';
 import { listTopicsWithCounts, topicDocs, shelfData, retagDocument, editTopic, normalizeSlug, docIdsForTopic } from './_lib/topics.js';
+import { augmentWithSemantic } from './_lib/embeddings.js';
 
 // Reads cost real queries (search: a LIKE scan over every row; collection: a 5000-row index scan or
 // a 3-query TOC) and documents:read / activity:read tokens go to third-party agents, so every GET
@@ -199,7 +200,13 @@ const ACTIONS = {
       if (v.error) return [400, { error: v.error }];
       const r = await searchDocs(me, v.value);
       if (r.dbError) return [503, { error: 'Temporarily unavailable' }];
-      return [200, await narrowSearchResults(me, r, v.value)];
+      const narrowed = await narrowSearchResults(me, r, v.value);
+      // v0.1 fix round: fill remaining room with semantically-similar documents when a topic/
+      // agent/date filter isn't already narrowing the page (semantic fallback is for the plain
+      // "found nothing/not enough" case; a filtered browse stays exact-only in v0.1 -- documented
+      // scope limit, same style as this file's existing topic/agent/date filter comment above).
+      const hasFilter = !!(v.value.topic || v.value.agent || v.value.dateFrom || v.value.dateTo);
+      return [200, hasFilter ? narrowed : await augmentWithSemantic(me, v.value, narrowed)];
     },
   },
   collection: {

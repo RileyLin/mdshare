@@ -18,6 +18,7 @@ import { parseCollection, SLUG_HINT } from './_lib/collections.js';
 import { creatorOf, ownerOf, sessionOwner, insertOwned, patchOwned, deleteOwned } from './_lib/tenant.js';
 import { clientIp } from './_lib/rate-limit.js';
 import { tagOnPublishBestEffort } from './_lib/topics.js';
+import { embedOnPublishBestEffort } from './_lib/embeddings.js';
 
 // --- Rate Limiting (in-memory, per Vercel serverless instance) ---
 // Vercel functions can be cold-started, so this is "best effort" rate limiting.
@@ -229,6 +230,10 @@ async function handler(req, res) {
     // and bookshelf-2026-12-01/REPORT.md.
     const tag = await tagOnPublishBestEffort(creatorOf(req, res, agentAuth), id, { title: extractTitle(markdown), markdown });
 
+    // v0.1 fix round (migration 020, 2026-12-01): best-effort embedding, same shape and the same
+    // latency/placement trade-off as the tagger above (never throws, bounded by its own timeout).
+    const embed = await embedOnPublishBestEffort(creatorOf(req, res, agentAuth), id, { title: extractTitle(markdown), markdown });
+
     const base = baseUrl(req);
     const out = { url: `${base}/v/${id}`, id, expires_in: keep ? null : ttl, kept: keep, format_guide: `${base}${FORMAT_GUIDE_PATH}`, checks: lintMarkdown(markdown) };
     if (body?.keep === true && !keep) out.keep_ignored = 'keep:true needs the owner session or an agent token (Authorization: Bearer <token>); this document expires normally.';
@@ -239,6 +244,7 @@ async function handler(req, res) {
     if (collection) out.collection = collection;
     if (docKind) out.kind = docKind;
     if (tag && tag.tagged && Array.isArray(tag.topics) && tag.topics.length) out.topics = tag.topics.map((t) => t.slug);
+    if (embed && embed.embedded) out.embedded = true;
     if (coll && !trusted) out.collection_ignored = 'collection needs the owner session or an agent token (Authorization: Bearer <token>); this document is in no collection.';
     return res.status(200).json(out);
   }

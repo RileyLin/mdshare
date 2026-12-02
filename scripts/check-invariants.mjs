@@ -305,6 +305,30 @@ const checks = [
     },
   },
   {
+    id: 'embeddings-single-writer-and-no-second-db-fetch',
+    why: 'Semantic search (migration 020, 2026-12-01 v0.1 fix): mdshare_doc_embeddings is read/written only by api/_lib/embeddings.js (same "one allowlisted writer" shape as topics.js/skins.js), and its one Supabase call is a literal rpc/mdshare_semantic_search_owned fetch (never a filter string built from the query text -- the text only ever becomes an OpenAI embedding vector, same reasoning as "search-no-filter-injection").',
+    run() {
+      const errs = [];
+      if (!exists('api/_lib/embeddings.js')) return errs; // optional feature; other checks below are no-ops until it exists
+      for (const f of apiFiles()) {
+        if (f === 'api/_lib/embeddings.js') continue;
+        lines(f).forEach((l, i) => {
+          if (isCommentLine(l)) return;
+          if (/'mdshare_doc_embeddings'/.test(l) && /\b(insertOwned|selectOwned|deleteOwned|deleteOwnedWhere|patchOwned)\(/.test(l)) errs.push(`${f}:${i + 1}: mdshare_doc_embeddings is only read or written from api/_lib/embeddings.js ("${l.trim()}").`);
+        });
+      }
+      const src = read('api/_lib/embeddings.js');
+      if (!/rest\/v1\/rpc\/mdshare_semantic_search_owned`/.test(src)) errs.push('api/_lib/embeddings.js: call `${SUPABASE_URL}/rest/v1/rpc/mdshare_semantic_search_owned` for the ranked read (migration 020).');
+      const dbFetches = (src.match(/rest\/v1\//g) || []).length;
+      if (dbFetches !== 1) errs.push(`api/_lib/embeddings.js: exactly one Supabase URL (the semantic-search rpc) -- found ${dbFetches}. Writes go through insertOwned/deleteOwnedWhere, not a second raw fetch.`);
+      const filterish = /rest\/v1\/mdshare_|[?&]or=|\bor=\(|\.(i?like|fts|plfts|phfts|wfts|match|imatch)\.|=(i?like|fts|plfts|phfts|wfts|match|imatch)\./;
+      lines('api/_lib/embeddings.js').forEach((l, i) => {
+        if (!isCommentLine(l) && filterish.test(l)) errs.push(`api/_lib/embeddings.js:${i + 1}: no PostgREST filter strings built from the query text ("${l.trim()}"); only an embedding vector reaches the rpc body.`);
+      });
+      return errs;
+    },
+  },
+  {
     id: 'markdown-route-gating',
     why: '/v/:id serves Markdown to Bearer requests; it must use the exact /raw/:id rules, so both go through sendRawMarkdown() in api/_lib/raw.js, which checks isVisible() (2026-11-26).',
     run() {
@@ -555,12 +579,12 @@ const checks = [
       const T = 'api/_lib/tenant.js';
       if (!exists(T)) return [`${T} is missing: it is the only file that talks to PostgREST tables.`];
       // 1. Nobody else builds a table URL, holds the service key, or keeps the old unscoped helpers.
-      const KEY_FILES = [T, 'api/_lib/search.js', 'api/_lib/session.js'];
+      const KEY_FILES = [T, 'api/_lib/search.js', 'api/_lib/session.js', 'api/_lib/embeddings.js'];
       for (const f of apiFiles()) {
         if (f === T) continue;
         lines(f).forEach((l, i) => {
           if (isCommentLine(l)) return;
-          if (/rest\/v1\//.test(l) && !(f === 'api/_lib/search.js' && /rest\/v1\/rpc\/mdshare_search_owned`/.test(l))) errs.push(`${f}:${i + 1}: no PostgREST URL outside ${T}; use readOwned/selectOwned/patchOwned/deleteOwned/insertOwned with the request's principal ("${l.trim()}").`);
+          if (/rest\/v1\//.test(l) && !(f === 'api/_lib/search.js' && /rest\/v1\/rpc\/mdshare_search_owned`/.test(l)) && !(f === 'api/_lib/embeddings.js' && /rest\/v1\/rpc\/mdshare_semantic_search_owned`/.test(l))) errs.push(`${f}:${i + 1}: no PostgREST URL outside ${T}; use readOwned/selectOwned/patchOwned/deleteOwned/insertOwned with the request's principal ("${l.trim()}").`);
           if (/SUPABASE_SERVICE_KEY|SUPABASE_KEY\b/.test(l) && !KEY_FILES.includes(f)) errs.push(`${f}:${i + 1}: only ${T} (and the search rpc / session HMAC fallback) read the service key ("${l.trim()}").`);
           if (/\b(getRow|sbSelect|patchRow|deleteRow)\s*\(/.test(l)) errs.push(`${f}:${i + 1}: the unscoped helpers getRow/sbSelect/patchRow/deleteRow are gone; use ${T} (readForView only for a document's own page, then isVisible) ("${l.trim()}").`);
         });

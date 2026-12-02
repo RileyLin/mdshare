@@ -5,6 +5,11 @@ process.env.MDSHARE_PASSWORD = 'test-password';
 process.env.MDSHARE_HMAC_SECRET = 'test-hmac-secret';
 process.env.SUPABASE_URL = 'https://example.supabase.co';
 process.env.SUPABASE_SERVICE_KEY = 'test-service-key';
+// This file asserts the exact shape of the INSERT body share.js sends (e.g. `insertedBody.is_public
+// === false`) by capturing whatever the mocked global.fetch's LAST call received -- fragile to ANY
+// additional best-effort side-call (the topic tagger, the v0.1 embedder) overwriting it if
+// OPENAI_API_KEY happens to be set in the ambient shell. Keep it hermetic explicitly.
+delete process.env.OPENAI_API_KEY;
 
 const { default: authHandler } = await import('../api/auth.js');
 const { default: visibilityHandler } = await import('../api/pin.js');

@@ -18,6 +18,9 @@
 //   DELETE /rest/v1/<table>?id=eq.<id>
 //   POST   /rest/v1/rpc/mdshare_search_owned {p_owner, q, lim, skip}   (migrations 011 + 013; same
 //            semantics as the SQL; a call without an integer p_owner is a 404 like PostgREST's PGRST202)
+//   POST   /rest/v1/rpc/mdshare_semantic_search_owned {p_owner, q_embedding, lim, exclude_ids}
+//            (migration 020, v0.1 fix round: cosine distance over mdshare_doc_embeddings, same
+//            p_owner-404 convention as mdshare_search_owned above)
 //   GET    ...&or=(id.in.(a,b),root_id.in.(a,b),translation_of.eq.x)  &collection=not.is.null  (migration 012)
 //   mdshare_users (migrations 013/014): GET/PATCH by id or entry_hash, POST with a generated id
 //            (identity starting at 2; user #1 is seeded on every reset), POST rpc/mdshare_user_stats
@@ -39,7 +42,7 @@ import http from 'node:http';
 // Migration 013: every user table has owner_id. A seeded row defaults to user #1 (what the
 // migration's DEFAULT 1 backfilled); an insert from the app must name its owner explicitly
 // (api/_lib/tenant.js insertOwned always does), so a code path that forgets is a loud 400 here.
-const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics'];
+const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings'];
 // mdshare_users (013) is the accounts table itself: no owner_id, ids from an identity.
 const KNOWN_TABLES = [...OWNER_TABLES, 'mdshare_users'];
 // User #1, the owner, as migrations 013 + 014 leave it (quotas NULL = unlimited, G2).
@@ -60,6 +63,7 @@ const TABLE_DEFAULTS = {
   mdshare_skin_generates: () => ({ owner_id: 1, created_at: new Date().toISOString() }),
   mdshare_topics: () => ({ owner_id: 1, created_at: new Date().toISOString(), is_seed: false }),
   mdshare_doc_topics: () => ({ owner_id: 1, created_at: new Date().toISOString(), confidence: 1, source: 'llm' }),
+  mdshare_doc_embeddings: () => ({ owner_id: 1, created_at: new Date().toISOString(), model: 'text-embedding-3-small' }),
   mdshare_users: () => ({ created_at: new Date().toISOString(), label: null, entry_hash: null, disabled: false, quota_docs_per_day: 200, quota_bytes: 524288, sessions_valid_after: null }),
 };
 
@@ -425,7 +429,42 @@ export async function startFakeSupabase({ port = 0 } = {}) {
       res.end(JSON.stringify(userStats()));
       return;
     }
-    if (name !== 'mdshare_search_owned') throw new UnsupportedQueryError(`unknown rpc: ${name} (the app searches only through mdshare_search_owned with p_owner)`);
+    if (name === 'mdshare_semantic_search_owned') {
+      let semArgs;
+      try { semArgs = JSON.parse((await readBody(req)) || '{}'); } catch { throw new UnsupportedQueryError('rpc body was not valid JSON'); }
+      if (!Number.isSafeInteger(semArgs.p_owner)) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ code: 'PGRST202', message: 'Could not find the function public.mdshare_semantic_search_owned without p_owner' }));
+        return;
+      }
+      const parseVec = (s) => String(s).replace(/^\[|\]$/g, '').split(',').map(Number);
+      const qv = parseVec(semArgs.q_embedding);
+      const excludeIds = new Set(Array.isArray(semArgs.exclude_ids) ? semArgs.exclude_ids : []);
+      const semLim = Math.min(50, Math.max(1, Number.isInteger(semArgs.lim) ? semArgs.lim : 10));
+      const semNow = Date.now();
+      // pgvector's `<=>` is cosine DISTANCE (1 - cosine similarity); smaller is closer, matching
+      // migration 020's `ORDER BY embedding <=> q_embedding ASC`.
+      const cosineDistance = (a, b) => {
+        let dot = 0, na = 0, nb = 0;
+        for (let i = 0; i < a.length; i++) { dot += a[i] * b[i]; na += a[i] * a[i]; nb += b[i] * b[i]; }
+        return 1 - dot / (Math.sqrt(na) * Math.sqrt(nb) || 1);
+      };
+      const semRows = tables.mdshare_doc_embeddings
+        .filter((e) => e.owner_id === semArgs.p_owner && !excludeIds.has(e.doc_id))
+        .map((e) => {
+          const p = tables.mdshare_pastes.find((x) => x.id === e.doc_id && x.owner_id === e.owner_id);
+          if (!p || !(p.pinned === true || !p.expires_at || new Date(p.expires_at).getTime() > semNow)) return null;
+          return { p, distance: cosineDistance(parseVec(e.embedding), qv) };
+        })
+        .filter(Boolean)
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, semLim)
+        .map(({ p, distance }) => ({ id: p.id, title: p.title ?? null, created_at: p.created_at, expires_at: p.expires_at ?? null, pinned: p.pinned === true, is_public: p.is_public === true, excerpt: String(p.content || '').slice(0, 720), distance }));
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(semRows));
+      return;
+    }
+    if (name !== 'mdshare_search_owned') throw new UnsupportedQueryError(`unknown rpc: ${name} (the app searches only through mdshare_search_owned/mdshare_semantic_search_owned with p_owner)`);
     let args;
     try { args = JSON.parse((await readBody(req)) || '{}'); } catch { throw new UnsupportedQueryError('rpc body was not valid JSON'); }
     if (!Number.isSafeInteger(args.p_owner)) {

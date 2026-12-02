@@ -22,6 +22,10 @@ import { useFakeDb, responseRecorder, userCookie } from './_fakedb.mjs';
 process.env.MDSHARE_PASSWORD = 'test-password';
 process.env.MDSHARE_HMAC_SECRET = 'test-hmac-secret';
 process.env.SUPABASE_SERVICE_KEY = 'test-service-key';
+// v0.1: semantic search (api/_lib/embeddings.js) is opt-in on OPENAI_API_KEY; this file tests
+// substring search only, and the ambient shell here sets a real key for other tooling, so make
+// this hermetic explicitly (same convention as tests/topics.test.mjs).
+delete process.env.OPENAI_API_KEY;
 
 const db = await useFakeDb();
 const { default: render } = await import('../api/render.js');

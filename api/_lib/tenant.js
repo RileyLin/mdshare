@@ -26,7 +26,7 @@
 import { sessionUid, sessionIssuedAt, rejectSession, sessionRejected, safeHexEqual } from './session.js';
 import { sanitizeSvg, SvgRejected } from './svg-sanitize.js';
 
-export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics'];
+export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings'];
 export const CONTENT_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify'];
 export const SITE_OWNER_UID = 1;
 // Not scoped to one user, on purpose: a document's own page (then isVisible), the credential
@@ -396,8 +396,10 @@ export async function recentEventsAllUsers(sinceIso) {
 // at least one row without an owner. One `limit=1` probe per table; never counts or ids.
 // { ok: true, ownerless: [] } | { ok: false, ownerless: [...] } | { error }.
 export async function ownerlessTables() {
+  // PK is doc_id (+ topic_id for doc_topics), never an `id` column, for these three.
+  const NO_ID_COLUMN = ['mdshare_reads', 'mdshare_doc_topics', 'mdshare_doc_embeddings'];
   const found = await Promise.all(OWNED_TABLES.map(async (t) => {
-    const r = await request(t, `select=${t === 'mdshare_reads' ? 'doc_id' : 'id'}&owner_id=is.null&limit=1`);
+    const r = await request(t, `select=${NO_ID_COLUMN.includes(t) ? 'doc_id' : 'id'}&owner_id=is.null&limit=1`);
     if (!r.ok) throw new Error(`${t}: ${r.status}`);
     return (await rowsOf(r)).length ? t : null;
   })).catch((e) => ({ error: `owner check failed: ${e.message}` }));
