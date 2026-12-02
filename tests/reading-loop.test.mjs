@@ -267,7 +267,7 @@ test('create: checks always present; origin only for trusted creators; ignored k
 
 // Adversarial review 2026-11-25, finding 1: version lookups used to walk the chain one query per
 // hop on every page view. They are now O(1); these counts are the contract. Reading modes
-// (migration 020, 2026-12-01) add exactly one more fixed query to every render.js page view (a
+// (migration 021, 2026-12-01) add exactly one more fixed query to every render.js page view (a
 // by-id lookup on mdshare_doc_structure, almost always zero rows) — still O(1), just a higher
 // constant, so the thresholds below moved from 2 to 3; see reading-modes-2026-12-01/REPORT.md
 // "cost per doc" for the tradeoff.

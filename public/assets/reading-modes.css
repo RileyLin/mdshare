@@ -1,9 +1,9 @@
-/* public/assets/reading-modes.css — Reading modes (layer 4, 2026-12-01): 概念图 (concept map) and
- * 考考我 (quiz) as reading modes INSIDE the reader, not share artifacts. Every colour below reads
- * a design-token CSS variable (--accent/--ink/--card/--line/...) already defined per skin by
- * public/assets/skins.css / skins2.css, so this file never needs its own palette and recolours
- * automatically across all 9 skins (warm/studio/editorial/terminal/notion/digest/origin/linear/raft)
- * and dark/paper themes. Behaviour: public/assets/reading-modes.js.
+/* public/assets/reading-modes.css — Reading modes (concept map / quiz / timeline) INSIDE the
+ * reader, not share artifacts. Every colour below reads a design-token CSS variable
+ * (--accent/--ink/--card/--line/...) already defined per skin by public/assets/skins.css /
+ * skins2.css, so this file never needs its own palette and recolours automatically across all 9
+ * skins (warm/studio/editorial/terminal/notion/digest/origin/linear/raft) and dark/paper themes.
+ * Behaviour: public/assets/reading-modes.js.
  */
 
 /* ---------- Entry pill (stacked just above the Restyle pill; same visual language) ---------- */
@@ -20,7 +20,7 @@
 .modes-pill:hover { transform: translateY(-1px); box-shadow: 0 10px 26px rgba(0, 0, 0, .16); }
 .modes-pill .ic { font-size: 14px; }
 .modes-pill[aria-expanded="true"] { border-color: var(--accent); color: var(--accent-ink); }
-.modes-pill[data-active="graph"] .ic, .modes-pill[data-active="quiz"] .ic { color: var(--accent-ink); }
+.modes-pill[data-active="graph"] .ic, .modes-pill[data-active="quiz"] .ic, .modes-pill[data-active="timeline"] .ic { color: var(--accent-ink); }
 @media (max-width: 720px) { .modes-pill { right: 14px; bottom: 70px; padding: 9px 12px; } .modes-pill .t { display: none; } }
 
 /* The Aa popover and every other share/status popover can be tall enough (many groups) to reach
@@ -45,7 +45,7 @@ body:has(.popover.open) .modes-pill, body:has(.popover.open) .modes-menu { point
 .modes-menu .sep { height: 1px; background: var(--line); margin: 4px 2px; }
 @media (max-width: 720px) { .modes-menu { right: 14px; bottom: 116px; } }
 
-/* ---------- Current-section highlight on the article headings (both modes) ---------- */
+/* ---------- Current-section highlight on the article headings (every mode) ---------- */
 .rm-current-flash { animation: rmFlash 1.6s ease-out 1; }
 html.motion-ok .rm-current-flash { animation: rmFlash 1.6s ease-out 1; }
 html:not(.motion-ok) .rm-current-flash { animation: none; background: var(--accent-soft); }
@@ -54,66 +54,173 @@ html:not(.motion-ok) .rm-current-flash { animation: none; background: var(--acce
   100% { background: transparent; box-shadow: 0 0 0 0 transparent; }
 }
 
-/* ---------- Concept graph mode ---------- */
-html[data-reading-mode="graph"] .doc-layout > .toc { display: none; } /* the graph IS the contents, on desktop and in the mobile sheet alike */
+/* ======================================================================
+ * Shared full-height panel scaffold (concept graph + timeline). Desktop: a dedicated grid column
+ * using the FULL page height, not just a sliver beside a narrow article — "make it the reading
+ * mode people want to open", not a cramped afterthought. Phone: collapsed to a slim peek bar by
+ * default; tapping it (or the explicit ⤢ control) opens a REAL full-screen takeover, with a
+ * smooth transform-only transition back via the ← control or by tapping a node/event (which also
+ * scrolls + highlights the real paragraph — reading-modes.js's navigateFromPanel()).
+ * ====================================================================== */
+html[data-reading-mode="graph"] .doc-layout > .toc,
+html[data-reading-mode="timeline"] .doc-layout > .toc { display: none; } /* the panel IS the contents, on desktop and in the mobile takeover alike */
 @media (min-width: 980px) {
-  html[data-reading-mode="graph"] .doc-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--measure) * var(--zoom-measure, 1))) 340px;
+  html[data-reading-mode="graph"] .doc-layout,
+  html[data-reading-mode="timeline"] .doc-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--measure) * var(--zoom-measure, 1))) min(30vw, 440px);
     gap: 0 32px; align-items: start;
   }
-  html[data-reading-mode="graph"] .doc-layout > article { grid-column: 2; }
-  .rm-graph-panel { grid-column: 3; }
+  /* The real bug the v1 build found: the article's own `grid-column: 2` (mdshare.css) keeps
+   * applying unless THIS rule re-asserts both columns explicitly — touching only the parent's
+   * grid-template-columns silently drops the panel into an implicit extra column with nothing
+   * beside it. Both sides must be named here, every time this selector changes. */
+  html[data-reading-mode="graph"] .doc-layout > article,
+  html[data-reading-mode="timeline"] .doc-layout > article { grid-column: 2; }
+  .rm-panel { grid-column: 3; }
 }
 
-.rm-graph-panel {
+.rm-panel {
   position: relative; border-left: 1px solid var(--line); background: var(--paper-2);
-  min-height: 420px; overflow: hidden;
+  min-height: 420px; overflow: hidden; display: flex; flex-direction: column;
 }
 @media (min-width: 980px) {
-  .rm-graph-panel { position: sticky; top: 0; height: 100vh; }
+  .rm-panel { position: sticky; top: 0; height: 100vh; } /* the FULL viewport height, not a capped sliver */
+  .rm-panel .rm-peek, .rm-panel .rm-back-btn, .rm-panel .rm-expand { display: none; } /* desktop never collapses/expands — it's already full-height */
 }
 @media (max-width: 979px) {
-  .rm-graph-panel {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 38; height: 62vh; max-height: 78vh;
+  .rm-panel {
+    position: fixed; left: 0; right: 0; bottom: 0; top: 0; z-index: 38; height: 100vh;
     border-left: none; border-top: 1px solid var(--line); border-radius: 18px 18px 0 0;
     box-shadow: 0 -12px 30px rgba(0, 0, 0, .18);
-    transform: translateY(calc(100% - 46px)); transition: transform .32s cubic-bezier(.2, .8, .2, 1);
+    transform: translateY(calc(100% - 56px));
+    transition: transform .36s cubic-bezier(.2, .8, .2, 1), border-radius .36s;
   }
-  .rm-graph-panel.pulled-up { transform: translateY(0); }
-  .rm-graph-panel .rm-pull-tab {
-    display: flex; align-items: center; justify-content: center; height: 46px; cursor: pointer;
-    font: 500 12.5px var(--sans); color: var(--ink-3); gap: 8px;
-  }
-  .rm-graph-panel .rm-pull-tab::before { content: ''; width: 36px; height: 4px; border-radius: 3px; background: var(--line-2); position: absolute; top: 8px; }
+  .rm-panel.mounted { /* avoids animating in from nothing on first mount */ }
+  .rm-panel.fullscreen { transform: translateY(0); border-radius: 0; box-shadow: none; }
+  .rm-panel .rm-peek { display: flex; }
+  .rm-panel.fullscreen .rm-peek { display: none; }
+  .rm-panel .rm-panel-head .rm-expand { display: none; } /* the whole peek bar is the open affordance on mobile */
+  .rm-panel .rm-back-btn { display: none; }
+  .rm-panel.fullscreen .rm-back-btn { display: flex; }
+  .rm-panel .rm-panel-head { display: none; }
+  .rm-panel.fullscreen .rm-panel-head { display: flex; }
 }
-@media (min-width: 980px) { .rm-graph-panel .rm-pull-tab { display: none; } }
 
-.rm-graph-head { padding: 16px 18px 8px; font: 500 12.5px var(--sans); color: var(--ink-3); display: flex; align-items: center; gap: 8px; }
-.rm-graph-head .rm-stale { color: var(--accent-ink); }
-.rm-stage { position: relative; width: 100%; height: calc(100% - 42px); min-height: 360px; }
-@media (max-width: 979px) { .rm-stage { height: calc(100% - 78px); } }
+.rm-panel-head {
+  padding: 16px 18px 10px; display: flex; align-items: center; gap: 8px; justify-content: space-between;
+}
+.rm-panel-title { font: 500 12.5px var(--sans); color: var(--ink-3); text-transform: uppercase; letter-spacing: .03em; }
+.rm-panel-head .rm-stale { color: var(--accent-ink); text-transform: none; letter-spacing: 0; font-size: 12px; }
+.rm-expand {
+  border: 1px solid var(--line-2); background: var(--card); color: var(--ink-3); border-radius: 8px;
+  width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 14px;
+}
+.rm-back-btn {
+  border: none; background: none; color: var(--ink-2); font: 500 13px var(--sans); cursor: pointer;
+  display: flex; align-items: center; gap: 6px; padding: 14px 18px 4px; min-height: 44px;
+}
+.rm-peek {
+  display: flex; align-items: center; justify-content: center; gap: 10px; height: 56px; cursor: pointer;
+  font: 500 13px var(--sans); color: var(--ink-2); position: relative; flex-shrink: 0;
+}
+.rm-peek-grab { width: 36px; height: 4px; border-radius: 3px; background: var(--line-2); position: absolute; top: 9px; left: 50%; transform: translateX(-50%); }
+.rm-peek-label::before { content: '🧭 '; }
 
-.rm-stage svg.rm-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-.rm-stage svg.rm-links path { fill: none; stroke: var(--line-2); stroke-width: 1.4; opacity: .9; transition: stroke .25s, opacity .25s; }
+.rm-panel-body { position: relative; flex: 1; min-height: 0; overflow: hidden; }
+@media (max-width: 979px) { .rm-panel.fullscreen .rm-panel-body { overflow: auto; } }
+
+/* ---------- Concept graph mode (v2: full-height stage, larger two-line nodes, typographic
+ * hierarchy, curved labelled relation lines, settle physics, current-section pulse, hover/tap
+ * quote preview, a mini read-progress ring per node) ---------- */
+.rm-stage {
+  position: relative; width: 100%; height: 100%; min-height: 420px;
+  /* A subtle dot-grid canvas (the same texture mind-mapping tools like Obsidian/Heptabase use)
+   * so the panel's open space reads as an intentional canvas, not emptiness around a few nodes. */
+  background-image: radial-gradient(circle, var(--line-2) 1.1px, transparent 1.1px);
+  background-size: 24px 24px; background-position: -6px -6px;
+}
+
+.rm-stage svg.rm-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.rm-stage svg.rm-links path.rm-link { fill: none; stroke: var(--line-2); stroke-width: 1.6; opacity: .95; transition: stroke .25s, opacity .25s; }
+.rm-stage svg.rm-links path.rm-link-root { stroke-width: 2; }
 .rm-stage svg.rm-links path.lit { stroke: var(--accent-line); opacity: 1; }
+.rm-stage svg.rm-links text.rm-link-label {
+  font: 500 10.5px var(--sans); fill: var(--ink-3); letter-spacing: .01em;
+}
 
 .rm-node {
-  position: absolute; transform: translate(-50%, -50%); cursor: pointer; user-select: none;
-  display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center;
-  max-width: 128px; opacity: 0; transition: opacity .3s;
+  position: absolute; transform: translate(-50%, -50%) scale(.72); cursor: pointer; user-select: none;
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  max-width: 180px; opacity: 0;
+  transition: opacity .4s ease, transform .55s cubic-bezier(.22, 1.5, .4, 1); /* gentle settle "physics": a slight overshoot, never a flat appear */
 }
-.rm-node.ready { opacity: 1; }
+.rm-node.ready { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 .rm-node .bub {
-  border-radius: 999px; display: flex; align-items: center; justify-content: center; text-align: center;
-  background: var(--card); border: 1.5px solid var(--line-2); color: var(--ink); font: 500 12.5px var(--sans);
-  padding: 8px 12px; box-shadow: 0 1px 2px rgba(0, 0, 0, .06); transition: transform .18s, box-shadow .18s, border-color .18s, background .18s, color .18s;
-  line-height: 1.25; max-width: 128px; overflow: hidden; text-overflow: ellipsis;
+  position: relative; border-radius: 16px; display: flex; flex-direction: column; gap: 3px; text-align: left;
+  background: var(--card); border: 1.5px solid var(--line-2); color: var(--ink);
+  padding: 10px 14px; box-shadow: 0 1px 2px rgba(0, 0, 0, .06);
+  transition: transform .18s, box-shadow .18s, border-color .18s, background .18s, color .18s;
+  max-width: 176px; overflow: hidden;
 }
-.rm-node.root .bub { background: var(--ink); color: var(--paper); border-color: var(--ink); font-family: var(--serif); font-size: 13.5px; }
-.rm-node.child .bub { font-size: 11.5px; padding: 6px 10px; opacity: .92; }
-.rm-node:hover .bub, .rm-node:focus-visible .bub { transform: scale(1.05); box-shadow: 0 8px 20px rgba(0, 0, 0, .14); }
+.rm-node .bub .label { font: 600 13.5px/1.3 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-node .bub .gist {
+  font: 400 11px/1.4 var(--sans); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
+}
+.rm-node.root .bub { background: var(--ink); border-color: var(--ink); border-radius: 20px; align-items: center; text-align: center; padding: 12px 20px; }
+.rm-node.root .bub .label { color: var(--paper); font-family: var(--serif); font-size: 15px; font-weight: 600; white-space: normal; }
+.rm-node.child .bub { padding: 7px 11px; border-radius: 12px; opacity: .94; }
+.rm-node.child .bub .label { font-size: 12px; }
+.rm-node.child .bub .gist { font-size: 10px; }
+.rm-node:hover .bub, .rm-node:focus-visible .bub { transform: scale(1.04); box-shadow: 0 10px 24px rgba(0, 0, 0, .16); }
 .rm-node.current .bub { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
-.rm-node.current.root .bub { background: var(--accent); border-color: var(--accent); color: var(--card); }
+.rm-node.current .bub .label { color: var(--accent-ink); }
+.rm-node.current.root .bub { background: var(--accent); border-color: var(--accent); }
+.rm-node.current.root .bub .label { color: var(--card); }
+/* Current-section pulse: a slow breathing ring around whichever node the reader is near right
+ * now, so the graph visibly tracks scrolling instead of only updating a flat colour. */
+html.motion-ok .rm-node.current .bub::after {
+  content: ''; position: absolute; inset: -4px; border-radius: inherit; border: 1.5px solid var(--accent);
+  animation: rmNodePulse 2.2s ease-in-out infinite;
+}
+html:not(.motion-ok) .rm-node.current .bub::after { content: none; }
+@keyframes rmNodePulse {
+  0%, 100% { opacity: .55; transform: scale(1); }
+  50% { opacity: 0; transform: scale(1.12); }
+}
+
+/* Mini read-progress ring: a small conic-gradient arc near the node showing how far the reader
+ * has scrolled through that concept's own section (0 = not reached, 1 = fully past it). */
+.rm-ring {
+  position: absolute; top: -7px; right: -7px; width: 16px; height: 16px; border-radius: 50%;
+  background: conic-gradient(var(--accent) calc(var(--read, 0) * 360deg), var(--line-2) 0deg);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+}
+.rm-node.root .rm-ring { display: none; }
+
+/* Hover/tap quote preview. The explicit info-badge affordance exists for TOUCH (no hover) --
+ * on a mouse-capable device the hover itself already reveals the quote, so a permanently-visible
+ * quotation-mark badge on every single node read as unexplained decoration in a static review
+ * (design-critic blind-ab-graph.json: "quotation-mark decorations inside nodes feel ornamental
+ * and arbitrary"). Hide it until hover/focus on a real mouse; keep it visible by default where
+ * there is no hover to discover it with (coarse pointer / touch). */
+.rm-info {
+  position: absolute; top: 3px; right: 3px; width: 16px; height: 16px; border-radius: 50%; border: none;
+  background: var(--paper-2); color: var(--ink-3); font: 600 10px/16px serif; cursor: pointer; padding: 0;
+}
+@media (hover: hover) {
+  .rm-info { opacity: 0; transition: opacity .15s; }
+  .rm-node:hover .rm-info, .rm-node:focus-within .rm-info, .rm-node:focus-visible .rm-info { opacity: 1; }
+}
+.rm-node.root .rm-info { display: none; }
+.rm-quote-tip {
+  position: absolute; left: 50%; top: calc(100% + 8px); transform: translate(-50%, -4px); z-index: 5;
+  width: 200px; max-width: 60vw; background: var(--ink); color: var(--paper); border-radius: 10px;
+  padding: 9px 11px; font: 400 11.5px/1.5 var(--serif); box-shadow: 0 10px 24px rgba(0, 0, 0, .22);
+  opacity: 0; transition: opacity .18s, transform .18s; pointer-events: none;
+}
+.rm-quote-tip.show { opacity: 1; transform: translate(-50%, 0); }
+.rm-quote-tip span::before, .rm-quote-tip span::after { content: '"'; opacity: .6; }
 
 /* FLIP flying clones (lead) — transform/opacity only, exactly the properties the compositor can
  * animate without layout work (ui-taste-pass skill: "animate only transform, opacity and filter"). */
@@ -123,6 +230,48 @@ html[data-reading-mode="graph"] .doc-layout > .toc { display: none; } /* the gra
   border-radius: 999px; padding: 6px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   max-width: 50vw; box-shadow: 0 6px 16px rgba(0, 0, 0, .14); transform-origin: top left;
 }
+
+/* ---------- Timeline mode (时间线, v2 pass) ---------- */
+.rm-tl-rail { position: relative; height: 100%; overflow-y: auto; padding: 24px 20px 32px 46px; }
+.rm-tl-track { position: absolute; left: 24px; top: 24px; bottom: 32px; width: 2px; background: var(--line-2); border-radius: 2px; }
+.rm-tl-marker {
+  position: absolute; left: 24px; top: 24px; width: 14px; height: 14px; margin-left: -6px; border-radius: 50%;
+  background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft), 0 2px 8px rgba(0, 0, 0, .2);
+  transition: transform .4s cubic-bezier(.2, .8, .2, 1); z-index: 2;
+}
+html:not(.motion-ok) .rm-tl-marker { transition: none; }
+.rm-tl-event {
+  position: relative; margin-bottom: 20px; cursor: pointer; opacity: 0; transform: translateY(8px);
+  transition: opacity .35s, transform .35s;
+}
+.rm-tl-event.in { opacity: 1; transform: translateY(0); }
+.rm-tl-event.no-anchor { cursor: default; }
+.rm-tl-dot {
+  position: absolute; left: -28px; top: 4px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--card); border: 2px solid var(--line-2); transition: border-color .2s, background .2s;
+}
+.rm-tl-event.current .rm-tl-dot { border-color: var(--accent); background: var(--accent); }
+.rm-tl-card {
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px;
+  transition: border-color .18s, box-shadow .18s;
+}
+.rm-tl-event:not(.no-anchor):hover .rm-tl-card, .rm-tl-event:focus-visible .rm-tl-card { border-color: var(--accent-line); box-shadow: 0 6px 16px rgba(0, 0, 0, .1); }
+.rm-tl-event.current .rm-tl-card { border-color: var(--accent); background: var(--accent-soft); }
+.rm-tl-date { font: 600 10.5px var(--sans); color: var(--accent-ink); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 3px; }
+.rm-tl-title { font: 600 13.5px/1.4 var(--serif); color: var(--ink); margin-bottom: 2px; }
+.rm-tl-gist { font: 400 11.5px/1.5 var(--sans); color: var(--ink-3); }
+
+.rm-tl-empty {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%;
+  text-align: center; padding: 32px 24px; gap: 10px;
+}
+.rm-tl-empty .ic { font-size: 30px; opacity: .7; }
+.rm-tl-empty p { font: 400 13.5px/1.6 var(--sans); color: var(--ink-3); margin: 0; max-width: 220px; }
+.rm-tl-try {
+  margin-top: 4px; border: 1px solid var(--line-2); background: var(--card); color: var(--accent-ink);
+  border-radius: 999px; padding: 8px 16px; font: 500 12.5px var(--sans); cursor: pointer;
+}
+.rm-tl-try:hover { border-color: var(--accent); }
 
 /* ---------- Quiz mode ---------- */
 .rm-quiz-progress {
@@ -194,11 +343,14 @@ html[data-reading-mode="graph"] .doc-layout > .toc { display: none; } /* the gra
 /* Reduced motion: every transition/animation above collapses to instant (ui-taste-pass skill:
  * "instant under reduced motion"), without a long duplicate selector list. */
 html:not(.motion-ok) .rm-node, html:not(.motion-ok) .rm-quiz-card, html:not(.motion-ok) .rm-quiz-done,
-html:not(.motion-ok) .rm-graph-panel, html:not(.motion-ok) .modes-pill, html:not(.motion-ok) svg.rm-links path {
+html:not(.motion-ok) .rm-panel, html:not(.motion-ok) .modes-pill, html:not(.motion-ok) svg.rm-links path,
+html:not(.motion-ok) .rm-tl-event, html:not(.motion-ok) .rm-quote-tip, html:not(.motion-ok) .rm-ring {
   transition: none !important; animation: none !important;
 }
 
 @media (max-width: 420px) {
   .rm-quiz-card { padding: 14px 14px; }
   .rm-quiz-progress { font-size: 11.5px; padding: 7px 11px; }
+  .rm-node { max-width: 150px; }
+  .rm-node .bub { max-width: 146px; }
 }

@@ -1,6 +1,6 @@
 // api/_lib/structure.js — Reading modes (layer 4, 2026-12-01: "reading modes INSIDE the reader,
 // not share artifacts" — owner decision, see projects/mdshare/reading-modes-2026-12-01/REPORT.md).
-// One cached "structure" extraction per document (migration 020, mdshare_doc_structure): key
+// One cached "structure" extraction per document (migration 021, mdshare_doc_structure): key
 // concepts for the 概念图 (concept map) reading mode, 5-8 quiz questions for 考考我 (quiz) — each
 // anchored to a REAL heading id in the document (never a free-text id the model invents), so a
 // click always scrolls somewhere real. Single writer of mdshare_doc_structure /
@@ -71,6 +71,8 @@ const clampInt = (v, lo, hi, dflt) => { const n = Math.round(Number(v)); return 
 
 const MAX_CONCEPTS = 10;
 const MAX_QUIZ = 8;
+const MAX_EVENTS = 12;
+export const SCHEMA_VERSION = 2;
 
 // anchorIndex: -1 (no anchor / document-level) or a valid index into `headings`; anything else
 // clamps to -1 rather than being rejected outright (SPEC: "nudge, don't reject", same as
@@ -86,18 +88,50 @@ function resolveAnchor(anchorIndex, headings) {
 // parent is flattened to top-level, and a parentIndex that isn't a strictly earlier index in the
 // (already-validated) array is dropped to top-level too, so a cycle or a forward reference can
 // never reach the client.
+// `relation` (schema v2): a short verb/phrase describing how a CHILD concept relates to its
+// parent (e.g. "压缩", "causes"), shown as a label on the graph's curved connector line in the
+// 概念图 reading mode (public/assets/reading-modes.js drawLinks()). Empty for a top-level concept
+// (there is no parent edge to label). `quote` (schema v2): one short sentence copied from the
+// document's own text — never invented — shown as a hover/tap preview on the concept's graph
+// node; empty when the model has nothing concise to quote. Both are optional on old (schema v1)
+// cached rows and simply render as "nothing to show" (no fallback placeholder text is invented
+// client-side either) — see structureForPage()'s backward-compat defaults below.
 function validateConcepts(raw, headings) {
   const list = Array.isArray(raw) ? raw.slice(0, MAX_CONCEPTS) : [];
   const out = [];
   list.forEach((c, i) => {
     const label = clampStr(c && c.label, 40) || `概念 ${i + 1}`;
     const summary = clampStr(c && c.summary, 220);
+    const relation = clampStr(c && c.relation, 24);
+    const quote = clampStr(c && c.quote, 200);
     const anchorIndex = c && Number.isFinite(Number(c.anchorIndex)) ? Math.round(Number(c.anchorIndex)) : -1;
     let parentIndex = c && Number.isFinite(Number(c.parentIndex)) ? Math.round(Number(c.parentIndex)) : -1;
     if (!(parentIndex >= 0 && parentIndex < i)) parentIndex = -1;
     else if (out[parentIndex] && out[parentIndex].parent !== null) parentIndex = -1; // flatten depth > 2
-    out.push({ id: `c${i}`, label, summary, anchor: resolveAnchor(anchorIndex, headings), parent: parentIndex >= 0 ? `c${parentIndex}` : null });
+    out.push({ id: `c${i}`, label, summary, relation: parentIndex >= 0 ? relation : '', quote, anchor: resolveAnchor(anchorIndex, headings), parent: parentIndex >= 0 ? `c${parentIndex}` : null });
   });
+  return out;
+}
+
+// `events` (schema v2, 时间线 reading mode): 0-12 chronological/phase events, each anchored only
+// to a REAL heading (resolveAnchor — same index-into-the-real-heading-list contract as
+// concepts/quiz; never a free-text id the model invents). An event with no resolvable anchor is
+// kept (anchor: null) rather than dropped — the timeline can still show its date/title/gist, a
+// click on it just can't scroll anywhere — but a document with no date/phase structure at all is
+// expected to come back with an empty array, which the client reads as "no timeline for this
+// document" (menu hides 时间线; entering it some other way shows the graceful empty state).
+function validateEvents(raw, headings) {
+  const list = Array.isArray(raw) ? raw.slice(0, MAX_EVENTS) : [];
+  const out = [];
+  for (const e of list) {
+    const title = clampStr(e && e.title, 60);
+    if (!title) continue;
+    const date = clampStr(e && e.date, 40);
+    const gist = clampStr(e && e.gist, 160);
+    const anchorIndex = e && Number.isFinite(Number(e.anchorIndex)) ? Math.round(Number(e.anchorIndex)) : -1;
+    out.push({ date, title, gist, anchor: resolveAnchor(anchorIndex, headings) });
+    if (out.length >= MAX_EVENTS) break;
+  }
   return out;
 }
 
@@ -120,11 +154,13 @@ function validateQuiz(raw, headings) {
 }
 
 // The one entry point every caller of the model's raw JSON must go through (generateStructure()
-// below always does). Exported for unit tests.
+// below always does). Exported for unit tests. `schemaVersion` is always SCHEMA_VERSION (2) for
+// anything this function produces — a v1 shape only ever exists in already-cached rows read back
+// by getStructure()/structureForPage(), never written fresh by this function again.
 export function validateStructure(raw, headings) {
   const r = raw && typeof raw === 'object' ? raw : {};
   const hs = Array.isArray(headings) ? headings : [];
-  return { concepts: validateConcepts(r.concepts, hs), quiz: validateQuiz(r.quiz, hs) };
+  return { concepts: validateConcepts(r.concepts, hs), quiz: validateQuiz(r.quiz, hs), events: validateEvents(r.events, hs), schemaVersion: SCHEMA_VERSION };
 }
 
 // ---------- OpenAI client (fetch-based, same shape as api/_lib/skins.js callOpenAI; e2e points
@@ -136,16 +172,18 @@ const SCHEMA = {
     name: 'doc_structure', strict: true,
     schema: {
       type: 'object', additionalProperties: false,
-      required: ['concepts', 'quiz'],
+      required: ['concepts', 'quiz', 'events'],
       properties: {
         concepts: {
           type: 'array', minItems: 3, maxItems: 10,
           items: {
             type: 'object', additionalProperties: false,
-            required: ['label', 'summary', 'anchorIndex', 'parentIndex'],
+            required: ['label', 'summary', 'relation', 'quote', 'anchorIndex', 'parentIndex'],
             properties: {
               label: { type: 'string', maxLength: 40 },
               summary: { type: 'string', maxLength: 220 },
+              relation: { type: 'string', maxLength: 24 },
+              quote: { type: 'string', maxLength: 200 },
               anchorIndex: { type: 'integer' },
               parentIndex: { type: 'integer' },
             },
@@ -165,6 +203,19 @@ const SCHEMA = {
             },
           },
         },
+        events: {
+          type: 'array', minItems: 0, maxItems: 12,
+          items: {
+            type: 'object', additionalProperties: false,
+            required: ['date', 'title', 'gist', 'anchorIndex'],
+            properties: {
+              date: { type: 'string', maxLength: 40 },
+              title: { type: 'string', maxLength: 60 },
+              gist: { type: 'string', maxLength: 160 },
+              anchorIndex: { type: 'integer' },
+            },
+          },
+        },
       },
     },
   },
@@ -172,7 +223,7 @@ const SCHEMA = {
 // The stable marker e2e/fake-openai.mjs matches on (never sent to the real model as anything but
 // plain instruction text — it is just an ordinary English sentence in the system prompt).
 export const STRUCTURE_MARKER = 'mdshare reading-mode structure extractor';
-const SYSTEM_PROMPT = `You are the ${STRUCTURE_MARKER}. Given a document's plain text and a numbered list of its real section headings, extract: (1) 3-10 "concepts" — the key ideas, each as a short label, a one-sentence summary, the index of the heading it comes from (anchorIndex, or -1 if it is about the document as a whole), and optionally the index of ANOTHER concept in this same array that it is a sub-point of (parentIndex, or -1 for a top-level concept; this makes a tree at most 2 levels deep: top-level concepts and their children, never deeper); (2) 5-8 multiple-choice quiz questions that test real understanding of the document (not trivia about formatting), each with exactly 4 options, the index (0-3) of the correct one, a one-sentence explanation citing the document's own facts, and the index of the heading its answer comes from (anchorIndex). Only use facts that are actually in the document; never invent numbers or claims. Reply in the same language as the document. Output strictly the given JSON shape, nothing else.`;
+const SYSTEM_PROMPT = `You are the ${STRUCTURE_MARKER}. Given a document's plain text and a numbered list of its real section headings, extract three things, schema v2: (1) 3-10 "concepts" — the key ideas, each as a short label, a one-sentence summary, a short verb/phrase describing how it relates to its PARENT concept if it has one (relation, e.g. "causes", "is part of"; empty string for a top-level concept with no parent), a short sentence QUOTED from the document's own text that best represents this concept (quote; empty string if nothing concise fits — never invent a quote), the index of the heading it comes from (anchorIndex, or -1 if it is about the document as a whole), and optionally the index of ANOTHER concept in this same array that it is a sub-point of (parentIndex, or -1 for a top-level concept; this makes a tree at most 2 levels deep: top-level concepts and their children, never deeper); (2) 5-8 multiple-choice quiz questions that test real understanding of the document (not trivia about formatting), each with exactly 4 options, the index (0-3) of the correct one, a one-sentence explanation citing the document's own facts, and the index of the heading its answer comes from (anchorIndex); (3) "events" — 0 to 12 timeline entries, ONLY if the document actually has a chronological or phased structure (a dated history, a job-search or project log, a roadmap, a news or research chronology); otherwise return an EMPTY array, never invent dates or phases for a document that has none. Each event: a short date or phase label (date, e.g. "2024-03" or an explicit relative phase like "\u7b2c\u4e8c\u8f6e\u9762\u8bd5"), a short title, a one-line gist, and the index of the heading it comes from (anchorIndex, or -1). Only use facts that are actually in the document; never invent numbers, claims, dates or quotes. Reply in the same language as the document. Output strictly the given JSON shape, nothing else.`;
 const MODELS = [{ model: 'gpt-4o-mini' }, { model: 'gpt-4o' }];
 const TIMEOUT_MS = 20000;
 const MAX_COMPLETION_TOKENS = 2200;
@@ -267,7 +318,7 @@ export function contentHash(markdown) {
 }
 
 // ---------- CRUD (mdshare_doc_structure) ----------
-const SELECT = 'id,content_hash,model,prompt,concepts,quiz,updated_at';
+const SELECT = 'id,content_hash,model,prompt,concepts,quiz,events,schema_version,updated_at';
 
 // `docRow` must already be the caller's own readOwned()/readForView() result for this document
 // (isValidId + visibility already checked by the caller); this only reads the CACHED structure,
@@ -285,13 +336,20 @@ export async function getStructure(docRow, docId) {
 // alike): never includes content_hash/model (internal bookkeeping), only what the reading modes
 // need to render. `stale: true` means the document's Markdown changed since this was generated —
 // still served (better than nothing for a public viewer who can't regenerate it), just flagged so
-// the UI can show a quiet "可能已过期" note instead of claiming it's fresh.
+// the UI can show a quiet "可能已过期" note instead of claiming it's fresh. Schema v2 back-compat
+// (migration 022): a row cached before this pass has no `events`/`schema_version` at all (a plain
+// JS object missing the keys, in a unit test standing in for a pre-migration row, or a real
+// column that is simply absent before 021 runs) — `|| []` / `|| 1` below mean that reads exactly
+// like a v2 row with zero events, never `undefined`, never a thrown error; the 概念图/考考我 modes
+// this pass did not touch are completely unaffected by a document never having a timeline.
 export async function structureForPage(docRow, docId) {
   const row = await getStructure(docRow, docId);
   if (!row) return null;
   return {
     concepts: row.concepts || [],
     quiz: row.quiz || [],
+    events: row.events || [],
+    schemaVersion: row.schema_version || 1,
     stale: row.content_hash !== contentHash(docRow.content),
     hasPrompt: !!row.prompt,
     updatedAt: row.updated_at,
@@ -321,15 +379,15 @@ export async function generateStructure(me, docRow, { prompt } = {}) {
   } finally {
     await reservation.commit().catch(() => {});
   }
-  const { concepts, quiz } = validateStructure(result.raw, headings);
+  const { concepts, quiz, events, schemaVersion } = validateStructure(result.raw, headings);
   const hash = contentHash(docRow.content);
   const now = new Date().toISOString();
   const already = await selectOwned('mdshare_doc_structure', me, `id=eq.${encodeURIComponent(docId)}&select=id&limit=1`);
-  const payload = { content_hash: hash, model: result.model, prompt: prompt || null, concepts, quiz, updated_at: now };
+  const payload = { content_hash: hash, model: result.model, prompt: prompt || null, concepts, quiz, events, schema_version: schemaVersion, updated_at: now };
   if (already.length) {
     await patchOwned('mdshare_doc_structure', me, `id=eq.${encodeURIComponent(docId)}`, payload);
   } else {
     await insertOwned('mdshare_doc_structure', me, { id: docId, created_at: now, ...payload });
   }
-  return { concepts, quiz, stale: false, hasPrompt: !!prompt, updatedAt: now, model: result.model };
+  return { concepts, quiz, events, schemaVersion, stale: false, hasPrompt: !!prompt, updatedAt: now, model: result.model };
 }

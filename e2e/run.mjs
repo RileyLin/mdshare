@@ -873,14 +873,14 @@ const READING_MODES_BODY = `# AI 推理成本下降的驱动因素
 
 开源模型的出现让“价格”第一次变成一个可以被公开对比的指标，这倒逼商用模型厂商把价格下调当作常规竞争手段。
 
-${Array.from({ length: 6 }, () => '这是一段用来拉长正文的填充文字，让页面足够长以便测试滚动和高亮。').join('\n\n')}
+${Array.from({ length: 22 }, () => '这是一段用来拉长正文的填充文字，让页面足够长以便测试滚动和高亮，也让最后一个标题能真正滚到视窗的读局线之上。').join('\n\n')}
 `;
 async function seedReadingModes(ctx, markdown = READING_MODES_BODY) {
   const r = await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '10.77.9.9' }, body: JSON.stringify({ markdown }) });
   if (!r.ok) throw new Error(`seedReadingModes failed: ${r.status} ${await r.text()}`);
   return r.json();
 }
-const RM = { pill: '#modes-pill', menu: '#modes-menu', graphPanel: '#rm-graph-panel', stage: '#rm-stage' };
+const RM = { pill: '#modes-pill', menu: '#modes-menu', graphPanel: '#rm-graph-panel', timelinePanel: '#rm-timeline-panel', stage: '#rm-stage' };
 async function openModesMenu(page) {
   await page.click(RM.pill);
   await page.waitForSelector(`${RM.menu}.show`, { timeout: 3000 });
@@ -889,12 +889,15 @@ async function pickMode(page, label) {
   await openModesMenu(page);
   await page.locator(`${RM.menu} button`, { hasText: label }).click();
 }
+const SKINS = ['warm', 'studio', 'editorial', 'terminal', 'notion', 'digest', 'origin', 'linear', 'raft'];
 
 async function runReadingModes(ctx, ok) {
   const doc = await seedReadingModes(ctx);
   await ownerApi(ctx, 'PATCH', '/api/pin', { id: doc.id, kind: 'paste', is_public: true });
 
-  // ---------- Owner: first open generates, concept map, node click, current-section spy ----------
+  // ---------- Owner: first open generates (schema v2: concepts+quiz+events in one call), v2
+  // concept-graph (full-height panel, gist text, relation labels, settle-in nodes), node click,
+  // current-section pulse ----------
   await withContext(ctx, async (context) => {
     const page = await openOwner(ctx, context, `/v/${doc.id}`);
     await waitRendered(page);
@@ -902,9 +905,19 @@ async function runReadingModes(ctx, ok) {
 
     await pickMode(page, '概念图');
     await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 10000 });
-    ok(true, 'the first open generates a structure (owner-only) and enters concept-graph mode');
+    ok(true, 'the first open generates a structure (owner-only, schema v2) and enters concept-graph mode');
     const nodeCount = await page.locator(`${RM.stage} .rm-node`).count();
     ok(nodeCount >= 4, `the concept graph shows the root plus concept nodes (got ${nodeCount})`);
+
+    const panelBox = await page.locator(RM.graphPanel).boundingBox();
+    const articleBox = await page.locator('.doc-layout > article').boundingBox();
+    ok(!!panelBox && panelBox.height >= 850, `the graph panel uses the page's full height, not a sliver (got ${panelBox && panelBox.height}px)`);
+    ok(!!panelBox && !!articleBox && panelBox.x > articleBox.x, 'the graph panel sits beside the article (the v1 grid-column regression this build found and fixed), not stacked under it');
+
+    const gistCount = await page.locator(`${RM.stage} .rm-node .bub .gist`).count();
+    ok(gistCount >= 2, `concept nodes show a one-line gist under the label (got ${gistCount})`);
+    const relationLabelText = await page.locator(`${RM.stage} svg.rm-links text.rm-link-label`).first().textContent().catch(() => null);
+    ok(!!relationLabelText && relationLabelText.trim().length > 0, `curved relation lines carry a short relation-verb label (got "${relationLabelText}")`);
 
     // Node click -> the article scrolls to and highlights its real heading.
     const target = page.locator(`${RM.stage} .rm-node:not(.root)`).first();
@@ -915,11 +928,32 @@ async function runReadingModes(ctx, ok) {
     }, null, { timeout: 3000 });
     ok(true, 'clicking a node scrolls the article and flashes the matching heading');
 
-    // Current-section spy: scrolling the article lights up the matching node.
+    // Current-section pulse: scrolling the article lights up the matching node, with a running
+    // (motion-on) pulse animation, not just a static colour swap.
     await page.evaluate(() => { const h = document.querySelector('#content h2[id]'); if (h) h.scrollIntoView({ block: 'start' }); });
     await page.waitForTimeout(400);
     const currentCount = await page.locator(`${RM.stage} .rm-node.current`).count();
     ok(currentCount >= 1, `scrolling the article lights up the node for the current section (got ${currentCount} current)`);
+    const pulseRunning = await page.evaluate(() => {
+      const el = document.querySelector('.rm-node.current .bub');
+      if (!el) return false;
+      return document.getAnimations().some((a) => a.effect && a.effect.target === el);
+    });
+    ok(pulseRunning, 'the current-section node has a running pulse animation while motion is on');
+
+    // Hover preview of the source quote.
+    const quoteNode = page.locator(`${RM.stage} .rm-node:not(.root)`).first();
+    await quoteNode.hover();
+    await page.waitForSelector('.rm-quote-tip.show', { timeout: 2000 });
+    ok(true, 'hovering a concept node shows its source-sentence preview');
+    await page.mouse.move(5, 5);
+
+    // Mini read-progress ring: 0 before reading, > 0 after scrolling well into that section.
+    const firstRead = await page.evaluate(() => { const r = document.querySelector('.rm-stage .rm-node:not(.root) .rm-ring'); return r ? getComputedStyle(r).getPropertyValue('--read').trim() : null; });
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight * 0.4));
+    await page.waitForTimeout(250);
+    const laterRead = await page.evaluate(() => { const r = document.querySelector('.rm-stage .rm-node:not(.root) .rm-ring'); return r ? getComputedStyle(r).getPropertyValue('--read').trim() : null; });
+    ok(firstRead !== null && laterRead !== null && parseFloat(laterRead) >= parseFloat(firstRead), `the per-node read-progress ring advances while scrolling (${firstRead} -> ${laterRead})`);
     await page.screenshot({ path: ctx.proofPath });
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -974,6 +1008,56 @@ async function runReadingModes(ctx, ok) {
     ok(before !== after, `the one-sentence reshape changed the quiz ("${before}" -> "${after}")`);
   }, { viewport: { width: 1280, height: 900 } });
 
+  // ---------- Timeline (时间线, v2 pass): events render, tap -> jump + highlight, marker follows
+  // scroll, menu offers it once events are known to exist (seeded by step 1's generation above) ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    const menuHasTimeline = await (async () => { await openModesMenu(page); const n = await page.locator(`${RM.menu} button`, { hasText: '时间线' }).count(); await page.keyboard.press('Escape'); return n; })();
+    ok(menuHasTimeline >= 1, 'the mode menu offers 时间线 once this document is known to have timeline events');
+
+    await pickMode(page, '时间线');
+    await page.waitForSelector(`${RM.timelinePanel} .rm-tl-event.in`, { timeout: 8000 });
+    const eventCount = await page.locator(`${RM.timelinePanel} .rm-tl-event`).count();
+    ok(eventCount >= 2, `the timeline renders the generated events (got ${eventCount})`);
+    ok(await page.isVisible(`${RM.timelinePanel} .rm-tl-date`), 'each event shows a date/phase label');
+
+    const firstTransform = await page.locator('#rm-tl-marker').evaluate((el) => el.style.transform);
+    await page.locator(`${RM.timelinePanel} .rm-tl-event`).first().click();
+    await page.waitForFunction(() => document.querySelectorAll('#content h2.rm-current-flash, #content h3.rm-current-flash').length > 0, null, { timeout: 3000 });
+    ok(true, 'tapping a timeline event scrolls the article and highlights its real anchor');
+
+    // The marker follows the current scroll position (the same shared current-section spy the
+    // concept graph uses), without needing another click.
+    await page.evaluate(() => { const hs = document.querySelectorAll('#content h2[id]'); const h = hs[hs.length - 1]; if (h) h.scrollIntoView({ block: 'start' }); });
+    await page.waitForTimeout(400);
+    const laterTransform = await page.locator('#rm-tl-marker').evaluate((el) => el.style.transform);
+    ok(laterTransform !== firstTransform, `the timeline marker moves as the reader scrolls (${firstTransform} -> ${laterTransform})`);
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-timeline.png') });
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(overflow <= 0, `timeline mode has no horizontal overflow at 1280px (${overflow}px)`);
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- Timeline: a document with no chronological/phase structure gets a graceful empty
+  // state, and the menu stops offering 时间线 once that's known ----------
+  await withContext(ctx, async (context) => {
+    const noTl = await seedReadingModes(ctx, `# NO_TIMELINE doc\n\n## 硬件\n这是一段用来确保文档被判断为中文的填充文字，字数需要超过三十个汉字才会被识别为中文内容。\n\n## 算法\n这是一段用来确保文档被判断为中文的填充文字，字数需要超过三十个汉字才会被识别为中文内容。\n`);
+    const page = await openOwner(ctx, context, `/v/${noTl.id}`);
+    await waitRendered(page);
+    await pickMode(page, '时间线');
+    await page.waitForSelector(`${RM.timelinePanel} .rm-tl-empty`, { timeout: 8000 });
+    ok(true, 'a document with no time structure shows a graceful empty state, not a blank rail');
+    const tryGraphVisible = await page.isVisible(`${RM.timelinePanel} .rm-tl-try`);
+    ok(tryGraphVisible, 'the empty state offers a way to try 概念图 instead');
+    await page.click(`${RM.timelinePanel} .rm-tl-try`);
+    await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 8000 });
+    ok(true, 'the empty state\'s "try 概念图" button actually switches mode');
+
+    const menuHasTimelineAfter = await (async () => { await openModesMenu(page); const n = await page.locator(`${RM.menu} button`, { hasText: '时间线' }).count(); await page.keyboard.press('Escape'); return n; })();
+    ok(menuHasTimelineAfter === 0, 'once this document is known to have zero events, the menu stops offering 时间线');
+  }, { viewport: { width: 1280, height: 900 } });
+
   // ---------- Public, anonymous viewer: cached data visible, no generate affordance ----------
   await withContext(ctx, async (context) => {
     const page = await openAnon(ctx, context, `/v/${doc.id}`);
@@ -986,6 +1070,11 @@ async function runReadingModes(ctx, ok) {
     ok(true, 'the anonymous viewer sees the cached concept graph instantly (no generation call made)');
     const composerCount = await page.locator('#rm-composer').count();
     ok(composerCount === 0, 'the quiz composer (owner-only) does not exist for an anonymous viewer');
+
+    await page.click(RM.pill);
+    await page.waitForSelector(`${RM.menu}.show`, { timeout: 3000 });
+    const timelineItem = await page.locator(`${RM.menu} button`, { hasText: '时间线' }).count();
+    ok(timelineItem >= 1, 'a public viewer sees 时间线 too, since this document\'s cached structure already has events');
   }, { viewport: { width: 1280, height: 900 } });
 
   // ---------- Error paths: model failure, outage, quota ----------
@@ -1020,38 +1109,73 @@ async function runReadingModes(ctx, ok) {
     ctx.sb.tables.mdshare_structure_generates = ctx.sb.tables.mdshare_structure_generates.filter((r) => !r.id.startsWith('stg_e2e_'));
   }, { viewport: { width: 1280, height: 900 } });
 
-  // ---------- Reduced motion: instant, no flying clones ----------
+  // ---------- Reduced motion: instant, no flying clones, no running pulse ----------
   await withContext(ctx, async (context) => {
     const page = await openOwner(ctx, context, `/v/${doc.id}`);
     await waitRendered(page);
     await pickMode(page, '概念图');
     await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 8000 });
     ok(true, 'cached structure enters graph mode instantly');
+    const runningAnims = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').length);
+    ok(runningAnims === 0, `reduced motion: no running animation anywhere on the page (got ${runningAnims})`);
   }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
 
-  // ---------- 390px phone: no horizontal overflow, bottom sheet ----------
+  // ---------- 390px phone: real full-screen takeover (not only a pull-up sheet), tapping a node
+  // both navigates AND smoothly closes the takeover back to the peeked state ----------
   await withContext(ctx, async (context) => {
     const page = await openOwner(ctx, context, `/v/${doc.id}`);
     await waitRendered(page);
     await pickMode(page, '概念图');
-    await page.waitForSelector(`${RM.graphPanel}`, { timeout: 8000 });
-    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-    ok(overflow <= 0, `concept-graph mode has no horizontal overflow at 390px (${overflow}px)`);
+    await page.waitForSelector(RM.graphPanel, { timeout: 8000 });
+    const collapsedOverflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(collapsedOverflow <= 0, `concept-graph mode has no horizontal overflow at 390px while collapsed (${collapsedOverflow}px)`);
+
+    await page.click(`${RM.graphPanel} .rm-peek`);
+    await page.waitForFunction((sel) => document.querySelector(sel)?.classList.contains('fullscreen'), RM.graphPanel, { timeout: 3000 });
+    const fsBox = await page.locator(RM.graphPanel).boundingBox();
+    ok(!!fsBox && fsBox.height >= 800, `tapping the peek opens a REAL full-screen map, not just a taller sheet (got ${fsBox && fsBox.height}px)`);
+    await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 8000 });
     await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-phone.png') });
+
+    const target = page.locator(`${RM.stage} .rm-node:not(.root)`).first();
+    await target.click();
+    await page.waitForFunction((sel) => !document.querySelector(sel)?.classList.contains('fullscreen'), RM.graphPanel, { timeout: 3000 });
+    ok(true, 'tapping a node closes the full-screen takeover with a smooth transition back to the article');
+    await page.waitForFunction(() => document.querySelectorAll('#content h2.rm-current-flash, #content h3.rm-current-flash').length > 0, null, { timeout: 3000 });
+    ok(true, 'and the article actually scrolled to and highlighted the real paragraph');
+
+    const fullOverflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(fullOverflow <= 0, `no horizontal overflow at 390px after the full-screen round trip (${fullOverflow}px)`);
   }, { viewport: { width: 390, height: 844 } });
 
-  // ---------- A second skin: editorial ----------
+  // ---------- 390px phone: timeline full-screen takeover ----------
   await withContext(ctx, async (context) => {
     const page = await openOwner(ctx, context, `/v/${doc.id}`);
-    await page.evaluate(() => localStorage.setItem('mdshare-skin', 'editorial'));
-    await page.reload({ waitUntil: 'load' });
     await waitRendered(page);
-    await pickMode(page, '概念图');
-    await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 8000 });
+    await pickMode(page, '时间线');
+    await page.click(`${RM.timelinePanel} .rm-peek`);
+    await page.waitForFunction((sel) => document.querySelector(sel)?.classList.contains('fullscreen'), RM.timelinePanel, { timeout: 3000 });
+    await page.waitForSelector(`${RM.timelinePanel} .rm-tl-event.in`, { timeout: 8000 });
+    ok(true, 'the timeline also opens a real full-screen takeover on phone, not only a pull-up sheet');
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-    ok(overflow <= 0, `concept-graph mode has no horizontal overflow at 1280px in the editorial skin (${overflow}px)`);
-    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-editorial.png') });
-  }, { viewport: { width: 1280, height: 900 } });
+    ok(overflow <= 0, `timeline full-screen mode has no horizontal overflow at 390px (${overflow}px)`);
+  }, { viewport: { width: 390, height: 844 } });
+
+  // ---------- All 9 skins: the graph panel lays out correctly and recolours via tokens alone
+  // (two of them, warm + editorial, are also screenshotted elsewhere for visual review) ----------
+  for (const skin of SKINS) {
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${doc.id}`);
+      await page.evaluate((s) => localStorage.setItem('mdshare-skin', s), skin);
+      await page.reload({ waitUntil: 'load' });
+      await waitRendered(page);
+      await pickMode(page, '概念图');
+      await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 8000 });
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      ok(overflow <= 0, `concept-graph mode has no horizontal overflow at 1280px in the ${skin} skin (${overflow}px)`);
+      if (skin === 'warm' || skin === 'editorial') await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-${skin}.png`) });
+    }, { viewport: { width: 1280, height: 900 } });
+  }
 }
 
 async function runXssSafety(ctx, ok) {

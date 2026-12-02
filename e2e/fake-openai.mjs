@@ -106,7 +106,7 @@ export async function startFakeOpenAI({ port = 0 } = {}) {
       res.end(JSON.stringify({ error: 'simulated model error' }));
       return;
     }
-    // Reading modes (migration 020, api/_lib/structure.js): detected by the system prompt's own
+    // Reading modes (migration 021, api/_lib/structure.js): detected by the system prompt's own
     // stable marker (STRUCTURE_MARKER there), never by model name alone, so this branch can never
     // misfire on a Restyle request that happens to reuse a model name. Headings referenced by
     // index below assume the e2e fixture document's real section order (see e2e/run.mjs
@@ -116,10 +116,11 @@ export async function startFakeOpenAI({ port = 0 } = {}) {
     const sysMsg = (body.messages || []).find((m) => m.role === 'system');
     if (sysMsg && /mdshare reading-mode structure extractor/.test(sysMsg.content || '')) {
       const reshape = /\u9762\u8bd5|interview/i.test(prompt);
+      const noEvents = /NO_TIMELINE/.test(prompt);
       const payload = reshape ? {
         concepts: [
-          { label: '硬件', summary: '单位算力成本下降', anchorIndex: 0, parentIndex: -1 },
-          { label: '算法', summary: '量化和蒸馏降低计算量', anchorIndex: 1, parentIndex: -1 },
+          { label: '硬件', summary: '单位算力成本下降', relation: '', quote: '单位算力成本下降的曲线', anchorIndex: 0, parentIndex: -1 },
+          { label: '算法', summary: '量化和蒸馏降低计算量', relation: '', quote: '量化和蒸馏这些技术', anchorIndex: 1, parentIndex: -1 },
         ],
         quiz: [
           { q: '面试问题：哪个因素最直接降低了推理成本？', options: ['硬件', '天气', '运气', '广告'], correct: 0, explanation: '硬件曲线最直接。', anchorIndex: 0 },
@@ -128,13 +129,17 @@ export async function startFakeOpenAI({ port = 0 } = {}) {
           { q: '面试问题：批处理有什么作用？', options: ['摇薄单次请求成本', '增加延迟', '减少并发', '与成本无关'], correct: 0, explanation: '批处理摇薄每次请求的成本。', anchorIndex: 0 },
           { q: '面试问题：蒸馏是什么？', options: ['小模型学习大模型输出', '大模型学习小模型', '两个模型合并', '无关概念'], correct: 0, explanation: '老师教学生。', anchorIndex: 1 },
         ],
+        events: noEvents ? [] : [
+          { date: '第一阶段', title: '硬件红利', gist: '专用节点让单位算力成本下降', anchorIndex: 0 },
+          { date: '第二阶段', title: '面试重塑', gist: '一句话重塑测验后的新里程碑', anchorIndex: 1 },
+        ],
       } : {
         concepts: [
-          { label: '硬件', summary: '专用芯片让单位算力成本更便宜', anchorIndex: 0, parentIndex: -1 },
-          { label: '算法', summary: '量化和蒸馏降低计算量', anchorIndex: 1, parentIndex: -1 },
-          { label: '策略', summary: '开源让价格可以被公开比较', anchorIndex: 2, parentIndex: -1 },
-          { label: '量化', summary: '权重压缩到更低精度', anchorIndex: 1, parentIndex: 1 },
-          { label: '蒸馏', summary: '用大模型教小模型', anchorIndex: 1, parentIndex: 1 },
+          { label: '硬件', summary: '专用芯片让单位算力成本更便宜', relation: '', quote: '专用推理芯片带来的单位算力成本下降', anchorIndex: 0, parentIndex: -1 },
+          { label: '算法', summary: '量化和蒸馏降低计算量', relation: '', quote: '量化、蒸馏、稀疏化这些技术', anchorIndex: 1, parentIndex: -1 },
+          { label: '策略', summary: '开源让价格可以被公开比较', relation: '', quote: '开源模型的出现让价格第一次变成可以被公开对比的指标', anchorIndex: 2, parentIndex: -1 },
+          { label: '量化', summary: '权重压缩到更低精度', relation: '是一种', quote: '量化把权重从16位浮点压缩到8位甚至4位整数', anchorIndex: 1, parentIndex: 1 },
+          { label: '蒸馏', summary: '用大模型教小模型', relation: '是一种', quote: '蒸馏用大模型教小模型', anchorIndex: 1, parentIndex: 1 },
         ],
         quiz: [
           { q: '推理成本下降的主要驱动因素之一是什么？', options: ['硬件', '天气', '运气', '广告'], correct: 0, explanation: '硬件曲线最直接。', anchorIndex: 0 },
@@ -142,6 +147,11 @@ export async function startFakeOpenAI({ port = 0 } = {}) {
           { q: '策略层面的驱动因素是什么？', options: ['开源让价格可比', '下雨', '放假', '巧合'], correct: 0, explanation: '开源是价格的隐性天花板。', anchorIndex: 2 },
           { q: '这篇文档没有提到哪个因素？', options: ['天气', '硬件', '算法', '策略'], correct: 0, explanation: '天气与推理成本无关。', anchorIndex: -1 },
           { q: '开源权重模型带来什么影响？', options: ['让成本可被验证', '让模型更慢', '增加价格', '无影响'], correct: 0, explanation: '任何人都可以跟自己跑的成本对比。', anchorIndex: 2 },
+        ],
+        events: noEvents ? [] : [
+          { date: '第一阶段', title: '硬件红利', gist: '专用节点让单位算力成本下降', anchorIndex: 0 },
+          { date: '第二阶段', title: '算法迭代', gist: '量化和蒸馏让计算量本身下降', anchorIndex: 1 },
+          { date: '第三阶段', title: '开源博弈', gist: '开源模型让价格可以被公开比较', anchorIndex: 2 },
         ],
       };
       res.writeHead(200, { 'Content-Type': 'application/json' });

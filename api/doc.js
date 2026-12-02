@@ -347,7 +347,7 @@ const ACTIONS = {
       return ok ? [200, { ok: true }] : [404, { error: 'Not found' }];
     },
   },
-  // Reading modes (migration 020, api/_lib/structure.js): 概念图 (concept map) and 考考我 (quiz) as
+  // Reading modes (migration 021, api/_lib/structure.js): 概念图 (concept map) and 考考我 (quiz) as
   // reading modes inside the reader (owner decision, 2026-12-01 — not a share artifact; see
   // reading-modes-2026-12-01/REPORT.md). Owner-session-only, same shape as Restyle's 4 actions
   // above: no agent-token scope (a reading mode is the reader's own experience of THEIR document,

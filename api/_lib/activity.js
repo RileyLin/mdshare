@@ -412,7 +412,7 @@ export async function markDone(me, id, done) {
   await activityWrite('mdshare_reads', me, 'PATCH', `doc_id=eq.${encodeURIComponent(id)}`, { archived_at: done ? t : null });
 }
 
-// ---------- Quiz results (reading modes, migration 020, 2026-12-01): one row per finished
+// ---------- Quiz results (reading modes, migration 021, 2026-12-01): one row per finished
 // attempt, owner only (the mode is "考考我" on the owner's own documents; a public reader's
 // score is never stored here — only the document owner's own attempts feed the later
 // "读之后/复习" feature). Written through activityWrite() like every other activity row.

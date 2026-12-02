@@ -65,7 +65,7 @@ function docPage({ id, title, markdown, owner, row, version, structure }) {
     parentId: owner ? version.parentId : null, versionNo: owner ? version.versionNo : null,
     newerId: version.newerId, newerTitle: version.newerTitle,
     lang: version.lang || null, translationId: version.translation ? version.translation.id : null,
-    // Reading modes (migration 020, api/_lib/structure.js): 概念图 (概念图/考考我) data is
+    // Reading modes (migration 021, api/_lib/structure.js): 概念图 (概念图/考考我) data is
     // embedded here, computed once per page render, for ANY visible viewer (owner or public
     // reader) — structureForPage() already scopes the read to the DOCUMENT's owner, not the
     // viewer, so a public reader gets the same cached structure the owner generated, never a

@@ -1,4 +1,4 @@
-// Reading modes' server contracts (migration 020, api/_lib/structure.js). Proven here:
+// Reading modes' server contracts (migration 021, api/_lib/structure.js). Proven here:
 //  - extractHeadings()/plainBody(): heading ids match render.js's own slug() algorithm, code
 //    fences and frontmatter are stripped, long documents are capped.
 //  - validateStructure(): anchors are indices resolved against the REAL heading list (never a
@@ -117,9 +117,9 @@ test('validateStructure: anchors resolve to real heading ids; out-of-range/garba
 });
 
 test('validateStructure: never throws on malformed/missing input', () => {
-  assert.deepEqual(structure.validateStructure(null, []), { concepts: [], quiz: [] });
-  assert.deepEqual(structure.validateStructure(undefined, undefined), { concepts: [], quiz: [] });
-  assert.deepEqual(structure.validateStructure('not an object', []), { concepts: [], quiz: [] });
+  assert.deepEqual(structure.validateStructure(null, []), { concepts: [], quiz: [], events: [], schemaVersion: 2 });
+  assert.deepEqual(structure.validateStructure(undefined, undefined), { concepts: [], quiz: [], events: [], schemaVersion: 2 });
+  assert.deepEqual(structure.validateStructure('not an object', []), { concepts: [], quiz: [], events: [], schemaVersion: 2 });
   const { concepts, quiz } = structure.validateStructure({ concepts: 'nope', quiz: 42 }, []);
   assert.deepEqual(concepts, []);
   assert.deepEqual(quiz, []);
@@ -155,6 +155,89 @@ test('validateStructure: a quiz question with fewer than 4 real options is dropp
   }, []);
   assert.equal(quiz.length, 1);
   assert.equal(quiz[0].q, 'Good');
+});
+
+// ---------- schema v2: events (时间线), relation/quote, back-compat ----------
+test('validateStructure: schema v2 always stamps schemaVersion 2 and returns an events array', () => {
+  const { events, schemaVersion } = structure.validateStructure({ concepts: [], quiz: [], events: [] }, []);
+  assert.equal(schemaVersion, 2);
+  assert.deepEqual(events, []);
+});
+
+test('validateStructure: events only anchor to REAL headings (by index), never a free-text id; a bad title drops the event, not the whole array', () => {
+  const headings = [{ id: 'h0', text: 'A', level: 2 }, { id: 'h1', text: 'B', level: 2 }];
+  const { events } = structure.validateStructure({
+    concepts: [], quiz: [],
+    events: [
+      { date: '2024-01', title: 'Kickoff', gist: 'Started the project.', anchorIndex: 0 },
+      { date: '2024-06', title: 'Mid-point', gist: 'No real heading for this one.', anchorIndex: 99 },
+      { date: '2024-09', title: '', gist: 'A title-less event is dropped entirely.', anchorIndex: 1 },
+    ],
+  }, headings);
+  assert.equal(events.length, 2, 'the title-less event is dropped, the other two survive');
+  assert.equal(events[0].anchor, 'h0', 'a valid anchorIndex resolves to the real heading id');
+  assert.equal(events[1].anchor, null, 'an out-of-range anchorIndex is null, never a fabricated id string');
+  assert.equal(events[1].title, 'Mid-point');
+});
+
+test('validateStructure: events is capped at 12 and never throws on malformed/missing input', () => {
+  const many = Array.from({ length: 20 }, (_, i) => ({ date: `d${i}`, title: `T${i}`, gist: 'g', anchorIndex: -1 }));
+  const { events } = structure.validateStructure({ concepts: [], quiz: [], events: many }, []);
+  assert.equal(events.length, 12);
+  assert.deepEqual(structure.validateStructure({ concepts: [], quiz: [], events: 'nope' }, []).events, []);
+  assert.deepEqual(structure.validateStructure({ concepts: [], quiz: [], events: null }, []).events, []);
+  assert.deepEqual(structure.validateStructure(null, []).events, []);
+});
+
+test('validateStructure: events injection attempts are clamped/stripped the same way concepts/quiz are', () => {
+  const { events } = structure.validateStructure({
+    concepts: [], quiz: [],
+    events: [{ date: '<b>2024</b>'.repeat(10), title: '<script>alert(1)</script>', gist: 'g'.repeat(500), anchorIndex: 'nope' }],
+  }, []);
+  assert.equal(events.length, 1);
+  assert.ok(!events[0].title.includes('<') && !events[0].title.includes('>'));
+  assert.ok(!events[0].date.includes('<'));
+  assert.ok(events[0].gist.length <= 160);
+  assert.equal(events[0].anchor, null);
+});
+
+test('validateStructure: a top-level concept always has an empty relation (no parent edge to label); a child concept keeps its relation, clamped and angle-bracket-free', () => {
+  const { concepts } = structure.validateStructure({
+    concepts: [
+      { label: 'Root', summary: '', relation: 'should be ignored for a top-level concept', quote: '', anchorIndex: -1, parentIndex: -1 },
+      { label: 'Child', summary: '', relation: '<b>causes</b>'.repeat(5), quote: 'the document literally says this', anchorIndex: -1, parentIndex: 0 },
+    ],
+    quiz: [],
+  }, []);
+  assert.equal(concepts[0].relation, '', 'a top-level concept never carries a relation label');
+  assert.ok(!concepts[1].relation.includes('<') && !concepts[1].relation.includes('>'));
+  assert.ok(concepts[1].relation.length <= 24);
+  assert.equal(concepts[1].quote, 'the document literally says this');
+});
+
+test('validateStructure (back-compat): a v1-shaped reply with no relation/quote/events fields at all still validates cleanly', () => {
+  const headings = [{ id: 'h0', text: 'A', level: 2 }];
+  const { concepts, events, schemaVersion } = structure.validateStructure({
+    concepts: [{ label: 'Old', summary: 'from before schema v2 existed', anchorIndex: 0, parentIndex: -1 }],
+    quiz: [],
+  }, headings);
+  assert.equal(concepts[0].relation, '');
+  assert.equal(concepts[0].quote, '');
+  assert.deepEqual(events, []);
+  assert.equal(schemaVersion, 2, 'validateStructure always produces the CURRENT schema version going forward');
+});
+
+test('structureForPage (back-compat): a cached row missing events/schema_version entirely (simulating a pre-migration-021 row) reads as zero events, schemaVersion 1, never throws', async () => {
+  const id = await seedDoc(SAMPLE_MD, { is_public: true });
+  const { readOwned } = await import('../api/_lib/tenant.js');
+  const me = await asUser(1);
+  const { row: docRow } = await readOwned('mdshare_pastes', me, id, 'id,content');
+  const v1Payload = { content_hash: structure.contentHash(SAMPLE_MD), model: 'gpt-4o-mini', prompt: null, concepts: [{ id: 'c0', label: 'Old', summary: 's', anchor: null, parent: null }], quiz: [], updated_at: new Date().toISOString() };
+  db.sb.seed('mdshare_doc_structure', { id, owner_id: 1, created_at: new Date().toISOString(), ...v1Payload });
+  const page = await structure.structureForPage(docRow, id);
+  assert.deepEqual(page.events, []);
+  assert.equal(page.schemaVersion, 1);
+  assert.equal(page.concepts[0].label, 'Old', 'the pre-existing v1 concepts still come through untouched');
 });
 
 test('validateStructure: injection attempts never pass through; angle brackets stripped, lengths clamped', () => {
@@ -257,11 +340,14 @@ let docId;
 test('structuregenerate -> embedded on the page -> cached (no second OpenAI call) -> quizresult happy path', async () => {
   docId = await seedDoc(SAMPLE_MD, { is_public: true });
   const calls = [];
-  const gen = await withOpenAI((url, opts) => { calls.push(1); return fakeReply({}); }, () => api('POST', 'structuregenerate', { body: { id: docId }, headers: asCookie(OWNER_COOKIE) }));
+  const gen = await withOpenAI((url, opts) => { calls.push(1); return fakeReply({ events: [{ date: '2024-01', title: 'Kickoff', gist: 'g', anchorIndex: 0 }] }); }, () => api('POST', 'structuregenerate', { body: { id: docId }, headers: asCookie(OWNER_COOKIE) }));
   assert.equal(gen.statusCode, 200);
   assert.equal(gen.body.concepts.length, 3);
   assert.equal(gen.body.quiz.length, 5);
   assert.equal(gen.body.stale, false);
+  assert.equal(gen.body.schemaVersion, 2);
+  assert.equal(gen.body.events.length, 1);
+  assert.equal(gen.body.events[0].anchor, '硬件');
   assert.equal(calls.length, 1);
 
   // Embedded for the OWNER's own page view (no OpenAI call involved; structureForPage only reads
@@ -269,6 +355,7 @@ test('structuregenerate -> embedded on the page -> cached (no second OpenAI call
   const ownerPage = await call(renderHandler, { query: { id: docId }, headers: asCookie(OWNER_COOKIE) });
   assert.equal(ownerPage.statusCode, 200);
   assert.match(ownerPage.body, /"canGenerateModes":true/);
+  assert.match(ownerPage.body, /"events":\[\{"date":"2024-01"/, 'the cached timeline events are embedded on the owner\'s own page too');
   assert.match(ownerPage.body, /"concepts":\[/);
 
   // A PUBLIC, ANONYMOUS viewer gets the same cached structure embedded, but canGenerateModes is

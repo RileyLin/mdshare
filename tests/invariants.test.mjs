@@ -510,7 +510,7 @@ for (const [id, label, file, fn] of restyleMutations) {
   });
 }
 
-// Reading modes (migration 020, 2026-12-01): 概念图/考考我. Each line breaks one rule and must be
+// Reading modes (migration 021, 2026-12-01): 概念图/考考我. Each line breaks one rule and must be
 // caught by the named check.
 const readingModesMutations = [
   ['structure-single-writer', 'api/doc.js reads mdshare_doc_structure directly', 'api/doc.js', (s) => s.replace(

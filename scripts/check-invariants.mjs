@@ -1066,7 +1066,7 @@ const checks = [
   },
   {
     id: 'reading-modes-no-raw-html',
-    why: 'Reading modes (migration 020, 2026-12-01): a concept\'s label/summary and a quiz question\'s text/options/explanation reach the browser straight from a model answer validated by api/_lib/structure.js\'s validateStructure() (never raw model output, but a future validator bug or a direct DB write is the same risk class "restyle-no-raw-html" already names). public/assets/reading-modes.js is the one file those values reach; it must build every dynamic node with createElement/textContent/style.setProperty, never innerHTML/outerHTML/insertAdjacentHTML, so a stored-structure problem can never become running script regardless of how it got into the table.',
+    why: 'Reading modes (migration 021, 2026-12-01): a concept\'s label/summary and a quiz question\'s text/options/explanation reach the browser straight from a model answer validated by api/_lib/structure.js\'s validateStructure() (never raw model output, but a future validator bug or a direct DB write is the same risk class "restyle-no-raw-html" already names). public/assets/reading-modes.js is the one file those values reach; it must build every dynamic node with createElement/textContent/style.setProperty, never innerHTML/outerHTML/insertAdjacentHTML, so a stored-structure problem can never become running script regardless of how it got into the table.',
     run() {
       const errs = [];
       const f = 'public/assets/reading-modes.js';
@@ -1080,7 +1080,7 @@ const checks = [
   },
   {
     id: 'structure-single-writer',
-    why: 'Reading modes (migration 020, 2026-12-01): mdshare_doc_structure / mdshare_structure_generates are read and written only by api/_lib/structure.js, through tenant.js\'s scoped helpers — the same "one allowlisted writer" shape as mdshare_skins (invariant "skins-single-writer"), so api/doc.js\'s structuregenerate action can never touch a row directly, and api/render.js can only read it through structure.js\'s own getStructure()/structureForPage().',
+    why: 'Reading modes (migration 021, 2026-12-01): mdshare_doc_structure / mdshare_structure_generates are read and written only by api/_lib/structure.js, through tenant.js\'s scoped helpers — the same "one allowlisted writer" shape as mdshare_skins (invariant "skins-single-writer"), so api/doc.js\'s structuregenerate action can never touch a row directly, and api/render.js can only read it through structure.js\'s own getStructure()/structureForPage().',
     run() {
       const errs = [];
       for (const f of apiFiles()) {

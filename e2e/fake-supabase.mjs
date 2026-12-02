@@ -64,7 +64,7 @@ const TABLE_DEFAULTS = {
   mdshare_topics: () => ({ owner_id: 1, created_at: new Date().toISOString(), is_seed: false }),
   mdshare_doc_topics: () => ({ owner_id: 1, created_at: new Date().toISOString(), confidence: 1, source: 'llm' }),
   mdshare_doc_embeddings: () => ({ owner_id: 1, created_at: new Date().toISOString(), model: 'text-embedding-3-small' }),
-  mdshare_doc_structure: () => ({ owner_id: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), prompt: null, concepts: [], quiz: [] }),
+  mdshare_doc_structure: () => ({ owner_id: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), prompt: null, concepts: [], quiz: [], events: [], schema_version: 1 }),
   mdshare_structure_generates: () => ({ owner_id: 1, created_at: new Date().toISOString() }),
   mdshare_quiz_results: () => ({ owner_id: 1, created_at: new Date().toISOString(), answers: [], prompt: null }),
   mdshare_users: () => ({ created_at: new Date().toISOString(), label: null, entry_hash: null, disabled: false, quota_docs_per_day: 200, quota_bytes: 524288, sessions_valid_after: null }),
@@ -426,7 +426,7 @@ export async function startFakeSupabase({ port = 0 } = {}) {
       res.end(JSON.stringify(allowed));
       return;
     }
-    // migrations/020_reading_modes.sql mdshare_reserve_structure_generate(p_owner, p_max, p_id):
+    // migrations/021_reading_modes.sql mdshare_reserve_structure_generate(p_owner, p_max, p_id):
     // the same shape as mdshare_reserve_skin_generate just above, over mdshare_structure_generates.
     if (name === 'mdshare_reserve_structure_generate') {
       let args;

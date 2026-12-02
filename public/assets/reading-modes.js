@@ -1,20 +1,36 @@
-/* public/assets/reading-modes.js — Reading modes (layer 4, 2026-12-01): 概念图 (concept map) and
- * 考考我 (quiz) INSIDE the reader, not share artifacts (owner decision — see
- * projects/mdshare/reading-modes-2026-12-01/REPORT.md). Loaded after app.js/skins.js/restyle.js on
- * every reader page (/v/:id), owner and reader alike (api/render.js). Data comes from
- * window.MDShareState.structure, embedded server-side by api/render.js's structureForPage() for
- * ANY visible viewer — this file never fetches the structure itself, only ever POSTs
- * ?action=structuregenerate / ?action=quizresult, and only when MDShareState.canGenerateModes is
- * true (the owner). Every dynamic node is built with createElement/textContent/style.setProperty,
- * never innerHTML/outerHTML/insertAdjacentHTML (invariant "reading-modes-no-raw-html", the same
- * shape "restyle-no-raw-html" already proved for restyle.js/skins.js) — a model answer reaches
- * the DOM only as plain text, same discipline as api/_lib/structure.js's validateStructure().
+/* public/assets/reading-modes.js — Reading modes inside the reader (layer 4, 2026-12-01; v2 pass
+ * 2026-12-01: 概念图 (concept map) redesign + new 时间线 (timeline)), not share artifacts (owner
+ * decision — see projects/mdshare/reading-modes-2026-12-01/REPORT.md and its v2 section). Loaded
+ * after app.js/skins.js/restyle.js on every reader page (/v/:id), owner and reader alike
+ * (api/render.js). Data comes from window.MDShareState.structure, embedded server-side by
+ * api/render.js's structureForPage() for ANY visible viewer — this file never fetches the
+ * structure itself, only ever POSTs ?action=structuregenerate / ?action=quizresult, and only when
+ * MDShareState.canGenerateModes is true (the owner). Every dynamic node is built with
+ * createElement/textContent/style.setProperty, never innerHTML/outerHTML/insertAdjacentHTML
+ * (invariant "reading-modes-no-raw-html") — a model answer reaches the DOM only as plain text,
+ * same discipline as api/_lib/structure.js's validateStructure().
  */
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
   var D = window.MDShareState || {};
   var motionOk = function () { return document.documentElement.classList.contains('motion-ok'); };
+  var isMobile = function () { return innerWidth < 980; };
+  // A node's "hover" is only trusted as real if an ACTUAL mousemove accompanies it. Browsers can
+  // re-dispatch mouseenter purely from a scroll-triggered hit-test recompute with no device
+  // movement at all (confirmed by measurement: zero mousemove events around it) — found by
+  // screenshot evidence, reproduced: entering 概念图 mode from the bottom-right menu/pill leaves
+  // the pointer resting exactly where a node can end up (the panel occupies that same screen
+  // region), and the very next article scroll fired a real mouseenter there, popping an
+  // unrequested quote preview the reader never hovered for. A flag cleared by the NEXT mousemove
+  // does not work either: per browser event order, mouseenter fires BEFORE the mousemove for the
+  // very same physical movement step, so a genuine hover's own arrival mousemove always comes too
+  // late to have cleared anything yet. Instead: on mouseenter, wait one tick and only show the
+  // preview if the move counter actually advanced during that tick AND the pointer is still over
+  // this node — true for every real hover (its own mousemove lands within the same tick), false
+  // for a hit-test-only re-dispatch (no mousemove ever follows it).
+  var moveCount = 0;
+  addEventListener('mousemove', function () { moveCount++; }, { passive: true });
 
   function zhPage() {
     var c = $('content');
@@ -39,8 +55,10 @@
       normal: zh ? '正常阅读' : 'Normal reading',
       graph: zh ? '概念图' : 'Concept map',
       quiz: zh ? '考考我' : 'Quiz me',
+      timeline: zh ? '时间线' : 'Timeline',
       generating: zh ? '正在读文档、整理概念…' : 'Reading the document, mapping concepts…',
-      pullTab: zh ? '概念图 · 上滑查看' : 'Concept map · pull up',
+      expand: zh ? '全屏查看' : 'Full screen',
+      back: zh ? '← 返回正文' : '← Back to text',
       stale: zh ? '文档已更新，图可能不是最新' : 'The document changed since this was made',
       placeholder: zh ? '一句话描述你想要的测验，比如"帮我出 5 道面试会问的题"…' : 'One sentence, e.g. "ask me 5 interview-style questions"…',
       reshape: zh ? '重新生成' : 'Reshape',
@@ -53,6 +71,9 @@
       offline: zh ? '暂时连不上提取模型' : 'Could not reach the extraction model right now',
       modelErr: zh ? '出了点问题，再试一次？' : 'Something went wrong — try again?',
       empty: zh ? '这篇文档还没有生成概念图/测验' : "This document's concept map/quiz hasn't been generated yet",
+      noTimeline: zh ? '这篇文章还没有时间线结构' : "This article doesn't have a timeline structure",
+      tryGraph: zh ? '试试概念图 →' : 'Try concept map →',
+      preview: zh ? '预览原句' : 'Preview source sentence',
     };
   }
 
@@ -68,7 +89,7 @@
     });
   }
 
-  // ---------- Scroll + highlight a heading (both modes) ----------
+  // ---------- Scroll + highlight a heading (every mode) ----------
   function flashHeading(id) {
     var h = document.getElementById(id);
     if (!h) return null;
@@ -86,14 +107,93 @@
     setTimeout(function () { flashHeading(id); if (after) after(); }, motionOk() ? 420 : 0);
   }
 
+  // Shared article headings: same elements the TOC/spy watch (app.js buildToc()): h2/h3 with a
+  // real id, outside label-only blocks (compare/cards/tabs/callouts/summary/steps).
+  function docHeadings() {
+    var c = $('content');
+    if (!c) return [];
+    return Array.prototype.filter.call(c.querySelectorAll('h2[id], h3[id]'), function (h) {
+      return !h.closest('.md-compare, .md-cards, .md-tabs, .md-callout, .md-summary, .md-steps-block');
+    });
+  }
+
+  // A single shared "current heading while scrolling" signal, used by BOTH the concept graph
+  // (pulses the matching node) and the timeline (moves the position marker) — one
+  // IntersectionObserver, one source of truth, instead of two competing spies.
+  var spyObserver = null, currentAnchor = null, currentListeners = [];
+  function onCurrentChange(fn) { currentListeners.push(fn); if (currentAnchor) fn(currentAnchor); }
+  function startSpy() {
+    if (spyObserver) spyObserver.disconnect();
+    var heads = docHeadings();
+    if (!heads.length) return;
+    spyObserver = new IntersectionObserver(function () {
+      var current = null;
+      for (var i = 0; i < heads.length; i++) { if (heads[i].getBoundingClientRect().top < 160) current = heads[i].id; }
+      if (!current && heads[0]) current = heads[0].id;
+      if (current === currentAnchor) return;
+      currentAnchor = current;
+      currentListeners.forEach(function (fn) { fn(current); });
+    }, { rootMargin: '-80px 0px -60% 0px' });
+    heads.forEach(function (h) { spyObserver.observe(h); });
+  }
+  function stopSpy() {
+    if (spyObserver) { spyObserver.disconnect(); spyObserver = null; }
+    currentAnchor = null;
+    currentListeners = [];
+  }
+
+  // Per-section "how much of this section have I scrolled past" — the mini progress ring on each
+  // concept-graph node. 0 at the heading's own top, 1 once the NEXT heading (or #content's own
+  // end) has reached the viewport's read line. Recomputed on scroll via rAF, never more than once
+  // per frame.
+  var readListeners = [];
+  function onReadProgress(fn) { readListeners.push(fn); }
+  var readRaf = null;
+  function updateReadProgress() {
+    if (readRaf) return;
+    readRaf = requestAnimationFrame(function () {
+      readRaf = null;
+      var heads = docHeadings();
+      if (!heads.length) { readListeners.forEach(function (fn) { fn({}); }); return; }
+      var line = 160;
+      var progress = {};
+      for (var i = 0; i < heads.length; i++) {
+        var top = heads[i].getBoundingClientRect().top;
+        var nextTop = i + 1 < heads.length ? heads[i + 1].getBoundingClientRect().top : top + Math.max(400, document.getElementById('content').scrollHeight / heads.length);
+        var span = Math.max(1, nextTop - top);
+        var p = (line - top) / span;
+        progress[heads[i].id] = Math.max(0, Math.min(1, p));
+      }
+      readListeners.forEach(function (fn) { fn(progress); });
+    });
+  }
+  var readScrollBound = false;
+  function ensureReadScroll() {
+    if (readScrollBound) return;
+    readScrollBound = true;
+    addEventListener('scroll', updateReadProgress, { passive: true });
+    addEventListener('resize', updateReadProgress);
+  }
+
   // ======================================================================
   // Pill + menu
   // ======================================================================
   var pill, menu, built = false, S, mode = null, generating = false;
 
+  function hasEvents() { return !!(D.structure && D.structure.events && D.structure.events.length); }
+  // "the mode menu only offers [时间线] when events exist": once a structure IS cached, this is a
+  // hard yes/no (events.length). Before any generation has ever happened, the owner still gets
+  // the entry (same first-open-generates affordance 概念图/考考我 already have) because there is
+  // no way yet to know whether this document has a timeline — chooseMode()'s own result (possibly
+  // an empty-events generation) decides whether it stays offered after that.
+  function timelineOffered() {
+    if (D.structure) return hasEvents();
+    return !!D.canGenerateModes;
+  }
+
   function build() {
     if (built || !$('content')) return;
-    var hasStructure = D.structure && ((D.structure.concepts && D.structure.concepts.length) || (D.structure.quiz && D.structure.quiz.length));
+    var hasStructure = D.structure && ((D.structure.concepts && D.structure.concepts.length) || (D.structure.quiz && D.structure.quiz.length) || hasEvents());
     if (!hasStructure && !D.canGenerateModes) return; // nothing to read, viewer can't generate: no pill at all
     built = true;
     S = strings(zhPage());
@@ -129,17 +229,25 @@
     menu.appendChild(ce('div', { className: 'sep' }));
     menu.appendChild(item('graph', '🧠', S.graph));
     menu.appendChild(item('quiz', '📝', S.quiz));
+    if (timelineOffered()) menu.appendChild(item('timeline', '🕒', S.timeline));
     pill.setAttribute('data-active', mode || '');
   }
 
   function openMenu() { menu.classList.add('show'); pill.setAttribute('aria-expanded', 'true'); renderMenu(); }
   function closeMenu() { menu.classList.remove('show'); pill.setAttribute('aria-expanded', 'false'); }
 
+  function hasDataFor(key) {
+    if (!D.structure) return false;
+    if (key === 'graph') return (D.structure.concepts || []).length > 0;
+    if (key === 'quiz') return (D.structure.quiz || []).length > 0;
+    if (key === 'timeline') return true; // even an empty timeline has a (known) answer to show
+    return false;
+  }
+
   function chooseMode(key) {
     if (key === mode) return;
     if (key === null) { setMode(null); return; }
-    var hasData = D.structure && ((key === 'graph' ? D.structure.concepts : D.structure.quiz) || []).length;
-    if (hasData) { setMode(key); return; }
+    if (hasDataFor(key)) { setMode(key); return; }
     if (!D.canGenerateModes || generating) return;
     generating = true;
     pill.querySelector('.t').textContent = S.generating;
@@ -163,51 +271,118 @@
   function setMode(next) {
     if (mode === 'graph') exitGraphMode();
     if (mode === 'quiz') exitQuizMode();
+    if (mode === 'timeline') exitTimelineMode();
     mode = next;
     document.documentElement.setAttribute('data-reading-mode', mode || 'none');
     if (!mode) document.documentElement.removeAttribute('data-reading-mode');
     if (mode === 'graph') enterGraphMode();
     if (mode === 'quiz') enterQuizMode();
+    if (mode === 'timeline') enterTimelineMode();
   }
 
   // ======================================================================
-  // Concept graph mode
+  // Shared full-height panel scaffold (concept graph + timeline). Desktop: a sticky column using
+  // the full viewport height, grid-column 3 (see reading-modes.css — the real bug this build's
+  // first version found: the article's own `grid-column: 2` rule from mdshare.css keeps applying
+  // unless the mode's media query re-asserts it, so BOTH columns need an explicit assignment, not
+  // just the parent's grid-template-columns). Phone: a collapsed "peek" bar by default; tapping it
+  // (or the expand control) opens a REAL full-screen takeover — not only a pull-up sheet — with a
+  // smooth transform-only transition back to the peeked state when the reader taps "back" or taps
+  // a node/event (which also scrolls + highlights the real paragraph).
   // ======================================================================
-  var graphPanel = null, graphSeq = 0, spyObserver = null, flyingClones = [];
-
-  function docHeadings() {
-    // Same elements the TOC spies on (app.js buildToc()): h2/h3 with a real id, outside the
-    // label-only blocks (compare/cards/tabs/callouts/summary/steps).
-    var c = $('content');
-    if (!c) return [];
-    return Array.prototype.filter.call(c.querySelectorAll('h2[id], h3[id]'), function (h) {
-      return !h.closest('.md-compare, .md-cards, .md-tabs, .md-callout, .md-summary, .md-steps-block');
-    });
+  function buildPanel(kind, title, zh) {
+    var panel = ce('aside', { className: 'rm-panel rm-panel-' + kind, id: 'rm-panel', 'aria-label': title });
+    var expandBtn = ce('button', { type: 'button', className: 'rm-expand', 'aria-label': S.expand }, [ce('span', { 'aria-hidden': 'true', text: '⤢' })]);
+    var backBtn = ce('button', { type: 'button', className: 'rm-back-btn', 'aria-label': S.back }, [ce('span', { 'aria-hidden': 'true', text: '←' }), ce('span', { text: S.back })]);
+    var head = ce('div', { className: 'rm-panel-head' }, [
+      ce('span', { className: 'rm-panel-title', text: title }),
+      expandBtn,
+    ]);
+    var peek = ce('div', { className: 'rm-peek' }, [ce('span', { className: 'rm-peek-grab', 'aria-hidden': 'true' }), ce('span', { className: 'rm-peek-label', text: title })]);
+    var body = ce('div', { className: 'rm-panel-body', id: 'rm-panel-body' });
+    panel.appendChild(backBtn);
+    panel.appendChild(head);
+    panel.appendChild(peek);
+    panel.appendChild(body);
+    var openFullscreen = function () { panel.classList.add('fullscreen'); };
+    var closeFullscreen = function () { panel.classList.remove('fullscreen'); };
+    expandBtn.addEventListener('click', openFullscreen);
+    peek.addEventListener('click', openFullscreen);
+    backBtn.addEventListener('click', closeFullscreen);
+    if (isMobile() && motionOk()) requestAnimationFrame(function () { panel.classList.add('mounted'); });
+    else panel.classList.add('mounted');
+    return { panel: panel, body: body, openFullscreen: openFullscreen, closeFullscreen: closeFullscreen };
   }
+
+  // After navigating to a real anchor from inside the mobile full-screen takeover, close the
+  // takeover too (so the reader actually SEES the paragraph they tapped for) — a smooth
+  // transition back, not a second manual step.
+  function navigateFromPanel(panelHandle, anchor) {
+    if (!anchor) return;
+    if (isMobile() && panelHandle && panelHandle.panel.classList.contains('fullscreen')) {
+      panelHandle.closeFullscreen();
+      setTimeout(function () { scrollToAnchor(anchor); }, motionOk() ? 260 : 0);
+    } else {
+      scrollToAnchor(anchor);
+    }
+  }
+
+  // ======================================================================
+  // Concept graph mode (v2: full-height stage, larger two-line nodes, typographic hierarchy,
+  // curved labelled relation lines, gentle settle physics, current-section pulse, hover/tap quote
+  // preview, a mini read-progress ring per node).
+  // ======================================================================
+  var panelHandle = null, graphSeq = 0, flyingClones = [];
 
   function clearFlying() {
     flyingClones.forEach(function (c) { if (c.anim) c.anim.cancel(); if (c.el.isConnected) c.el.remove(); });
     flyingClones = [];
   }
 
-  function layoutGraph(concepts, panelW, panelH) {
-    var root = { x: panelW / 2, y: Math.min(120, panelH * 0.22) };
+  // A tall, narrow panel reads better as a gentle vertical zig-zag than a radial burst crammed
+  // into the top third (the v1 layout this replaces) — every top-level concept gets its own
+  // band of the FULL available height, alternating left/right of center for breathing room;
+  // children fan out to the side their parent already leans toward.
+  function layoutGraph(concepts, w, h) {
     var top = concepts.filter(function (c) { return !c.parent; });
-    var positions = {};
     var n = Math.max(1, top.length);
-    var ringY = root.y + Math.max(130, panelH * 0.26);
+    var marginY = 128; // enough clearance below the (now larger, two-line) root bubble before the
+                        // first top-level concept band starts — the exact overlap the v1 layout
+                        // never had to worry about with smaller single-line pill nodes.
+    var usableH = Math.max(40, h - marginY - 54);
+    var stepY = n > 1 ? usableH / (n - 1) : 0;
+    var root = { x: w / 2, y: 46 };
+    var positions = {};
+    var side = {};
     top.forEach(function (c, i) {
-      var spread = Math.min(panelW - 60, 280);
-      var x = n === 1 ? panelW / 2 : panelW / 2 - spread / 2 + (spread * i) / (n - 1);
-      positions[c.id] = { x: x, y: ringY };
+      var y = n === 1 ? h / 2 : marginY + stepY * i;
+      var zig = n === 1 ? 0 : (i % 2 === 0 ? -1 : 1);
+      var x = w / 2 + zig * Math.min(100, w * 0.22);
+      x = Math.max(80, Math.min(w - 80, x));
+      positions[c.id] = { x: x, y: y };
+      side[c.id] = zig || (i % 2 === 0 ? -1 : 1);
     });
     concepts.filter(function (c) { return c.parent; }).forEach(function (c) {
       var kids = concepts.filter(function (x) { return x.parent === c.parent; });
       var idx = kids.indexOf(c);
       var p = positions[c.parent] || root;
-      var angle = (-50 + (idx * 100) / Math.max(1, kids.length - 1)) * (Math.PI / 180);
-      var r = 86;
-      positions[c.id] = { x: p.x + Math.cos(angle) * r, y: p.y + Math.sin(angle) * r + 40 };
+      var s = side[c.parent] || 1;
+      // Children drop BELOW their parent first (clearing its own bubble vertically), THEN fan
+      // out a modest amount to the side — two axes of separation instead of relying on x-offset
+      // alone, which this build found collapses to near-zero once a top-level concept is already
+      // pushed toward a panel edge (not enough width left for a third horizontal tier).
+      // 72/64, not the original 58/44: a two-line child bubble (label + gist, ~50-60px tall
+      // with its padding/border) is taller than the single-line pill the v1 layout had budget
+      // for -- at 58/44 the relation label (positioned just above each child) actually clipped
+      // under the parent bubble's own bottom edge, and two siblings' bubbles nearly touched.
+      // Found by looking at a real settled screenshot, not by any automated assertion (none of
+      // them check inter-node clearance) -- same genre of gap ui-taste-pass's skill warns about.
+      var dropStart = 72;
+      var spread = 64;
+      var y = p.y + dropStart + idx * spread;
+      var x = p.x + s * Math.min(70, w * 0.16);
+      x = Math.max(56, Math.min(w - 56, x));
+      positions[c.id] = { x: x, y: y };
     });
     return { root: root, positions: positions };
   }
@@ -227,17 +402,13 @@
     }
 
     var layout = document.querySelector('.doc-layout');
-    graphPanel = ce('aside', { className: 'rm-graph-panel', id: 'rm-graph-panel', 'aria-label': zh ? '概念图' : 'Concept map' });
-    var pullTab = ce('div', { className: 'rm-pull-tab' }, [ce('span', { text: S.pullTab })]);
-    pullTab.addEventListener('click', function () { graphPanel.classList.toggle('pulled-up'); });
-    var head = ce('div', { className: 'rm-graph-head' }, [ce('span', { text: zh ? '概念图' : 'Concept map' })]);
-    if (D.structure && D.structure.stale) head.appendChild(ce('span', { className: 'rm-stale', text: ' · ' + S.stale }));
+    panelHandle = buildPanel('graph', zh ? '概念图' : 'Concept map', zh);
+    var panel = panelHandle.panel;
+    panel.id = 'rm-graph-panel';
+    if (D.structure && D.structure.stale) panel.querySelector('.rm-panel-head').appendChild(ce('span', { className: 'rm-stale', text: ' · ' + S.stale }));
     var stage = ce('div', { className: 'rm-stage', id: 'rm-stage' });
-    graphPanel.appendChild(pullTab);
-    graphPanel.appendChild(head);
-    graphPanel.appendChild(stage);
-    layout.appendChild(graphPanel);
-    if (innerWidth < 980) requestAnimationFrame(function () { graphPanel.classList.add('pulled-up'); });
+    panelHandle.body.appendChild(stage);
+    layout.appendChild(panel);
 
     // LAST (next frame, after the grid has reflowed): build nodes at their real positions.
     requestAnimationFrame(function () {
@@ -249,6 +420,10 @@
     });
 
     startSpy();
+    ensureReadScroll();
+    onCurrentChange(updateCurrentNode);
+    onReadProgress(updateReadRings);
+    updateReadProgress();
   }
 
   function buildGraph(stage, concepts, w, h, zh) {
@@ -257,49 +432,82 @@
     stage.appendChild(svg);
     var layout = layoutGraph(concepts, w, h);
     var nodes = [];
-    var rootEl = ce('div', { className: 'rm-node root', id: 'rm-n-root', tabindex: '-1' }, [ce('div', { className: 'bub', text: (D.title || '').slice(0, 24) })]);
+    var rootEl = ce('div', { className: 'rm-node root', id: 'rm-n-root', tabindex: '-1' }, [
+      ce('div', { className: 'bub' }, [ce('div', { className: 'label', text: (D.title || '').slice(0, 28) })]),
+    ]);
     rootEl.style.left = layout.root.x + 'px'; rootEl.style.top = layout.root.y + 'px';
     stage.appendChild(rootEl);
     nodes.push({ el: rootEl, x: layout.root.x, y: layout.root.y, id: null, anchor: null });
     concepts.forEach(function (c) {
       var pos = layout.positions[c.id] || layout.root;
-      var el = ce('div', { className: 'rm-node' + (c.parent ? ' child' : ''), id: 'rm-n-' + c.id, tabindex: '0', role: 'button', 'aria-label': c.label }, [ce('div', { className: 'bub', text: c.label })]);
+      var kids = [ce('div', { className: 'label', text: c.label })];
+      if (c.summary) kids.push(ce('div', { className: 'gist', text: c.summary }));
+      var ring = ce('div', { className: 'rm-ring', 'aria-hidden': 'true' });
+      var bub = ce('div', { className: 'bub' }, kids);
+      var el = ce('div', { className: 'rm-node' + (c.parent ? ' child' : ''), id: 'rm-n-' + c.id, tabindex: '0', role: 'button', 'aria-label': c.label + (c.summary ? ('. ' + c.summary) : '') }, [bub, ring]);
+      if (c.quote) {
+        var infoBtn = ce('button', { type: 'button', className: 'rm-info', 'aria-label': S.preview, text: '“' });
+        infoBtn.addEventListener('click', function (e) { e.stopPropagation(); toggleQuote(el, c.quote); });
+        bub.appendChild(infoBtn);
+        var stillHovering = false;
+        el.addEventListener('mouseenter', function () {
+          stillHovering = true;
+          var countAtEnter = moveCount;
+          // Next frame: a real hover's own arrival mousemove has landed by then (it always fires
+          // right after mouseenter for the same physical movement, per browser event order); a
+          // scroll-triggered re-dispatch never gets one. requestAnimationFrame, not setTimeout(0)
+          // — this is sequencing after a known, specific browser dispatch order, not papering over
+          // an unknown one. mouseleave may have already cleared stillHovering by then.
+          requestAnimationFrame(function () { if (stillHovering && moveCount > countAtEnter) showQuote(el, c.quote); });
+        });
+        el.addEventListener('mouseleave', function () { stillHovering = false; hideQuote(el); });
+      }
       el.style.left = pos.x + 'px'; el.style.top = pos.y + 'px';
       el.addEventListener('click', function () { nodeClicked(c); });
       el.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); nodeClicked(c); } });
       stage.appendChild(el);
       nodes.push({ el: el, x: pos.x, y: pos.y, id: c.id, anchor: c.anchor, parent: c.parent });
     });
-    drawLinks(svg, layout, concepts);
+    drawLinks(svg, layout, concepts, zh);
     return { nodes: nodes, svg: svg, layout: layout };
   }
 
-  function drawLinks(svg, layout, concepts) {
-    var html = [];
-    function curve(a, b) { var mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2 - 16; return 'M' + a.x + ',' + a.y + ' Q' + mx + ',' + my + ' ' + b.x + ',' + b.y; }
+  function drawLinks(svg, layout, concepts, zh) {
+    while (svg.firstChild) svg.removeChild(svg.firstChild);
+    var defaultRelation = zh ? '包含' : 'includes';
     concepts.forEach(function (c) {
       var p = c.parent ? layout.positions[c.parent] : layout.root;
       var me = layout.positions[c.id];
-      if (p && me) html.push(curve(p, me));
-    });
-    while (svg.firstChild) svg.removeChild(svg.firstChild);
-    html.forEach(function (d) {
+      if (!p || !me) return;
+      var mx = (p.x + me.x) / 2, my = (p.y + me.y) / 2 - 14;
+      var d = 'M' + p.x + ',' + p.y + ' Q' + mx + ',' + my + ' ' + me.x + ',' + me.y;
       var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
       path.setAttribute('d', d);
+      path.setAttribute('class', 'rm-link' + (c.parent ? '' : ' rm-link-root'));
       svg.appendChild(path);
+      var label = c.parent ? (c.relation || defaultRelation) : '';
+      if (label) {
+        // Fixed just above the CHILD node, not a fraction of the path — a short parent/child
+        // distance (the common case once children drop close below their parent) put a
+        // path-fraction label right on top of the parent's own opaque bubble, invisible under it.
+        var lx = me.x, ly = me.y - 24;
+        var text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+        text.setAttribute('x', String(lx)); text.setAttribute('y', String(ly));
+        text.setAttribute('class', 'rm-link-label'); text.setAttribute('text-anchor', 'middle');
+        text.textContent = label;
+        svg.appendChild(text);
+      }
     });
   }
 
   function nodeClicked(c) {
     if (!c.anchor) return;
-    if (innerWidth < 980 && graphPanel) graphPanel.classList.remove('pulled-up');
-    scrollToAnchor(c.anchor);
+    navigateFromPanel(panelHandle, c.anchor);
   }
 
-  // The flying-clone choreography (lead: the heading text; support: the real graph node fading
-  // in). transform/opacity only; interruption-safe via `seq`; skipped entirely under reduced
-  // motion (callers never reach this function unless motionOk() was true when they captured
-  // startRects, and every clone/animation is cancellable through clearFlying()).
+  // The flying-clone choreography (lead: the heading text; support: the real graph node settling
+  // in with a gentle overshoot — "physics", not a flat appear). transform/opacity only;
+  // interruption-safe via `seq`; skipped entirely under reduced motion.
   function flyIn(nodes, startRects, seq) {
     clearFlying();
     var delay = 0;
@@ -325,32 +533,181 @@
     });
   }
 
-  function startSpy() {
-    if (spyObserver) spyObserver.disconnect();
-    var heads = docHeadings();
-    if (!heads.length) return;
-    spyObserver = new IntersectionObserver(function () {
-      var current = null;
-      for (var i = 0; i < heads.length; i++) { if (heads[i].getBoundingClientRect().top < 160) current = heads[i].id; }
-      if (!current && heads[0]) current = heads[0].id;
-      Array.prototype.forEach.call(document.querySelectorAll('.rm-node.child, .rm-node:not(.root):not(.child)'), function (el) {
-        var concept = ((D.structure && D.structure.concepts) || []).find(function (c) { return 'rm-n-' + c.id === el.id; });
-        el.classList.toggle('current', !!(concept && concept.anchor === current));
-      });
-    }, { rootMargin: '-80px 0px -60% 0px' });
-    heads.forEach(function (h) { spyObserver.observe(h); });
+  function updateCurrentNode(anchor) {
+    if (mode !== 'graph') return;
+    Array.prototype.forEach.call(document.querySelectorAll('.rm-node.child, .rm-node:not(.root):not(.child)'), function (el) {
+      var concept = ((D.structure && D.structure.concepts) || []).find(function (c) { return 'rm-n-' + c.id === el.id; });
+      el.classList.toggle('current', !!(concept && concept.anchor === anchor));
+    });
+  }
+  function updateReadRings(progress) {
+    if (mode !== 'graph') return;
+    ((D.structure && D.structure.concepts) || []).forEach(function (c) {
+      var el = $('rm-n-' + c.id);
+      if (!el) return;
+      var ring = el.querySelector('.rm-ring');
+      if (!ring) return;
+      var p = c.anchor && progress[c.anchor] !== undefined ? progress[c.anchor] : 0;
+      ring.style.setProperty('--read', String(p));
+    });
+  }
+
+  // Hover/tap preview of the source sentence a concept was drawn from — desktop hover shows it
+  // directly; the explicit ⓘ affordance lets touch (no hover) toggle it without triggering the
+  // node's own navigate-on-tap behaviour (stopPropagation above).
+  var quoteTip = null;
+  function showQuote(nodeEl, text) {
+    hideQuote();
+    quoteTip = ce('div', { className: 'rm-quote-tip', role: 'tooltip' }, [ce('span', { text: text })]);
+    nodeEl.appendChild(quoteTip);
+    requestAnimationFrame(function () { if (quoteTip) quoteTip.classList.add('show'); });
+  }
+  function hideQuote() { if (quoteTip && quoteTip.isConnected) quoteTip.remove(); quoteTip = null; }
+  function toggleQuote(nodeEl, text) {
+    if (quoteTip && quoteTip.parentNode === nodeEl) { hideQuote(); return; }
+    showQuote(nodeEl, text);
   }
 
   function exitGraphMode() {
     graphSeq++;
     clearFlying();
-    if (spyObserver) { spyObserver.disconnect(); spyObserver = null; }
-    if (graphPanel && graphPanel.isConnected) graphPanel.remove();
-    graphPanel = null;
+    hideQuote();
+    stopSpy();
+    readListeners = [];
+    if (panelHandle && panelHandle.panel.isConnected) panelHandle.panel.remove();
+    panelHandle = null;
   }
 
   // ======================================================================
-  // Quiz mode
+  // Timeline mode (新增, v2 pass): dated/phased events from the SAME cached structure
+  // (schema v2, api/_lib/structure.js). A vertical rail (reads well at both 390 and 1280 — a
+  // horizontal-scrub timeline was considered for desktop but a tall full-height panel is already
+  // vertical by construction, and a second axis would fight the panel's own scroll). Tapping an
+  // event scrolls + highlights its real anchor; a marker tracks the CURRENT reading position
+  // (the same shared spy the concept graph uses) by moving to whichever event's anchor is at or
+  // before the current heading. Documents with no real chronological/phase structure show a
+  // graceful empty state instead of an empty rail.
+  // ======================================================================
+  var timelineEls = [];
+
+  function enterTimelineMode() {
+    var zh = zhPage();
+    var events = (D.structure && D.structure.events) || [];
+    var layout = document.querySelector('.doc-layout');
+    panelHandle = buildPanel('timeline', zh ? '时间线' : 'Timeline', zh);
+    var panel = panelHandle.panel;
+    panel.id = 'rm-timeline-panel';
+    layout.appendChild(panel);
+
+    if (!events.length) {
+      var empty = ce('div', { className: 'rm-tl-empty' }, [
+        ce('div', { className: 'ic', 'aria-hidden': 'true', text: '🕒' }),
+        ce('p', { text: S.noTimeline }),
+      ]);
+      var tryBtn = ce('button', { type: 'button', className: 'rm-tl-try', text: S.tryGraph });
+      tryBtn.addEventListener('click', function () { chooseMode('graph'); });
+      empty.appendChild(tryBtn);
+      panelHandle.body.appendChild(empty);
+      return;
+    }
+
+    var rail = ce('div', { className: 'rm-tl-rail', id: 'rm-tl-rail' });
+    var track = ce('div', { className: 'rm-tl-track' });
+    var marker = ce('div', { className: 'rm-tl-marker', id: 'rm-tl-marker' });
+    rail.appendChild(track);
+    rail.appendChild(marker);
+    timelineEls = [];
+    events.forEach(function (e, i) {
+      var dot = ce('div', { className: 'rm-tl-dot' });
+      var card = ce('div', { className: 'rm-tl-card' }, [
+        ce('div', { className: 'rm-tl-date', text: e.date || '' }),
+        ce('div', { className: 'rm-tl-title', text: e.title }),
+        ce('div', { className: 'rm-tl-gist', text: e.gist || '' }),
+      ]);
+      var item = ce('div', { className: 'rm-tl-event' + (e.anchor ? '' : ' no-anchor'), tabindex: e.anchor ? '0' : '-1', role: e.anchor ? 'button' : undefined, 'data-i': String(i) }, [dot, card]);
+      if (e.anchor) {
+        item.addEventListener('click', function () { navigateFromPanel(panelHandle, e.anchor); });
+        item.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); navigateFromPanel(panelHandle, e.anchor); } });
+      }
+      rail.appendChild(item);
+      timelineEls.push({ el: item, anchor: e.anchor });
+    });
+    panelHandle.body.appendChild(rail);
+
+    if (motionOk()) {
+      timelineEls.forEach(function (t, i) { setTimeout(function () { t.el.classList.add('in'); }, Math.min(i * 40, 320)); });
+    } else {
+      timelineEls.forEach(function (t) { t.el.classList.add('in'); });
+    }
+
+    startSpy();
+    onCurrentChange(updateTimelineMarker);
+    requestAnimationFrame(function () {
+      sizeTrackToContent(track);
+      updateTimelineMarker(currentAnchor);
+    });
+    if (!timelineResizeBound) {
+      timelineResizeBound = true;
+      addEventListener('resize', function () { if (mode === 'timeline') sizeTrackToContent($('rm-tl-rail') && $('rm-tl-rail').querySelector('.rm-tl-track')); });
+    }
+  }
+
+  // The rail container is as tall as the panel (full viewport height on desktop) so a short
+  // event list -- the common case, most documents have 2-5 events -- left the track's CSS
+  // `bottom: 32px` running the line all the way down into empty space below the last card
+  // (design-critic rank2-timeline.json: "the line continues into empty space, making the layout
+  // feel unfinished"). Pin the track's actual length to the real last dot's centre instead of
+  // the container's own height.
+  var timelineResizeBound = false;
+  function sizeTrackToContent(track) {
+    if (!track || !timelineEls.length) return;
+    var lastDot = timelineEls[timelineEls.length - 1].el.querySelector('.rm-tl-dot');
+    if (!lastDot) return;
+    var railTop = track.parentElement.getBoundingClientRect().top;
+    var dotCenter = lastDot.getBoundingClientRect().top + lastDot.offsetHeight / 2 - railTop;
+    track.style.bottom = 'auto';
+    track.style.height = Math.max(0, dotCenter - 24) + 'px';
+  }
+
+  function updateTimelineMarker(anchor) {
+    if (mode !== 'timeline' || !timelineEls.length) return;
+    var marker = $('rm-tl-marker');
+    var rail = $('rm-tl-rail');
+    if (!marker || !rail) return;
+    // The last event whose own anchor is at-or-before the current heading in document order;
+    // falls back to the first event so the marker always has somewhere to sit.
+    var target = timelineEls[0].el;
+    var matched = false;
+    for (var i = 0; i < timelineEls.length; i++) {
+      Array.prototype.forEach.call([timelineEls[i].el], function (el) { el.classList.remove('current'); });
+      if (timelineEls[i].anchor === anchor) { target = timelineEls[i].el; matched = true; }
+    }
+    if (!matched && anchor) {
+      // The current section has no event of its own: keep the marker at the closest earlier one
+      // by comparing each event's anchor position in the document rather than jumping to the top.
+      var heads = docHeadings().map(function (h) { return h.id; });
+      var curIdx = heads.indexOf(anchor);
+      var best = -1;
+      timelineEls.forEach(function (t) {
+        if (!t.anchor) return;
+        var idx = heads.indexOf(t.anchor);
+        if (idx >= 0 && idx <= curIdx && idx > best) { best = idx; target = t.el; }
+      });
+    }
+    target.classList.add('current');
+    var y = target.offsetTop + target.offsetHeight / 2 - rail.offsetTop;
+    marker.style.transform = 'translateY(' + y + 'px)';
+  }
+
+  function exitTimelineMode() {
+    stopSpy();
+    timelineEls = [];
+    if (panelHandle && panelHandle.panel.isConnected) panelHandle.panel.remove();
+    panelHandle = null;
+  }
+
+  // ======================================================================
+  // Quiz mode (unchanged in the v2 pass)
   // ======================================================================
   var quizState = null; // { cards: [{el, q, answered, correct}], progressEl }
 
