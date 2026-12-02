@@ -3155,7 +3155,17 @@ async function runRestyle(ctx, ok) {
       const blurOf = (f) => { const m = /blur\(([\d.]+)px\)/.exec(f); return m ? parseFloat(m[1]) : 0; };
       return { oldOp: parseFloat(old.opacity), newOp: parseFloat(neu.opacity), oldBlur: blurOf(old.filter), newBlur: blurOf(neu.filter) };
     });
-    await page.waitForTimeout(200);
+    // Wait for the transition to actually START instead of a fixed 200ms wall-clock wait: on a
+    // slow CI runner the view-transition snapshot can take longer than 200ms, and the sample then
+    // landed before the animation began (old 1.000 / new 0.000) — a timing flake, not a bug.
+    await page.waitForFunction(() => {
+      // "Started" = the cross-fade is actually animating: the new root is partly (not fully)
+      // opaque. Right after the pseudo-elements are created, before their animations apply, both
+      // report opacity 1 with no blur, which is not a real frame of the transition.
+      const neu = getComputedStyle(document.documentElement, '::view-transition-new(root)');
+      const op = parseFloat(neu.opacity);
+      return op > 0.05 && op < 0.95;
+    }, null, { timeout: 5000, polling: 25 }).catch(() => {});
     const s1 = await sample(); // early: old still dominant, but already overlapping with new
     await page.waitForTimeout(1000);
     const s2 = await sample(); // mid: both still meaningfully visible
