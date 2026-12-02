@@ -118,6 +118,17 @@ export function rowOwner(row) {
   return row && FROM_DB.has(row) && isUid(row.owner_id) ? principal(row.owner_id, 'row') : null;
 }
 
+// A principal for trusted operational scripts ONLY (never from a request body, a header, or any
+// other untrusted input) -- scripts/backfill-topics.mjs is the one caller (2026-12-01, Bookshelf
+// v0), run by a human/operator with SUPABASE_SERVICE_KEY already in their environment, the same
+// trust level as holding the key directly. Scripts live outside api/** on purpose (scripts/ is not
+// part of the request-handling surface these invariants scan), so this is the one narrow, named
+// door for them to reuse tenant.js's scoped helpers instead of talking to PostgREST directly.
+export function scriptPrincipal(uid) {
+  if (!isUid(uid)) throw new Error('scriptPrincipal: uid must be a positive integer');
+  return principal(uid, 'script');
+}
+
 const readable = (me) => !!me && PRINCIPALS.has(me) && me.via !== 'anonymous-create' && isUid(me.uid);
 
 // Does principal `me` own `row`? False for anonymous, the anonymous-create principal and ownerless rows.
