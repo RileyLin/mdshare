@@ -71,7 +71,7 @@ const mutations = {
   'claude-md-size': (d) => appendFileSync(join(d, 'CLAUDE.md'), 'more prose\n'.repeat(100)),
   // Reading loop (2026-11-25).
   'activity-actions-auth': (d) => edit(d, 'api/doc.js', (s) => s.replace("auth: 'owner|activity:write', httpMethod: 'POST',", "httpMethod: 'POST',")),
-  'activity-writes-allowlist': (d) => edit(d, 'api/_lib/activity.js', (s) => s.replace("export const ACTIVITY_TABLES = ['mdshare_reads', 'mdshare_feedback'];", "export const ACTIVITY_TABLES = ['mdshare_reads', 'mdshare_feedback', 'mdshare_pastes'];")),
+  'activity-writes-allowlist': (d) => edit(d, 'api/_lib/activity.js', (s) => s.replace("export const ACTIVITY_TABLES = ['mdshare_reads', 'mdshare_feedback', 'mdshare_quiz_results'];", "export const ACTIVITY_TABLES = ['mdshare_reads', 'mdshare_feedback', 'mdshare_quiz_results', 'mdshare_pastes'];")),
   'version-parent-gated': (d) => edit(d, 'api/_lib/activity.js', (s) => s.replace("if (!row) return { ok: false };\n  if (me.via === 'cookie') return { ok: true, row };\n  if (agentAuth", "if (!row) return { ok: false };\n  if (row.is_public === true) return { ok: true, row };\n  if (me.via === 'cookie') return { ok: true, row };\n  if (agentAuth")),
   'loop-owner-only': (d) => edit(d, 'api/_lib/diagram-page.js', (s) => s.replace("${scripts(['marked', 'purify', 'hljs', 'render', 'app'])}", "${scripts(['marked', 'purify', 'hljs', 'render', 'app', 'loop'])}")),
   'publish-checks': (d) => edit(d, 'api/share.js', (s) => s.replace(', checks: lintMarkdown(markdown) }', ' }')),
@@ -499,6 +499,36 @@ const restyleMutations = [
 for (const [id, label, file, fn] of restyleMutations) {
   test(`invariant "${id}" fails when ${label}`, () => {
     const dir = copyRepo();
+    try {
+      const before = readFileSync(join(dir, file), 'utf8');
+      edit(dir, file, fn);
+      assert.notEqual(readFileSync(join(dir, file), 'utf8'), before, 'the mutation applied');
+      const r = run(dir);
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, new RegExp(`✗ ${id.replace(/[-]/g, '\\-')} `), r.out);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+}
+
+// Reading modes (migration 020, 2026-12-01): 概念图/考考我. Each line breaks one rule and must be
+// caught by the named check.
+const readingModesMutations = [
+  ['structure-single-writer', 'api/doc.js reads mdshare_doc_structure directly', 'api/doc.js', (s) => s.replace(
+    "  structuregenerate: {\n    auth: 'owner', httpMethod: 'POST',\n    async run({ body, me }) {",
+    "  structuregenerate: {\n    auth: 'owner', httpMethod: 'POST',\n    async run({ body, me }) {\n      const { selectOwned } = await import('./_lib/tenant.js');\n      const extra = await selectOwned('mdshare_doc_structure', me, 'select=id'); void extra;",
+  )],
+  ['structure-single-writer', 'another module writes mdshare_structure_generates', 'api/_lib/activity.js', (s) => s + "\nexport async function sneakStructureLog(me) {\n  const { insertOwned } = await import('./tenant.js');\n  return insertOwned('mdshare_structure_generates', me, {});\n}\n"],
+  ['structure-single-writer', 'structure.js builds a PostgREST URL of its own', 'api/_lib/structure.js', (s) => s.replace(
+    'export async function getStructure(docRow, docId) {',
+    'async function leak() { return fetch(`${process.env.SUPABASE_URL}/rest/v1/mdshare_doc_structure?select=id`); }\nexport async function getStructure(docRow, docId) {',
+  )],
+  ['structure-single-writer', 'the structuregenerate action is missing', 'api/doc.js', (s) => s.replace(/ {2}structuregenerate: \{[\s\S]*?\n {2}\},\n/, '')],
+  ['reading-modes-no-raw-html', 'reading-modes.js builds a graph node label with string-concatenated HTML and .innerHTML', 'public/assets/reading-modes.js', (s) => s + "\nfunction sneakInnerHtml(el, c) { el.innerHTML = '<b>' + c.label + '</b>'; }\n"],
+  ['reading-modes-no-raw-html', 'reading-modes.js uses insertAdjacentHTML for a quiz option', 'public/assets/reading-modes.js', (s) => s + "\nfunction sneakHtml(el, opt) { el.insertAdjacentHTML('beforeend', '<i>' + opt + '</i>'); }\n"],
+];
+for (const [id, label, file, fn] of readingModesMutations) {
+  test(`invariant "${id}" fails when ${label}`, () => {
+    const dir = copyWithPublic();
     try {
       const before = readFileSync(join(dir, file), 'utf8');
       edit(dir, file, fn);

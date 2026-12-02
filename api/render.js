@@ -15,6 +15,7 @@ import { classicDocHtml } from './_lib/classic.js';
 import { renderDiagram } from './_lib/diagram-page.js';
 import { renderCollection } from './_lib/collection-page.js';
 import { versionInfo } from './_lib/activity.js';
+import { structureForPage } from './_lib/structure.js';
 import { withErrors } from './_lib/events.js';
 import { wantsMarkdown, sendRawMarkdown, refusalHint } from './_lib/raw.js';
 
@@ -47,7 +48,7 @@ function langSwitchHtml({ owner, version }) {
   return `<nav class="lang-switch" id="lang-switch" aria-label="${version.lang === 'zh' ? '语言' : 'Language'}">${items}</nav>`;
 }
 
-function docPage({ id, title, markdown, owner, row, version }) {
+function docPage({ id, title, markdown, owner, row, version, structure }) {
   const crumbs = owner
     ? `<a href="/dashboard">Library</a><span class="sep">›</span><b id="crumb-title">${esc(title)}</b>`
     : `<b id="crumb-title">${esc(title)}</b>`;
@@ -64,6 +65,14 @@ function docPage({ id, title, markdown, owner, row, version }) {
     parentId: owner ? version.parentId : null, versionNo: owner ? version.versionNo : null,
     newerId: version.newerId, newerTitle: version.newerTitle,
     lang: version.lang || null, translationId: version.translation ? version.translation.id : null,
+    // Reading modes (migration 020, api/_lib/structure.js): 概念图 (概念图/考考我) data is
+    // embedded here, computed once per page render, for ANY visible viewer (owner or public
+    // reader) — structureForPage() already scopes the read to the DOCUMENT's owner, not the
+    // viewer, so a public reader gets the same cached structure the owner generated, never a
+    // separate fetch. `canGenerateModes` mirrors `owner` exactly (the same "owner viewing as
+    // reader" flag that hides every other owner-only control) so the client never renders a
+    // generate affordance a non-owner viewer could not actually use.
+    structure: structure || null, canGenerateModes: owner,
   };
   // Only reached after isVisible(): the viewer may read /raw/:id, so advertising it leaks nothing.
   return `${head({ title: `${title} — mdshare`, alternate: `/raw/${encodeURIComponent(id)}` })}
@@ -85,7 +94,7 @@ ${owner ? `<div class="editor" id="editor"><div class="editor-pane"><div class="
 <button class="btn icon to-top" id="to-top" type="button" aria-label="Back to top">↑</button>
 ${toast()}
 ${dataBlock(data)}
-${scripts(owner ? ['marked', 'purify', 'hljs', 'render', 'app', 'skins', 'restyle', 'loop'] : ['marked', 'purify', 'hljs', 'render', 'app', 'skins', 'restyle'])}
+${scripts(owner ? ['marked', 'purify', 'hljs', 'render', 'app', 'skins', 'restyle', 'modes', 'loop'] : ['marked', 'purify', 'hljs', 'render', 'app', 'skins', 'restyle', 'modes'])}
 </body></html>`;
 }
 
@@ -122,7 +131,8 @@ async function handler(req, res) {
   res.setHeader('Content-Security-Policy', CSP_PAGE);
   const owner = authed && req.query.as !== 'reader';
   const version = await versionInfo(id, row, { owner });
-  return res.status(200).send(docPage({ id, title, markdown, owner, row, version }));
+  const structure = await structureForPage(row, id);
+  return res.status(200).send(docPage({ id, title, markdown, owner, row, version, structure }));
 }
 
 export default withErrors('render', handler);

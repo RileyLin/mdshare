@@ -11,7 +11,7 @@ import { hasScope } from './agent-tokens.js';
 import { isValidId, ownerOf, rowOwner, readOwned, selectOwned, patchOwned, insertOwned, insertManyOwned, SITE_OWNER_UID } from './tenant.js';
 import { randomBytes } from 'crypto';
 
-export const ACTIVITY_TABLES = ['mdshare_reads', 'mdshare_feedback'];
+export const ACTIVITY_TABLES = ['mdshare_reads', 'mdshare_feedback', 'mdshare_quiz_results'];
 export const FEEDBACK_KINDS = ['example', 'unclear', 'wrong', 'expand', 'note'];
 export const FEEDBACK_STATUSES = ['open', 'resolved', 'dismissed'];
 
@@ -410,6 +410,37 @@ export async function markDone(me, id, done) {
     return;
   }
   await activityWrite('mdshare_reads', me, 'PATCH', `doc_id=eq.${encodeURIComponent(id)}`, { archived_at: done ? t : null });
+}
+
+// ---------- Quiz results (reading modes, migration 020, 2026-12-01): one row per finished
+// attempt, owner only (the mode is "考考我" on the owner's own documents; a public reader's
+// score is never stored here — only the document owner's own attempts feed the later
+// "读之后/复习" feature). Written through activityWrite() like every other activity row.
+export function validateQuizResult(body) {
+  const b = body || {};
+  if (!isValidId(b.id)) return { error: 'Missing or invalid id' };
+  if (!Number.isFinite(Number(b.score)) || !Number.isFinite(Number(b.total))) return { error: 'score and total must be numbers' };
+  const score = clampInt(b.score, 0, 999);
+  const total = clampInt(b.total, 1, 999);
+  const answers = Array.isArray(b.answers) ? b.answers.slice(0, 64).map((a) => ({
+    anchor: clip(a && a.anchor, 80) || null,
+    correct: a && a.correct === true,
+  })) : [];
+  const prompt = clip(b.prompt, 240);
+  return { value: { doc_id: b.id, score, total, answers, prompt: prompt || null } };
+}
+
+export async function createQuizResult(me, value) {
+  const id = `qz_${randomBytes(9).toString('base64url').slice(0, 12)}`;
+  const rows = await activityWrite('mdshare_quiz_results', me, 'POST', '', {
+    id, doc_id: value.doc_id, score: value.score, total: value.total, answers: value.answers, prompt: value.prompt, created_at: nowIso(),
+  });
+  return rows[0] || { id };
+}
+
+export async function listQuizResults(me, docId) {
+  if (!isValidId(docId)) return [];
+  return selectOwned('mdshare_quiz_results', me, `doc_id=eq.${encodeURIComponent(docId)}&select=id,score,total,prompt,created_at&order=created_at.desc&limit=20`);
 }
 
 // ---------- Batch clean (2026-12-01): bulk mark/un-mark, and "archive by rule" ----------

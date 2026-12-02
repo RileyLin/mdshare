@@ -1,0 +1,335 @@
+// api/_lib/structure.js — Reading modes (layer 4, 2026-12-01: "reading modes INSIDE the reader,
+// not share artifacts" — owner decision, see projects/mdshare/reading-modes-2026-12-01/REPORT.md).
+// One cached "structure" extraction per document (migration 020, mdshare_doc_structure): key
+// concepts for the 概念图 (concept map) reading mode, 5-8 quiz questions for 考考我 (quiz) — each
+// anchored to a REAL heading id in the document (never a free-text id the model invents), so a
+// click always scrolls somewhere real. Single writer of mdshare_doc_structure /
+// mdshare_structure_generates (invariant "structure-single-writer", the same "one allowlisted
+// writer" shape api/_lib/skins.js already proved for mdshare_skins/mdshare_skin_generates) —
+// every call below goes through tenant.js's scoped helpers, never a PostgREST URL of its own.
+//
+// "Never trust model output" (same SPEC B as skins.js): validateStructure() is the one function
+// that turns the model's raw JSON into the shape this module will ever write to the database or
+// hand back to a browser. Every anchor is an INDEX into a heading list this module built from the
+// document's own real Markdown, resolved to a real heading id only after the index survives
+// range-checking — the model can never supply an anchor id string of its own.
+// Owner-only generation (SPEC): generateStructure() is only ever called from api/doc.js's
+// `structuregenerate` action, whose `auth: 'owner'` means a public viewer of the document has no
+// path to trigger it — they only ever see whatever api/render.js embeds from getStructure().
+import { randomBytes, createHash } from 'crypto';
+import { insertOwned, selectOwned, patchOwned, uidOf, rowOwner, reserveStructureGenerate, Refused } from './tenant.js';
+
+const nanoid = (size) => randomBytes(size).toString('base64url').slice(0, size);
+
+// ---------- Headings: mirrors public/assets/render.js's slug()/headings() exactly, so an anchor
+// resolved here is the SAME DOM id the browser gives that heading when it renders the document.
+// Only h2/h3 (render.js's TOC only ever shows h2/h3 as sections; h1 is the title, h4 is a sub-head
+// inside a section, not a navigable "part" of the concept map). ----------
+function slug(s, used) {
+  const base = s.toLowerCase().replace(/[^\w\u3400-\u9fff\s-]/g, '').trim().replace(/\s+/g, '-').slice(0, 60) || 'section';
+  let id = base;
+  let i = 2;
+  while (used.has(id)) { id = `${base}-${i}`; i += 1; }
+  used.add(id);
+  return id;
+}
+
+export function extractHeadings(markdown) {
+  const used = new Set();
+  const out = [];
+  const lines = String(markdown || '').split(/\r?\n/);
+  let inFence = false;
+  for (const line of lines) {
+    if (/^\s*```/.test(line)) { inFence = !inFence; continue; }
+    if (inFence) continue;
+    const m = /^(#{2,3})\s+(.+?)\s*$/.exec(line);
+    if (!m) continue;
+    const text = m[1].length && m[2] ? m[2].replace(/[*_`]/g, '').trim() : '';
+    if (!text) continue;
+    out.push({ level: m[1].length, text, id: slug(text, used) });
+  }
+  return out;
+}
+
+// Plain-ish text for grounding: frontmatter and code fences stripped, length capped so one call's
+// input cost is bounded regardless of document length (a 2000-word brief and a 20,000-word one
+// cost the same to extract from).
+const BODY_CHAR_CAP = 9000;
+export function plainBody(markdown) {
+  let body = String(markdown || '').replace(/^---[ \t]*\r?\n[\s\S]{0,600}?\r?\n---[ \t]*(?:\r?\n|$)/, '');
+  body = body.replace(/```[\s\S]*?```/g, ' ');
+  return body.slice(0, BODY_CHAR_CAP);
+}
+
+// ---------- Validation (never throws; always returns a safe, fully-resolved shape) ----------
+// Strips control characters and angle brackets — same technique as api/_lib/skins.js's clampStr:
+// this is never rendered as HTML and the client only ever reaches it via textContent/createElement
+// (invariant "reading-modes-no-raw-html"), but a stray `<`/`>` has no reason to be in a label,
+// summary, question or explanation either way.
+const clampStr = (v, n) => Array.from(String(v ?? '')).filter((ch) => { const c = ch.codePointAt(0); return c >= 0x20 && ch !== '<' && ch !== '>'; }).join('').trim().slice(0, n);
+const clampInt = (v, lo, hi, dflt) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt; };
+
+const MAX_CONCEPTS = 10;
+const MAX_QUIZ = 8;
+
+// anchorIndex: -1 (no anchor / document-level) or a valid index into `headings`; anything else
+// clamps to -1 rather than being rejected outright (SPEC: "nudge, don't reject", same as
+// validateTokens() does for a malformed colour).
+function resolveAnchor(anchorIndex, headings) {
+  const n = Math.round(Number(anchorIndex));
+  if (!Number.isInteger(n) || n < 0 || n >= headings.length) return null;
+  return headings[n].id;
+}
+
+// concepts form a tree at most 2 levels deep (document -> driver -> child), matching the concept
+// map's layout (root + drivers + their children): a concept whose own parent already has a
+// parent is flattened to top-level, and a parentIndex that isn't a strictly earlier index in the
+// (already-validated) array is dropped to top-level too, so a cycle or a forward reference can
+// never reach the client.
+function validateConcepts(raw, headings) {
+  const list = Array.isArray(raw) ? raw.slice(0, MAX_CONCEPTS) : [];
+  const out = [];
+  list.forEach((c, i) => {
+    const label = clampStr(c && c.label, 40) || `概念 ${i + 1}`;
+    const summary = clampStr(c && c.summary, 220);
+    const anchorIndex = c && Number.isFinite(Number(c.anchorIndex)) ? Math.round(Number(c.anchorIndex)) : -1;
+    let parentIndex = c && Number.isFinite(Number(c.parentIndex)) ? Math.round(Number(c.parentIndex)) : -1;
+    if (!(parentIndex >= 0 && parentIndex < i)) parentIndex = -1;
+    else if (out[parentIndex] && out[parentIndex].parent !== null) parentIndex = -1; // flatten depth > 2
+    out.push({ id: `c${i}`, label, summary, anchor: resolveAnchor(anchorIndex, headings), parent: parentIndex >= 0 ? `c${parentIndex}` : null });
+  });
+  return out;
+}
+
+function validateQuiz(raw, headings) {
+  const list = Array.isArray(raw) ? raw.slice(0, MAX_QUIZ) : [];
+  const out = [];
+  for (const q of list) {
+    const text = clampStr(q && q.q, 160);
+    if (!text) continue;
+    let options = Array.isArray(q.options) ? q.options.slice(0, 4).map((o) => clampStr(o, 80)).filter(Boolean) : [];
+    if (options.length < 4) continue; // a question the model answered with < 4 real options is dropped, not padded with filler
+    options = options.slice(0, 4);
+    const correct = clampInt(q.correct, 0, 3, 0);
+    const explanation = clampStr(q.explanation, 220);
+    const anchorIndex = q && Number.isFinite(Number(q.anchorIndex)) ? Math.round(Number(q.anchorIndex)) : -1;
+    out.push({ q: text, options, correct, explanation, anchor: resolveAnchor(anchorIndex, headings) });
+    if (out.length >= MAX_QUIZ) break;
+  }
+  return out;
+}
+
+// The one entry point every caller of the model's raw JSON must go through (generateStructure()
+// below always does). Exported for unit tests.
+export function validateStructure(raw, headings) {
+  const r = raw && typeof raw === 'object' ? raw : {};
+  const hs = Array.isArray(headings) ? headings : [];
+  return { concepts: validateConcepts(r.concepts, hs), quiz: validateQuiz(r.quiz, hs) };
+}
+
+// ---------- OpenAI client (fetch-based, same shape as api/_lib/skins.js callOpenAI; e2e points
+// OPENAI_BASE_URL at e2e/fake-openai.mjs, which recognises this module's own system-prompt marker
+// so it never collides with Restyle's skin-shaped canned replies). ----------
+const SCHEMA = {
+  type: 'json_schema',
+  json_schema: {
+    name: 'doc_structure', strict: true,
+    schema: {
+      type: 'object', additionalProperties: false,
+      required: ['concepts', 'quiz'],
+      properties: {
+        concepts: {
+          type: 'array', minItems: 3, maxItems: 10,
+          items: {
+            type: 'object', additionalProperties: false,
+            required: ['label', 'summary', 'anchorIndex', 'parentIndex'],
+            properties: {
+              label: { type: 'string', maxLength: 40 },
+              summary: { type: 'string', maxLength: 220 },
+              anchorIndex: { type: 'integer' },
+              parentIndex: { type: 'integer' },
+            },
+          },
+        },
+        quiz: {
+          type: 'array', minItems: 5, maxItems: 8,
+          items: {
+            type: 'object', additionalProperties: false,
+            required: ['q', 'options', 'correct', 'explanation', 'anchorIndex'],
+            properties: {
+              q: { type: 'string', maxLength: 160 },
+              options: { type: 'array', minItems: 4, maxItems: 4, items: { type: 'string', maxLength: 80 } },
+              correct: { type: 'integer' },
+              explanation: { type: 'string', maxLength: 220 },
+              anchorIndex: { type: 'integer' },
+            },
+          },
+        },
+      },
+    },
+  },
+};
+// The stable marker e2e/fake-openai.mjs matches on (never sent to the real model as anything but
+// plain instruction text — it is just an ordinary English sentence in the system prompt).
+export const STRUCTURE_MARKER = 'mdshare reading-mode structure extractor';
+const SYSTEM_PROMPT = `You are the ${STRUCTURE_MARKER}. Given a document's plain text and a numbered list of its real section headings, extract: (1) 3-10 "concepts" — the key ideas, each as a short label, a one-sentence summary, the index of the heading it comes from (anchorIndex, or -1 if it is about the document as a whole), and optionally the index of ANOTHER concept in this same array that it is a sub-point of (parentIndex, or -1 for a top-level concept; this makes a tree at most 2 levels deep: top-level concepts and their children, never deeper); (2) 5-8 multiple-choice quiz questions that test real understanding of the document (not trivia about formatting), each with exactly 4 options, the index (0-3) of the correct one, a one-sentence explanation citing the document's own facts, and the index of the heading its answer comes from (anchorIndex). Only use facts that are actually in the document; never invent numbers or claims. Reply in the same language as the document. Output strictly the given JSON shape, nothing else.`;
+const MODELS = [{ model: 'gpt-4o-mini' }, { model: 'gpt-4o' }];
+const TIMEOUT_MS = 20000;
+const MAX_COMPLETION_TOKENS = 2200;
+
+class GenerateError extends Error {
+  constructor(kind, message) { super(message); this.kind = kind; }
+}
+
+async function callOnce({ body, headingList, prompt, existingConcepts }, { model }) {
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) throw new GenerateError('offline', 'OpenAI is not configured on this server.');
+  const url = `${process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1'}/chat/completions`;
+  let userMsg = `Headings (index. text):\n${headingList || '(no section headings)'}\n\nDocument text:\n${body}`;
+  if (prompt) userMsg += `\n\nThe reader asked, in one sentence, for the quiz to be shaped like this: "${prompt}". Follow it for the quiz questions (count/style/difficulty), but still ground every answer in the document.`;
+  if (existingConcepts) userMsg += `\n\nFor continuity, the concepts extracted last time were: ${existingConcepts}. Keep them thematically similar unless the document text above has clearly changed.`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  timer.unref?.();
+  let res;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model,
+        max_completion_tokens: MAX_COMPLETION_TOKENS,
+        messages: [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: userMsg }],
+        response_format: SCHEMA,
+      }),
+      signal: controller.signal,
+    });
+  } catch (e) {
+    if (e.name === 'AbortError') throw new GenerateError('timeout', 'The extraction model timed out.');
+    throw new GenerateError('offline', 'Could not reach the extraction model.');
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!res.ok) {
+    const isModelIssue = res.status === 404 || res.status === 400 || res.status >= 500;
+    throw new GenerateError(isModelIssue ? 'model' : 'offline', `Extraction model error (${res.status}).`);
+  }
+  const resBody = await res.json().catch(() => null);
+  const content = resBody?.choices?.[0]?.message?.content;
+  if (!content) throw new GenerateError('model', 'The extraction model returned nothing usable.');
+  try {
+    return JSON.parse(content);
+  } catch {
+    throw new GenerateError('model', 'The extraction model returned malformed JSON.');
+  }
+}
+
+// One fallback (gpt-4o-mini -> gpt-4o) only for a 'model'-kind failure, same policy as skins.js's
+// callOpenAI. Returns the RAW parsed JSON — the caller must validate it.
+export async function callOpenAI(args) {
+  let lastErr;
+  for (let i = 0; i < MODELS.length; i++) {
+    try {
+      const raw = await callOnce(args, MODELS[i]);
+      return { raw, model: MODELS[i].model };
+    } catch (e) {
+      lastErr = e;
+      if (!(e instanceof GenerateError) || e.kind !== 'model' || i === MODELS.length - 1) throw e;
+    }
+  }
+  throw lastErr;
+}
+
+// ---------- Input validation for the doc.js request body: { id, prompt? } ----------
+const PROMPT_MAX = 160;
+export function validateGenerateInput(body) {
+  const b = body || {};
+  const prompt = typeof b.prompt === 'string' ? b.prompt.trim() : '';
+  if (prompt.length > PROMPT_MAX) return { error: `prompt must be at most ${PROMPT_MAX} characters` };
+  return { value: { id: b.id, prompt: prompt || undefined } };
+}
+
+// ---------- Quota (cost ceiling; owner-only feature, so always the same cap regardless of uid —
+// unlike Restyle there is no "other users" tier to distinguish here). ----------
+const DAILY_LIMIT = 50;
+export async function reserveGeneration(me) {
+  const id = `stg_${nanoid(10)}`;
+  const allowed = await reserveStructureGenerate(uidOf(me), DAILY_LIMIT, id);
+  if (!allowed) {
+    throw new Refused(429, `Daily reading-mode generation limit reached: at most ${DAILY_LIMIT} in 24 hours. Try again later.`, { retryAfter: 3600 });
+  }
+  return { commit: () => Promise.resolve() };
+}
+
+// ---------- Content hash (staleness: a document edited after its structure was cached) ----------
+export function contentHash(markdown) {
+  return createHash('sha256').update(String(markdown ?? ''), 'utf8').digest('hex').slice(0, 16);
+}
+
+// ---------- CRUD (mdshare_doc_structure) ----------
+const SELECT = 'id,content_hash,model,prompt,concepts,quiz,updated_at';
+
+// `docRow` must already be the caller's own readOwned()/readForView() result for this document
+// (isValidId + visibility already checked by the caller); this only reads the CACHED structure,
+// scoped to the DOCUMENT's owner (rowOwner(docRow)), never the viewer — so a public viewer who is
+// not the owner still sees the cached structure the owner generated, exactly the "viewers can use
+// a cached structure but not trigger generation" rule.
+export async function getStructure(docRow, docId) {
+  const owner = rowOwner(docRow);
+  if (!owner) return null;
+  const rows = await selectOwned('mdshare_doc_structure', owner, `id=eq.${encodeURIComponent(docId)}&select=${SELECT}&limit=1`);
+  return rows[0] || null;
+}
+
+// The shape api/render.js embeds into the page for ANY visible viewer (owner or public reader
+// alike): never includes content_hash/model (internal bookkeeping), only what the reading modes
+// need to render. `stale: true` means the document's Markdown changed since this was generated —
+// still served (better than nothing for a public viewer who can't regenerate it), just flagged so
+// the UI can show a quiet "可能已过期" note instead of claiming it's fresh.
+export async function structureForPage(docRow, docId) {
+  const row = await getStructure(docRow, docId);
+  if (!row) return null;
+  return {
+    concepts: row.concepts || [],
+    quiz: row.quiz || [],
+    stale: row.content_hash !== contentHash(docRow.content),
+    hasPrompt: !!row.prompt,
+    updatedAt: row.updated_at,
+  };
+}
+
+// Owner-only (api/doc.js `structuregenerate` action, auth: 'owner'; the caller has already proven
+// `me` owns `docRow` via readOwned('mdshare_pastes', me, ...) before calling this). Regenerates
+// BOTH concepts and quiz in one call — a known simplification (see REPORT.md "gaps"): a one-
+// sentence quiz-reshape prompt also re-derives the concept list, so very minor concept wording can
+// drift between regenerations even though the document didn't change; existing concepts are passed
+// back to the model for continuity (see callOnce's `existingConcepts`), which keeps this rare in
+// practice, but it is not a hard guarantee.
+export async function generateStructure(me, docRow, { prompt } = {}) {
+  const docId = docRow.id;
+  const headings = extractHeadings(docRow.content);
+  const headingList = headings.map((h, i) => `${i}. (H${h.level}) ${h.text}`).join('\n');
+  const existing = prompt ? await getStructure(docRow, docId) : null;
+  const existingConcepts = existing && Array.isArray(existing.concepts) && existing.concepts.length
+    ? existing.concepts.map((c) => c.label).join(', ')
+    : null;
+
+  const reservation = await reserveGeneration(me);
+  let result;
+  try {
+    result = await callOpenAI({ body: plainBody(docRow.content), headingList, prompt, existingConcepts });
+  } finally {
+    await reservation.commit().catch(() => {});
+  }
+  const { concepts, quiz } = validateStructure(result.raw, headings);
+  const hash = contentHash(docRow.content);
+  const now = new Date().toISOString();
+  const already = await selectOwned('mdshare_doc_structure', me, `id=eq.${encodeURIComponent(docId)}&select=id&limit=1`);
+  const payload = { content_hash: hash, model: result.model, prompt: prompt || null, concepts, quiz, updated_at: now };
+  if (already.length) {
+    await patchOwned('mdshare_doc_structure', me, `id=eq.${encodeURIComponent(docId)}`, payload);
+  } else {
+    await insertOwned('mdshare_doc_structure', me, { id: docId, created_at: now, ...payload });
+  }
+  return { concepts, quiz, stale: false, hasPrompt: !!prompt, updatedAt: now, model: result.model };
+}

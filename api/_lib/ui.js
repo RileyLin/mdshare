@@ -112,6 +112,7 @@ ${alternate ? `<link rel="alternate" type="text/markdown" href="${esc(alternate)
 <link rel="stylesheet" href="/assets/skins.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/cjk-fonts.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/skins2.css?v=${ASSET_V}">
+<link rel="stylesheet" href="/assets/reading-modes.css?v=${ASSET_V}">
 ${extraHead}
 <script>${PREFS_BOOT}</script>
 <script src="/assets/errors.js?v=${ASSET_V}"></script>
@@ -131,6 +132,7 @@ export function scripts(list) {
     shelf: `/assets/shelf.js?v=${ASSET_V}`,
     loop: `/assets/loop.js?v=${ASSET_V}`,
     inbox: `/assets/inbox.js?v=${ASSET_V}`,
+    modes: `/assets/reading-modes.js?v=${ASSET_V}`,
   };
   return list.map((k) => `<script src="${map[k]}"></script>`).join('\n');
 }

@@ -1,0 +1,204 @@
+/* public/assets/reading-modes.css — Reading modes (layer 4, 2026-12-01): 概念图 (concept map) and
+ * 考考我 (quiz) as reading modes INSIDE the reader, not share artifacts. Every colour below reads
+ * a design-token CSS variable (--accent/--ink/--card/--line/...) already defined per skin by
+ * public/assets/skins.css / skins2.css, so this file never needs its own palette and recolours
+ * automatically across all 9 skins (warm/studio/editorial/terminal/notion/digest/origin/linear/raft)
+ * and dark/paper themes. Behaviour: public/assets/reading-modes.js.
+ */
+
+/* ---------- Entry pill (stacked just above the Restyle pill; same visual language) ---------- */
+.modes-pill {
+  position: fixed; right: 20px; bottom: 76px; z-index: 40;
+  display: flex; align-items: center; gap: 7px;
+  padding: 10px 14px; border-radius: 999px; border: 1px solid var(--chrome-line);
+  background: color-mix(in oklab, var(--card) 92%, transparent);
+  backdrop-filter: blur(8px);
+  color: var(--chrome-ink); font: 500 13px var(--sans); cursor: pointer;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, .12);
+  transition: transform .18s var(--ease, ease), box-shadow .18s var(--ease, ease);
+}
+.modes-pill:hover { transform: translateY(-1px); box-shadow: 0 10px 26px rgba(0, 0, 0, .16); }
+.modes-pill .ic { font-size: 14px; }
+.modes-pill[aria-expanded="true"] { border-color: var(--accent); color: var(--accent-ink); }
+.modes-pill[data-active="graph"] .ic, .modes-pill[data-active="quiz"] .ic { color: var(--accent-ink); }
+@media (max-width: 720px) { .modes-pill { right: 14px; bottom: 70px; padding: 9px 12px; } .modes-pill .t { display: none; } }
+
+/* The Aa popover and every other share/status popover can be tall enough (many groups) to reach
+ * down into the bottom-right corner these pills share; while one is open, the pills must never
+ * win a click meant for popover content underneath them (observed: #gloss-toggle in the Aa panel
+ * was unreachable because .modes-pill sat on top of it at some viewport heights). */
+body:has(.popover.open) .modes-pill, body:has(.popover.open) .modes-menu { pointer-events: none; }
+
+.modes-menu {
+  position: fixed; right: 20px; bottom: 124px; z-index: 41; width: 220px;
+  background: var(--card); border: 1px solid var(--chrome-line); border-radius: 14px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .2); padding: 6px; display: none;
+}
+.modes-menu.show { display: block; }
+.modes-menu button {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: none; background: none;
+  padding: 10px 10px; border-radius: 9px; font: 500 13.5px var(--sans); color: var(--chrome-ink); cursor: pointer;
+}
+.modes-menu button:hover, .modes-menu button:focus-visible { background: var(--paper-2); }
+.modes-menu button[aria-current="true"] { color: var(--accent-ink); background: var(--accent-soft); }
+.modes-menu .ic { width: 20px; text-align: center; }
+.modes-menu .sep { height: 1px; background: var(--line); margin: 4px 2px; }
+@media (max-width: 720px) { .modes-menu { right: 14px; bottom: 116px; } }
+
+/* ---------- Current-section highlight on the article headings (both modes) ---------- */
+.rm-current-flash { animation: rmFlash 1.6s ease-out 1; }
+html.motion-ok .rm-current-flash { animation: rmFlash 1.6s ease-out 1; }
+html:not(.motion-ok) .rm-current-flash { animation: none; background: var(--accent-soft); }
+@keyframes rmFlash {
+  0% { background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-line); }
+  100% { background: transparent; box-shadow: 0 0 0 0 transparent; }
+}
+
+/* ---------- Concept graph mode ---------- */
+html[data-reading-mode="graph"] .doc-layout > .toc { display: none; } /* the graph IS the contents, on desktop and in the mobile sheet alike */
+@media (min-width: 980px) {
+  html[data-reading-mode="graph"] .doc-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--measure) * var(--zoom-measure, 1))) 340px;
+    gap: 0 32px; align-items: start;
+  }
+  html[data-reading-mode="graph"] .doc-layout > article { grid-column: 2; }
+  .rm-graph-panel { grid-column: 3; }
+}
+
+.rm-graph-panel {
+  position: relative; border-left: 1px solid var(--line); background: var(--paper-2);
+  min-height: 420px; overflow: hidden;
+}
+@media (min-width: 980px) {
+  .rm-graph-panel { position: sticky; top: 0; height: 100vh; }
+}
+@media (max-width: 979px) {
+  .rm-graph-panel {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 38; height: 62vh; max-height: 78vh;
+    border-left: none; border-top: 1px solid var(--line); border-radius: 18px 18px 0 0;
+    box-shadow: 0 -12px 30px rgba(0, 0, 0, .18);
+    transform: translateY(calc(100% - 46px)); transition: transform .32s cubic-bezier(.2, .8, .2, 1);
+  }
+  .rm-graph-panel.pulled-up { transform: translateY(0); }
+  .rm-graph-panel .rm-pull-tab {
+    display: flex; align-items: center; justify-content: center; height: 46px; cursor: pointer;
+    font: 500 12.5px var(--sans); color: var(--ink-3); gap: 8px;
+  }
+  .rm-graph-panel .rm-pull-tab::before { content: ''; width: 36px; height: 4px; border-radius: 3px; background: var(--line-2); position: absolute; top: 8px; }
+}
+@media (min-width: 980px) { .rm-graph-panel .rm-pull-tab { display: none; } }
+
+.rm-graph-head { padding: 16px 18px 8px; font: 500 12.5px var(--sans); color: var(--ink-3); display: flex; align-items: center; gap: 8px; }
+.rm-graph-head .rm-stale { color: var(--accent-ink); }
+.rm-stage { position: relative; width: 100%; height: calc(100% - 42px); min-height: 360px; }
+@media (max-width: 979px) { .rm-stage { height: calc(100% - 78px); } }
+
+.rm-stage svg.rm-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.rm-stage svg.rm-links path { fill: none; stroke: var(--line-2); stroke-width: 1.4; opacity: .9; transition: stroke .25s, opacity .25s; }
+.rm-stage svg.rm-links path.lit { stroke: var(--accent-line); opacity: 1; }
+
+.rm-node {
+  position: absolute; transform: translate(-50%, -50%); cursor: pointer; user-select: none;
+  display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center;
+  max-width: 128px; opacity: 0; transition: opacity .3s;
+}
+.rm-node.ready { opacity: 1; }
+.rm-node .bub {
+  border-radius: 999px; display: flex; align-items: center; justify-content: center; text-align: center;
+  background: var(--card); border: 1.5px solid var(--line-2); color: var(--ink); font: 500 12.5px var(--sans);
+  padding: 8px 12px; box-shadow: 0 1px 2px rgba(0, 0, 0, .06); transition: transform .18s, box-shadow .18s, border-color .18s, background .18s, color .18s;
+  line-height: 1.25; max-width: 128px; overflow: hidden; text-overflow: ellipsis;
+}
+.rm-node.root .bub { background: var(--ink); color: var(--paper); border-color: var(--ink); font-family: var(--serif); font-size: 13.5px; }
+.rm-node.child .bub { font-size: 11.5px; padding: 6px 10px; opacity: .92; }
+.rm-node:hover .bub, .rm-node:focus-visible .bub { transform: scale(1.05); box-shadow: 0 8px 20px rgba(0, 0, 0, .14); }
+.rm-node.current .bub { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.rm-node.current.root .bub { background: var(--accent); border-color: var(--accent); color: var(--card); }
+
+/* FLIP flying clones (lead) — transform/opacity only, exactly the properties the compositor can
+ * animate without layout work (ui-taste-pass skill: "animate only transform, opacity and filter"). */
+.rm-flying {
+  position: fixed; z-index: 60; pointer-events: none; will-change: transform, opacity;
+  font: 500 15px var(--sans); color: var(--ink); background: var(--card); border: 1px solid var(--line-2);
+  border-radius: 999px; padding: 6px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  max-width: 50vw; box-shadow: 0 6px 16px rgba(0, 0, 0, .14); transform-origin: top left;
+}
+
+/* ---------- Quiz mode ---------- */
+.rm-quiz-progress {
+  position: sticky; top: 10px; z-index: 5; margin: 0 0 16px; display: flex; align-items: center; gap: 10px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 8px 14px;
+  font: 500 12.5px var(--sans); color: var(--ink-3); box-shadow: 0 4px 14px rgba(0, 0, 0, .08);
+}
+.rm-quiz-progress .dots { display: flex; gap: 4px; flex: 1; }
+.rm-quiz-progress .dots i { flex: 1; height: 4px; border-radius: 3px; background: var(--line-2); }
+.rm-quiz-progress .dots i.done { background: var(--accent); }
+.rm-quiz-progress .dots i.wrong { background: var(--accent); opacity: .45; }
+
+.rm-composer {
+  display: flex; gap: 8px; align-items: center; background: var(--card); border: 1px solid var(--line);
+  border-radius: 12px; padding: 10px 12px; margin: 0 0 18px; box-shadow: 0 1px 2px rgba(0, 0, 0, .05);
+}
+.rm-composer input {
+  flex: 1; border: none; outline: none; background: transparent; font: 400 13.5px var(--sans); color: var(--ink);
+}
+.rm-composer input::placeholder { color: var(--ink-4); }
+.rm-composer button {
+  border: none; background: var(--ink); color: var(--paper); border-radius: 8px; padding: 8px 14px;
+  font: 500 12.5px var(--sans); cursor: pointer; flex-shrink: 0;
+}
+.rm-composer button:disabled { opacity: .5; cursor: default; }
+.rm-composer .rm-status { font-size: 12px; color: var(--ink-3); margin-left: 4px; }
+.rm-composer .rm-error { font-size: 12px; color: var(--accent-ink); margin-left: 4px; }
+
+.rm-quiz-card {
+  margin: 20px 0; padding: 18px 20px; border-radius: 14px; border: 1px solid var(--line); background: var(--card);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .05); opacity: 0; transform: translateY(10px);
+  transition: opacity .35s, transform .35s;
+}
+.rm-quiz-card.in { opacity: 1; transform: translateY(0); }
+.rm-quiz-card .rm-q-tag { font-size: 11px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
+.rm-quiz-card .rm-q-tag .pill { background: var(--accent-soft); color: var(--accent-ink); border-radius: 999px; padding: 2px 9px; font-weight: 600; font-size: 10.5px; text-transform: none; }
+.rm-quiz-card h4 { font: 500 16px/1.5 var(--serif); margin: 0 0 12px; color: var(--ink); }
+.rm-quiz-card .opt {
+  display: block; width: 100%; text-align: left; border: 1.5px solid var(--line); background: var(--paper-2);
+  border-radius: 10px; padding: 10px 13px; margin-bottom: 8px; font: 400 13.5px var(--sans); color: var(--ink);
+  cursor: pointer; transition: border-color .15s, background .15s;
+}
+.rm-quiz-card .opt:hover:not(:disabled) { border-color: var(--ink-4); }
+.rm-quiz-card .opt.correct { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); font-weight: 500; }
+.rm-quiz-card .opt.wrong { border-color: var(--accent); background: var(--accent-soft); opacity: .7; text-decoration: line-through; }
+.rm-quiz-card .opt:disabled { cursor: default; }
+.rm-quiz-card .rm-exp { display: none; margin-top: 8px; font-size: 13px; color: var(--ink-2); background: var(--paper-2); border-radius: 10px; padding: 10px 12px; line-height: 1.6; }
+.rm-quiz-card .rm-exp.show { display: block; }
+.rm-quiz-card .rm-back {
+  display: none; margin-top: 10px; border: none; background: none; color: var(--accent-ink); font: 500 12.5px var(--sans);
+  cursor: pointer; padding: 0;
+}
+.rm-quiz-card .rm-back.show { display: inline-flex; align-items: center; gap: 4px; }
+
+.rm-quiz-done {
+  margin: 28px 0; padding: 24px 26px; border-radius: 16px; border: 1px solid var(--line); background: var(--card);
+  text-align: center; opacity: 0; transform: translateY(10px); transition: opacity .35s, transform .35s;
+}
+.rm-quiz-done.in { opacity: 1; transform: translateY(0); }
+.rm-quiz-done .big { font: 700 40px var(--sans); color: var(--accent-ink); }
+.rm-quiz-done p { color: var(--ink-3); font-size: 13.5px; margin: 6px 0 14px; }
+.rm-quiz-done .rm-reread { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+.rm-quiz-done .rm-reread a {
+  display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; font-size: 12.5px;
+  color: var(--ink-2); text-decoration: none; background: var(--paper-2);
+}
+.rm-quiz-done .rm-reread a:hover { border-color: var(--accent); color: var(--accent-ink); }
+
+/* Reduced motion: every transition/animation above collapses to instant (ui-taste-pass skill:
+ * "instant under reduced motion"), without a long duplicate selector list. */
+html:not(.motion-ok) .rm-node, html:not(.motion-ok) .rm-quiz-card, html:not(.motion-ok) .rm-quiz-done,
+html:not(.motion-ok) .rm-graph-panel, html:not(.motion-ok) .modes-pill, html:not(.motion-ok) svg.rm-links path {
+  transition: none !important; animation: none !important;
+}
+
+@media (max-width: 420px) {
+  .rm-quiz-card { padding: 14px 14px; }
+  .rm-quiz-progress { font-size: 11.5px; padding: 7px 11px; }
+}

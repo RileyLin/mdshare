@@ -596,15 +596,15 @@ const checks = [
       if (listed.join() !== UNSCOPED.join()) errs.push(`${T}: UNSCOPED must be exactly [${UNSCOPED.join(', ')}] (got [${listed.join(', ')}]). A new unscoped read is a cross-user leak until proven otherwise: scope it with ownerFilter(me) instead.`);
       if ((src.match(/\bfetch\(/g) || []).length !== 1 || !/function request\(table, query, init = \{\}\) \{\n\s*if \(!USER_TABLES\.includes\(table\) && !ACCOUNT_PATHS\.includes\(table\)\) throw/.test(src)) errs.push(`${T}: exactly one fetch(), inside request(table, query, init), which throws for a table outside USER_TABLES and ACCOUNT_PATHS.`);
       // Accounts (P3): the users table and the stats rpc, only in the Accounts section, which touches nothing else.
-      if (!/const USERS = 'mdshare_users';\nconst STATS_RPC = 'rpc\/mdshare_user_stats';\nconst SIGNUP_RPC = 'rpc\/mdshare_signup_user';\nconst QUOTA_RPC = 'rpc\/mdshare_reserve_doc';\nconst SKIN_QUOTA_RPC = 'rpc\/mdshare_reserve_skin_generate';\nconst ACCOUNT_PATHS = \[USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC\];/.test(src)) errs.push(`${T}: keep \`const USERS = 'mdshare_users'; const STATS_RPC = 'rpc/mdshare_user_stats'; const SIGNUP_RPC = 'rpc/mdshare_signup_user'; const QUOTA_RPC = 'rpc/mdshare_reserve_doc'; const SKIN_QUOTA_RPC = 'rpc/mdshare_reserve_skin_generate'; const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC];\`.`);
-      const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats'];
+      if (!/const USERS = 'mdshare_users';\nconst STATS_RPC = 'rpc\/mdshare_user_stats';\nconst SIGNUP_RPC = 'rpc\/mdshare_signup_user';\nconst QUOTA_RPC = 'rpc\/mdshare_reserve_doc';\nconst SKIN_QUOTA_RPC = 'rpc\/mdshare_reserve_skin_generate';\nconst STRUCTURE_QUOTA_RPC = 'rpc\/mdshare_reserve_structure_generate';\nconst ACCOUNT_PATHS = \[USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC\];/.test(src)) errs.push(`${T}: keep \`const USERS = 'mdshare_users'; const STATS_RPC = 'rpc/mdshare_user_stats'; const SIGNUP_RPC = 'rpc/mdshare_signup_user'; const QUOTA_RPC = 'rpc/mdshare_reserve_doc'; const SKIN_QUOTA_RPC = 'rpc/mdshare_reserve_skin_generate'; const STRUCTURE_QUOTA_RPC = 'rpc/mdshare_reserve_structure_generate'; const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC];\`.`);
+      const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats'];
       const accList = ((/export const ACCOUNTS = \[([^\]]*)\];/.exec(src) || [])[1] || '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) || [];
       if (accList.join() !== ACCOUNTS.join()) errs.push(`${T}: ACCOUNTS must be exactly [${ACCOUNTS.join(', ')}] (got [${accList.join(', ')}]).`);
       const accAt = src.indexOf('\n// ---------- Accounts (');
       const accounts = accAt < 0 ? '' : src.slice(accAt);
       if (accAt < 0) errs.push(`${T}: keep the users-table code in a final "// ---------- Accounts (...) ----------" section.`);
-      for (const m of accounts.matchAll(/\brequest\((\w+)/g)) if (!['USERS', 'STATS_RPC', 'SIGNUP_RPC', 'QUOTA_RPC', 'SKIN_QUOTA_RPC'].includes(m[1])) errs.push(`${T}: the Accounts section queries only USERS / STATS_RPC / SIGNUP_RPC / QUOTA_RPC / SKIN_QUOTA_RPC (found request(${m[1]}, ...)); user tables go through the scoped helpers above.`);
-      for (const m of src.slice(0, accAt < 0 ? src.length : accAt).matchAll(/\brequest\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC)\b/g)) errs.push(`${T}: request(${m[1]}, ...) outside the Accounts section; add an ACCOUNTS function instead.`);
+      for (const m of accounts.matchAll(/\brequest\((\w+)/g)) if (!['USERS', 'STATS_RPC', 'SIGNUP_RPC', 'QUOTA_RPC', 'SKIN_QUOTA_RPC', 'STRUCTURE_QUOTA_RPC'].includes(m[1])) errs.push(`${T}: the Accounts section queries only USERS / STATS_RPC / SIGNUP_RPC / QUOTA_RPC / SKIN_QUOTA_RPC / STRUCTURE_QUOTA_RPC (found request(${m[1]}, ...)); user tables go through the scoped helpers above.`);
+      for (const m of src.slice(0, accAt < 0 ? src.length : accAt).matchAll(/\brequest\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC)\b/g)) errs.push(`${T}: request(${m[1]}, ...) outside the Accounts section; add an ACCOUNTS function instead.`);
       for (const m of accounts.matchAll(/\nexport (?:async )?function (\w+)\(/g)) if (!ACCOUNTS.includes(m[1]) && m[1] !== 'isAdmin' && m[1] !== 'maxUsers') errs.push(`${T}: ${m[1]}() is exported from the Accounts section but not listed in ACCOUNTS.`);
       if (/export (async )?function request\b/.test(src)) errs.push(`${T}: request() stays private; export scoped helpers instead.`);
       if (!/function ownerFilter\(me\) \{\n\s*return `owner_id=eq\.\$\{encodeURIComponent\(uidOf\(me\)\)\}`;\n\}/.test(src)) errs.push(`${T}: ownerFilter(me) returns \`owner_id=eq.\${encodeURIComponent(uidOf(me))}\`.`);
@@ -670,8 +670,8 @@ const checks = [
         if (!/if \(!PRINCIPALS\.has\(owner\) \|\| !isUid\(owner\.uid\)\) throw/.test(insM)) errs.push(`${T}: insertManyOwned() accepts only a principal minted by tenant.js (PRINCIPALS) as the owner.`);
         if (!/body: JSON\.stringify\(rows\.map\(\(row\) => \(\{ \.\.\.cleanStored\(table, row\), owner_id: uid \}\)\)\)/.test(insM)) errs.push(`${T}: insertManyOwned() writes \`{ ...cleanStored(table, row), owner_id: uid }\` per row (the principal's uid last, so nothing in a row overrides it).`);
       }
-      if ((src.match(/method: 'POST'/g) || []).length !== 2) errs.push(`${T}: insertOwned() and insertManyOwned() are the only two POSTs (inserts) in this file; the Accounts section POSTs only with request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC, ..., jsonInit('POST', ...)).`);
-      src.split('\n').forEach((l, i) => { if (/jsonInit\('POST'/.test(l) && !/request\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC), /.test(l)) errs.push(`${T}:${i + 1}: jsonInit('POST', ...) only for request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC, ...) ("${l.trim()}").`); });
+      if ((src.match(/method: 'POST'/g) || []).length !== 2) errs.push(`${T}: insertOwned() and insertManyOwned() are the only two POSTs (inserts) in this file; the Accounts section POSTs only with request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC, ..., jsonInit('POST', ...)).`);
+      src.split('\n').forEach((l, i) => { if (/jsonInit\('POST'/.test(l) && !/request\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC), /.test(l)) errs.push(`${T}:${i + 1}: jsonInit('POST', ...) only for request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC, ...) ("${l.trim()}").`); });
       if (!/function assertNoOwner|const assertNoOwner = /.test(src) || !/assertNoOwner\(patch, 'patchOwned'\);/.test(src)) errs.push(`${T}: patchOwned() refuses a patch that sets owner_id (assertNoOwner(patch, 'patchOwned')).`);
       // Creates: the owner is creatorOf(req, res, agentAuth) (the token's user, the cookie's, or the site owner for anonymous).
       for (const f of CREATE_ROUTES) {
@@ -1061,6 +1061,43 @@ const checks = [
           if (/\.(innerHTML|outerHTML)\s*=|\.insertAdjacentHTML\s*\(/.test(l)) errs.push(`${f}:${i + 1}: no innerHTML/outerHTML/insertAdjacentHTML here — build the node with createElement/textContent/style.setProperty instead ("${l.trim()}").`);
         });
       }
+      return errs;
+    },
+  },
+  {
+    id: 'reading-modes-no-raw-html',
+    why: 'Reading modes (migration 020, 2026-12-01): a concept\'s label/summary and a quiz question\'s text/options/explanation reach the browser straight from a model answer validated by api/_lib/structure.js\'s validateStructure() (never raw model output, but a future validator bug or a direct DB write is the same risk class "restyle-no-raw-html" already names). public/assets/reading-modes.js is the one file those values reach; it must build every dynamic node with createElement/textContent/style.setProperty, never innerHTML/outerHTML/insertAdjacentHTML, so a stored-structure problem can never become running script regardless of how it got into the table.',
+    run() {
+      const errs = [];
+      const f = 'public/assets/reading-modes.js';
+      if (!exists(f)) return errs;
+      lines(f).forEach((l, i) => {
+        if (isCommentLine(l)) return;
+        if (/\.(innerHTML|outerHTML)\s*=|\.insertAdjacentHTML\s*\(/.test(l)) errs.push(`${f}:${i + 1}: no innerHTML/outerHTML/insertAdjacentHTML here — build the node with createElement/textContent/style.setProperty instead ("${l.trim()}").`);
+      });
+      return errs;
+    },
+  },
+  {
+    id: 'structure-single-writer',
+    why: 'Reading modes (migration 020, 2026-12-01): mdshare_doc_structure / mdshare_structure_generates are read and written only by api/_lib/structure.js, through tenant.js\'s scoped helpers — the same "one allowlisted writer" shape as mdshare_skins (invariant "skins-single-writer"), so api/doc.js\'s structuregenerate action can never touch a row directly, and api/render.js can only read it through structure.js\'s own getStructure()/structureForPage().',
+    run() {
+      const errs = [];
+      for (const f of apiFiles()) {
+        if (f === 'api/_lib/structure.js') continue;
+        lines(f).forEach((l, i) => {
+          if (isCommentLine(l)) return;
+          if (/'mdshare_doc_structure'|'mdshare_structure_generates'/.test(l) && /\b(insertOwned|selectOwned|deleteOwned|patchOwned)\(/.test(l)) errs.push(`${f}:${i + 1}: mdshare_doc_structure/mdshare_structure_generates are only read or written from api/_lib/structure.js ("${l.trim()}").`);
+        });
+      }
+      if (!exists('api/_lib/structure.js')) { errs.push('api/_lib/structure.js is missing.'); return errs; }
+      const doc = read('api/doc.js');
+      const action = (/\n {2}structuregenerate: \{([\s\S]*?)\n {2}\},/.exec(doc) || [])[1];
+      if (action === undefined) { errs.push('api/doc.js: the structuregenerate action is missing.'); return errs; }
+      if (/\b(insertOwned|selectOwned|deleteOwned|patchOwned)\(|rest\/v1\//.test(action)) errs.push('api/doc.js: the structuregenerate action must call api/_lib/structure.js\'s exported functions, never touch a table directly.');
+      const src = read('api/_lib/structure.js');
+      if (/rest\/v1\//.test(src)) errs.push('api/_lib/structure.js: no PostgREST URL of its own; write through tenant.js\'s scoped helpers like every other module.');
+      if (!/from '\.\/tenant\.js'/.test(src) || !/\binsertOwned\(/.test(src)) errs.push("api/_lib/structure.js: import and use tenant.js's insertOwned/selectOwned/patchOwned.");
       return errs;
     },
   },

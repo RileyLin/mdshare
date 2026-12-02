@@ -854,6 +854,206 @@ async function runSkins(ctx, ok) {
   }, { viewport: { width: 1280, height: 900 } });
 }
 
+// ===== Reading modes (layer 4, 2026-12-01): 概念图 / 考考我 =====
+const READING_MODES_BODY = `# AI 推理成本下降的驱动因素
+
+:::summary 一句话结论
+过去两年，同等能力的大模型推理价格下降了约 40 倍。
+:::
+
+## 硬件
+
+专用推理芯片带来的单位算力成本下降，是最直接、最容易量化的一条曲线。显存带宽和批处理调度都在持续进步。这部分文字足够长，用来确认扩取能找到这个小节自己的真实内容。
+
+## 算法
+
+量化、蒸馏、稀疏化这些技术让“同等能力所需要的计算量”本身在下降。量化把权重从 16 位浮点压缩到 8 位甚至 4 位整数，蒸馏用大模型教小模型。这两条曲线都比硬件曲线更陡。
+
+## 策略
+
+开源模型的出现让“价格”第一次变成一个可以被公开对比的指标，这倒逼商用模型厂商把价格下调当作常规竞争手段。
+
+${Array.from({ length: 6 }, () => '这是一段用来拉长正文的填充文字，让页面足够长以便测试滚动和高亮。').join('\n\n')}
+`;
+async function seedReadingModes(ctx, markdown = READING_MODES_BODY) {
+  const r = await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '10.77.9.9' }, body: JSON.stringify({ markdown }) });
+  if (!r.ok) throw new Error(`seedReadingModes failed: ${r.status} ${await r.text()}`);
+  return r.json();
+}
+const RM = { pill: '#modes-pill', menu: '#modes-menu', graphPanel: '#rm-graph-panel', stage: '#rm-stage' };
+async function openModesMenu(page) {
+  await page.click(RM.pill);
+  await page.waitForSelector(`${RM.menu}.show`, { timeout: 3000 });
+}
+async function pickMode(page, label) {
+  await openModesMenu(page);
+  await page.locator(`${RM.menu} button`, { hasText: label }).click();
+}
+
+async function runReadingModes(ctx, ok) {
+  const doc = await seedReadingModes(ctx);
+  await ownerApi(ctx, 'PATCH', '/api/pin', { id: doc.id, kind: 'paste', is_public: true });
+
+  // ---------- Owner: first open generates, concept map, node click, current-section spy ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    ok(await page.isVisible(RM.pill), 'the reading-modes pill is visible for the owner');
+
+    await pickMode(page, '概念图');
+    await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 10000 });
+    ok(true, 'the first open generates a structure (owner-only) and enters concept-graph mode');
+    const nodeCount = await page.locator(`${RM.stage} .rm-node`).count();
+    ok(nodeCount >= 4, `the concept graph shows the root plus concept nodes (got ${nodeCount})`);
+
+    // Node click -> the article scrolls to and highlights its real heading.
+    const target = page.locator(`${RM.stage} .rm-node:not(.root)`).first();
+    await target.click();
+    await page.waitForFunction(() => {
+      const hs = Array.from(document.querySelectorAll('#content h2.rm-current-flash, #content h3.rm-current-flash'));
+      return hs.length > 0;
+    }, null, { timeout: 3000 });
+    ok(true, 'clicking a node scrolls the article and flashes the matching heading');
+
+    // Current-section spy: scrolling the article lights up the matching node.
+    await page.evaluate(() => { const h = document.querySelector('#content h2[id]'); if (h) h.scrollIntoView({ block: 'start' }); });
+    await page.waitForTimeout(400);
+    const currentCount = await page.locator(`${RM.stage} .rm-node.current`).count();
+    ok(currentCount >= 1, `scrolling the article lights up the node for the current section (got ${currentCount} current)`);
+    await page.screenshot({ path: ctx.proofPath });
+
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(overflow <= 0, `concept-graph mode has no horizontal overflow at 1280px (${overflow}px)`);
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- Owner: quiz mode, wrong answer -> back to source, finish -> score + reread list ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    await pickMode(page, '考考我');
+    await page.waitForSelector('.rm-quiz-card.in', { timeout: 8000 });
+    const total = await page.locator('.rm-quiz-card').count();
+    ok(total >= 5, `the quiz has at least 5 questions (got ${total})`);
+
+    const first = page.locator('.rm-quiz-card').nth(0);
+    await first.locator('.opt').nth(1).click();
+    await page.waitForSelector('.rm-quiz-card >> nth=0 >> .rm-back.show', { timeout: 3000 });
+    ok(true, 'a wrong answer shows the 回到原文 (back to source) button');
+    await first.locator('.rm-back').click();
+    await page.waitForFunction(() => document.querySelectorAll('#content h2.rm-current-flash, #content h3.rm-current-flash').length > 0, null, { timeout: 3000 });
+    ok(true, '回到原文 scrolls to and highlights the source heading');
+
+    for (let i = 1; i < total; i++) {
+      await page.locator('.rm-quiz-card').nth(i).locator('.opt').nth(0).click();
+    }
+    await page.waitForSelector('#rm-quiz-done.in', { timeout: 5000 });
+    const scoreText = await page.textContent('#rm-quiz-done .big');
+    ok(/^\d+\/\d+$/.test((scoreText || '').trim()), `finishing shows a score (got "${scoreText}")`);
+    const rereadLinks = await page.locator('#rm-quiz-done .rm-reread a').count();
+    ok(rereadLinks >= 1, `missing the first question on purpose leaves at least one "worth rereading" link (got ${rereadLinks})`);
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-quiz.png') });
+
+    const saved = ctx.sb.tables.mdshare_quiz_results.filter((r) => r.doc_id === doc.id);
+    ok(saved.length >= 1 && saved[saved.length - 1].score < saved[saved.length - 1].total, `the owner's quiz attempt is saved with a real score (${JSON.stringify(saved[saved.length - 1])})`);
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- Owner: one-sentence reshape changes the quiz ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    await pickMode(page, '考考我');
+    await page.waitForSelector('.rm-quiz-card.in', { timeout: 8000 });
+    const before = await page.locator('.rm-quiz-card').nth(0).locator('h4').textContent();
+    await page.fill('#rm-composer input', '帮我出5道面试会问的题');
+    await page.click('#rm-composer button');
+    await page.waitForFunction((prev) => {
+      const h = document.querySelector('.rm-quiz-card h4');
+      return h && h.textContent !== prev;
+    }, before, { timeout: 8000 });
+    const after = await page.locator('.rm-quiz-card').nth(0).locator('h4').textContent();
+    ok(before !== after, `the one-sentence reshape changed the quiz ("${before}" -> "${after}")`);
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- Public, anonymous viewer: cached data visible, no generate affordance ----------
+  await withContext(ctx, async (context) => {
+    const page = await openAnon(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    ok(await page.isVisible(RM.pill), 'a public viewer still sees the reading-modes pill (cached structure exists)');
+    const canGenerate = await page.evaluate(() => window.MDShareState && window.MDShareState.canGenerateModes);
+    ok(canGenerate === false, 'canGenerateModes is false for an anonymous viewer: no generate path is ever offered');
+    await pickMode(page, '概念图');
+    await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 5000 });
+    ok(true, 'the anonymous viewer sees the cached concept graph instantly (no generation call made)');
+    const composerCount = await page.locator('#rm-composer').count();
+    ok(composerCount === 0, 'the quiz composer (owner-only) does not exist for an anonymous viewer');
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- Error paths: model failure, outage, quota ----------
+  await withContext(ctx, async (context) => {
+    const fresh = await seedReadingModes(ctx, `# FORCE_MODEL_FAIL doc\n\n## 硬件\n这是一段用来确保文档被判断为中文的填充文字，字数需要超过三十个汉字才会被识别为中文内容。\n\n## 算法\n这是一段用来确保文档被判断为中文的填充文字，字数需要超过三十个汉字才会被识别为中文内容。\n`);
+    const page = await openOwner(ctx, context, `/v/${fresh.id}`);
+    await waitRendered(page);
+    await pickMode(page, '概念图');
+    await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 8000 });
+    ok(true, 'a gpt-4o-mini failure falls back to gpt-4o and still succeeds (same policy as Restyle)');
+  }, { viewport: { width: 1280, height: 900 } });
+
+  await withContext(ctx, async (context) => {
+    const fresh = await seedReadingModes(ctx, `# FORCE_OFFLINE doc\n\n## 硬件\n这是一段用来确保文档被判断为中文的填充文字，字数需要超过三十个汉字才会被识别为中文内容。\n\n## 算法\n这是一段用来确保文档被判断为中文的填充文字，字数需要超过三十个汉字才会被识别为中文内容。\n`);
+    const page = await openOwner(ctx, context, `/v/${fresh.id}`);
+    await waitRendered(page);
+    await pickMode(page, '概念图');
+    await page.waitForFunction(() => document.getElementById('toast')?.classList.contains('show'), null, { timeout: 8000 });
+    const toastText = await page.textContent('#toast');
+    ok(!!toastText && toastText.length > 0, `a simulated outage shows a calm toast, not a crash ("${toastText}")`);
+  }, { viewport: { width: 1280, height: 900 } });
+
+  await withContext(ctx, async (context) => {
+    const fresh = await seedReadingModes(ctx, `# Quota doc\n\n## 硬件\n这是一段用来确保文档被判断为中文的填充文字，字数需要超过三十个汉字才会被识别为中文内容。\n\n## 算法\n这是一段用来确保文档被判断为中文的填充文字，字数需要超过三十个汉字才会被识别为中文内容。\n`);
+    for (let i = 0; i < 50; i++) ctx.sb.tables.mdshare_structure_generates.push({ id: `stg_e2e_${i}`, owner_id: 1, created_at: new Date().toISOString() });
+    const page = await openOwner(ctx, context, `/v/${fresh.id}`);
+    await waitRendered(page);
+    await pickMode(page, '概念图');
+    await page.waitForFunction(() => document.getElementById('toast')?.classList.contains('show'), null, { timeout: 8000 });
+    const toastText = await page.textContent('#toast');
+    ok(!!toastText && toastText.length > 0, `a quota-exceeded attempt shows a calm toast, not a crash ("${toastText}")`);
+    ctx.sb.tables.mdshare_structure_generates = ctx.sb.tables.mdshare_structure_generates.filter((r) => !r.id.startsWith('stg_e2e_'));
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- Reduced motion: instant, no flying clones ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    await pickMode(page, '概念图');
+    await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 8000 });
+    ok(true, 'cached structure enters graph mode instantly');
+  }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+
+  // ---------- 390px phone: no horizontal overflow, bottom sheet ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await waitRendered(page);
+    await pickMode(page, '概念图');
+    await page.waitForSelector(`${RM.graphPanel}`, { timeout: 8000 });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(overflow <= 0, `concept-graph mode has no horizontal overflow at 390px (${overflow}px)`);
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-phone.png') });
+  }, { viewport: { width: 390, height: 844 } });
+
+  // ---------- A second skin: editorial ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${doc.id}`);
+    await page.evaluate(() => localStorage.setItem('mdshare-skin', 'editorial'));
+    await page.reload({ waitUntil: 'load' });
+    await waitRendered(page);
+    await pickMode(page, '概念图');
+    await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 8000 });
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(overflow <= 0, `concept-graph mode has no horizontal overflow at 1280px in the editorial skin (${overflow}px)`);
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-editorial.png') });
+  }, { viewport: { width: 1280, height: 900 } });
+}
+
 async function runXssSafety(ctx, ok) {
   const { id } = await seedPaste(ctx.serverUrl, fixture('xss.md'));
   await ownerApi(ctx, 'PATCH', '/api/pin', { id, kind: 'paste', is_public: true });
@@ -3786,6 +3986,7 @@ const RUNNERS = {
   'text-equivalence': runTextEquivalence,
   'directives': runDirectives,
   'skins': runSkins,
+  'reading-modes': runReadingModes,
   'xss-safety': runXssSafety,
   'raw-content-sandbox': runRawContentSandbox,
   'reading-settings': runReadingSettings,

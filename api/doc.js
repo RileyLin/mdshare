@@ -44,11 +44,13 @@ import { rateLimiter, clientIp } from './_lib/rate-limit.js';
 import {
   allowed, recordRead, listReads, validateFeedback, createFeedback, listFeedback, resolveFeedback, versionChain, FEEDBACK_STATUSES,
   canLinkTranslation, translationFields, translationRoot, parseLang, buildInbox, markDone, markDoneBulk, archiveByRule, parseArchiveRule, DONE_BULK_LIMIT, parseOrigin,
+  validateQuizResult, createQuizResult,
 } from './_lib/activity.js';
 import { parseCollection, SLUG_HINT, canEditMeta, familyFilter, patchMeta, listCollections, collectionToc } from './_lib/collections.js';
 import { validatePromptInput, validateSaveInput, generateSkin, listSkins, saveSkin, deleteSkin } from './_lib/skins.js';
 import { listTopicsWithCounts, topicDocs, shelfData, retagDocument, editTopic, normalizeSlug, docIdsForTopic } from './_lib/topics.js';
 import { augmentWithSemantic } from './_lib/embeddings.js';
+import { validateGenerateInput, generateStructure } from './_lib/structure.js';
 
 // Reads cost real queries (search: a LIKE scan over every row; collection: a 5000-row index scan or
 // a 3-query TOC) and documents:read / activity:read tokens go to third-party agents, so every GET
@@ -343,6 +345,43 @@ const ACTIONS = {
       if (!isValidId(body.id)) return [400, { error: 'Missing or invalid id' }];
       const ok = await deleteSkin(me, body.id);
       return ok ? [200, { ok: true }] : [404, { error: 'Not found' }];
+    },
+  },
+  // Reading modes (migration 020, api/_lib/structure.js): 概念图 (concept map) and 考考我 (quiz) as
+  // reading modes inside the reader (owner decision, 2026-12-01 — not a share artifact; see
+  // reading-modes-2026-12-01/REPORT.md). Owner-session-only, same shape as Restyle's 4 actions
+  // above: no agent-token scope (a reading mode is the reader's own experience of THEIR document,
+  // not something a third-party agent token has a reason to trigger), and generation is gated
+  // behind the same ownership check every other per-document action uses (readOwned() finds
+  // nothing for a missing id OR someone else's document — the same 404 either way).
+  structuregenerate: {
+    auth: 'owner', httpMethod: 'POST',
+    async run({ body, me }) {
+      const v = validateGenerateInput(body);
+      if (v.error) return [400, { error: v.error }];
+      if (!isValidId(v.value.id)) return [400, { error: 'Missing or invalid id' }];
+      const { row, dbError } = await readOwned('mdshare_pastes', me, v.value.id, 'id,content');
+      if (dbError) return [503, { error: 'Temporarily unavailable' }];
+      if (!row) return [404, { error: 'Not found or expired' }];
+      try {
+        const structure = await generateStructure(me, row, { prompt: v.value.prompt });
+        return [200, structure];
+      } catch (e) {
+        if (e && e.kind) return [e.kind === 'timeout' ? 504 : e.kind === 'offline' ? 503 : 502, { error: e.message, kind: e.kind }];
+        throw e;
+      }
+    },
+  },
+  // The owner's own "考考我" attempt (never a public reader's — SPEC: "Results saved per owner").
+  quizresult: {
+    auth: 'owner', httpMethod: 'POST',
+    async run({ body, me }) {
+      const v = validateQuizResult(body);
+      if (v.error) return [400, { error: v.error }];
+      const { row, dbError } = await readOwned('mdshare_pastes', me, v.value.doc_id, 'id');
+      if (dbError) return [503, { error: 'Temporarily unavailable' }];
+      if (!row) return [404, { error: 'Not found or expired' }];
+      return [200, { ok: true, result: await createQuizResult(me, v.value) }];
     },
   },
 };

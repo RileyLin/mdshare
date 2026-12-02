@@ -166,7 +166,7 @@ test('the switch links the newest live version of the translation; an untagged o
   assert.match((await page(en)).body, new RegExp(`href="/v/${zh1}" lang="zh"`));
 });
 
-test('a page view costs 2 queries however many versions and translations exist', async () => {
+test('a page view costs 3 queries however many versions and translations exist', async () => {
   const count = async (fn) => { const before = db.calls.length; const r = await fn(); return { r, n: db.calls.length - before }; };
   const build = async (n) => {
     const en = [await seed({ lang: 'en', is_public: true })];
@@ -180,9 +180,9 @@ test('a page view costs 2 queries however many versions and translations exist',
   for (const [label, f] of [['small', small], ['big', big]]) {
     const anon = await count(() => page(f.en[0]));
     assert.match(anon.r.body, new RegExp(`href="/v/${f.zh[f.zh.length - 1]}" lang="zh"`), `${label}: the switch links the newest zh version`);
-    assert.ok(anon.n <= 2, `${label}: anonymous view of the original: ${anon.n} queries`);
+    assert.ok(anon.n <= 3, `${label}: anonymous view of the original: ${anon.n} queries (row + family + structure)`);
     const owner = await count(() => page(f.zh[Math.floor(f.zh.length / 2)], OWNER));
-    assert.ok(owner.n <= 2, `${label}: owner view in the middle of the zh chain: ${owner.n} queries`);
+    assert.ok(owner.n <= 3, `${label}: owner view in the middle of the zh chain: ${owner.n} queries`);
     assert.match(owner.r.body, new RegExp(`href="/v/${f.en[f.en.length - 1]}" lang="en"`));
   }
 });

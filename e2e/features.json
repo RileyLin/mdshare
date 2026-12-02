@@ -874,6 +874,32 @@
     ]
   },
   {
+    "id": "reading-modes",
+    "name": "Reading modes: 概念图 (concept map) and 考考我 (quiz) inside the reader",
+    "path": "/v/:id",
+    "steps": [
+      "owner opens a document with real h2 sections, opens the 🧭 reading-modes pill, picks 概念图 (first open generates)",
+      "click a graph node, confirm the article scrolls to and highlights its heading; scroll the article, confirm the current node lights up",
+      "switch to 考考我; answer one question correctly and one incorrectly; use 回到原文 on the wrong one; finish and read the score + reread list",
+      "owner reshapes the quiz with a one-sentence prompt; confirm the quiz changes",
+      "a public, anonymous viewer opens the same document: cached concepts/quiz are visible, no generate affordance anywhere",
+      "force a model failure, an outage and a quota-exceeded (50 seeded generations) for the owner",
+      "reduced motion: entering concept-graph mode is instant, no flying clones",
+      "390 and 1280 px, no horizontal overflow, in two different skins"
+    ],
+    "assertions": [
+      "owner-only generation: the pill/menu never offers to generate for a non-owner viewer, and structuregenerate is unreachable without the owner cookie",
+      "a node click scrolls to its document anchor and flashes it; the current section's node gets `.current` while scrolling",
+      "a wrong quiz answer shows 回到原文 which scrolls to and highlights the source heading; a correct one does not",
+      "finishing shows the score and a reread list of the sections behind wrong answers (or “全对” when there are none)",
+      "a one-sentence reshape prompt changes the quiz content, still grounded in the document's real headings",
+      "a public viewer sees the owner's cached structure but has no path to trigger generation",
+      "a model failure, a simulated outage and a 429 over the daily quota each show a calm inline message",
+      "prefers-reduced-motion: the graph appears with no flying-clone animation and no JS error",
+      "no horizontal overflow at 390 or 1280 px in two skins; no browser console/page errors anywhere in the feature"
+    ]
+  },
+  {
     "id": "cross-user",
     "name": "Two users: B never sees A's private documents; A's public page is a reader view for B",
     "path": "/v/:id, /dashboard, /api/doc?action=search, /api/pin (as a second signed-in user)",

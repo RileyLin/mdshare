@@ -42,7 +42,7 @@ import http from 'node:http';
 // Migration 013: every user table has owner_id. A seeded row defaults to user #1 (what the
 // migration's DEFAULT 1 backfilled); an insert from the app must name its owner explicitly
 // (api/_lib/tenant.js insertOwned always does), so a code path that forgets is a loud 400 here.
-const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings'];
+const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results'];
 // mdshare_users (013) is the accounts table itself: no owner_id, ids from an identity.
 const KNOWN_TABLES = [...OWNER_TABLES, 'mdshare_users'];
 // User #1, the owner, as migrations 013 + 014 leave it (quotas NULL = unlimited, G2).
@@ -64,6 +64,9 @@ const TABLE_DEFAULTS = {
   mdshare_topics: () => ({ owner_id: 1, created_at: new Date().toISOString(), is_seed: false }),
   mdshare_doc_topics: () => ({ owner_id: 1, created_at: new Date().toISOString(), confidence: 1, source: 'llm' }),
   mdshare_doc_embeddings: () => ({ owner_id: 1, created_at: new Date().toISOString(), model: 'text-embedding-3-small' }),
+  mdshare_doc_structure: () => ({ owner_id: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), prompt: null, concepts: [], quiz: [] }),
+  mdshare_structure_generates: () => ({ owner_id: 1, created_at: new Date().toISOString() }),
+  mdshare_quiz_results: () => ({ owner_id: 1, created_at: new Date().toISOString(), answers: [], prompt: null }),
   mdshare_users: () => ({ created_at: new Date().toISOString(), label: null, entry_hash: null, disabled: false, quota_docs_per_day: 200, quota_bytes: 524288, sessions_valid_after: null }),
 };
 
@@ -416,6 +419,24 @@ export async function startFakeSupabase({ port = 0 } = {}) {
         const used = tables.mdshare_skin_generates.filter((r) => r.owner_id === args.p_owner && new Date(r.created_at).getTime() >= since).length;
         if (used < args.p_max) {
           tables.mdshare_skin_generates.push({ id: args.p_id, owner_id: args.p_owner, created_at: new Date().toISOString() });
+          allowed = true;
+        }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(allowed));
+      return;
+    }
+    // migrations/020_reading_modes.sql mdshare_reserve_structure_generate(p_owner, p_max, p_id):
+    // the same shape as mdshare_reserve_skin_generate just above, over mdshare_structure_generates.
+    if (name === 'mdshare_reserve_structure_generate') {
+      let args;
+      try { args = JSON.parse((await readBody(req)) || '{}'); } catch { throw new UnsupportedQueryError('rpc body was not valid JSON'); }
+      let allowed = false;
+      if (Number.isInteger(args.p_owner) && Number.isInteger(args.p_max) && args.p_max > 0 && typeof args.p_id === 'string' && args.p_id) {
+        const since = Date.now() - 24 * 3600 * 1000;
+        const used = tables.mdshare_structure_generates.filter((r) => r.owner_id === args.p_owner && new Date(r.created_at).getTime() >= since).length;
+        if (used < args.p_max) {
+          tables.mdshare_structure_generates.push({ id: args.p_id, owner_id: args.p_owner, created_at: new Date().toISOString() });
           allowed = true;
         }
       }
