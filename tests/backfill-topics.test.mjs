@@ -20,7 +20,12 @@ const dbFetch = global.fetch;
 global.fetch = async (url, opts) => {
   if (!String(url).includes('api.openai.com') && !String(url).includes('OPENAI_FAKE')) return dbFetch(url, opts);
   const body = JSON.parse(opts.body);
-  const text = (body.messages || []).map((m) => m.content).join(' ');
+  // Only the user message carries the document's own signal (title/headings/body prefix); the
+  // system message now also carries each seed topic's disambiguating rule text (v0.1 fix), which
+  // can legitimately contain words like "visa" in its own description -- inspecting it here would
+  // make this fake tagger react to the PROMPT instead of the document, so it is deliberately
+  // excluded.
+  const text = (body.messages || []).filter((m) => m.role === 'user').map((m) => m.content).join(' ');
   const topics = /visa|O-1A|job search/i.test(text) ? [{ slug: 'job-search', label: '求职' }] : /inference|AI learning/i.test(text) ? [{ slug: 'ai-learning', label: 'AI 学习' }] : [];
   return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify({ topics }) } }] }) };
 };

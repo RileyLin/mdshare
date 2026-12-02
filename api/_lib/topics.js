@@ -19,23 +19,89 @@ import { plainText } from './search.js';
 
 const nanoid = (size) => randomBytes(size).toString('base64url').slice(0, size);
 
-// ---------- Vocabulary ----------
-// Derived from a real sample of Riley's titles (bookshelf-2026-12-01/sample-titles-recent.json,
-// sample-older-50.json — job-hunting/visa docs, AI/infra learning notes, mdshare's own product
-// work, investment/macro notes, AWS-SA client intelligence, daily life, and startup-idea
-// brainstorms). "other" is always present and never deleted (the tagger's and the UI's fallback
-// bucket), so the vocabulary never has zero usable topics even right after a merge.
+// ---------- Vocabulary (v0.1, 2026-12-01 fix round) ----------
+// REBUILT from a fresh read-only sample of ~320 real titles + headings
+// (bookshelf-2026-12-01-v01/sample-320.json), not copied from the v0 brief or the old vocabulary.
+// v0's 7-topic vocabulary collapsed almost everything into ai-learning/work-intel/startup-ideas
+// (85%/88%/48% of a 150-doc sample -- see tagging-sample/REPORT.md) because those three rules were
+// "mentions AI", "mentions work", "mentions a company" -- true of nearly every document in a
+// knowledge base about AI infra sales. The real sample shows the actual fault lines are sharper
+// than that: (1) Riley's CURRENT job (AWS SA, named customers) vs (2) a possible NEXT job (Kimi/
+// Zhipu GLM/Anthropic interview prep, a distinct "Day N" bootcamp series) vs (3) general AI/infra
+// CONCEPT self-study with no company attached (the numbered "GLM 实战学习" lesson series) vs (4) a
+// venture idea Riley might start himself (Covex/Consus/Arker-style brainstorms) vs (5) mdshare's
+// own product vs (6) Riley's own agent/OpenClaw build log -- six subjects the old 3 broad topics
+// smeared together. TOPIC_RULES below gives each one a rule that names what makes it NOT the
+// others (the actual fix), not just a keyword. 8 real topics + "other" = 9, inside the 8-12 range.
 export const SEED_TOPICS = [
   { slug: 'job-search', label: '求职' },
-  { slug: 'ai-learning', label: 'AI 学习' },
-  { slug: 'mdshare-product', label: 'mdshare 产品' },
-  { slug: 'investing', label: '投资' },
-  { slug: 'work-intel', label: '工作/客户情报' },
-  { slug: 'life-finance', label: '生活/财务' },
+  { slug: 'ai-learning', label: 'AI 模型学习课' },
+  { slug: 'aws-work', label: 'AWS 工作/客户' },
   { slug: 'startup-ideas', label: '创业想法' },
+  { slug: 'mdshare-product', label: 'mdshare 产品' },
+  { slug: 'agent-building', label: 'OpenClaw/agent 搭建' },
+  { slug: 'investing', label: '投资' },
+  { slug: 'life-finance', label: '生活/财务' },
   { slug: 'other', label: '其他' },
 ];
 export const OTHER_SLUG = 'other';
+
+// One rule + 1-2 real example titles per seed topic, fed into the tagger's system prompt
+// (systemPrompt() below) so the model has an actual disambiguator, not just a label. The rule's
+// job is to say what this topic IS NOT (the boundary against its nearest neighbour), since that
+// boundary -- not the topic's own description -- is what the old vocabulary was missing.
+const TOPIC_RULES = {
+  'job-search': {
+    rule: 'Riley evaluating, interviewing for, or preparing to MOVE to a new company/role (Kimi, '
+      + 'Zhipu GLM, Anthropic, StepFun, Nebius, etc.) -- interview prep, talk tracks, the "Day N" '
+      + 'interview bootcamp series, visa/career moves tied to that one decision. NOT his current '
+      + 'AWS job (that is aws-work), even when the target company is the same one aws-work covers.',
+    examples: ['Kimi 面试完整指南：这场面试在考什么、适不适合你、怎么表达', 'Anthropic Technical Enablement Lead, Claude Platform'],
+  },
+  'ai-learning': {
+    rule: "Structured self-study of AI/ML/infra CONCEPTS (inference, training, RAG, KV cache, GPUs) "
+      + "written as a lesson or general explainer -- NOT framed around one company's interview "
+      + "(that is job-search) and NOT about one named AWS customer (that is aws-work).",
+    examples: ['GLM 实战学习｜第 1 轮 · 第 9/12 题｜强化学习：Rollout、奖励/验证器与策略更新', '大模型基础概念全清单：105 个概念，一个格式讲清楚'],
+  },
+  'aws-work': {
+    rule: "Riley's CURRENT AWS Solutions Architect job: a named AWS customer/partner engagement, an "
+      + 'AWS-internal how-to, or a sales/GTM playbook written for that job -- NOT interview prep '
+      + 'for a different company (job-search) and NOT a venture Riley might start himself '
+      + '(startup-ideas).',
+    examples: ['ZeroTier 电话准备｜AWS SA 视角', '用 Textract 处理保险理赔单：代码不长，工程不小'],
+  },
+  'startup-ideas': {
+    rule: 'Brainstorming or evaluating a venture Riley might start or invest founder-time in himself '
+      + '(Covex/Consus/Arker-style company ideas, YC-style market sizing) -- NOT mdshare '
+      + '(mdshare-product) and NOT an AWS customer engagement (aws-work).',
+    examples: ['重新来：什么才是真正像 Consus、又不是已有平台换皮的产品？', 'Arker、Covex、VibeSys：放在一起看，协同在哪'],
+  },
+  'mdshare-product': {
+    rule: "Building, researching, or deciding mdshare's own product (this document-sharing app).",
+    examples: ['mdshare 第一档已上线：发布自检、阅读回执、段落反馈、版本链', 'mdshare 阅读页的"外观系统"：从换皮肤，到换零件，到换读法'],
+  },
+  'agent-building': {
+    rule: "Building or operating Riley's own personal AI agent system (OpenClaw itself: its harness, "
+      + 'skills, inbox, upgrades) -- NOT mdshare and NOT a general AI-concept lesson (ai-learning).',
+    examples: ['OpenClaw v2026.5.4 Upgrade — What Happened & What to Fix', '收件箱（Agent Output Inbox）—— 讨论稿，非正式功能'],
+  },
+  investing: {
+    rule: 'Macro/market/investment analysis or frameworks -- NOT a startup venture idea '
+      + '(startup-ideas) and NOT personal day-to-day finance (life-finance).',
+    examples: ['时寒冰框架 — 周度验证报告', '《反脆弱》详解：Taleb 到底想告诉我们什么？'],
+  },
+  'life-finance': {
+    rule: 'Personal life admin, travel, reading notes, or everyday finance with no tie to work, a '
+      + 'job search, or a startup idea.',
+    examples: ['在美国换发中国护照：Riley 的材料与官方链接', '🌲 波特兰周末游 · 自然风光加料版'],
+  },
+  other: {
+    rule: 'None of the above is a real fit -- never force a document into a topic it only loosely '
+      + 'touches on.',
+    examples: [],
+  },
+};
 // A small vocabulary on purpose (task brief): the tagger may propose a new slug, but once an
 // owner's vocabulary reaches this size every further proposal falls back to "other" instead of
 // growing forever. The owner can always rename/merge from the UI to make room.
@@ -80,15 +146,62 @@ export async function listTopicsWithCounts(me) {
   return { topics, taggedDocCount: taggedDocs.size };
 }
 
+// ---------- Fuzzy/plural-aware slug matching (v0.1 fix: tagging-sample/REPORT.md's own
+// "startups-ideas" near-duplicate-slug bug -- a plural/typo variant of an existing slug used to
+// silently create a second, separate topic because resolveTopicId() only ever did an EXACT
+// string match). Checked BEFORE proposing a new topic, so "startups-ideas" now resolves to the
+// real "startup-ideas" row instead of forking it.
+//
+// Deliberately narrow (plural-fold + hyphen-fold only, NOT a generic edit-distance match): an
+// early version of this also matched any two slugs a single character apart, which is exactly
+// wrong for a vocabulary where short, meaningfully-different proposed slugs can differ by one
+// character (a version/day counter like "day-1" vs "day-2", or "v1-plan" vs "v2-plan") -- that
+// generic check silently merged distinct topics in exactly the cases that matter most. Plural
+// and hyphenation are the two variations the real tagger actually produces (confirmed from the
+// 150-doc sample); anything else is treated as a genuinely different, new topic. ----------
+export function levenshteinDistance(a, b) {
+  const al = a.length;
+  const bl = b.length;
+  if (al === 0) return bl;
+  if (bl === 0) return al;
+  let prev = Array.from({ length: bl + 1 }, (_, j) => j);
+  for (let i = 1; i <= al; i++) {
+    const cur = [i];
+    for (let j = 1; j <= bl; j++) {
+      cur[j] = a[i - 1] === b[j - 1] ? prev[j - 1] : 1 + Math.min(prev[j - 1], prev[j], cur[j - 1]);
+    }
+    prev = cur;
+  }
+  return prev[bl];
+}
+// Per-hyphen-token plural normalization: "startups-ideas" and "startup-ideas" both fold to
+// "startup-idea" (each token >3 chars loses a trailing "s"), so a plural mismatch on EITHER word
+// of a multi-word slug still matches -- the real bug was the second word ("ideas" vs "idea").
+export function pluralFoldSlug(s) {
+  return String(s).split('-').map((tok) => (tok.length > 3 && tok.endsWith('s') ? tok.slice(0, -1) : tok)).join('-');
+}
+const stripHyphens = (s) => String(s).replace(/-/g, '');
+// Finds an existing vocabulary slug that `slug` is plausibly a plural or hyphenation variant of,
+// or null. Exact matches are handled by the caller first; this is only the fuzzy fallback.
+export function fuzzyFindSlug(vocabSlugs, slug) {
+  const folded = pluralFoldSlug(slug);
+  for (const v of vocabSlugs) if (pluralFoldSlug(v) === folded) return v;
+  const flat = stripHyphens(slug);
+  for (const v of vocabSlugs) if (stripHyphens(v) === flat) return v;
+  return null;
+}
+
 // Resolve a tagger-proposed {slug, label} to one of this owner's topic ids, creating a new row
 // only while under MAX_TOPICS_PER_OWNER; a proposal past the cap resolves to "other" instead of
 // growing the vocabulary forever. `vocab` is mutated in place (new topics are appended) so a
-// single tagDocument() call resolving 1-3 topics never creates the same new slug twice.
+// single tagDocument() call resolving 1-2 topics never creates the same new slug twice.
 async function resolveTopicId(me, vocab, slug, label) {
   const norm = normalizeSlug(slug);
   if (!norm) return (vocab.find((t) => t.slug === OTHER_SLUG) || {}).id || null;
   const existing = vocab.find((t) => t.slug === norm);
   if (existing) return existing.id;
+  const fuzzy = fuzzyFindSlug(vocab.map((t) => t.slug), norm);
+  if (fuzzy) { const row = vocab.find((t) => t.slug === fuzzy); if (row) return row.id; }
   if (vocab.length >= MAX_TOPICS_PER_OWNER) return (vocab.find((t) => t.slug === OTHER_SLUG) || {}).id || null;
   const row = { id: `tpc_${nanoid(10)}`, slug: norm, label: normalizeLabel(label, norm), is_seed: false };
   try {
@@ -108,9 +221,15 @@ async function resolveTopicId(me, vocab, slug, label) {
 export function extractSignal(markdown, titleHint) {
   const src = String(markdown || '');
   const h1 = src.match(/^#\s+(.+)$/m);
-  const title = (titleHint && titleHint.trim()) || (h1 ? h1[1].trim() : 'Untitled').slice(0, 200);
-  const headings = [...src.matchAll(/^#{1,6}\s+(.+)$/gm)].map((m) => m[1].trim().slice(0, 80)).filter(Boolean).slice(0, MAX_HEADINGS);
+  const headingsAll = [...src.matchAll(/^#{1,6}\s+(.+)$/gm)].map((m) => m[1].trim().slice(0, 80)).filter(Boolean);
+  const headings = headingsAll.slice(0, MAX_HEADINGS);
   const bodyPrefix = plainText(src).slice(0, BODY_PREFIX_CHARS);
+  // v0.1 fix: "Untitled" docs (no titleHint, no "# " line) used to send the tagger nothing but
+  // the literal word "Untitled" as a title -- tagging-sample/REPORT.md's "tagged from nothing"
+  // finding. Fall through title-hint -> H1 -> first heading of ANY level -> first line of the
+  // plain-text body, so the tagger always sees real words before "Untitled" is the last resort.
+  const firstLine = bodyPrefix.split(/\n|[。.]\s*/).map((s) => s.trim()).find(Boolean) || '';
+  const title = ((titleHint && titleHint.trim()) || (h1 ? h1[1].trim() : '') || headingsAll[0] || firstLine || 'Untitled').slice(0, 200);
   return { title, headings, bodyPrefix };
 }
 
@@ -124,7 +243,7 @@ export function extractSignal(markdown, titleHint) {
 const MODELS = ['gpt-4o-mini', 'gpt-4o'];
 const TIMEOUT_MS = 12000;
 const MAX_COMPLETION_TOKENS = 300;
-const SCHEMA = {
+export const SCHEMA = {
   type: 'json_schema',
   json_schema: {
     name: 'topics', strict: true,
@@ -132,16 +251,45 @@ const SCHEMA = {
       type: 'object', additionalProperties: false, required: ['topics'],
       properties: {
         topics: {
-          type: 'array', minItems: 1, maxItems: 3,
+          type: 'array', minItems: 1, maxItems: 2,
           items: { type: 'object', additionalProperties: false, required: ['slug', 'label'], properties: { slug: { type: 'string' }, label: { type: 'string' } } },
         },
       },
     },
   },
 };
-function systemPrompt(vocab) {
-  const list = vocab.map((t) => `${t.slug} (${t.label})`).join(', ');
-  return `You are a librarian tagging one document in a personal knowledge base with 1 to 3 topics, ordered most to least confident. Existing vocabulary (prefer these; use the exact slug): ${list}. Only propose a brand-new slug when none of the existing topics reasonably fit, and include at most one new one among the 1-3 you return — most documents should match the existing vocabulary. A new slug is lowercase-with-hyphens, 2-4 words; its label is short (<=12 characters), usually Chinese to match the vocabulary's own style unless the document is clearly English.`;
+// v0.1 fix (tagging-sample/REPORT.md: 85%/88%/48% of a 150-doc sample all landed in the same 3
+// broad topics, and almost every document got all 3 at once): the old prompt gave the model a
+// bare slug/label list and let it return "1 to 3, ordered by confidence" -- with nothing telling
+// it a document should usually have exactly one, it took "up to 3" as "default to 3". This prompt
+// (1) asks for exactly ONE primary topic, (2) gives each seed topic a rule stated as what it is
+// NOT (TOPIC_RULES above), since the fault lines between Riley's real topics are boundaries, not
+// keywords, and (3) makes a second topic the exception, not the default.
+// Exported (in addition to being used internally by callOnce()) so scripts/tooling that need to
+// run a fair side-by-side model comparison -- e.g. bookshelf-2026-12-01-v01/run-sample.mjs's
+// gpt-5.5 check -- send the IDENTICAL prompt the real tagger sends, instead of a hand-rolled
+// approximation that would make any comparison meaningless.
+export function systemPrompt(vocab) {
+  const lines = vocab.map((t) => {
+    const r = TOPIC_RULES[t.slug];
+    const ex = r && r.examples.length ? ` Example: "${r.examples.join('"; "')}".` : '';
+    return `- ${t.slug} (${t.label})${r ? `: ${r.rule}${ex}` : ''}`;
+  }).join('\n');
+  return `You are a librarian tagging ONE document in Riley's personal knowledge base.\n`
+    + `Assign EXACTLY ONE primary topic: the single existing topic below whose rule is the best, `
+    + `most specific fit for what this document is MAINLY about -- not every topic it merely `
+    + `mentions in passing. Most documents in this library touch on AI and on work somehow; that `
+    + `alone is never enough to pick a topic. List it first.\n`
+    + `Add a SECOND topic only when the document is genuinely, substantially about two different `
+    + `things in close to equal measure -- most documents should return exactly ONE topic. Do not `
+    + `add a second topic just because the document mentions it in one sentence.\n`
+    + `Existing vocabulary:\n${lines}\n`
+    + `Only propose a brand-new slug (as the primary topic, never as a second topic alongside an `
+    + `existing one) when NONE of the existing topics reasonably fit. A new slug is `
+    + `lowercase-with-hyphens, 2-4 words; its label is short (<=12 characters), usually Chinese to `
+    + `match the vocabulary's own style unless the document is clearly English.\n`
+    + `If the title is "Untitled" or looks generic, judge the document from its headings and body `
+    + `text instead of the title.`;
 }
 
 class TagError extends Error {
@@ -200,9 +348,10 @@ export async function callTagger(vocab, signal) {
   throw lastErr;
 }
 
-// Never trust model output: 1-3 {slug, label} pairs, slugs normalized, duplicates collapsed,
-// anything unusable dropped. An empty result after validation is a valid (if unhelpful) answer —
-// the caller then stores zero topics rather than guessing.
+// Never trust model output: EXACTLY one primary + at most one secondary {slug, label} pair
+// (v0.1: was 1-3), slugs normalized, duplicates collapsed, anything unusable dropped. An empty
+// result after validation is a valid (if unhelpful) answer -- the caller then stores zero topics
+// rather than guessing.
 export function validateTagResponse(raw) {
   const list = Array.isArray(raw?.topics) ? raw.topics : [];
   const out = [];
@@ -212,7 +361,7 @@ export function validateTagResponse(raw) {
     if (!slug || seen.has(slug)) continue;
     seen.add(slug);
     out.push({ slug, label: normalizeLabel(t?.label, slug) });
-    if (out.length === 3) break;
+    if (out.length === 2) break;
   }
   return out;
 }

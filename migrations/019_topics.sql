@@ -13,10 +13,10 @@
 --   1. mdshare_topics: one owner's vocabulary. `slug` is the stable identifier app code and
 --      mdshare_doc_topics reference; `label` is the human-facing (often Chinese) name the owner
 --      sees and can rename freely without touching any doc_topics row or re-tagging anything.
---      `is_seed` marks the starting vocabulary (api/_lib/topics.js SEED_TOPICS, derived from a
---      real sample of Riley's titles -- 求职/AI 学习/mdshare 产品/投资/工作、客户情报/生活、财务/
---      创业想法 -- plus the always-present "other" catch-all) vs one the tagger proposed or the
---      owner added by hand.
+--      `is_seed` marks the starting vocabulary (api/_lib/topics.js SEED_TOPICS, v0.1-rebuilt from
+--      a real sample of ~320 of Riley's titles -- 求职/AI 模型学习课/AWS 工作/创业想法/mdshare 产品/
+--      OpenClaw agent 搭建/投资/生活财务 -- plus the always-present "other" catch-all) vs one the
+--      tagger proposed or the owner added by hand.
 --   2. mdshare_doc_topics: which documents (mdshare_pastes only, v0 -- diagrams/archify are not
 --      tagged) carry which topics. `source` distinguishes an LLM tag from an owner override
 --      (retag); `confidence` is the model's own 1-3 rank within that one document's answer (1 =

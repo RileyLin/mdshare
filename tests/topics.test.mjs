@@ -80,9 +80,9 @@ test('normalizeSlug: lowercases, hyphenates, strips junk, rejects empty/garbage'
   assert.equal(topics.normalizeSlug(null), null);
 });
 
-test('validateTagResponse: keeps 1-3, normalizes slugs, drops duplicates and garbage', () => {
+test('validateTagResponse: keeps at most ONE primary + ONE secondary (v0.1: was 1-3), normalizes slugs, drops duplicates and garbage', () => {
   const out = topics.validateTagResponse({ topics: [{ slug: 'Job Search', label: '求职' }, { slug: 'job-search', label: 'dup' }, { slug: '!!!', label: 'bad' }, { slug: 'ai-learning', label: 'AI 学习' }, { slug: 'investing', label: '投资' }, { slug: 'extra', label: 'too many' }] });
-  assert.deepEqual(out.map((t) => t.slug), ['job-search', 'ai-learning', 'investing']);
+  assert.deepEqual(out.map((t) => t.slug), ['job-search', 'ai-learning']);
 });
 
 test('validateTagResponse: a missing/malformed topics field is an empty (valid) result, never a throw', () => {
@@ -144,6 +144,82 @@ test('callTagger: malformed JSON content is a "model" error, not a crash', async
   global.fetch = async (url, opts) => (!String(url).includes('api.openai.com') ? realFetch(url, opts) : { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'not json {' } }] }) });
   try {
     await assert.rejects(() => topics.callTagger([], { title: 't', headings: [], bodyPrefix: 'b' }));
+  } finally { global.fetch = realFetch; delete process.env.OPENAI_API_KEY; }
+});
+
+// ---------- extractSignal: 'Untitled' fallback (v0.1 fix -- tagging-sample/REPORT.md: these used
+// to send the tagger nothing but the literal word "Untitled") ----------
+test('extractSignal: no titleHint, no H1 -> falls back to the first heading of ANY level', () => {
+  const s = topics.extractSignal('## A second-level heading\n\nsome body text', null);
+  assert.equal(s.title, 'A second-level heading');
+});
+
+test('extractSignal: no titleHint, no heading at all -> falls back to the first line of the body', () => {
+  const s = topics.extractSignal('Just a plain first line of text.\n\nmore text after it', null);
+  assert.equal(s.title, 'Just a plain first line of text');
+});
+
+test('extractSignal: truly nothing usable (empty doc) -> "Untitled" as the last resort, not a crash', () => {
+  const s = topics.extractSignal('   \n\n   ', null);
+  assert.equal(s.title, 'Untitled');
+});
+
+// ---------- fuzzy/plural-aware slug matching (v0.1 fix for the real "startups-ideas" bug) ----------
+test('pluralFoldSlug: strips a trailing "s" per hyphen-token, leaves short tokens alone', () => {
+  assert.equal(topics.pluralFoldSlug('startup-ideas'), 'startup-idea');
+  assert.equal(topics.pluralFoldSlug('startups-ideas'), 'startup-idea');
+  assert.equal(topics.pluralFoldSlug('ai-learning'), 'ai-learning'); // no trailing "s" to strip
+  assert.equal(topics.pluralFoldSlug('day-1'), 'day-1'); // token too short, left alone
+});
+
+test('fuzzyFindSlug: matches the real bug ("startups-ideas" -> "startup-ideas") and a hyphenation variant', () => {
+  const vocab = ['job-search', 'startup-ideas', 'other'];
+  assert.equal(topics.fuzzyFindSlug(vocab, 'startups-ideas'), 'startup-ideas');
+  assert.equal(topics.fuzzyFindSlug(vocab, 'jobsearch'), 'job-search'); // missing hyphen
+  assert.equal(topics.fuzzyFindSlug(vocab, 'totally-unrelated'), null);
+});
+
+test('fuzzyFindSlug: does NOT merge genuinely different short slugs one character apart (no generic edit-distance match)', () => {
+  const vocab = ['day-1', 'v1-plan'];
+  assert.equal(topics.fuzzyFindSlug(vocab, 'day-2'), null, 'day-1 and day-2 are different topics, must not merge');
+  assert.equal(topics.fuzzyFindSlug(vocab, 'v2-plan'), null);
+});
+
+test('resolveTopicId (via tagOnPublishBestEffort): a tagger-proposed "startups-ideas" resolves to the real "startup-ideas" seed topic, never forking a duplicate', async () => {
+  const realFetch = global.fetch;
+  process.env.OPENAI_API_KEY = 'test-key';
+  global.fetch = async (url, opts) => (!String(url).includes('api.openai.com') ? realFetch(url, opts) : { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify({ topics: [{ slug: 'startups-ideas', label: '创业想法' }] }) } }] }) });
+  try {
+    const me = await asUser(1);
+    const before = await topics.ensureVocab(me);
+    const r = await topics.tagOnPublishBestEffort(me, 'docFuzzy1', { title: 'T', markdown: '# T\n\nbody' });
+    assert.equal(r.tagged, true);
+    const after = await topics.ensureVocab(me);
+    assert.equal(after.length, before.length, 'no new topic row was created for the plural variant');
+    const rows = db.sb.tables.mdshare_doc_topics.filter((d) => d.doc_id === 'docFuzzy1');
+    const realTopic = after.find((t) => t.slug === 'startup-ideas');
+    assert.equal(rows[0].topic_id, realTopic.id);
+  } finally { global.fetch = realFetch; delete process.env.OPENAI_API_KEY; }
+});
+
+// ---------- the tagger prompt: exactly one primary + an optional secondary, with per-topic rules
+// (v0.1 fix -- the old prompt's bare slug list let the model default to returning up to 3) ----------
+test('callTagger: the system prompt sent to the model asks for exactly one primary topic and states each seed topic\'s disambiguating rule', async () => {
+  const realFetch = global.fetch;
+  process.env.OPENAI_API_KEY = 'test-key';
+  let seenSystem = '';
+  global.fetch = async (url, opts) => {
+    if (!String(url).includes('api.openai.com')) return realFetch(url, opts);
+    seenSystem = JSON.parse(opts.body).messages[0].content;
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify({ topics: [{ slug: 'other', label: '其他' }] }) } }] }) };
+  };
+  try {
+    await topics.callTagger(topics.SEED_TOPICS, { title: 't', headings: [], bodyPrefix: 'b' });
+    assert.match(seenSystem, /EXACTLY ONE primary topic/);
+    assert.match(seenSystem, /second topic only when/i);
+    assert.match(seenSystem, /aws-work/);
+    assert.match(seenSystem, /job-search/);
+    assert.ok(seenSystem.includes('NOT his current') || seenSystem.includes('NOT interview prep'), 'rules state the job-search/aws-work boundary, not just labels');
   } finally { global.fetch = realFetch; delete process.env.OPENAI_API_KEY; }
 });
 
