@@ -126,8 +126,13 @@ html[data-reading-mode="timeline"] .doc-layout > .toc { display: none; } /* the 
 .rm-peek-grab { width: 36px; height: 4px; border-radius: 3px; background: var(--line-2); position: absolute; top: 9px; left: 50%; transform: translateX(-50%); }
 .rm-peek-label::before { content: '🧭 '; }
 
-.rm-panel-body { position: relative; flex: 1; min-height: 0; overflow: hidden; }
-@media (max-width: 979px) { .rm-panel.fullscreen .rm-panel-body { overflow: auto; } }
+/* `overflow-y: auto` (not `hidden`): the v3 tidy-tree layout never scrolls horizontally (nodes
+ * are always fit to the panel's width -- the one thing this layout must never produce), but an
+ * unusually bushy document's concept graph can be taller than the panel's current height, and a
+ * vertical scroll there beats either overlapping nodes or silently clipping the bottom off
+ * (reading-modes.js's `acrossExtent`/`stage.style.minHeight`). The timeline's own `.rm-tl-rail`
+ * already scrolls itself; a nested auto-overflow ancestor is harmless for it. */
+.rm-panel-body { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
 
 /* ---------- Concept graph mode (v2: full-height stage, larger two-line nodes, typographic
  * hierarchy, curved labelled relation lines, settle physics, current-section pulse, hover/tap
@@ -151,7 +156,7 @@ html[data-reading-mode="timeline"] .doc-layout > .toc { display: none; } /* the 
 .rm-node {
   position: absolute; transform: translate(-50%, -50%) scale(.72); cursor: pointer; user-select: none;
   display: flex; flex-direction: column; align-items: center; text-align: center;
-  max-width: 180px; opacity: 0;
+  max-width: 140px; opacity: 0;
   transition: opacity .4s ease, transform .55s cubic-bezier(.22, 1.5, .4, 1); /* gentle settle "physics": a slight overshoot, never a flat appear */
 }
 .rm-node.ready { opacity: 1; transform: translate(-50%, -50%) scale(1); }
@@ -160,17 +165,29 @@ html[data-reading-mode="timeline"] .doc-layout > .toc { display: none; } /* the 
   background: var(--card); border: 1.5px solid var(--line-2); color: var(--ink);
   padding: 10px 14px; box-shadow: 0 1px 2px rgba(0, 0, 0, .06);
   transition: transform .18s, box-shadow .18s, border-color .18s, background .18s, color .18s;
-  max-width: 176px; overflow: hidden;
+  /* v3 layout fix: this panel is only ~350-440px wide but needs 3 depth columns (root/concept/
+   * child) side by side, so every bubble is narrower than v2's 176px and the gist line wraps to
+   * 2 lines (below) instead of a wide single line -- trading width (scarce, the one axis this
+   * layout cannot scroll) for height (plentiful, the panel is full page/viewport tall). This is
+   * the plain (parentless, childless) concept bubble size, between the bigger root and the
+   * smaller child override just below; the exact numbers are matched to reading-modes.js's
+   * GAP1/GAP2 column spacing -- change one, check the other.
+   */
+  max-width: 74px; overflow: hidden;
 }
-.rm-node .bub .label { font: 600 13.5px/1.3 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-node .bub .label { font: 600 13px/1.3 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rm-node .bub .gist {
-  font: 400 11px/1.4 var(--sans); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;
+  font: 400 10.5px/1.35 var(--sans); color: var(--ink-3); max-width: 100%;
+  /* 2-line clamp, not a single truncated line: this layout is width-starved but height-rich (see
+   * the .bub comment above), so the gist reads as a real two-line preview instead of 4 characters
+   * and an ellipsis. */
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal;
 }
-.rm-node.root .bub { background: var(--ink); border-color: var(--ink); border-radius: 20px; align-items: center; text-align: center; padding: 12px 20px; }
+.rm-node.root .bub { background: var(--ink); border-color: var(--ink); border-radius: 20px; align-items: center; text-align: center; padding: 12px 20px; max-width: 92px; }
 .rm-node.root .bub .label { color: var(--paper); font-family: var(--serif); font-size: 15px; font-weight: 600; white-space: normal; }
-.rm-node.child .bub { padding: 7px 11px; border-radius: 12px; opacity: .94; }
-.rm-node.child .bub .label { font-size: 12px; }
-.rm-node.child .bub .gist { font-size: 10px; }
+.rm-node.child .bub { padding: 7px 11px; border-radius: 12px; opacity: .94; max-width: 56px; }
+.rm-node.child .bub .label { font-size: 11.5px; }
+.rm-node.child .bub .gist { font-size: 9.5px; -webkit-line-clamp: 2; }
 .rm-node:hover .bub, .rm-node:focus-visible .bub { transform: scale(1.04); box-shadow: 0 10px 24px rgba(0, 0, 0, .16); }
 .rm-node.current .bub { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
 .rm-node.current .bub .label { color: var(--accent-ink); }
@@ -351,6 +368,8 @@ html:not(.motion-ok) .rm-tl-event, html:not(.motion-ok) .rm-quote-tip, html:not(
 @media (max-width: 420px) {
   .rm-quiz-card { padding: 14px 14px; }
   .rm-quiz-progress { font-size: 11.5px; padding: 7px 11px; }
-  .rm-node { max-width: 150px; }
-  .rm-node .bub { max-width: 146px; }
+  /* v3 layout fix: no node-width override here any more -- the base sizes above are already
+   * sized for this panel's narrowest real case (the phone full-screen takeover), so a smaller
+   * phone needs no further shrink; reading-modes.js's own margin/gap math (GAP1/GAP2) adapts to
+   * the panel's actual measured width regardless. */
 }

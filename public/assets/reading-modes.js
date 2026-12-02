@@ -339,52 +339,166 @@
     flyingClones = [];
   }
 
-  // A tall, narrow panel reads better as a gentle vertical zig-zag than a radial burst crammed
-  // into the top third (the v1 layout this replaces) — every top-level concept gets its own
-  // band of the FULL available height, alternating left/right of center for breathing room;
-  // children fan out to the side their parent already leans toward.
+  // v3 layout fix (2026-12-02): deterministic tidy tree, Reingold-Tilford style — replaces the v2
+  // zig-zag/band layout, which the owner's blind review correctly called scattered (root
+  // top-centre, a top concept flung to the far bottom-left, children of another concept squeezed
+  // against the panel's right edge, relation labels overlapping nodes). See REPORT.md's "v3
+  // layout fix" section for the full before/after reasoning. The core idea:
+  //
+  //   - DEPTH (root -> concept -> child; only ever 2-3 levels, so needs little room) goes on
+  //     whichever stage axis is naturally SHORT.
+  //   - BREADTH (siblings; a document can have many top concepts, or several children per
+  //     concept, so needs real room) goes on whichever axis is naturally LONG.
+  //
+  // This panel is `min(30vw, 440px)` wide and full-viewport tall on desktop, and full device
+  // width but full device height in the phone takeover — narrow-but-tall at every size this
+  // feature is ever rendered at (confirmed against 1280px, 390px and the phone full-screen map).
+  // That resolves to a LEFT-TO-RIGHT tree (depth along x in 2-3 narrow columns, siblings stacked
+  // along y where there's real room) rather than literally reading top-down depth-first — a
+  // deliberate, disclosed adaptation of the brief's "top-down on narrow panels" suggestion to this
+  // panel's actual geometry, not a literal top-down tree (which would need either banned
+  // horizontal scroll or crushing every leaf into one shared row to fit a 6-top-concept document
+  // in ~400px of width). `topDown` below is still a real, tested branch for the inverse case (a
+  // panel wider than it is tall), so the function degrades sensibly if that geometry ever changes.
+  //
+  // Positions are computed bottom-up (classic RT): each node's own "size" along the breadth axis
+  // is the sum of its children's sizes (or a fixed slot if it's a leaf), so a parent is centred
+  // over its own children and different top-level concepts' subtrees never share breadth-axis
+  // space with each other — this is what GUARANTEES no two nodes ever overlap, by construction,
+  // not by after-the-fact checking.
   function layoutGraph(concepts, w, h) {
-    var top = concepts.filter(function (c) { return !c.parent; });
-    var n = Math.max(1, top.length);
-    var marginY = 128; // enough clearance below the (now larger, two-line) root bubble before the
-                        // first top-level concept band starts — the exact overlap the v1 layout
-                        // never had to worry about with smaller single-line pill nodes.
-    var usableH = Math.max(40, h - marginY - 54);
-    var stepY = n > 1 ? usableH / (n - 1) : 0;
-    var root = { x: w / 2, y: 46 };
-    var positions = {};
-    var side = {};
-    top.forEach(function (c, i) {
-      var y = n === 1 ? h / 2 : marginY + stepY * i;
-      var zig = n === 1 ? 0 : (i % 2 === 0 ? -1 : 1);
-      var x = w / 2 + zig * Math.min(100, w * 0.22);
-      x = Math.max(80, Math.min(w - 80, x));
-      positions[c.id] = { x: x, y: y };
-      side[c.id] = zig || (i % 2 === 0 ? -1 : 1);
-    });
-    concepts.filter(function (c) { return c.parent; }).forEach(function (c) {
-      var kids = concepts.filter(function (x) { return x.parent === c.parent; });
-      var idx = kids.indexOf(c);
-      var p = positions[c.parent] || root;
-      var s = side[c.parent] || 1;
-      // Children drop BELOW their parent first (clearing its own bubble vertically), THEN fan
-      // out a modest amount to the side — two axes of separation instead of relying on x-offset
-      // alone, which this build found collapses to near-zero once a top-level concept is already
-      // pushed toward a panel edge (not enough width left for a third horizontal tier).
-      // 72/64, not the original 58/44: a two-line child bubble (label + gist, ~50-60px tall
-      // with its padding/border) is taller than the single-line pill the v1 layout had budget
-      // for -- at 58/44 the relation label (positioned just above each child) actually clipped
-      // under the parent bubble's own bottom edge, and two siblings' bubbles nearly touched.
-      // Found by looking at a real settled screenshot, not by any automated assertion (none of
-      // them check inter-node clearance) -- same genre of gap ui-taste-pass's skill warns about.
-      var dropStart = 72;
-      var spread = 64;
-      var y = p.y + dropStart + idx * spread;
-      var x = p.x + s * Math.min(70, w * 0.16);
-      x = Math.max(56, Math.min(w - 56, x));
-      positions[c.id] = { x: x, y: y };
-    });
-    return { root: root, positions: positions };
+    var byId = {};
+    concepts.forEach(function (c) { byId[c.id] = c; });
+    var kidsOf = {};
+    concepts.forEach(function (c) { if (c.parent) (kidsOf[c.parent] = kidsOf[c.parent] || []).push(c); });
+    var topConcepts = concepts.filter(function (c) { return !c.parent; });
+
+    function makeNode(c) {
+      return { id: c ? c.id : null, kids: (c ? (kidsOf[c.id] || []) : topConcepts).map(makeNode) };
+    }
+    var tree = makeNode(null);
+
+    // How much room (along the BREADTH axis) a node needs, and how much air to leave between
+    // siblings, by depth (0 = root, 1 = top concept, 2 = its children). Matched to the node
+    // bubble sizes in reading-modes.css (root/plain/child), with enough gap that two sibling
+    // bubbles — and the relation label sitting between a parent and ONE of its children — never
+    // touch (the exact defect in the v2 layout this replaces). Bigger than a single-line pill
+    // would need because reading-modes.css's gist line is a 2-line clamp, not a single truncated
+    // line (this layout trades width, scarce, for height, plentiful — see that file's comment).
+    // EXTENT is the real, FIXED pixel footprint of a node along the breadth axis (measured from
+    // reading-modes.css: label line + a 2-line gist clamp + the flex gap between them + padding
+    // + border, per node type, with a few px of rendering-variance buffer) — never scaled down,
+    // because the bubble itself never shrinks on screen; only the WHITESPACE between siblings
+    // (SIB_GAP) is allowed to shrink when space is tight (see the gap-only compression below).
+    // Conflating the two (v3's own first draft: a single uniform `scale` applied to both) was a
+    // real bug this pass found and fixed: a scale applied to a FIXED-size bubble's slot shrinks
+    // the slot without shrinking the bubble, which is exactly node overlap — caught by this
+    // layout's own e2e overlap assertions on the "wide" fixture (6 sections x 2-3 children),
+    // not by eyeballing a screenshot; the "flat" and "deep" fixtures never had enough siblings at
+    // once to hit the floor and expose it.
+    var EXTENT = [92, 76, 66];
+    var SIB_GAP = [0, 24, 12];
+    function extentAt(d) { return EXTENT[Math.min(d, EXTENT.length - 1)]; }
+    function gapAt(d) { return (SIB_GAP[Math.min(d, SIB_GAP.length - 1)]) * gapScale; }
+    var gapScale = 1;
+
+    function measure(n, d) {
+      if (!n.kids.length) { n._size = extentAt(d); return n._size; }
+      var gap = gapAt(d + 1), total = 0;
+      n.kids.forEach(function (k, i) { if (i) total += gap; total += measure(k, d + 1); });
+      n._size = Math.max(total, extentAt(d));
+      return n._size;
+    }
+    function place(n, d, start) {
+      if (!n.kids.length) { n.across = start + n._size / 2; return; }
+      var gap = gapAt(d + 1), cursor = start;
+      n.kids.forEach(function (k, i) { if (i) cursor += gap; place(k, d + 1, cursor); cursor += k._size; });
+      n.across = (n.kids[0].across + n.kids[n.kids.length - 1].across) / 2;
+    }
+
+    var topDown = w > h * 1.15; // see comment above: not exercised by any panel this feature
+                                 // actually renders today, kept as a real (not dead) fallback.
+    var alongSize = topDown ? h : w;
+    var acrossSize = topDown ? w : h;
+    var marginAcross = 30;
+    var usableAcross = Math.max(1, acrossSize - marginAcross * 2);
+
+    // Measure once at full gaps, once at zero gaps (the fixed-extent-only floor this tree can
+    // never go below without actually overlapping), then only ever shrink the GAP portion to fit
+    // — down to 0 if it must — rather than scaling extents. If even zero gaps don't fit, accept
+    // the overflow: the breadth axis is the one this panel can scroll (see buildGraph's
+    // `acrossExtent`/`stage.style.minHeight`) on every panel this feature actually renders at
+    // (narrow-but-tall; see `topDown` above) — a tall scrollable graph beats either overlapping
+    // nodes or silently clipping the last few off the bottom.
+    gapScale = 1; measure(tree, 0); var fullSize = tree._size;
+    gapScale = 0; measure(tree, 0); var extentOnlySize = tree._size;
+    var sumGaps = Math.max(0, fullSize - extentOnlySize);
+    var finalSize = fullSize;
+    gapScale = 1;
+    if (fullSize > usableAcross) {
+      if (sumGaps > 0) {
+        gapScale = Math.max(0, (sumGaps - (fullSize - usableAcross)) / sumGaps);
+        measure(tree, 0);
+        finalSize = tree._size;
+      } else {
+        finalSize = extentOnlySize; // nothing left to shrink; already minimal
+      }
+    }
+    place(tree, 0, 0);
+    var acrossOffset = marginAcross + Math.max(0, (usableAcross - finalSize) / 2);
+
+    // Depth-column OUTER half-widths. The whole codebase resets `box-sizing: border-box`
+    // (mdshare.css), so a bubble's CSS `max-width` IS its outer half-width × 2 directly — no
+    // padding/border addition needed (an earlier draft of this pass added them anyway, which only
+    // over-reserved margin/gap space; harmless there, but it also fed the wrong, too-generous
+    // numbers into the relation-label placement below, which is what actually caused a label to
+    // clip a node by a sub-pixel amount on the "flat" fixture — found by this file's own e2e
+    // overlap assertions, not by eyeballing a screenshot). Keep in sync with reading-modes.css's
+    // `.rm-node .bub` / `.root .bub` / `.child .bub` max-width values ÷ 2, exactly.
+    var HALF = [46, 37, 28];
+    var hasKids = concepts.some(function (c) { return c.parent; });
+    var maxDepth = !concepts.length ? 0 : (hasKids ? 2 : 1);
+    // The edges only need to clear the ONE node type that actually sits there (root on the left;
+    // whichever depth is deepest on the right) — a symmetric margin sized for root on BOTH sides,
+    // the v2-replacement's first bug (see the screenshot that started this pass), wasted exactly
+    // the width this narrow panel doesn't have.
+    var marginLeft = HALF[0] + 10;
+    var marginRight = HALF[maxDepth] + 10;
+    // Column-to-column spacing: half-width of each side's node + half-width of the other + a
+    // fixed allowance comfortably wider than any real relation label (2-4 CJK characters at
+    // 10.5px, e.g. "是一种"/"支撑") PLUS its own clamp margin below, so the label sitting in this
+    // gap never has to crowd a node even when it isn't perfectly centred.
+    var GAP1 = HALF[0] + HALF[1] + 40; // root -> concept
+    var GAP2 = HALF[1] + HALF[2] + 40; // concept -> child
+    var depthSpan = maxDepth >= 2 ? GAP1 + GAP2 : (maxDepth >= 1 ? GAP1 : 0);
+    var usableAlong = Math.max(1, alongSize - marginLeft - marginRight);
+    // Clamped down proportionally (never below a floor that would start crowding bubbles) if the
+    // panel is narrower than the comfortable sum of both gaps — "fitted ... into the panel", not
+    // fixed-and-overflowing. In practice (350-440px panels, the sizes above) this floor is never
+    // actually hit; kept as a real safety net, not a guess.
+    if (depthSpan > usableAlong) {
+      var shrink = Math.max(0.72, usableAlong / depthSpan);
+      GAP1 *= shrink; GAP2 *= shrink;
+    }
+    var depthOffset = marginLeft + Math.max(0, (usableAlong - (maxDepth >= 2 ? GAP1 + GAP2 : maxDepth >= 1 ? GAP1 : 0)) / 2);
+    function gapToDepth(d) { return d <= 1 ? GAP1 : GAP2; }
+
+    var positions = {}, rootPos = { x: 0, y: 0 };
+    (function assign(n, d, alongAcc) {
+      var along = depthOffset + alongAcc;
+      var across = acrossOffset + n.across;
+      var pos = topDown ? { x: across, y: along } : { x: along, y: across };
+      if (d === 0) rootPos = pos; else positions[n.id] = pos;
+      n.kids.forEach(function (k) { assign(k, d + 1, alongAcc + gapToDepth(d + 1)); });
+    })(tree, 0, 0);
+
+    // How much room along the BREADTH axis the settled tree actually needs, symmetric margins
+    // included — used by buildGraph() to grow the stage's scrollable axis (never the
+    // non-scrollable one; see the gap-only-compression comment above) instead of silently
+    // clipping an unusually bushy document's extra siblings off the bottom.
+    var acrossExtent = acrossOffset + finalSize + marginAcross;
+
+    return { root: rootPos, positions: positions, topDown: topDown, acrossExtent: acrossExtent, half: HALF };
   }
 
   function enterGraphMode() {
@@ -431,6 +545,12 @@
     svg.setAttribute('class', 'rm-links');
     stage.appendChild(svg);
     var layout = layoutGraph(concepts, w, h);
+    // An unusually bushy document can need more room along the breadth axis than the panel's
+    // current viewport gives it — grow the stage (and let the panel body scroll) rather than
+    // either overlapping nodes or silently clipping the last few off the bottom. Only ever the
+    // scrollable axis (see layoutGraph's minScale comment) — never the width, so this can never
+    // introduce the one thing this layout must not produce: horizontal scroll.
+    if (!layout.topDown && layout.acrossExtent > h) stage.style.minHeight = layout.acrossExtent + 'px';
     var nodes = [];
     var rootEl = ce('div', { className: 'rm-node root', id: 'rm-n-root', tabindex: '-1' }, [
       ce('div', { className: 'bub' }, [ce('div', { className: 'label', text: (D.title || '').slice(0, 28) })]),
@@ -472,9 +592,47 @@
     return { nodes: nodes, svg: svg, layout: layout };
   }
 
+  // Relation labels sit at the MIDPOINT of each edge, inside the gap between two depth columns
+  // (never inside either node's own column span, by construction of layoutGraph's GAP1/GAP2) —
+  // the v2 bug this replaces fixed the label a flat 24px above the child, which clipped under the
+  // parent's own bubble once bubbles grew a second line. The DEPTH-axis coordinate is explicitly
+  // clamped to stay outside both real node edges (reading-modes.js's own `layout.half`, exactly
+  // in sync with reading-modes.css's bubble widths) before any collision nudging — a plain
+  // centre-of-two-centres midpoint isn't enough on its own when the two nodes have different
+  // half-widths (root vs. concept, or concept vs. child): the label's OWN half-width can still
+  // poke past whichever side has less clearance, which is exactly the sub-pixel overlap this
+  // pass's own e2e assertions caught on the "flat" fixture, not a screenshot. A small running
+  // tally of already-placed label boxes then gives cheap collision avoidance on the BREADTH axis
+  // only: a genuinely close pair of relation labels (e.g. two children of the same concept, only
+  // `SIB_GAP[2]` apart) nudges apart until clear, instead of the v2 bug's second failure mode
+  // (labels overlapping one another, not just a node).
   function drawLinks(svg, layout, concepts, zh) {
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     var defaultRelation = zh ? '包含' : 'includes';
+    var HALF = layout.half || [46, 37, 28];
+    var placedLabels = [];
+    function placeLabel(alongVal, acrossVal, textLen, alongLo, alongHi) {
+      var lw = textLen * 12 + 10, lh = 16;
+      // The clamp bounds passed in are the real node EDGES (plus a small pad) — the label's own
+      // half-width still has to fit inside them too, or a short clamp-to-edge still lets the
+      // label's far side poke past the edge (the exact sub-pixel overlap this pass's e2e
+      // assertions caught before this fix: clamping the label's CENTRE to the edge is not the
+      // same as clamping its BOX to the edge).
+      var lo = alongLo + lw / 2, hi = alongHi - lw / 2;
+      var alongClamped = lo <= hi ? Math.min(Math.max(alongVal, lo), hi) : (alongLo + alongHi) / 2;
+      var x = layout.topDown ? acrossVal : alongClamped;
+      var y = layout.topDown ? alongClamped : acrossVal;
+      for (var tries = 0; tries < 10; tries++) {
+        var collide = placedLabels.some(function (b) {
+          return Math.abs(b.x - x) < (b.w + lw) / 2 + 4 && Math.abs(b.y - y) < (b.h + lh) / 2 + 4;
+        });
+        if (!collide) break;
+        y += layout.topDown ? 0 : 15;
+        x += layout.topDown ? 15 : 0;
+      }
+      placedLabels.push({ x: x, y: y, w: lw, h: lh });
+      return { x: x, y: y };
+    }
     concepts.forEach(function (c) {
       var p = c.parent ? layout.positions[c.parent] : layout.root;
       var me = layout.positions[c.id];
@@ -487,13 +645,17 @@
       svg.appendChild(path);
       var label = c.parent ? (c.relation || defaultRelation) : '';
       if (label) {
-        // Fixed just above the CHILD node, not a fraction of the path — a short parent/child
-        // distance (the common case once children drop close below their parent) put a
-        // path-fraction label right on top of the parent's own opaque bubble, invisible under it.
-        var lx = me.x, ly = me.y - 24;
+        var pDepth = c.parent ? 1 : 0, meDepth = c.parent ? 2 : 1;
+        var alongP = layout.topDown ? p.y : p.x, alongMe = layout.topDown ? me.y : me.x;
+        var acrossMid = layout.topDown ? (p.x + me.x) / 2 : (p.y + me.y) / 2;
+        var nearIsP = alongP <= alongMe;
+        var alongLo = Math.min(alongP, alongMe) + HALF[nearIsP ? pDepth : meDepth] + 6;
+        var alongHi = Math.max(alongP, alongMe) - HALF[nearIsP ? meDepth : pDepth] - 6;
+        var at = placeLabel((alongP + alongMe) / 2, acrossMid, label.length, alongLo, alongHi);
         var text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
-        text.setAttribute('x', String(lx)); text.setAttribute('y', String(ly));
+        text.setAttribute('x', String(at.x)); text.setAttribute('y', String(at.y));
         text.setAttribute('class', 'rm-link-label'); text.setAttribute('text-anchor', 'middle');
+
         text.textContent = label;
         svg.appendChild(text);
       }

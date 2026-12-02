@@ -958,6 +958,32 @@ async function runReadingModes(ctx, ok) {
 
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     ok(overflow <= 0, `concept-graph mode has no horizontal overflow at 1280px (${overflow}px)`);
+
+    // ---------- v3 layout fix (2026-12-02): the tidy-tree layout's hard geometric guarantees,
+    // checked directly against real rendered boxes, not just "it exists and responds to clicks"
+    // (the exact gap the v1/v2 grid-column and label-clipping bugs both slipped through). ----------
+    const layoutProof = await page.evaluate(() => {
+      const stage = document.getElementById('rm-stage');
+      const stageBox = stage.getBoundingClientRect();
+      const nodeBoxes = Array.from(stage.querySelectorAll('.rm-node')).map((n) => n.getBoundingClientRect());
+      const labelBoxes = Array.from(stage.querySelectorAll('svg text.rm-link-label')).map((t) => t.getBoundingClientRect());
+      const linkPaths = Array.from(stage.querySelectorAll('svg path.rm-link'));
+      const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      let nodeOverlaps = 0;
+      for (let i = 0; i < nodeBoxes.length; i++) {
+        for (let j = i + 1; j < nodeBoxes.length; j++) if (overlaps(nodeBoxes[i], nodeBoxes[j])) nodeOverlaps++;
+      }
+      let labelOverNode = 0;
+      for (const l of labelBoxes) for (const n of nodeBoxes) if (overlaps(l, n)) labelOverNode++;
+      const maxEdgeLen = linkPaths.length ? Math.max(...linkPaths.map((p) => p.getTotalLength())) : 0;
+      const panelDiag = Math.hypot(stageBox.width, stageBox.height);
+      const outOfBoundsX = nodeBoxes.some((n) => n.left < stageBox.left - 2 || n.right > stageBox.right + 2);
+      return { nodeCount: nodeBoxes.length, nodeOverlaps, labelOverNode, maxEdgeLen, panelDiag, outOfBoundsX };
+    });
+    ok(layoutProof.nodeOverlaps === 0, `no two concept-graph node bounding boxes overlap (${layoutProof.nodeCount} nodes, ${layoutProof.nodeOverlaps} overlapping pairs)`);
+    ok(layoutProof.labelOverNode === 0, `no relation label overlaps a node (${layoutProof.labelOverNode} offending label/node pairs)`);
+    ok(layoutProof.maxEdgeLen > 0 && layoutProof.maxEdgeLen < layoutProof.panelDiag * 0.95, `every relation-line edge is well short of the panel's own diagonal, not scattered corner to corner (longest edge ${Math.round(layoutProof.maxEdgeLen)}px vs panel diagonal ${Math.round(layoutProof.panelDiag)}px)`);
+    ok(!layoutProof.outOfBoundsX, "the tidy tree is fitted inside the panel's own width -- no node's box extends past the stage's left/right edge");
   }, { viewport: { width: 1280, height: 900 } });
 
   // ---------- Owner: quiz mode, wrong answer -> back to source, finish -> score + reread list ----------
@@ -1136,6 +1162,21 @@ async function runReadingModes(ctx, ok) {
     ok(!!fsBox && fsBox.height >= 800, `tapping the peek opens a REAL full-screen map, not just a taller sheet (got ${fsBox && fsBox.height}px)`);
     await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 8000 });
     await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-phone.png') });
+
+    // Same hard layout guarantees as the 1280px check above, at the panel's narrowest real case
+    // (the phone full-screen takeover) -- no overlap and no overflow is panel-width-independent
+    // by construction (the tidy tree's margins/gaps adapt to the stage's actual measured width).
+    const phoneLayoutProof = await page.evaluate(() => {
+      const stage = document.getElementById('rm-stage');
+      const nodeBoxes = Array.from(stage.querySelectorAll('.rm-node')).map((n) => n.getBoundingClientRect());
+      const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      let nodeOverlaps = 0;
+      for (let i = 0; i < nodeBoxes.length; i++) {
+        for (let j = i + 1; j < nodeBoxes.length; j++) if (overlaps(nodeBoxes[i], nodeBoxes[j])) nodeOverlaps++;
+      }
+      return { nodeCount: nodeBoxes.length, nodeOverlaps };
+    });
+    ok(phoneLayoutProof.nodeOverlaps === 0, `no two concept-graph nodes overlap in the 390px phone full-screen map (${phoneLayoutProof.nodeCount} nodes)`);
 
     const target = page.locator(`${RM.stage} .rm-node:not(.root)`).first();
     await target.click();
