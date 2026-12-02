@@ -443,3 +443,95 @@ test('reserveGeneration: 10 concurrent callers racing for the last slot at 199/2
   db.sb.tables.mdshare_skin_generates = db.sb.tables.mdshare_skin_generates.filter((r) => !r.id.startsWith('skg_race_'));
 });
 
+// ---------- style-v2 (2026-12-01): composable parts (brief item D) ----------
+// `base` goes from 4 to 9 layouts; three brand-new independent axes (cjkHead/motif/colorField/
+// cardShape) each resolve 'auto'/missing/malformed to the CHOSEN base's own default, never a
+// single hardcoded global default — so an old base (warm/studio/editorial/terminal) that never
+// had an opinion on these keeps its exact pre-style-v2 look when a generated skin leaves them
+// alone, while the five new bases get their own hand-picked default "feel" for free.
+
+test('BASES: nine layouts, the five new ones real and selectable', () => {
+  for (const b of ['notion', 'digest', 'origin', 'linear', 'raft']) assert.ok(skins.BASES.includes(b), `${b} is a real base`);
+  assert.equal(skins.BASES.length, 9);
+});
+
+test("validateTokens: 'auto' (or missing) cjkHead/motif/colorField/cardShape resolve to the CHOSEN base's own default, not a single global default", () => {
+  const warm = skins.validateTokens({ base: 'warm' }).value;
+  assert.equal(warm.css.motif, 'none', 'warm has no motif opinion, same as before this pass');
+  assert.equal(warm.css['cjk-head'], '', "warm's own CJK heading is unchanged (no override) unless asked for one");
+  const editorial = skins.validateTokens({ base: 'editorial', motif: 'auto' }).value;
+  assert.equal(editorial.css.motif, 'numerals', "editorial's own real look (numbered sections) is its default motif, not 'none'");
+  const digest = skins.validateTokens({ base: 'digest' }).value;
+  assert.equal(digest.css.motif, 'corner-mark');
+  assert.equal(digest.css['color-field'], 'full-bleed');
+  assert.equal(digest.css['card-shape'], 'sharp');
+  assert.match(digest.css['cjk-head'], /Noto Serif SC Display/, "digest's default CJK heading is the self-hosted display serif, by name");
+  const origin = skins.validateTokens({ base: 'origin' }).value;
+  assert.match(origin.css['cjk-head'], /Smiley Sans/);
+  assert.equal(origin.css['color-field'], 'full-bleed');
+});
+
+test('validateTokens: an EXPLICIT cjkHead/motif/colorField/cardShape choice always wins over the base default, on ANY of the 9 bases — real composability, not just per-base defaults', () => {
+  const v = skins.validateTokens({ base: 'warm', cjkHead: 'zcool', motif: 'seal', colorField: 'duotone', cardShape: 'pill' }).value;
+  assert.equal(v.css.motif, 'seal', "warm's own default ('none') is overridden by an explicit choice");
+  assert.equal(v.css['color-field'], 'duotone');
+  assert.equal(v.css['card-shape'], 'pill');
+  assert.match(v.css['cjk-head'], /ZCOOL QingKe HuangYou/);
+  // And the reverse direction: a NEW base can be asked to drop its own default back to plain.
+  const v2 = skins.validateTokens({ base: 'digest', motif: 'none', colorField: 'none', cardShape: 'auto' }).value;
+  assert.equal(v2.css.motif, 'none', "digest's own corner-mark default is overridable to 'none'");
+  assert.equal(v2.css['color-field'], 'none');
+  assert.equal(v2.css['card-shape'], 'sharp', "'auto' for cardShape still resolves to digest's own default (sharp), unlike motif/colorField above which were explicitly set");
+});
+
+test('validateTokens: injection/garbage for the four new fields never passes through; always a safe enum value, never throws', () => {
+  const { value } = skins.validateTokens({
+    base: 'origin', cjkHead: '<script>alert(1)</script>', motif: 'DROP TABLE skins;--', colorField: 'javascript:alert(1)', cardShape: '../../../etc/passwd',
+  });
+  assert.ok(value.css['cjk-head'] === '' || Object.values(skins.CJK_HEAD_STACKS).includes(value.css['cjk-head']), 'cjkHead falls back to the base default, never the raw string');
+  assert.ok(skins.MOTIFS.includes(value.css.motif), `motif falls back to a real enum value, got ${JSON.stringify(value.css.motif)}`);
+  assert.ok(skins.COLOR_FIELDS.includes(value.css['color-field']), `colorField falls back to a real enum value, got ${JSON.stringify(value.css['color-field'])}`);
+  assert.ok(skins.CARD_SHAPES.includes(value.css['card-shape']), `cardShape falls back to a real enum value, got ${JSON.stringify(value.css['card-shape'])}`);
+  assert.ok(!JSON.stringify(value).includes('<script>'), 'no raw injected string anywhere in the output');
+});
+
+test('sanitizeStoredCss (via skinsave -> skinlist round trip): a row with garbage motif/colorField/cardShape/cjk-head comes back fully sanitised, never the planted value', async () => {
+  const cookie = OWNER_COOKIE;
+  const saveRes = await api('POST', 'skinsave', { headers: asCookie(cookie), body: { name: 'sv2', tokens: skins.validateTokens({ base: 'origin' }).value } });
+  assert.equal(saveRes.statusCode, 200);
+  const savedId = saveRes.body.skin.id;
+  // Plant garbage directly in the table, bypassing saveSkin()'s own validateTokens() call —
+  // the same "a row inserted any other way" belt-and-suspenders scenario HIGH-1's own test uses.
+  const row = db.sb.tables.mdshare_skins.find((r) => r.id === savedId);
+  row.tokens.css.motif = 'DROP TABLE'; row.tokens.css['color-field'] = '<img onerror=x>'; row.tokens.css['card-shape'] = 'javascript:x'; row.tokens.css['cjk-head'] = '<script>x</script>';
+  const listRes = await api('GET', 'skinlist', { headers: asCookie(cookie) });
+  const got = listRes.body.skins.find((s) => s.id === savedId);
+  assert.ok(skins.MOTIFS.includes(got.css.motif), `motif sanitised on the way out, got ${JSON.stringify(got.css.motif)}`);
+  assert.ok(skins.COLOR_FIELDS.includes(got.css['color-field']));
+  assert.ok(skins.CARD_SHAPES.includes(got.css['card-shape']));
+  assert.ok(got.css['cjk-head'] === '' || Object.values(skins.CJK_HEAD_STACKS).includes(got.css['cjk-head']));
+  await api('POST', 'skindelete', { headers: asCookie(cookie), body: { id: savedId } });
+});
+
+test('CJK_HEAD_STACKS: all four self-hosted display fonts are real, distinct, non-colliding family names (the Noto Serif SC / Noto Serif SC Display naming-collision bug this pass found and fixed, pinned so it can\'t regress)', () => {
+  const stacks = Object.values(skins.CJK_HEAD_STACKS);
+  assert.equal(new Set(stacks).size, 4, 'four distinct stacks');
+  assert.ok(stacks.some((s) => s.includes("'Smiley Sans'")));
+  assert.ok(stacks.some((s) => s.includes("'LXGW WenKai'")));
+  assert.ok(stacks.some((s) => s.includes("'ZCOOL QingKe HuangYou'")));
+  const notoDisplay = stacks.find((s) => s.includes('Noto Serif SC Display'));
+  assert.ok(notoDisplay, 'the self-hosted display face is named distinctly from the pre-existing Google-CDN "Noto Serif SC" (weight 600)');
+  assert.ok(!notoDisplay.startsWith("'Noto Serif SC'"), 'the PRIMARY family name is never the bare "Noto Serif SC" string — that exact collision made Digest silently download 0 bytes of its own font (found via a real byte-cost measurement, see public/fonts/cjk/README.md)');
+});
+
+test("CJK_HEAD_STACKS (server) and SAFE_CJK_HEAD_STACKS (client, public/assets/skins.js) must be byte-for-byte identical — a second real bug this pass found: the two had drifted on the 'notoserif' entry (server missing the 'Noto Serif SC' fallback the client had), which silently made a GENERATED skin's --cjk-head request for Noto Serif SC Display rejected client-side (applyTokens()'s allowlist check), even though the exact same choice worked fine on the built-in Digest skin (which sets --cjk-head directly in CSS, never through this allowlist) — caught by actually driving a generated skin through a real page, not just unit-testing validateTokens() in isolation", () => {
+  const clientSrc = readFileSync(join(ROOT, 'public', 'assets', 'skins.js'), 'utf8');
+  const m = /SAFE_CJK_HEAD_STACKS = \[([^\]]+)\]/.exec(clientSrc);
+  assert.ok(m, 'SAFE_CJK_HEAD_STACKS array found in the client source');
+  const clientStacks = [...m[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((mm) => mm[1]);
+  const serverStacks = Object.values(skins.CJK_HEAD_STACKS);
+  assert.deepEqual([...clientStacks].sort(), [...serverStacks].sort(), 'every server CJK_HEAD_STACKS value has a byte-identical entry in the client allowlist, and vice versa');
+});
+
+
+

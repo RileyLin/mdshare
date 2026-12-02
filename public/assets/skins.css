@@ -246,7 +246,7 @@ html.motion-ok :root[data-skin="studio"] .doc-cover .hero-mesh, html.motion-ok [
 :root[data-skin="studio"] .prose h2 { font-weight: 700; letter-spacing: -.015em; font-size: calc(30px * var(--zoom)); }
 :root[data-skin="studio"] .prose h3 { font-weight: 600; }
 :root[data-skin="studio"] code:not(pre code) { background: var(--accent-soft); color: var(--accent-ink); border-color: transparent; }
-:root[data-skin="studio"] .prose h1:lang(zh), :root[data-skin="studio"] .prose.cjk h1 { font-family: 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', var(--head); font-weight: 700; letter-spacing: -.01em; }
+:root[data-skin="studio"] .prose h1:lang(zh), :root[data-skin="studio"] .prose.cjk h1 { font-family: var(--cjk-head, 'PingFang SC'), 'Hiragino Sans GB', 'Noto Sans SC', var(--head); font-weight: 700; letter-spacing: -.01em; }
 :root[data-skin="studio"] .wordmark, :root[data-skin="studio"] .msg h1, :root[data-skin="studio"] .auth-card h1, :root[data-skin="studio"] .page-head h1, :root[data-skin="studio"] .coll-index b, :root[data-skin="studio"] .lib-empty b, :root[data-skin="studio"] .canvas-title h1, :root[data-skin="studio"] .home-hero h1, :root[data-skin="studio"] .agents h2 { letter-spacing: -.02em; font-weight: 500; }
 
 /* ---------- Bento grid: stat/card tiles with a bigger lift + soft accent glow ---------- */
@@ -367,9 +367,9 @@ html.motion-ok [data-skin="studio"] .rv:not(.rv-in), html.motion-ok [data-skin="
 :root[data-skin="editorial"] .prose { counter-reset: ed-sec; }
 :root[data-skin="editorial"] .prose h2 { counter-increment: ed-sec; font-weight: 500; font-variation-settings: 'opsz' 60; font-size: calc(32px * var(--zoom)); letter-spacing: -.005em; padding-top: 30px; border-top: 1px solid var(--line); margin-top: 3.4em; }
 :root[data-skin="editorial"] .prose h2::before { content: counter(ed-sec, decimal-leading-zero); display: block; font: 600 48px/1 var(--serif); font-variation-settings: 'opsz' 9; letter-spacing: 0; color: var(--accent-line); margin-bottom: -6px; }
-:root[data-skin="editorial"] .prose h2:lang(zh), :root[data-skin="editorial"] .prose.cjk h2 { font-family: 'Noto Serif SC', 'Songti SC', var(--head); font-weight: 700; }
+:root[data-skin="editorial"] .prose h2:lang(zh), :root[data-skin="editorial"] .prose.cjk h2 { font-family: var(--cjk-head, 'Noto Serif SC'), 'Songti SC', var(--head); font-weight: 700; }
 :root[data-skin="editorial"] .prose h3 { font-family: var(--serif); font-weight: 500; font-variation-settings: 'opsz' 20; font-size: calc(21px * var(--zoom)); letter-spacing: -.005em; }
-:root[data-skin="editorial"] .prose h3:lang(zh), :root[data-skin="editorial"] .prose.cjk h3 { font-family: 'Noto Serif SC', 'Songti SC', var(--head); font-weight: 600; }
+:root[data-skin="editorial"] .prose h3:lang(zh), :root[data-skin="editorial"] .prose.cjk h3 { font-family: var(--cjk-head, 'Noto Serif SC'), 'Songti SC', var(--head); font-weight: 600; }
 :root[data-skin="editorial"] { --measure: 660px; }
 :root[data-skin="editorial"][data-width="wide"] { --measure: 900px; }
 

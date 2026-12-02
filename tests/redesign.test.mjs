@@ -209,7 +209,10 @@ test('render.js: reader view has no owner controls; owner view does; ?as=reader 
     const own = rec();
     await renderHandler({ query: { id: 'abc1234567' }, headers: { cookie } }, own);
     for (const idAttr of ['status-pill', 'btn-share', 'btn-edit', 'btn-aa', 'btn-more', 'btn-delete', 'public-toggle', 'keep-toggle', 'md-editor']) assert.match(own.body, new RegExp(`id="${idAttr}"`));
-    assert.doesNotMatch(own.body, /Notion|>rendered</);
+    // The exact phrase the removed "Save to Notion" integration button used to show (commit
+    // 5de563d) — not the bare word "Notion", which style-v2 (2026-12-01) legitimately reintroduces
+    // as one of nine skin names in the Aa menu's own Skin segmented control.
+    assert.doesNotMatch(own.body, /Save to Notion|>rendered</);
     const asReader = rec();
     await renderHandler({ query: { id: 'abc1234567', as: 'reader' }, headers: { cookie } }, asReader);
     assert.doesNotMatch(asReader.body, /id="status-pill"/);
@@ -217,7 +220,7 @@ test('render.js: reader view has no owner controls; owner view does; ?as=reader 
     await renderHandler({ query: { id: 'abc1234567', classic: '1' }, headers: { cookie } }, classic);
     assert.match(classic.body, /Classic view/);
     assert.match(classic.body, /id="btn-delete" onclick="deletePaste\(\)"/);
-    assert.doesNotMatch(classic.body, /Notion/);
+    assert.doesNotMatch(classic.body, /Save to Notion/);
     assert.doesNotMatch(classic.body, /<\/script><img/, 'classic view also escapes stored content');
   } finally { restore(); }
 });

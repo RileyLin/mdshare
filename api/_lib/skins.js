@@ -17,7 +17,12 @@ const nanoid = (size) => randomBytes(size).toString('base64url').slice(0, size);
 
 // ---------- Fixed enums / stacks (reused verbatim from skins.css so a custom skin's fonts are
 // pixel-identical to the same family used by the built-ins — no new font file, no new network). ----
-export const BASES = ['warm', 'studio', 'editorial', 'terminal'];
+// style-v2 (2026-12-01): five new reference-inspired layouts (notion/digest/origin/linear/raft —
+// public/assets/skins2.css), on top of the original four. `base` is already decoupled from the
+// palette (the direction doc's finding #4: "the generated skin can only pick 1 of 4 layouts" —
+// this widens that one axis to 9, see CJK_HEAD_FONTS/MOTIFS/COLOR_FIELDS/CARD_SHAPES below for the
+// three brand-new independent axes).
+export const BASES = ['warm', 'studio', 'editorial', 'terminal', 'notion', 'digest', 'origin', 'linear', 'raft'];
 export const BACKDROPS = ['none', 'glow', 'sunset', 'grid', 'paper-grain', 'scanlines'];
 export const FONT_STACKS = {
   Inter: "'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif",
@@ -38,6 +43,42 @@ export const HEAD_FONTS = ['Inter', 'Fraunces', 'JetBrains Mono', 'DM Sans', 'In
 export const BODY_FONTS = ['Inter', 'DM Sans', 'Fraunces', 'JetBrains Mono', 'Space Grotesk', 'Archivo', 'Space Mono'];
 const DEFAULT_HEAD = 'Fraunces';
 const DEFAULT_BODY = 'DM Sans';
+
+// ---------- style-v2 (2026-12-01): three new composable axes (brief item D) — each independent of
+// `base` (layout), independent of the palette, and independent of each other. 'auto' means "use
+// whatever the chosen base layout already defaults to" (BASE_DEFAULT_PARTS below), so an older
+// base (warm/studio/editorial/terminal) that never had a motif/colour-field/card-shape opinion
+// keeps behaving exactly as it did before this pass when a generated skin doesn't ask for one.
+export const CJK_HEAD_FONTS = ['auto', 'none', 'smiley', 'wenkai', 'notoserif', 'zcool'];
+// Self-hosted display stacks (public/fonts/cjk/**, public/assets/cjk-fonts.css) — kept in lockstep
+// with public/assets/skins.js's SAFE_CJK_HEAD_STACKS and api/_lib/ui.js's PREFS_BOOT, same
+// drift-is-safe precedent as FONT_STACKS above (a stack missing from one place just means that
+// custom skin's CJK heading quietly falls back to the base layout's own default, never a broken
+// page).
+export const CJK_HEAD_STACKS = {
+  smiley: "'Smiley Sans', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif",
+  wenkai: "'LXGW WenKai', 'Noto Serif SC', 'Songti SC', Georgia, serif",
+  notoserif: "'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', Georgia, serif",
+  zcool: "'ZCOOL QingKe HuangYou', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif",
+};
+export const MOTIFS = ['auto', 'none', 'numerals', 'prompt', 'seal', 'rule-marks', 'corner-mark', 'bubble'];
+export const COLOR_FIELDS = ['auto', 'none', 'full-bleed', 'band', 'duotone'];
+export const CARD_SHAPES = ['auto', 'rounded', 'sharp', 'pill', 'bracket'];
+// Every base's own built-in default for the three axes above, so 'auto' resolves to something
+// concrete and the five new skins look exactly like their own hand-authored CSS (skins2.css) when
+// a generated skin just picks `base: 'origin'` and leaves the rest alone. The original four keep
+// 'none'/'rounded' (unchanged visuals) for every axis they never had an opinion on before.
+const BASE_DEFAULT_PARTS = {
+  warm: { cjkHead: 'none', motif: 'none', colorField: 'none', cardShape: 'rounded' },
+  studio: { cjkHead: 'none', motif: 'none', colorField: 'none', cardShape: 'rounded' },
+  editorial: { cjkHead: 'none', motif: 'numerals', colorField: 'none', cardShape: 'rounded' },
+  terminal: { cjkHead: 'none', motif: 'prompt', colorField: 'none', cardShape: 'sharp' },
+  notion: { cjkHead: 'wenkai', motif: 'none', colorField: 'band', cardShape: 'rounded' },
+  digest: { cjkHead: 'notoserif', motif: 'corner-mark', colorField: 'full-bleed', cardShape: 'sharp' },
+  origin: { cjkHead: 'smiley', motif: 'rule-marks', colorField: 'full-bleed', cardShape: 'rounded' },
+  linear: { cjkHead: 'smiley', motif: 'rule-marks', colorField: 'full-bleed', cardShape: 'rounded' },
+  raft: { cjkHead: 'zcool', motif: 'bubble', colorField: 'none', cardShape: 'rounded' },
+};
 
 // Strips control characters and angle brackets (plain text only; this is never rendered as HTML,
 // but the client applies it via textContent-equivalent paths, and a stray `<`/`>` has no reason
@@ -108,6 +149,14 @@ export function validateTokens(raw) {
     studio: { paper: '#fdfdfb', card: '#ffffff', ink: '#161615', ink2: '#3f3f3c', line: '#e9e8e3', accent: '#5b4fe6' },
     editorial: { paper: '#f5f0e6', card: '#fbf7ee', ink: '#1b1812', ink2: '#4a4336', line: '#ddd0b8', accent: '#a54a22' },
     terminal: { paper: '#0b0c0a', card: '#0f110f', ink: '#e7e2cf', ink2: '#c7c2ac', line: '#2c2e26', accent: '#e3ae55' },
+    // style-v2 (2026-12-01): hand-picked, contrast-verified (contrastRatio() below, same formula)
+    // defaults for the five new reference-inspired layouts — see style-v2-2026-12-01/REPORT.md
+    // "Reference vs built result" for the real site each is modelled on.
+    notion: { paper: '#ffffff', card: '#ffffff', ink: '#191919', ink2: '#757570', line: '#ebebea', accent: '#2383e2' },
+    digest: { paper: '#f6f1e6', card: '#ffffff', ink: '#1a1a1a', ink2: '#5c564c', line: '#ddd0b4', accent: '#8a6d3b' },
+    origin: { paper: '#0b1220', card: '#ffffff', ink: '#eef2f8', ink2: '#9fb0c9', line: '#1c2a44', accent: '#22d3ee' },
+    linear: { paper: '#0a0a0c', card: '#15151a', ink: '#e7e7ec', ink2: '#9b9ba5', line: '#232329', accent: '#6366f1' },
+    raft: { paper: '#faf6ea', card: '#ffffff', ink: '#1a1a1a', ink2: '#44423c', line: '#1a1a1a', accent: '#f4c430' },
   }[base];
   const paper = safeHex(r.paper, DEFAULTS.paper);
   const card = safeHex(r.card, DEFAULTS.card);
@@ -122,6 +171,15 @@ export function validateTokens(raw) {
   const backdrop = BACKDROPS.includes(r.backdrop) ? r.backdrop : 'none';
   const name = clampStr(r.name, 40) || '未命名皮肤';
   const why = clampStr(r.why, 120);
+
+  // style-v2 (2026-12-01): resolve the three new 'auto'-able axes against this base's own default
+  // (BASE_DEFAULT_PARTS) — an explicit, enum-checked choice always wins; anything missing,
+  // 'auto', or malformed falls back to the base's own opinion, never to a hardcoded global default.
+  const defaults = BASE_DEFAULT_PARTS[base];
+  const cjkHead = CJK_HEAD_FONTS.includes(r.cjkHead) && r.cjkHead !== 'auto' ? r.cjkHead : defaults.cjkHead;
+  const motif = MOTIFS.includes(r.motif) && r.motif !== 'auto' ? r.motif : defaults.motif;
+  const colorField = COLOR_FIELDS.includes(r.colorField) && r.colorField !== 'auto' ? r.colorField : defaults.colorField;
+  const cardShape = CARD_SHAPES.includes(r.cardShape) && r.cardShape !== 'auto' ? r.cardShape : defaults.cardShape;
 
   // Contrast: ink/paper >= 7:1 (AAA, SPEC), ink2/paper >= 4.5:1, independently, THEN every derived
   // tone below is mixed from the already-fixed ink/ink2 so the whole ramp stays consistent.
@@ -166,12 +224,14 @@ export function validateTokens(raw) {
         accent, 'accent-ink': accentInk, 'accent-soft': accentSoft, 'accent-line': accentLine, 'accent-2': accent2,
         'chrome-ink': chromeInk, 'chrome-ink-2': chromeInk2, 'chrome-line': chromeLine,
         sans: FONT_STACKS[bodyFont], serif: FONT_STACKS[headFont],
+        'cjk-head': cjkHead === 'none' ? '' : CJK_HEAD_STACKS[cjkHead],
+        motif, 'color-field': colorField, 'card-shape': cardShape,
         radius: `${radius}px`,
       },
       backdrop,
       // The exact model-facing fields, for storage/regeneration context — distinct from `css`
       // (the fully-derived, ready-to-apply set the client actually receives).
-      raw: { base, dark, paper, card, ink, ink2: ink2, line, accent, accent2, headFont, bodyFont, radius, backdrop, name, why },
+      raw: { base, dark, paper, card, ink, ink2: ink2, line, accent, accent2, headFont, bodyFont, radius, backdrop, name, why, cjkHead, motif, colorField, cardShape },
     },
     errors: [],
   };
@@ -188,20 +248,24 @@ const SCHEMA = {
     name: 'skin', strict: true,
     schema: {
       type: 'object', additionalProperties: false,
-      required: ['name', 'base', 'dark', 'paper', 'card', 'ink', 'ink2', 'line', 'accent', 'accent2', 'headFont', 'bodyFont', 'radius', 'backdrop', 'why'],
+      required: ['name', 'base', 'dark', 'paper', 'card', 'ink', 'ink2', 'line', 'accent', 'accent2', 'headFont', 'bodyFont', 'radius', 'backdrop', 'why', 'cjkHead', 'motif', 'colorField', 'cardShape'],
       properties: {
         name: { type: 'string', maxLength: 40 }, base: { type: 'string', enum: BASES }, dark: { type: 'boolean' },
         paper: { type: 'string' }, card: { type: 'string' }, ink: { type: 'string' }, ink2: { type: 'string' }, line: { type: 'string' },
         accent: { type: 'string' }, accent2: { type: 'string' },
         headFont: { type: 'string', enum: HEAD_FONTS }, bodyFont: { type: 'string', enum: BODY_FONTS },
         radius: { type: 'integer' }, backdrop: { type: 'string', enum: BACKDROPS }, why: { type: 'string', maxLength: 120 },
+        // style-v2 (2026-12-01): the generator's four new composable choices (brief item D) — each
+        // a plain enum, same "nudge don't reject" validator treatment as everything else here.
+        cjkHead: { type: 'string', enum: CJK_HEAD_FONTS }, motif: { type: 'string', enum: MOTIFS },
+        colorField: { type: 'string', enum: COLOR_FIELDS }, cardShape: { type: 'string', enum: CARD_SHAPES },
       },
     },
   },
 };
 // A senior editorial/UI designer's brief: bold and specific to the vibe, never generic blue/gray,
 // choose the base layout deliberately (it is not just a palette), reply in the user's language.
-const SYSTEM_PROMPT = `You are a senior editorial and UI designer restyling a long-form reading app (mdshare) in one shot from a short, casual description of a vibe. The documents are often long and Chinese-heavy. Pick a "base" layout deliberately: "editorial" for a magazine/print feel, "studio" for a product/launch feel, "terminal" for a code/TUI/retro-computing feel, "warm" for a plain readable feel when nothing bolder fits. Choose real, specific, named colours — never generic blue or gray, never a default Bootstrap/Tailwind palette, never beige-and-navy unless the prompt is literally about paper. Push the palette to actually match the vibe (neon can be neon; muted can be properly muted). "dark" should usually be true when the paper colour you chose is dark. Pick headFont/bodyFont from the given enum to match the mood (a serif display font for editorial/elegant moods — Fraunces sturdier, Instrument Serif more delicate; a geometric sans for clean/modern — Inter or DM Sans by default, Space Grotesk for a more technical/startup edge, Archivo for a neutral Swiss-poster/brutalist grotesk; mono for code/terminal/retro — JetBrains Mono for a modern-coder look, Space Mono for a typewriter/vintage NASA-manual or zine feel). "why" is one short, specific sentence in the same language as the user's prompt, explaining the one or two choices that make this skin match their words — not a generic design-system blurb.`;
+const SYSTEM_PROMPT = `You are a senior editorial and UI designer restyling a long-form reading app (mdshare) in one shot from a short, casual description of a vibe. The documents are often long and Chinese-heavy. Pick a "base" layout deliberately: "editorial" for a magazine/print feel, "studio" for a product/launch feel, "terminal" for a code/TUI/retro-computing feel, "notion" for a calm personal workspace feel, "digest" for a luxurious design-magazine feel, "origin" for a dark fintech/SaaS marketing feel, "linear" for a precise dark developer-tool feel, "raft" for a playful nostalgic chat feel, "warm" for a plain readable feel when nothing bolder fits. Choose real, specific, named colours — never generic blue or gray, never a default Bootstrap/Tailwind palette, never beige-and-navy unless the prompt is literally about paper. Push the palette to actually match the vibe (neon can be neon; muted can be properly muted). "dark" should usually be true when the paper colour you chose is dark. Pick headFont/bodyFont from the given enum to match the mood (a serif display font for editorial/elegant moods — Fraunces sturdier, Instrument Serif more delicate; a geometric sans for clean/modern — Inter or DM Sans by default, Space Grotesk for a more technical/startup edge, Archivo for a neutral Swiss-poster/brutalist grotesk; mono for code/terminal/retro — JetBrains Mono for a modern-coder look, Space Mono for a typewriter/vintage NASA-manual or zine feel). For a document whose headings are Chinese, also pick cjkHead — "smiley" (得意黑, modern/techy/condensed), "wenkai" (霎麜文楷, calm handwritten brush script), "notoserif" (思源宋体, formal/editorial serif), "zcool" (站酷庆科黄油体, bold/playful/rounded), or "auto" to just use the base layout's own default. motif is ONE signature decorative element for the skin ("numerals" big section numbers, "prompt" a command-line prefix, "seal" an ink-stamp mark, "rule-marks" thin ruled lines, "corner-mark" a luxury corner bracket, "bubble" a chat-bubble shape, "none", or "auto"). colorField controls how much of the page is a solid colour ("full-bleed" the whole page, "band" just the title band, "duotone" two solid zones, "none", or "auto"). cardShape is the shape language for cards/callouts ("rounded", "sharp", "pill", "bracket", or "auto"). Leave cjkHead/motif/colorField/cardShape as "auto" unless the prompt gives you a real reason to override the base layout's own default — these exist so a confident, specific vibe (e.g. "like an ink-stamped scroll" -> motif: "seal") can reach past the base layout's own look, not so every generation touches all four. "why" is one short, specific sentence in the same language as the user's prompt, explaining the one or two choices that make this skin match their words — not a generic design-system blurb.`;
 const MODELS = [{ model: 'gpt-5.5', reasoning_effort: 'low' }, { model: 'gpt-4o' }];
 const TIMEOUT_MS = 20000;
 // A generous cap for a schema this small (name/why are the only free-text fields, 40/120 chars):
@@ -340,6 +404,7 @@ const HEX_RE = /^#[0-9a-f]{6}$/i;
 const RADIUS_RE = /^(?:[0-9]|1[0-9]|2[0-4])px$/;
 const CSS_HEX_KEYS = ['paper', 'paper-2', 'card', 'card-2', 'ink', 'ink-2', 'ink-3', 'ink-4', 'line', 'line-2', 'accent', 'accent-ink', 'accent-soft', 'accent-line', 'accent-2', 'chrome-ink', 'chrome-ink-2', 'chrome-line'];
 const SAFE_FONT_VALUES = Object.values(FONT_STACKS);
+const SAFE_CJK_HEAD_VALUES = Object.values(CJK_HEAD_STACKS);
 function sanitizeStoredCss(base, css) {
   // validateTokens({ base }) with nothing else always returns a fully-derived, already-safe
   // default css set for that base — reused here as the fallback for any one field that doesn't
@@ -350,6 +415,12 @@ function sanitizeStoredCss(base, css) {
   for (const k of CSS_HEX_KEYS) out[k] = (typeof c[k] === 'string' && HEX_RE.test(c[k])) ? c[k].toLowerCase() : fallback[k];
   out.sans = SAFE_FONT_VALUES.includes(c.sans) ? c.sans : fallback.sans;
   out.serif = SAFE_FONT_VALUES.includes(c.serif) ? c.serif : fallback.serif;
+  // style-v2 (2026-12-01): '' (no CJK override — validateTokens' own encoding for cjkHead==='none')
+  // is a valid stored value, distinct from a malformed one, which falls back like everything else.
+  out['cjk-head'] = c['cjk-head'] === '' || SAFE_CJK_HEAD_VALUES.includes(c['cjk-head']) ? c['cjk-head'] : fallback['cjk-head'];
+  out.motif = MOTIFS.includes(c.motif) && c.motif !== 'auto' ? c.motif : fallback.motif;
+  out['color-field'] = COLOR_FIELDS.includes(c['color-field']) && c['color-field'] !== 'auto' ? c['color-field'] : fallback['color-field'];
+  out['card-shape'] = CARD_SHAPES.includes(c['card-shape']) && c['card-shape'] !== 'auto' ? c['card-shape'] : fallback['card-shape'];
   out.radius = (typeof c.radius === 'string' && RADIUS_RE.test(c.radius)) ? c.radius : fallback.radius;
   return out;
 }

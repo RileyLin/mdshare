@@ -30,7 +30,12 @@
 (function () {
   'use strict';
 
-  var NEEDS = { studio: { sections: true } };
+  var NEEDS = {
+    studio: { sections: true },
+    // style-v2 (2026-12-01): origin/linear reuse the same full-bleed section-band mechanism
+    // studio introduced — no new structural primitive, only new CSS (public/assets/skins2.css).
+    origin: { sections: true }, linear: { sections: true },
+  };
 
   // ---------- .doc-cover: h1 + the meta line + (if present) the lead paragraph as a "deck" ----------
   // DOM order never changes relative to today's (h1, then meta): a skin that wants the kicker
@@ -180,6 +185,22 @@
   var CUSTOM_COLOR_KEYS = ['paper', 'paper-2', 'card', 'card-2', 'ink', 'ink-2', 'ink-3', 'ink-4', 'line', 'line-2', 'accent', 'accent-ink', 'accent-soft', 'accent-line', 'accent-2', 'chrome-ink', 'chrome-ink-2', 'chrome-line'];
   var SAFE_HEX = /^#[0-9a-f]{6}$/i;
   var SAFE_RADIUS = /^(?:[0-9]|1[0-9]|2[0-4])px$/;
+  // style-v2 (2026-12-01): a CJK DISPLAY heading font is a fourth font slot, independent of
+  // sans/serif (which stay Latin-only, per public/fonts/cjk/README.md) — 'none' clears the
+  // override back to whatever the chosen base layout already does for CJK headings (unchanged
+  // behaviour for warm/studio/editorial/terminal when a generated skin doesn't ask for one).
+  var SAFE_CJK_HEAD_STACKS = [
+    "'Smiley Sans', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif",
+    "'LXGW WenKai', 'Noto Serif SC', 'Songti SC', Georgia, serif",
+    "'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', Georgia, serif",
+    "'ZCOOL QingKe HuangYou', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif",
+  ];
+  // style-v2 (2026-12-01): the generator's three new composable enums (D in the brief) — each one
+  // a plain allow-listed string written straight onto <html> as a data-attribute, consumed only by
+  // public/assets/skins2.css. Never free text, never touches #content.
+  var SAFE_MOTIFS = ['numerals', 'prompt', 'seal', 'rule-marks', 'corner-mark', 'bubble', 'none'];
+  var SAFE_COLOR_FIELDS = ['full-bleed', 'band', 'duotone', 'none'];
+  var SAFE_CARD_SHAPES = ['sharp', 'pill', 'bracket', 'rounded'];
   // The exact font stacks api/_lib/skins.js's FONT_STACKS can send (kept in lockstep: a change to
   // one without the other just means a custom font is quietly ignored, never a broken page) —
   // only these literal strings are ever accepted, never an arbitrary font-family value. Space
@@ -206,14 +227,20 @@
   // clear back to the active (structural) skin's own stylesheet values.
   function applyTokens(tokens, backdrop) {
     var s = document.documentElement.style;
+    var d = document.documentElement;
     CUSTOM_COLOR_KEYS.forEach(function (k) { s.removeProperty('--' + k); });
-    s.removeProperty('--sans'); s.removeProperty('--serif'); s.removeProperty('--radius');
+    s.removeProperty('--sans'); s.removeProperty('--serif'); s.removeProperty('--radius'); s.removeProperty('--cjk-head');
+    ['data-motif', 'data-color-field', 'data-card-shape'].forEach(function (a) { d.removeAttribute(a); });
     updateBackdrop(null);
     if (!tokens) return;
     CUSTOM_COLOR_KEYS.forEach(function (k) { var v = tokens[k]; if (typeof v === 'string' && SAFE_HEX.test(v)) s.setProperty('--' + k, v.toLowerCase()); });
     if (typeof tokens.sans === 'string' && SAFE_FONT_STACKS.indexOf(tokens.sans) > -1) s.setProperty('--sans', tokens.sans);
     if (typeof tokens.serif === 'string' && SAFE_FONT_STACKS.indexOf(tokens.serif) > -1) s.setProperty('--serif', tokens.serif);
     if (typeof tokens.radius === 'string' && SAFE_RADIUS.test(tokens.radius)) s.setProperty('--radius', tokens.radius);
+    if (typeof tokens['cjk-head'] === 'string' && SAFE_CJK_HEAD_STACKS.indexOf(tokens['cjk-head']) > -1) s.setProperty('--cjk-head', tokens['cjk-head']);
+    if (typeof tokens.motif === 'string' && SAFE_MOTIFS.indexOf(tokens.motif) > -1 && tokens.motif !== 'none') d.setAttribute('data-motif', tokens.motif);
+    if (typeof tokens['color-field'] === 'string' && SAFE_COLOR_FIELDS.indexOf(tokens['color-field']) > -1 && tokens['color-field'] !== 'none') d.setAttribute('data-color-field', tokens['color-field']);
+    if (typeof tokens['card-shape'] === 'string' && SAFE_CARD_SHAPES.indexOf(tokens['card-shape']) > -1 && tokens['card-shape'] !== 'rounded') d.setAttribute('data-card-shape', tokens['card-shape']);
     updateBackdrop(backdrop);
   }
 
@@ -241,6 +268,7 @@
     // Exposed for restyle.js's buildSwatch() (review fixes 2026-12-01, HIGH-1): the exact same
     // regex/allowlist applyTokens() uses, reused rather than duplicated, so the two files can
     // never drift into checking different things for the same values.
-    SAFE_HEX: SAFE_HEX, SAFE_FONT_STACKS: SAFE_FONT_STACKS,
+    SAFE_HEX: SAFE_HEX, SAFE_FONT_STACKS: SAFE_FONT_STACKS, SAFE_CJK_HEAD_STACKS: SAFE_CJK_HEAD_STACKS,
+    SAFE_MOTIFS: SAFE_MOTIFS, SAFE_COLOR_FIELDS: SAFE_COLOR_FIELDS, SAFE_CARD_SHAPES: SAFE_CARD_SHAPES,
   };
 })();

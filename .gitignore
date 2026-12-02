@@ -1,3 +1,8 @@
 node_modules/
 .vercel
 e2e/proof/
+
+# Font build cache: upstream source TTFs/zips (tens of MB), not shipped — public/fonts/cjk/**
+# (the sliced woff2 output) is what's committed. Regenerate with:
+#   node scripts/build-cjk-fonts.mjs
+.font-src/
