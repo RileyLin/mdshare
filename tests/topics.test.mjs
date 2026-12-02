@@ -329,3 +329,26 @@ test('api/doc.js: the topic action 404s a slug that doesn\'t exist yet, and incl
   assert.equal(ok.statusCode, 200);
   assert.equal(ok.body.agentMemory, null);
 });
+
+// ---------- search filters (topic/agent/date_from/date_to) ----------
+test('search: a topic filter narrows the already-ranked results to that topic only', async () => {
+  const me = await asUser(1);
+  db.sb.seed('mdshare_pastes', { id: 'srchT1', title: 'Bookshelf search probe alpha', content: '# Bookshelf search probe alpha\n\nbody', expires_at: '2999-01-01T00:00:00Z' });
+  db.sb.seed('mdshare_pastes', { id: 'srchT2', title: 'Bookshelf search probe beta', content: '# Bookshelf search probe beta\n\nbody', expires_at: '2999-01-01T00:00:00Z' });
+  await topics.retagDocument(me, 'srchT1', ['investing']);
+  await topics.retagDocument(me, 'srchT2', ['other']);
+  const both = await call(docHandler, { query: { action: 'search', q: 'Bookshelf search probe' }, headers: asOwner });
+  assert.equal(both.body.results.length, 2);
+  const filtered = await call(docHandler, { query: { action: 'search', q: 'Bookshelf search probe', topic: 'investing' }, headers: asOwner });
+  assert.equal(filtered.body.filtered, true);
+  assert.deepEqual(filtered.body.results.map((r) => r.id), ['srchT1']);
+});
+
+test('search: date_from/date_to narrows by creation date; an invalid date is a 400', async () => {
+  db.sb.seed('mdshare_pastes', { id: 'srchD1', title: 'Bookshelf search probe old', content: '# Bookshelf search probe old\n\nbody', expires_at: '2999-01-01T00:00:00Z', created_at: '2026-01-01T00:00:00.000Z' });
+  const bad = await call(docHandler, { query: { action: 'search', q: 'Bookshelf search probe', date_from: 'not-a-date' }, headers: asOwner });
+  assert.equal(bad.statusCode, 400);
+  const narrowed = await call(docHandler, { query: { action: 'search', q: 'Bookshelf search probe', date_from: '2026-01-01', date_to: '2026-01-02' }, headers: asOwner });
+  assert.ok(narrowed.body.results.some((r) => r.id === 'srchD1'));
+  assert.ok(!narrowed.body.results.some((r) => r.id === 'srchT1'));
+});

@@ -319,6 +319,18 @@ export async function editTopic(me, { slug, label, mergeInto }) {
   return { ok: true, slug: norm, label: label !== undefined ? normalizeLabel(label, topic.label) : topic.label };
 }
 
+// doc IDs tagged with `slug` for this owner (search filter / shelf use; never the grouped
+// family shape topicDocs() returns).
+export async function docIdsForTopic(me, slugRaw) {
+  const slug = normalizeSlug(slugRaw);
+  if (!slug) return new Set();
+  const vocab = await ensureVocab(me);
+  const topic = vocab.find((t) => t.slug === slug);
+  if (!topic) return new Set();
+  const links = await selectOwned('mdshare_doc_topics', me, `topic_id=eq.${encodeURIComponent(topic.id)}&select=doc_id&limit=10000`);
+  return new Set(links.map((l) => l.doc_id));
+}
+
 // ---------- Reads for the Bookshelf UI ----------
 const alive = (r) => !!r && (r.pinned === true || !r.expires_at || new Date(r.expires_at) >= new Date());
 const versionNoOf = (r) => (Number.isInteger(r.version_no) && r.version_no > 0 ? r.version_no : 1);

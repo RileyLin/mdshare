@@ -23,6 +23,24 @@ const int = (v, dflt, lo, hi) => {
 };
 
 // q: 1-200 characters after trimming; limit 1-50 (default 20); offset 0-1000.
+// Bookshelf v0 (2026-12-01): three optional post-filters -- topic (a topic slug), agent (an
+// api/_lib/activity.js parseOrigin() `job` key, e.g. "cron:morning-brief" or "other"), date_from/
+// date_to (YYYY-MM-DD, inclusive). They are validated here (shape only -- a slug/job-key pattern,
+// a real calendar date) but never reach this module's rpc call or any filter string; api/doc.js's
+// search action applies them to the rpc's own results via api/_lib/tenant.js's scoped selects
+// (never a second network call in this file, so "search-no-filter-injection"'s one-call rule still
+// holds). Known v0 limitation, stated plainly (bookshelf-2026-12-01/REPORT.md): a filter narrows
+// THIS PAGE of substring-search results, not the underlying query -- a filtered search can return
+// fewer than `limit` rows even when more unfiltered matches exist further out; browsing the topic
+// page (action=topic) is the exhaustive path for "everything tagged X", not filtered search.
+const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const JOB_RE = /^[A-Za-z0-9_:-]{1,100}$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function validDate(s) {
+  if (!DATE_RE.test(s)) return false;
+  const d = new Date(`${s}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+}
 export function validateSearch(query) {
   const raw = query && typeof query.q === 'string' ? query.q : '';
   const q = raw.trim();
@@ -30,7 +48,21 @@ export function validateSearch(query) {
   if ([...q].length > SEARCH_MAX_QUERY) return { error: `q is too long (max ${SEARCH_MAX_QUERY} characters)` };
   // Postgres text can't hold NUL or a lone surrogate; refuse them here instead of a 503 from the database.
   if (q.includes(String.fromCharCode(0)) || !q.isWellFormed()) return { error: 'q contains characters that cannot be searched' };
-  return { value: { q, limit: int(query.limit, 20, 1, SEARCH_MAX_LIMIT), offset: int(query.offset ?? query.cursor, 0, 0, SEARCH_MAX_OFFSET) } };
+  const topicRaw = query && typeof query.topic === 'string' ? query.topic.trim().toLowerCase() : '';
+  if (topicRaw && !SLUG_RE.test(topicRaw)) return { error: 'topic must be a topic slug' };
+  const agentRaw = query && typeof query.agent === 'string' ? query.agent.trim() : '';
+  if (agentRaw && !JOB_RE.test(agentRaw)) return { error: 'agent must be a job key (e.g. "cron:morning-brief" or "other")' };
+  const dateFrom = query && typeof query.date_from === 'string' ? query.date_from.trim() : '';
+  if (dateFrom && !validDate(dateFrom)) return { error: 'date_from must be YYYY-MM-DD' };
+  const dateTo = query && typeof query.date_to === 'string' ? query.date_to.trim() : '';
+  if (dateTo && !validDate(dateTo)) return { error: 'date_to must be YYYY-MM-DD' };
+  if (dateFrom && dateTo && dateFrom > dateTo) return { error: 'date_from must not be after date_to' };
+  return {
+    value: {
+      q, limit: int(query.limit, 20, 1, SEARCH_MAX_LIMIT), offset: int(query.offset ?? query.cursor, 0, 0, SEARCH_MAX_OFFSET),
+      topic: topicRaw || null, agent: agentRaw || null, dateFrom: dateFrom || null, dateTo: dateTo || null,
+    },
+  };
 }
 
 // Markdown/HTML -> readable plain text. Tags are removed (and any "<" that could start one), so

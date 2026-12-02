@@ -34,7 +34,7 @@
 // documents; every action runs with `me` (tenant.js ownerOf: the token's user or the cookie's), and
 // every query below is scoped to it, so another user's id answers exactly like a missing one.
 import { isValidId, setPrivacyHeaders } from './_lib/access.js';
-import { ownerOf, readOwned, userStats, maxUsers } from './_lib/tenant.js';
+import { ownerOf, readOwned, userStats, maxUsers, selectOwned } from './_lib/tenant.js';
 import { resolveAgentToken } from './_lib/agent-tokens.js';
 import { parseJsonBody } from './_lib/body.js';
 import { withErrors } from './_lib/events.js';
@@ -43,17 +43,48 @@ import { refusalHint, authHint, HINTS } from './_lib/raw.js';
 import { rateLimiter, clientIp } from './_lib/rate-limit.js';
 import {
   allowed, recordRead, listReads, validateFeedback, createFeedback, listFeedback, resolveFeedback, versionChain, FEEDBACK_STATUSES,
-  canLinkTranslation, translationFields, translationRoot, parseLang, buildInbox, markDone, markDoneBulk, archiveByRule, parseArchiveRule, DONE_BULK_LIMIT,
+  canLinkTranslation, translationFields, translationRoot, parseLang, buildInbox, markDone, markDoneBulk, archiveByRule, parseArchiveRule, DONE_BULK_LIMIT, parseOrigin,
 } from './_lib/activity.js';
 import { parseCollection, SLUG_HINT, canEditMeta, familyFilter, patchMeta, listCollections, collectionToc } from './_lib/collections.js';
 import { validatePromptInput, validateSaveInput, generateSkin, listSkins, saveSkin, deleteSkin } from './_lib/skins.js';
-import { listTopicsWithCounts, topicDocs, shelfData, retagDocument, editTopic, normalizeSlug } from './_lib/topics.js';
+import { listTopicsWithCounts, topicDocs, shelfData, retagDocument, editTopic, normalizeSlug, docIdsForTopic } from './_lib/topics.js';
 
 // Reads cost real queries (search: a LIKE scan over every row; collection: a 5000-row index scan or
 // a 3-query TOC) and documents:read / activity:read tokens go to third-party agents, so every GET
 // action caps each credential (adversarial reviews 2026-11-26). Each action counts on its own.
 export const READ_RATE_LIMIT = 60;
 const readLimiter = (what) => ({ what, ...rateLimiter({ limit: READ_RATE_LIMIT, windowMs: 60 * 1000 }) });
+
+// Bookshelf v0 (2026-12-01): narrows the search action's already-ranked results to the optional
+// topic/agent/date_from/date_to filters api/_lib/search.js's validateSearch() validated the shape
+// of -- never a second rpc call, never a filter string built from the search text itself (that
+// stays exactly searchDocs()'s one call, per "search-no-filter-injection"). Known v0 limitation
+// (see validateSearch()'s own comment and REPORT.md): this narrows the current page of substring
+// matches; it does not re-run the database query, so a filtered call can return fewer than
+// `limit` rows even when more unfiltered matches exist further out -- action=topic is the
+// exhaustive "everything tagged X" path.
+async function narrowSearchResults(me, r, { topic, agent, dateFrom, dateTo }) {
+  if (!topic && !agent && !dateFrom && !dateTo) return r;
+  let results = r.results;
+  if (topic) {
+    const ids = await docIdsForTopic(me, topic);
+    results = results.filter((x) => ids.has(x.id));
+  }
+  if (results.length && (agent || dateFrom || dateTo)) {
+    const rows = await selectOwned('mdshare_pastes', me, `id=in.(${results.map((x) => encodeURIComponent(x.id)).join(',')})&select=id,origin,created_at`);
+    const byId = new Map(rows.map((x) => [x.id, x]));
+    results = results.filter((x) => {
+      const row = byId.get(x.id);
+      if (!row) return false;
+      if (agent) { const job = parseOrigin(row.origin).job || 'other'; if (job !== agent) return false; }
+      const day = String(row.created_at || '').slice(0, 10);
+      if (dateFrom && day < dateFrom) return false;
+      if (dateTo && day > dateTo) return false;
+      return true;
+    });
+  }
+  return { ...r, results, shown: results.length, filtered: true };
+}
 
 const ACTIONS = {
   stats: {
@@ -167,7 +198,8 @@ const ACTIONS = {
       const v = validateSearch(query);
       if (v.error) return [400, { error: v.error }];
       const r = await searchDocs(me, v.value);
-      return r.dbError ? [503, { error: 'Temporarily unavailable' }] : [200, r];
+      if (r.dbError) return [503, { error: 'Temporarily unavailable' }];
+      return [200, await narrowSearchResults(me, r, v.value)];
     },
   },
   collection: {
