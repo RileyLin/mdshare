@@ -1,7 +1,7 @@
 // Bookshelf v0 topics (migration 019). Contracts proven here:
 //  - extractSignal() sends only title + headings (<=12, <=80 chars) + an ~800-char plain-text
 //    body prefix -- never the whole document
-//  - callTagger(): gpt-5.5-mini first, falls back to gpt-4o-mini only on a model-kind failure,
+//  - callTagger(): gpt-4o-mini first, falls back to gpt-4o only on a model-kind failure,
 //    never after a timeout; no OPENAI_API_KEY is a clean "not configured", never a crash
 //  - validateTagResponse(): 1-3 topics, slugs normalized, duplicates collapsed, garbage dropped
 //  - ensureVocab() seeds SEED_TOPICS (incl. the "other" fallback) exactly once per owner
@@ -92,7 +92,7 @@ test('validateTagResponse: a missing/malformed topics field is an empty (valid) 
 });
 
 // ---------- callTagger (fake fetch) ----------
-test('callTagger: gpt-5.5-mini succeeds on the first call', async () => {
+test('callTagger: gpt-4o-mini succeeds on the first call', async () => {
   const calls = [];
   const realFetch = global.fetch;
   process.env.OPENAI_API_KEY = 'test-key';
@@ -103,14 +103,14 @@ test('callTagger: gpt-5.5-mini succeeds on the first call', async () => {
   };
   try {
     const { raw, model } = await topics.callTagger([{ slug: 'ai-learning', label: 'AI 学习' }], { title: 't', headings: [], bodyPrefix: 'b' });
-    assert.equal(model, 'gpt-5.5-mini');
+    assert.equal(model, 'gpt-4o-mini');
     assert.deepEqual(raw.topics[0].slug, 'ai-learning');
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].body.model, 'gpt-5.5-mini');
+    assert.equal(calls[0].body.model, 'gpt-4o-mini');
   } finally { global.fetch = realFetch; delete process.env.OPENAI_API_KEY; }
 });
 
-test('callTagger: a model-kind failure (404/400/5xx) on gpt-5.5-mini falls back to gpt-4o-mini once', async () => {
+test('callTagger: a model-kind failure (404/400/5xx) on gpt-4o-mini falls back to gpt-4o once', async () => {
   const realFetch = global.fetch;
   process.env.OPENAI_API_KEY = 'test-key';
   let n = 0;
@@ -118,12 +118,12 @@ test('callTagger: a model-kind failure (404/400/5xx) on gpt-5.5-mini falls back 
     if (!String(url).includes('api.openai.com')) return realFetch(url, opts);
     n++;
     const body = JSON.parse(opts.body);
-    if (body.model === 'gpt-5.5-mini') return { ok: false, status: 404, json: async () => ({}) };
+    if (body.model === 'gpt-4o-mini') return { ok: false, status: 404, json: async () => ({}) };
     return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify({ topics: [{ slug: 'other', label: '其他' }] }) } }] }) };
   };
   try {
     const { model } = await topics.callTagger([], { title: 't', headings: [], bodyPrefix: 'b' });
-    assert.equal(model, 'gpt-4o-mini');
+    assert.equal(model, 'gpt-4o');
     assert.equal(n, 2);
   } finally { global.fetch = realFetch; delete process.env.OPENAI_API_KEY; }
 });

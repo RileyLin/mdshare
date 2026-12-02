@@ -6,7 +6,7 @@
 // /assets/library.js); this handler only renders the shell.
 import { checkAuthAndRefresh } from './auth.js';
 import { sessionOwner, SITE_OWNER_UID } from './_lib/tenant.js';
-import { head, header, libraryNav, toast, scripts, loginPage, CSP_PAGE, ASSET_V } from './_lib/ui.js';
+import { head, header, libraryNav, toast, scripts, loginPage, CSP_PAGE, ASSET_V, esc } from './_lib/ui.js';
 import { withErrors } from './_lib/events.js';
 
 function shell({ current, body, title, extraHead = '', scriptList = ['app', 'library'] }) {
@@ -92,6 +92,67 @@ const INBOX = `<main class="page" id="inbox">
       <button type="button" class="btn sm" id="btn-bulk-cancel">取消</button>
       <button type="button" class="btn sm primary" id="btn-bulk-archive">归档 0 篇</button>
     </div>
+  </div>
+</main>`;
+
+const SHELF = `<main class="page shelf-home" id="shelf">
+  <div class="shelf-hero">
+    <p class="shelf-eyebrow">我的书架</p>
+    <h1>Bookshelf</h1>
+    <p class="shelf-sub">好读、找得回 — everything you and your agents have written, organized the way you'd actually look for it again.</p>
+    <div class="shelf-search">
+      <div class="shelf-search-row">
+        <input class="input" id="shelf-search" type="search" placeholder="找点什么…标题、正文，中文也行 (search titles and full text)" autocomplete="off" aria-label="Search your bookshelf">
+        <button type="button" class="btn sm" id="shelf-filter-toggle" aria-expanded="false" aria-controls="shelf-filters">Filters</button>
+      </div>
+      <div class="shelf-filters" id="shelf-filters" role="group" aria-label="Filters" hidden>
+        <select class="select sm" id="shelf-filter-topic" aria-label="Topic"><option value="">All topics</option></select>
+        <select class="select sm" id="shelf-filter-agent" aria-label="Source"><option value="">Any source</option></select>
+        <label class="shelf-date">From<input class="input sm" id="shelf-filter-from" type="date"></label>
+        <label class="shelf-date">To<input class="input sm" id="shelf-filter-to" type="date"></label>
+        <button type="button" class="btn sm ghost" id="shelf-filter-clear">Clear</button>
+      </div>
+    </div>
+    <p class="shelf-search-status" id="shelf-search-status" role="status" aria-live="polite" hidden></p>
+  </div>
+  <div class="shelf-results" id="shelf-results" hidden></div>
+  <div class="shelf-body" id="shelf-body">
+    <section class="shelf-row" id="shelf-row-continue" hidden>
+      <div class="shelf-row-head"><h2>继续读 <span class="en">Continue reading</span></h2></div>
+      <div class="shelf-track" id="shelf-track-continue"></div>
+    </section>
+    <section class="shelf-row" id="shelf-row-recent">
+      <div class="shelf-row-head"><h2>最近 <span class="en">Recently added</span></h2></div>
+      <div class="shelf-track" id="shelf-track-recent"></div>
+    </section>
+    <div class="shelf-topics" id="shelf-topics" aria-busy="true">
+      <div class="shelf-row skel-row"><div class="skel" style="height:22px;width:160px;margin-bottom:12px"></div><div class="shelf-track">${'<div class="skel cover-skel"></div>'.repeat(5)}</div></div>
+    </div>
+  </div>
+</main>`;
+
+const TOPIC = `<main class="page topic-page" id="topic" data-slug="">
+  <div class="page-head topic-head">
+    <div><p class="coll-eyebrow"><a href="/shelf">← 书架 Bookshelf</a></p><h1 id="topic-title">Topic</h1><p id="topic-summary">Loading…</p></div>
+    <div class="topic-tools">
+      <div class="menu-wrap pop-anchor" id="topic-menu-wrap">
+        <button type="button" class="btn sm" id="btn-topic-menu" aria-haspopup="true" aria-expanded="false">整理 ⌄</button>
+        <div class="popover" id="topic-menu" role="menu">
+          <div class="menu-item-form"><label>重命名 Rename<input class="input sm" id="topic-rename-input" type="text" maxlength="24"></label><button type="button" class="btn sm" id="topic-rename-go">保存</button></div>
+          <div class="menu-item-form"><label>合并到 Merge into<select class="select sm" id="topic-merge-select"></select></label><button type="button" class="btn sm danger" id="topic-merge-go">合并</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="topic-layout">
+    <ol class="topic-timeline" id="topic-timeline" aria-busy="true"><li class="skel" style="height:84px"></li><li class="skel" style="height:84px"></li></ol>
+    <aside class="topic-memory" id="topic-memory" aria-label="Agent memory">
+      <div class="memory-slot-card">
+        <p class="memory-slot-badge">以后会有 · COMING SOON</p>
+        <h3>这个主题下，agent 记得什么</h3>
+        <p>What agents remember about this topic will show up here in a later version. This slot is reserved, not built — v0 only shows the timeline on the left.</p>
+      </div>
+    </aside>
   </div>
 </main>`;
 
@@ -197,6 +258,14 @@ async function handler(req, res) {
   const me = sessionOwner(req, res);
   if (view === 'inbox') {
     return res.status(200).send(shell({ current: 'inbox', title: 'Inbox', body: INBOX, scriptList: ['app', 'inbox'], extraHead: `<link rel="stylesheet" href="/assets/inbox.css?v=${ASSET_V}">` }));
+  }
+  if (view === 'shelf') {
+    return res.status(200).send(shell({ current: 'shelf', title: 'Bookshelf', body: SHELF, scriptList: ['app', 'shelf'], extraHead: `<link rel="stylesheet" href="/assets/shelf.css?v=${ASSET_V}">` }));
+  }
+  if (view === 'topic') {
+    const slug = typeof req.query.slug === 'string' ? req.query.slug.trim().toLowerCase() : '';
+    const body = TOPIC.replace('id="topic" data-slug=""', `id="topic" data-slug="${esc(slug)}"`);
+    return res.status(200).send(shell({ current: 'shelf', title: 'Topic', body, scriptList: ['app', 'shelf'], extraHead: `<link rel="stylesheet" href="/assets/shelf.css?v=${ASSET_V}">` }));
   }
   return res.status(200).send(view === 'settings'
     ? shell({ current: 'settings', title: 'Settings', body: SETTINGS(!!me && me.uid === SITE_OWNER_UID) })

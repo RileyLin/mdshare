@@ -30,6 +30,14 @@
       "destination": "/api/dashboard"
     },
     {
+      "source": "/shelf",
+      "destination": "/api/dashboard?view=shelf"
+    },
+    {
+      "source": "/topic/:slug",
+      "destination": "/api/dashboard?view=topic&slug=:slug"
+    },
+    {
       "source": "/inbox",
       "destination": "/api/dashboard?view=inbox"
     },

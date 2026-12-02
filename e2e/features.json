@@ -466,7 +466,7 @@
       "filter by agent, then by job, and back to all",
       "click a quick-action done button on a waiting item; reload; confirm it persisted (via the API and the archived section)",
       "batch clean (2026-12-01): toggle select mode, check two rows, confirm the sticky bar's count, select-all a section and clear it, bulk-archive the two rows and undo via the toast's action button",
-      "\u6574\u7406 menu: dry-run preview the 7-day-old rule's count before confirming, apply it, then the agent:other (no-origin) rule",
+      "整理 menu: dry-run preview the 7-day-old rule's count before confirming, apply it, then the agent:other (no-origin) rule",
       "desktop keyboard: x selects the focused row (entering select mode), e archives the selection, Esc exits select mode",
       "re-open at 390px: no sideways scroll, rows and the digest stay inside the viewport; select mode's sticky bulk bar fits the viewport too",
       "anonymous and an activity:read-only token: list but cannot mark done or bulk-archive (403/401)"
@@ -475,8 +475,8 @@
       "each seeded document lands in the section the state rule predicts",
       "agent/job filters narrow the visible rows and clear back to all",
       "mark done persists across reload and moves the item to the archived section",
-      "bulk archive moves every selected row to \u5df2\u8bfb / \u5f52\u6863 in one call, persists archived_at for each id, and undo restores exactly those ids",
-      "the \u6574\u7406 rule previews its exact match count (a dry run writes nothing) before archiving, and archives only the items the rule predicts",
+      "bulk archive moves every selected row to 已读 / 归档 in one call, persists archived_at for each id, and undo restores exactly those ids",
+      "the 整理 rule previews its exact match count (a dry run writes nothing) before archiving, and archives only the items the rule predicts",
       "x/e/Esc keyboard shortcuts select, archive and exit select mode on desktop",
       "mobile layout (including the sticky bulk bar) has no horizontal overflow",
       "auth: owner and activity:read may view; only the owner may mark done or bulk-archive"
@@ -909,6 +909,60 @@
       "the old link fails with no session; the new one works; the browser that used the old link is signed out",
       "disabled: the public page is a 404 for a signed-in reader and exactly a missing link for anyone else; the token is a 401; the user's session is signed out",
       "re-enabling restores the page; user #1 can't be disabled; the stats count documents without titles"
+    ]
+  },
+  {
+    "id": "shelf-home",
+    "name": "Bookshelf home (/shelf): continue reading, recent, topic shelves, untagged count, cross-user isolation, no overflow at 390px",
+    "path": "/shelf",
+    "steps": [
+      "retag two documents into different topics",
+      "leave one untagged",
+      "mark one partially read",
+      "open /shelf as owner and as a second signed-up user"
+    ],
+    "assertions": [
+      "continue reading shows the partially-read doc",
+      "recent shows every live doc",
+      "a populated topic shelf links to /topic/:slug",
+      "an untagged-count row is shown",
+      "covers are typographic, not images",
+      "anonymous gets 401",
+      "a second user's shelf/topics never include the owner's documents",
+      "no sideways scroll on a 390px phone"
+    ]
+  },
+  {
+    "id": "topic-page",
+    "name": "Topic page (/topic/:slug): timeline newest-conclusion-first, the agent-memory slot, rename, owner-only, no overflow at 390px",
+    "path": "/topic/:slug",
+    "steps": [
+      "publish two documents in one topic, newer second",
+      "open /topic/investing",
+      "rename the topic through the 整理 menu"
+    ],
+    "assertions": [
+      "the newest document leads the timeline",
+      "the agent-memory slot is visible and marked COMING SOON (not built)",
+      "renaming updates the title live",
+      "anonymous gets 401",
+      "no sideways scroll on a 390px phone"
+    ]
+  },
+  {
+    "id": "shelf-search-filters",
+    "name": "Shelf search: content-only Chinese matches, topic filter narrowing, cross-user isolation",
+    "path": "/shelf",
+    "steps": [
+      "publish two documents sharing a body-only Chinese token across two topics",
+      "search that token with and without a topic filter",
+      "search as a second signed-up user"
+    ],
+    "assertions": [
+      "a content-only (not title) Chinese match is found via the API and the real Shelf search UI",
+      "a topic filter narrows results to the tagged document only",
+      "another user's search never returns the owner's documents",
+      "no sideways scroll on a 390px phone"
     ]
   }
 ]

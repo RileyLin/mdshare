@@ -128,6 +128,7 @@ export function scripts(list) {
     skins: `/assets/skins.js?v=${ASSET_V}`,
     restyle: `/assets/restyle.js?v=${ASSET_V}`,
     library: `/assets/library.js?v=${ASSET_V}`,
+    shelf: `/assets/shelf.js?v=${ASSET_V}`,
     loop: `/assets/loop.js?v=${ASSET_V}`,
     inbox: `/assets/inbox.js?v=${ASSET_V}`,
   };
@@ -146,7 +147,7 @@ export function header({ crumbs = '', right = '', nav = '' }) {
 
 export function libraryNav(current) {
   const item = (href, label, key) => `<a href="${href}"${current === key ? ' aria-current="page"' : ''}>${label}</a>`;
-  return `<nav class="hdr-nav hide-sm" aria-label="Main">${item('/inbox', 'Inbox', 'inbox')}${item('/dashboard', 'Library', 'library')}${item('/c', 'Collections', 'collections')}${item('/settings', 'Settings', 'settings')}</nav>`;
+  return `<nav class="hdr-nav hide-sm" aria-label="Main">${item('/shelf', 'Shelf', 'shelf')}${item('/inbox', 'Inbox', 'inbox')}${item('/dashboard', 'Library', 'library')}${item('/c', 'Collections', 'collections')}${item('/settings', 'Settings', 'settings')}</nav>`;
 }
 
 // "Aa" reading settings — used by every reading surface (owner and reader). Settings → Reading

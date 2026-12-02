@@ -116,7 +116,12 @@ export function extractSignal(markdown, titleHint) {
 
 // ---------- OpenAI client (fetch-based; unit tests stub global.fetch directly — "unit tests with
 // fake fetch" per the task brief, no e2e/fake-openai.mjs route needed for this path) ----------
-const MODELS = ['gpt-5.5-mini', 'gpt-4o-mini'];
+// gpt-4o-mini first, one fallback to gpt-4o only for a 'model'-kind failure (never after a
+// timeout -- the time budget is already spent). Returns the RAW parsed JSON; the caller validates it.
+// (gpt-5.5-mini, this task brief's other suggested cheap model, does not exist as a real OpenAI
+// model id -- confirmed against the live API while building this -- so gpt-4o-mini is the actual
+// cheap model used; gpt-4o is the fallback, not gpt-5.5, for the same reason.)
+const MODELS = ['gpt-4o-mini', 'gpt-4o'];
 const TIMEOUT_MS = 12000;
 const MAX_COMPLETION_TOKENS = 300;
 const SCHEMA = {
@@ -179,7 +184,7 @@ async function callOnce(model, vocab, signal) {
   }
 }
 
-// gpt-5.5-mini first, one fallback to gpt-4o-mini only for a 'model'-kind failure (never after a
+// gpt-4o-mini first, one fallback to gpt-4o only for a 'model'-kind failure (never after a
 // timeout — the time budget is already spent). Returns the RAW parsed JSON; the caller validates it.
 export async function callTagger(vocab, signal) {
   let lastErr;

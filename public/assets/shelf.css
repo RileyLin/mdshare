@@ -1,0 +1,118 @@
+/* Bookshelf v0 (2026-12-01). Shares mdshare.css's tokens (--paper/--card/--ink/--accent/--serif/
+   --sans/--shadow/--ease/--radius) so all 9 skins + light/dark/paper themes carry straight
+   through; nothing here hardcodes a colour. Mobile-first: base rules target ~390px, @media
+   (min-width: ...) widens up, matching the rest of the app's breakpoints (480/640/760/1080). */
+
+/* ---------- Hero / search ---------- */
+.shelf-hero { max-width: 760px; margin: 0 0 34px; }
+.shelf-eyebrow { margin: 0 0 6px; font: 600 11px var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--accent-ink); }
+.shelf-hero h1 { margin: 0 0 8px; font: 400 42px/1.05 var(--serif); letter-spacing: -.015em; color: var(--ink); }
+.shelf-hero h1:lang(zh) { font-family: var(--cjk-head, 'Noto Serif SC'), var(--serif); }
+.shelf-sub { margin: 0 0 20px; font: 400 15px/1.55 var(--sans); color: var(--ink-3); max-width: 56ch; }
+.shelf-search { display: flex; flex-direction: column; gap: 10px; }
+.shelf-search-row { display: flex; gap: 8px; }
+.shelf-search-row .input { flex: 1; height: 46px; padding: 0 16px; border-radius: 14px; font-size: 15px; box-shadow: var(--shadow-1); }
+.shelf-search-row .input:focus { border-color: var(--accent-line); box-shadow: 0 0 0 3px var(--accent-soft); }
+#shelf-filter-toggle { flex: none; height: 46px; border-radius: 14px; }
+.shelf-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card-2); }
+.shelf-filters .select, .shelf-filters .input { height: 32px; font-size: 13px; }
+.shelf-date { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-3); }
+.shelf-search-status { margin: 10px 0 0; font-size: 13px; color: var(--ink-3); }
+.shelf-search-status[data-state="error"] { color: var(--bad); }
+
+/* ---------- Search results (reuses the library's snippet/mark look) ---------- */
+.shelf-results { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 16px; background: var(--card); overflow: hidden; margin-bottom: 8px; }
+.shelf-result { display: block; padding: 14px 16px; border-top: 1px solid var(--line); text-decoration: none; color: inherit; transition: background .12s; }
+.shelf-result:first-child { border-top: 0; }
+.shelf-result:hover { background: var(--card-2); }
+.shelf-result .title { display: flex; align-items: baseline; gap: 8px; margin: 0 0 4px; font: 500 15px var(--sans); color: var(--ink); }
+.shelf-result .snippet { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-3); overflow-wrap: anywhere; }
+.shelf-result .snippet mark { background: var(--accent-soft); color: var(--ink); border-radius: 3px; padding: 0 2px; }
+.shelf-result .meta { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* ---------- Shelf rows (Apple Books / Readwise-style horizontal shelves) ---------- */
+.shelf-row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 0 0 12px; }
+.shelf-row-head h2 { margin: 0; font: 600 16px var(--sans); color: var(--ink); letter-spacing: -.005em; }
+.shelf-row-head h2 .en { font-weight: 400; color: var(--ink-3); font-size: 13px; margin-left: 2px; }
+.shelf-row-head a.shelf-open { font-size: 13px; color: var(--accent-ink); text-decoration: none; white-space: nowrap; }
+.shelf-row-head a.shelf-open:hover { text-decoration: underline; }
+.shelf-row { margin-bottom: 30px; }
+html.motion-ok .shelf-row { opacity: 0; transform: translateY(8px); animation: shelf-in .36s var(--ease) both; }
+html.motion-ok .shelf-row:nth-of-type(2) { animation-delay: .04s; }
+.shelf-track { display: flex; gap: 14px; overflow-x: auto; overflow-y: hidden; padding: 2px 2px 14px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
+.shelf-track::-webkit-scrollbar { height: 6px; }
+.shelf-track::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 3px; }
+.shelf-empty-row { padding: 18px; border: 1px dashed var(--line-2); border-radius: 14px; color: var(--ink-3); font-size: 13.5px; text-align: center; }
+
+/* ---------- Cover card: typographic, generated from title/skin -- no image generation ---------- */
+.cover { flex: none; width: 138px; scroll-snap-align: start; text-decoration: none; color: inherit; display: block; }
+.cover-face {
+  position: relative; width: 138px; height: 184px; border-radius: 12px; overflow: hidden;
+  border: 1px solid var(--line); box-shadow: var(--shadow-1);
+  display: flex; flex-direction: column; justify-content: flex-end;
+  transition: transform .18s var(--ease), box-shadow .18s var(--ease);
+  background: var(--cover-bg, var(--card-2));
+}
+.cover:hover .cover-face, .cover:focus-visible .cover-face { transform: translateY(-4px); box-shadow: var(--shadow-2); }
+.cover-mark { position: absolute; top: 12px; left: 14px; font: 400 30px/1 var(--serif); color: var(--cover-fg, var(--ink)); opacity: .9; }
+.cover-mark:lang(zh) { font-family: var(--cjk-head, 'Noto Serif SC'), var(--serif); font-size: 26px; }
+.cover-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: color-mix(in oklab, var(--cover-fg, var(--ink)) 20%, transparent); }
+.cover-progress > i { display: block; height: 100%; background: var(--cover-fg, var(--accent)); }
+.cover-title { padding: 10px 11px 12px; font: 500 12.5px/1.32 var(--sans); color: var(--cover-fg, var(--ink)); background: linear-gradient(to top, color-mix(in oklab, var(--cover-bg, var(--card-2)) 88%, black 4%), transparent); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.cover-title:lang(zh) { font-family: var(--cjk-head, inherit); }
+.cover-caption { margin-top: 6px; font-size: 11.5px; color: var(--ink-3); padding: 0 2px; display: flex; justify-content: space-between; gap: 6px; }
+.cover-caption .lang { flex: none; }
+
+/* ---------- Topic shelves list ---------- */
+.shelf-topics .shelf-row:last-child { margin-bottom: 8px; }
+
+/* ---------- Topic page ---------- */
+.topic-head .topic-tools { flex: none; }
+.topic-layout { display: grid; grid-template-columns: 1fr; gap: 24px; align-items: start; }
+.topic-timeline { list-style: none; margin: 0; padding: 0; position: relative; }
+.topic-timeline::before { content: ''; position: absolute; left: 7px; top: 6px; bottom: 6px; width: 1px; background: var(--line-2); }
+.topic-item { position: relative; padding: 0 0 20px 26px; }
+.topic-item::before { content: ''; position: absolute; left: 2px; top: 5px; width: 11px; height: 11px; border-radius: 50%; background: var(--accent); border: 2px solid var(--paper); box-shadow: 0 0 0 1px var(--line-2); }
+.topic-item a.topic-link { display: block; padding: 14px 16px; border: 1px solid var(--line); border-radius: 13px; background: var(--card); text-decoration: none; color: inherit; transition: border-color .15s, box-shadow .15s, transform .15s var(--ease); }
+.topic-item a.topic-link:hover { border-color: var(--accent-line); box-shadow: var(--shadow-1); transform: translateY(-1px); }
+.topic-item .t-title { margin: 0 0 4px; font: 500 15px var(--sans); color: var(--ink); }
+.topic-item .t-meta { display: flex; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--ink-3); align-items: center; }
+.topic-item .t-date { font-variant-numeric: tabular-nums; }
+
+/* The deliberate, documented empty slot (task brief: "leave a clear slot, don't build memory"). */
+.memory-slot-card { padding: 18px 18px 20px; border: 1px dashed var(--line-2); border-radius: 16px; background: var(--card-2); }
+.memory-slot-badge { margin: 0 0 8px; font: 600 10.5px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-4); }
+.memory-slot-card h3 { margin: 0 0 8px; font: 500 15px var(--sans); color: var(--ink-2); }
+.memory-slot-card p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--ink-3); }
+
+/* Cover tones: 6 deterministic variants (hash of the doc id), each just a different mix of the
+   CURRENT skin's own tokens -- never a hardcoded colour, so every tone already matches all 9
+   skins and light/dark/paper. This is the "generated from the doc's skin/title/typography" cover:
+   no raster image, ever. */
+.cover-face[data-tone="0"] { --cover-bg: var(--accent-soft); --cover-fg: var(--accent-ink); }
+.cover-face[data-tone="1"] { --cover-bg: color-mix(in oklab, var(--accent) 22%, var(--card)); --cover-fg: var(--ink); }
+.cover-face[data-tone="2"] { --cover-bg: var(--card-2); --cover-fg: var(--ink-2); }
+.cover-face[data-tone="3"] { --cover-bg: color-mix(in oklab, var(--ink) 88%, var(--card)); --cover-fg: var(--paper); }
+.cover-face[data-tone="4"] { --cover-bg: var(--paper-2); --cover-fg: var(--accent-ink); }
+.cover-face[data-tone="5"] { --cover-bg: color-mix(in oklab, var(--accent-2, var(--accent)) 30%, var(--card-2)); --cover-fg: var(--ink); }
+
+.cover-skel { flex: none; width: 138px; height: 184px; border-radius: 12px; border-top: 0 !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  html.motion-ok .shelf-row { animation: none; opacity: 1; transform: none; }
+  .cover:hover .cover-face { transform: none; }
+}
+
+/* ---------- Widening past phone width ---------- */
+@media (min-width: 640px) {
+  .shelf-hero h1 { font-size: 48px; }
+  .cover, .cover-face, .cover-skel { width: 152px; }
+  .cover-face, .cover-skel { height: 202px; }
+  .topic-layout { grid-template-columns: minmax(0, 1fr) 280px; }
+}
+@media (min-width: 1080px) {
+  .cover, .cover-face, .cover-skel { width: 168px; }
+  .cover-face, .cover-skel { height: 224px; }
+}
+
+@keyframes shelf-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }

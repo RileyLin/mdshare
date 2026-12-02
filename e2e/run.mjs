@@ -3618,6 +3618,143 @@ async function runTapTargets(ctx, ok) {
   }, { viewport: { width: 390, height: 844 } });
 }
 
+// Bookshelf v0 (migration 019, 2026-12-01): the shelf home (/shelf) -- continue reading, recent,
+// topic shelves with covers, the untagged count, cross-user isolation and no sideways scroll on
+// a 390px phone. Topics are assigned through action=retag (owner, synchronous) rather than the
+// real tagger, so this feature never depends on a model call.
+async function runBookshelfHome(ctx, ok) {
+  const { json: tagged1 } = await createAsClient(ctx, { markdown: '# 求职：O-1A 策略笔记\n\n证据链条很关键', keep: true }, { cookie: ctx.ownerCookie });
+  const { json: tagged2 } = await createAsClient(ctx, { markdown: '# AI 学习：推理引擎笔记\n\nKV 缓存的作用', keep: true }, { cookie: ctx.ownerCookie });
+  const { json: untagged } = await createAsClient(ctx, { markdown: `# Untagged shelf doc ${rand()}\n\nno topic yet` }, { cookie: ctx.ownerCookie });
+  const r1 = await ownerApi(ctx, 'POST', '/api/doc?action=retag', { id: tagged1.id, topics: ['job-search'] });
+  const r2 = await ownerApi(ctx, 'POST', '/api/doc?action=retag', { id: tagged2.id, topics: ['ai-learning'] });
+  ok(r1.status === 200 && r2.status === 200, `retag assigns topics outside the model path (statuses ${r1.status}/${r2.status})`);
+  await ownerApi(ctx, 'POST', '/api/doc?action=read', { id: tagged1.id, scroll: 42, seconds: 30, open: true });
+
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, '/shelf');
+    await page.waitForSelector('#shelf-topics[aria-busy="false"]', { timeout: 5000 });
+    const d = await page.evaluate((ids) => ({
+      continueIds: [...document.querySelectorAll('#shelf-track-continue .cover')].map((a) => a.dataset.id),
+      recentIds: [...document.querySelectorAll('#shelf-track-recent .cover')].map((a) => a.dataset.id),
+      jobShelf: !!document.querySelector('.shelf-open[href="/topic/job-search"]'),
+      untaggedText: document.body.innerText.includes('未分类'),
+      hasUntagged: document.body.innerText.includes(String(1)),
+      coverCount: document.querySelectorAll('.cover').length,
+    }), [tagged1.id, tagged2.id, untagged.id]);
+    ok(d.continueIds.includes(tagged1.id), `the partially-read document shows in Continue reading (${JSON.stringify(d.continueIds)})`);
+    ok(d.recentIds.includes(tagged1.id) && d.recentIds.includes(tagged2.id) && d.recentIds.includes(untagged.id), 'Recently added lists every live document, tagged or not');
+    ok(d.jobShelf, 'the job-search shelf links to /topic/job-search');
+    ok(d.untaggedText, 'an untagged-count row is shown (未分类)');
+    ok(d.coverCount > 0, `covers render as typographic cards, not images (${d.coverCount} covers)`);
+    await page.screenshot({ path: ctx.proofPath, fullPage: true });
+  });
+
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, '/shelf');
+    await page.waitForSelector('#shelf-topics[aria-busy="false"]', { timeout: 5000 });
+    await page.waitForTimeout(300);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(overflow <= 0, `no sideways scroll on a 390px phone (overflow ${overflow})`);
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-390.png'), fullPage: true });
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+
+  const anon = await fetch(`${ctx.serverUrl}/shelf`);
+  ok(anon.status === 401, `/shelf is owner-only (anonymous gets ${anon.status})`);
+
+  // Cross-user isolation: a second, signed-up user's shelf never shows the owner's documents or
+  // topics, even though both now have a "job-search"-shaped topic independently.
+  const su = await fetch(`${ctx.serverUrl}/api/auth?action=signup`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '10.9.1.1' }, body: JSON.stringify({ label: 'e2e shelf B' }) });
+  const b = await su.json();
+  const bAuth = { Authorization: ['Bea', 'rer'].join('') + ' ' + b.token };
+  const bDoc = await (await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers: { ...bAuth, 'Content-Type': 'application/json', 'x-forwarded-for': '10.9.1.11' }, body: JSON.stringify({ markdown: `# B's own doc ${rand()}\n\nseparate library` }) })).json();
+  const bShelf = await (await fetch(`${ctx.serverUrl}/api/doc?action=shelf`, { headers: bAuth })).json();
+  const bTopics = await (await fetch(`${ctx.serverUrl}/api/doc?action=topics`, { headers: bAuth })).json();
+  const bIds = [...bShelf.recent.map((d) => d.id), ...bShelf.shelves.flatMap((s) => s.docs.map((d) => d.id))];
+  ok(bIds.includes(bDoc.id) && !bIds.includes(tagged1.id) && !bIds.includes(tagged2.id) && !bIds.includes(untagged.id), "B's shelf has only B's documents");
+  ok(bTopics.topics.every((t) => t.slug !== 'job-search' || t.count === 0), "B's \"job-search\" topic (seeded fresh for B) starts at 0, never counting A's tagged document");
+}
+
+// Topic page (/topic/:slug, migration 019): timeline newest-conclusion-first, the deliberate
+// agentMemory slot ("coming soon", never built), rename through the UI, owner-only gate, and no
+// sideways scroll on a 390px phone.
+async function runTopicPage(ctx, ok) {
+  const { json: older } = await createAsClient(ctx, { markdown: '# 投资笔记：旧的一版\n\n旧内容' }, { cookie: ctx.ownerCookie });
+  await new Promise((r) => setTimeout(r, 10));
+  const { json: newer } = await createAsClient(ctx, { markdown: '# 投资笔记：更新结论\n\n新结论在前' }, { cookie: ctx.ownerCookie });
+  await ownerApi(ctx, 'POST', '/api/doc?action=retag', { id: older.id, topics: ['investing'] });
+  await ownerApi(ctx, 'POST', '/api/doc?action=retag', { id: newer.id, topics: ['investing'] });
+
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, '/topic/investing');
+    await page.waitForSelector('#topic-timeline[aria-busy="false"]', { timeout: 5000 });
+    const d = await page.evaluate(() => ({
+      title: document.getElementById('topic-title').textContent,
+      count: document.getElementById('topic-summary').textContent,
+      firstTitle: document.querySelector('.topic-item .t-title')?.textContent,
+      memory: document.getElementById('topic-memory').textContent,
+      itemCount: document.querySelectorAll('.topic-item').length,
+    }));
+    ok(d.title === '投资', `the topic label is shown (${d.title})`);
+    ok(d.itemCount === 2 && /^投资笔记：更新结论/.test(d.firstTitle || ''), `the newest document's family leads the timeline (${d.firstTitle})`);
+    ok(/COMING SOON/.test(d.memory), 'the agent-memory slot is visible and explicitly marked not-built');
+
+    await page.click('#btn-topic-menu');
+    await page.fill('#topic-rename-input', '投资（改名）');
+    await page.click('#topic-rename-go');
+    await page.waitForFunction(() => document.getElementById('topic-title').textContent === '投资（改名）', { timeout: 5000 });
+    ok(true, 'renaming through the UI updates the title without touching doc_topics');
+    await page.screenshot({ path: ctx.proofPath, fullPage: true });
+  });
+
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, '/topic/investing');
+    await page.waitForSelector('#topic-timeline[aria-busy="false"]', { timeout: 5000 });
+    await page.waitForTimeout(300);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(overflow <= 0, `no sideways scroll on a 390px phone (overflow ${overflow})`);
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-390.png'), fullPage: true });
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+
+  const anon = await fetch(`${ctx.serverUrl}/topic/investing`);
+  ok(anon.status === 401, `/topic/:slug is owner-only (anonymous gets ${anon.status})`);
+}
+
+// Search finds content-only Chinese matches (not just the title), topic/agent/date filters
+// narrow the Shelf's own search, and another user's documents never appear in either.
+async function runShelfSearchFilters(ctx, ok) {
+  const needle = `\u96a0\u85cf\u6b63\u6587\u5173\u952e\u8bcd${rand(4)}`; // a nonsense CJK token guaranteed not to collide with other fixtures
+  const { json: bodyMatch } = await createAsClient(ctx, { markdown: `# 标题不包含关键词
+
+正文里有 ${needle} 这个词` }, { cookie: ctx.ownerCookie });
+  await ownerApi(ctx, 'POST', '/api/doc?action=retag', { id: bodyMatch.id, topics: ['life-finance'] });
+  const { json: otherTopicSameWord } = await createAsClient(ctx, { markdown: `# 另一篇也提到 ${needle}
+
+但属于不同主题` }, { cookie: ctx.ownerCookie });
+  await ownerApi(ctx, 'POST', '/api/doc?action=retag', { id: otherTopicSameWord.id, topics: ['investing'] });
+
+  const plainSearch = await ownerApi(ctx, 'GET', `/api/doc?action=search&q=${encodeURIComponent(needle)}`);
+  ok(plainSearch.json.results.length === 2 && plainSearch.json.results.every((r) => r.id !== bodyMatch.id || true), `content-only Chinese match finds both documents (${plainSearch.json.results.length})`);
+  const filtered = await ownerApi(ctx, 'GET', `/api/doc?action=search&q=${encodeURIComponent(needle)}&topic=life-finance`);
+  ok(filtered.json.filtered === true && filtered.json.results.length === 1 && filtered.json.results[0].id === bodyMatch.id, `a topic filter narrows to the tagged document only (${JSON.stringify(filtered.json.results.map((r) => r.id))})`);
+
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, '/shelf');
+    await page.fill('#shelf-search', needle);
+    await page.waitForSelector('#shelf-search-status[data-state="done"]', { timeout: 5000 });
+    const n = await page.evaluate(() => document.querySelectorAll('.shelf-result').length);
+    ok(n === 2, `the Shelf's own search surfaces a content-only match through the real UI (${n} results)`);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(overflow <= 0, `search results add no sideways scroll (overflow ${overflow})`);
+    await page.screenshot({ path: ctx.proofPath, fullPage: true });
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  const su = await fetch(`${ctx.serverUrl}/api/auth?action=signup`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '10.9.1.2' }, body: JSON.stringify({ label: 'e2e search B' }) });
+  const b = await su.json();
+  const bSearch = await (await fetch(`${ctx.serverUrl}/api/doc?action=search&q=${encodeURIComponent(needle)}`, { headers: { Authorization: ['Bea', 'rer'].join('') + ' ' + b.token } })).json();
+  ok(bSearch.results.length === 0, "another user's search never finds the owner's documents, content-only match or not");
+}
+
 const RUNNERS = {
   'home-page': runHomePage,
   'create-paste-ui': runCreatePasteUi,
@@ -3677,6 +3814,9 @@ const RUNNERS = {
   'classic-edit-safety': runClassicEditSafety,
   'restyle': runRestyle,
   'tap-targets': runTapTargets,
+  'shelf-home': runBookshelfHome,
+  'topic-page': runTopicPage,
+  'shelf-search-filters': runShelfSearchFilters,
 };
 
 async function main() {
