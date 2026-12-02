@@ -131,7 +131,9 @@ async function handler(req, res) {
   res.setHeader('Content-Security-Policy', CSP_PAGE);
   const owner = authed && req.query.as !== 'reader';
   const version = await versionInfo(id, row, { owner });
-  const structure = await structureForPage(row, id);
+  // F2 (adversarial review 2026-12-02): reading modes are an extra. A missing table/column or a
+  // transient DB error renders the page without them; it must never turn a document into a 500.
+  const structure = await structureForPage(row, id, { owner }).catch(() => null);
   return res.status(200).send(docPage({ id, title, markdown, owner, row, version, structure }));
 }
 

@@ -420,8 +420,8 @@ export function validateQuizResult(body) {
   const b = body || {};
   if (!isValidId(b.id)) return { error: 'Missing or invalid id' };
   if (!Number.isFinite(Number(b.score)) || !Number.isFinite(Number(b.total))) return { error: 'score and total must be numbers' };
-  const score = clampInt(b.score, 0, 999);
   const total = clampInt(b.total, 1, 999);
+  const score = clampInt(b.score, 0, total); // F7: never more right answers than questions
   const answers = Array.isArray(b.answers) ? b.answers.slice(0, 64).map((a) => ({
     anchor: clip(a && a.anchor, 80) || null,
     correct: a && a.correct === true,

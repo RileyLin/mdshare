@@ -66,7 +66,9 @@ export function plainBody(markdown) {
 // this is never rendered as HTML and the client only ever reaches it via textContent/createElement
 // (invariant "reading-modes-no-raw-html"), but a stray `<`/`>` has no reason to be in a label,
 // summary, question or explanation either way.
-const clampStr = (v, n) => Array.from(String(v ?? '')).filter((ch) => { const c = ch.codePointAt(0); return c >= 0x20 && ch !== '<' && ch !== '>'; }).join('').trim().slice(0, n);
+// F5 (adversarial review 2026-12-02): only strings/numbers are text; anything else (an object
+// whose toString throws, an array) becomes '' instead of crashing validation after quota is spent.
+const clampStr = (v, n) => Array.from(typeof v === 'string' || typeof v === 'number' ? String(v) : '').filter((ch) => { const c = ch.codePointAt(0); return c >= 0x20 && ch !== '<' && ch !== '>'; }).join('').trim().slice(0, n);
 const clampInt = (v, lo, hi, dflt) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt; };
 
 const MAX_CONCEPTS = 10;
@@ -342,15 +344,21 @@ export async function getStructure(docRow, docId) {
 // column that is simply absent before 021 runs) — `|| []` / `|| 1` below mean that reads exactly
 // like a v2 row with zero events, never `undefined`, never a thrown error; the 概念图/考考我 modes
 // this pass did not touch are completely unaffected by a document never having a timeline.
-export async function structureForPage(docRow, docId) {
+export async function structureForPage(docRow, docId, { owner = false } = {}) {
   const row = await getStructure(docRow, docId);
   if (!row) return null;
+  const stale = row.content_hash !== contentHash(docRow.content);
+  // Adversarial review 2026-12-02 (F1): a stale cache can quote text the owner has since removed
+  // (e.g. a private draft line deleted before publishing). Only the owner -- who wrote that text
+  // and can regenerate -- ever sees a stale cache; every other viewer gets no reading modes until
+  // the owner regenerates against the current content.
+  if (stale && !owner) return null;
   return {
     concepts: row.concepts || [],
     quiz: row.quiz || [],
     events: row.events || [],
     schemaVersion: row.schema_version || 1,
-    stale: row.content_hash !== contentHash(docRow.content),
+    stale,
     hasPrompt: !!row.prompt,
     updatedAt: row.updated_at,
   };
@@ -382,12 +390,24 @@ export async function generateStructure(me, docRow, { prompt } = {}) {
   const { concepts, quiz, events, schemaVersion } = validateStructure(result.raw, headings);
   const hash = contentHash(docRow.content);
   const now = new Date().toISOString();
-  const already = await selectOwned('mdshare_doc_structure', me, `id=eq.${encodeURIComponent(docId)}&select=id&limit=1`);
+  const filter = `id=eq.${encodeURIComponent(docId)}`;
+  const already = await selectOwned('mdshare_doc_structure', me, `${filter}&select=id&limit=1`);
   const payload = { content_hash: hash, model: result.model, prompt: prompt || null, concepts, quiz, events, schema_version: schemaVersion, updated_at: now };
+  // F3/F4 (adversarial review 2026-12-02): a concurrent first generation loses the insert race
+  // (duplicate primary key) -> fall back to updating the row the other request just wrote; and a
+  // failed write is an error, never a 200 carrying content that was not saved.
+  const patch = async () => {
+    const r = await patchOwned('mdshare_doc_structure', me, filter, payload);
+    if (!r.ok || !r.rows.length) throw new Refused(503, 'Could not save the reading modes. Try again.');
+  };
   if (already.length) {
-    await patchOwned('mdshare_doc_structure', me, `id=eq.${encodeURIComponent(docId)}`, payload);
+    await patch();
   } else {
-    await insertOwned('mdshare_doc_structure', me, { id: docId, created_at: now, ...payload });
+    try {
+      await insertOwned('mdshare_doc_structure', me, { id: docId, created_at: now, ...payload });
+    } catch {
+      await patch();
+    }
   }
   return { concepts, quiz, events, schemaVersion, stale: false, hasPrompt: !!prompt, updatedAt: now, model: result.model };
 }

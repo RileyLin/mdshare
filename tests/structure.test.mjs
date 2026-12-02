@@ -383,12 +383,83 @@ test('structuregenerate: a second generation (one-sentence reshape) overwrites t
   assert.equal(db.sb.tables.mdshare_doc_structure.find((r) => r.id === docId).prompt, '出5道面试会问的题');
 });
 
-test('structureForPage: editing the document after generation marks it stale, but still serves the cached structure (public viewers can use a stale cache, never nothing)', async () => {
+test('structureForPage: after an edit the stale cache reaches ONLY the owner (flagged); every other viewer gets no reading modes (adversarial review F1: a stale cache can quote removed text)', async () => {
   const row = db.sb.tables.mdshare_pastes.find((p) => p.id === docId);
   row.content = row.content + '\n\n## 新增小节\n新内容。\n';
+  const ownerPage = await call(renderHandler, { query: { id: docId }, headers: asCookie(OWNER_COOKIE) });
+  assert.match(ownerPage.body, /"stale":true/, 'the owner still sees the cache, flagged stale, and can regenerate');
   const anonPage = await call(renderHandler, { query: { id: docId } });
-  assert.match(anonPage.body, /"stale":true/);
-  assert.match(anonPage.body, /硬件/, 'the stale cache is still served, not dropped');
+  assert.equal(anonPage.statusCode, 200);
+  assert.doesNotMatch(anonPage.body, /"stale":true/);
+  assert.doesNotMatch(anonPage.body, /"concepts":\[/, 'no cached concepts are embedded for a non-owner once the document changed');
+  const readerPreview = await call(renderHandler, { query: { id: docId, as: 'reader' }, headers: asCookie(OWNER_COOKIE) });
+  assert.doesNotMatch(readerPreview.body, /"concepts":\[/, "the owner's ?as=reader preview shows what readers get");
+});
+
+test('F1 repro: a private line removed before publishing never reaches an anonymous reader through the quiz cache', async () => {
+  const secret = '税前 412,000 美元的 Acme offer';
+  const id = await seedDoc(`# 草稿\n\n## 硬件\n${secret}\n\n## 结论\n公开内容。\n`, { is_public: true });
+  db.sb.seed('mdshare_doc_structure', { id, owner_id: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    content_hash: structure.contentHash(db.sb.tables.mdshare_pastes.find((p) => p.id === id).content), model: 'gpt-4o-mini', prompt: null,
+    concepts: [{ id: 'c0', label: 'Offer', summary: secret, anchor: null, parent: null }], quiz: [], events: [], schema_version: 2 });
+  db.sb.tables.mdshare_pastes.find((p) => p.id === id).content = '# 草稿\n\n## 结论\n公开内容。\n';
+  const anonPage = await call(renderHandler, { query: { id } });
+  assert.equal(anonPage.statusCode, 200);
+  assert.ok(!anonPage.body.includes('412,000'), 'the removed private text must not be embedded for a reader');
+});
+
+test('F2: a failing reading-modes read (missing table, missing column, DB blip) renders the page without them, never a 500', async () => {
+  const id = await seedDoc(SAMPLE_MD, { is_public: true });
+  const prev = global.fetch;
+  global.fetch = (url, opts) => (String(url).includes('/mdshare_doc_structure') ? Promise.resolve(new Response('{"message":"relation does not exist"}', { status: 404 })) : prev(url, opts));
+  try {
+    const anon = await call(renderHandler, { query: { id } });
+    assert.equal(anon.statusCode, 200);
+    const owner = await call(renderHandler, { query: { id }, headers: asCookie(OWNER_COOKIE) });
+    assert.equal(owner.statusCode, 200);
+  } finally { global.fetch = prev; }
+});
+
+test('F4: a failed save of a regenerated structure is an error, never a 200 with unsaved content', async () => {
+  const id = await seedDoc(SAMPLE_MD, { is_public: true });
+  await withOpenAI(() => fakeReply(), () => api('POST', 'structuregenerate', { body: { id }, headers: asCookie(OWNER_COOKIE) }));
+  const prev = global.fetch;
+  global.fetch = (url, opts) => (String(url).includes('/mdshare_doc_structure') && opts && opts.method === 'PATCH' ? Promise.resolve(new Response('boom', { status: 500 })) : prev(url, opts));
+  try {
+    const again = await withOpenAI(() => fakeReply(), () => api('POST', 'structuregenerate', { body: { id, prompt: '更难一点' }, headers: asCookie(OWNER_COOKIE) }));
+    assert.equal(again.statusCode, 503);
+  } finally { global.fetch = prev; }
+});
+
+test('F3: two concurrent first generations both succeed and leave exactly one row', async () => {
+  const id = await seedDoc(SAMPLE_MD, { is_public: true });
+  const [a, b] = await withOpenAI(() => fakeReply(), () => Promise.all([
+    api('POST', 'structuregenerate', { body: { id }, headers: asCookie(OWNER_COOKIE) }),
+    api('POST', 'structuregenerate', { body: { id }, headers: asCookie(OWNER_COOKIE) }),
+  ]));
+  assert.equal(a.statusCode, 200);
+  assert.equal(b.statusCode, 200);
+  assert.equal(db.sb.tables.mdshare_doc_structure.filter((r) => r.id === id).length, 1);
+});
+
+test('F5: non-string fields from a misbehaving model never crash validation', () => {
+  const evil = { toString() { throw new Error('boom'); } };
+  const headings = [{ id: 'h', text: 'H', level: 2 }];
+  const out = structure.validateStructure({
+    concepts: [{ label: evil, summary: ['x'], relation: {}, quote: evil, anchorIndex: 0, parentIndex: -1 }, { label: 42, summary: 's', relation: '', quote: '', anchorIndex: 0, parentIndex: -1 }],
+    quiz: [{ q: evil, options: [evil, 'a', 'b', 'c'], correct: 0, explanation: evil, anchorIndex: 0 }],
+    events: [{ date: evil, title: evil, gist: evil, anchorIndex: 0 }],
+  }, headings);
+  assert.ok(Array.isArray(out.concepts));
+  assert.ok(out.concepts.some((c) => c.label === '42'));
+});
+
+test('F7: quizresult never stores more right answers than questions', async () => {
+  const id = await seedDoc(SAMPLE_MD, { is_public: true });
+  const r = await api('POST', 'quizresult', { body: { id, score: 999, total: 5, answers: [] }, headers: asCookie(OWNER_COOKIE) });
+  assert.equal(r.statusCode, 200);
+  const row = db.sb.tables.mdshare_quiz_results.find((x) => x.id === r.body.result.id);
+  assert.equal(row.score, 5);
 });
 
 test('reserveGeneration: the daily cap (50) is enforced and a 50th+1st attempt is a 429', async () => {

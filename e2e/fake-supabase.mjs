@@ -42,6 +42,7 @@ import http from 'node:http';
 // Migration 013: every user table has owner_id. A seeded row defaults to user #1 (what the
 // migration's DEFAULT 1 backfilled); an insert from the app must name its owner explicitly
 // (api/_lib/tenant.js insertOwned always does), so a code path that forgets is a loud 400 here.
+const PK_UNIQUE_TABLES = ['mdshare_doc_structure'];
 const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results'];
 // mdshare_users (013) is the accounts table itself: no owner_id, ids from an identity.
 const KNOWN_TABLES = [...OWNER_TABLES, 'mdshare_users'];
@@ -297,6 +298,14 @@ export async function startFakeSupabase({ port = 0 } = {}) {
       const prefer = parsePrefer(req);
       res.writeHead(201, { 'Content-Type': 'application/json' });
       res.end(prefer.return === 'representation' ? JSON.stringify(rows) : '');
+      return;
+    }
+    // Primary-key uniqueness, as real Postgres enforces it, for tables whose concurrent-insert
+    // handling is under test (adversarial review 2026-12-02 F3: two first generations racing on
+    // the same document id).
+    if (PK_UNIQUE_TABLES.includes(table) && rows.some((r, i) => r.id != null && (tables[table].some((t) => t.id === r.id) || rows.findIndex((x) => x.id === r.id) !== i))) {
+      res.writeHead(409, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ code: '23505', message: `duplicate key value violates unique constraint "${table}_pkey"` }));
       return;
     }
     tables[table].push(...rows);
