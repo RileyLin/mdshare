@@ -143,6 +143,16 @@ html[data-reading-mode="timeline"] .doc-layout > .toc { display: none; } /* the 
  * vertical scroll there beats either overlapping nodes or silently clipping the bottom off
  * (reading-modes.js's `acrossExtent`/`stage.style.minHeight`). The timeline's own `.rm-tl-rail`
  * already scrolls itself; a nested auto-overflow ancestor is harmless for it. */
+/* v3c follow-up (2026-12-02, owner review of graph-wide-1280-v3b.png): on desktop the floating
+ * #modes-pill (阅读模式) and #restyle-pill (✨ 换个读法, restyle.js) are permanently parked
+ * bottom-right next to this panel with no `.fullscreen` escape to hide behind (unlike the mobile
+ * takeover above), so a node/label could land straight under them. Fixed here via JS, not CSS: a
+ * CSS-only reserve can't tell where the pills' own real top edge is relative to THIS panel's
+ * current on-screen top (which varies with scroll before `.rm-panel`'s own `position: sticky`
+ * engages), so reading-modes.js's `reserveBottomForPills()` measures that gap directly and sets
+ * an inline `max-height` on this element (mount time + resize/scroll) -- this rule's own
+ * `overflow-y: auto` then clips at exactly that height, same mechanism this file already uses
+ * for a bushy tree taller than the panel (see the comment just below). */
 .rm-panel-body { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; }
 
 /* ---------- Concept graph mode (v2: full-height stage, larger two-line nodes, typographic

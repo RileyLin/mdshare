@@ -35,6 +35,16 @@ ${fill(16)}
     { label: '算法', summary: '量化和蒸馏降低计算量', relation: '', anchor: '算法', parent: null },
     { label: '策略', summary: '开源让价格可以被公开比较', relation: '', anchor: '策略', parent: null },
   ],
+  // v3c follow-up (2026-12-02): events for the 时间线 (timeline) side of the same 3 fixture
+  // shapes, keyed to the SAME headings/anchors as `concepts` above -- added so the new desktop
+  // pill-overlap assertion (e2e/run.mjs) can exercise the timeline panel on every fixture, not
+  // only the concept graph (every fixture previously had `events: []` -> an empty-state timeline
+  // with nothing for a pill to ever overlap, which would have made that check vacuous).
+  events: [
+    { date: '阶段一', title: '硬件红利先行', gist: '专用芯片带来的单位算力成本下降最先显现。', anchor: '硬件' },
+    { date: '阶段二', title: '算法持续追赶', gist: '量化和蒸馏让同等能力所需的计算量继续下降。', anchor: '算法' },
+    { date: '阶段三', title: '价格战打响', gist: '开源模型让价格变成可以被公开比较的指标。', anchor: '策略' },
+  ],
 };
 
 const WIDE_HEADINGS = ['市场', '用户', '产品', '技术', '组织', '财务'];
@@ -69,6 +79,16 @@ ${fill(16)}
     { label: '现金流', summary: '还能撑多少个月', relation: '决定', anchor: '财务', parent: '财务' },
     { label: '毛利率', summary: '每一单真的赚钱吗', relation: '反映', anchor: '财务', parent: '财务' },
   ],
+  // v3c follow-up (2026-12-02): one event per top-level heading -- deliberately the full 6, the
+  // same breadth `concepts` above stresses for the graph, so the timeline rail is tall enough to
+  // reach the panel's own bottom corner on a short viewport (the exact geometry the desktop
+  // pill-overlap bug needs to reproduce without the fix).
+  events: WIDE_HEADINGS.map((h, i) => ({
+    date: `阶段${i + 1}`,
+    title: `${h}维度的关键判断`,
+    gist: `这一阶段聚焦${h}相关的判断依据，内容足够长以撑满时间线卡片。`,
+    anchor: h,
+  })),
 };
 
 const DEEP_HEADINGS = ['假设', '数据', '模型', '验证', '结论'];
@@ -98,6 +118,13 @@ ${fill(16)}
     { label: '对照组', summary: '对照组是怎么选的', relation: '属于', anchor: '验证', parent: '验证' },
     { label: '局限性', summary: '这次结论不能推广到哪里', relation: '属于', anchor: '结论', parent: '结论' },
   ],
+  // v3c follow-up (2026-12-02): same rationale as WIDE's `events` above.
+  events: DEEP_HEADINGS.map((h, i) => ({
+    date: `阶段${i + 1}`,
+    title: `${h}阶段纪要`,
+    gist: `这一阶段记录${h}相关的具体做法和发现，内容足够长以撑满时间线卡片。`,
+    anchor: h,
+  })),
 };
 
 export const FIXTURES = [FLAT, WIDE, DEEP];

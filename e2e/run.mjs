@@ -915,10 +915,51 @@ async function clippedConceptTitles(page) {
 // visible (the fix: hide it while any reading-mode panel is fullscreen) or if it is visible but
 // genuinely does not overlap any node's own bounding box.
 async function pillOverlapsAnyNode(page) {
-  const pillBox = await page.locator(RM.pill).boundingBox();
-  if (!pillBox) return false; // not rendered/visible at all -- cannot cover anything
-  const nodeBoxes = await page.evaluate(() => Array.from(document.querySelectorAll('#rm-stage .rm-node')).map((n) => { const r = n.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; }));
-  return nodeBoxes.some((n) => pillBox.x < n.x + n.width && n.x < pillBox.x + pillBox.width && pillBox.y < n.y + n.height && n.y < pillBox.y + pillBox.height);
+  return anyPillOverlapsBox(page, '#rm-stage .rm-node', ['#modes-pill']);
+}
+
+// v3c follow-up (2026-12-02, owner review of graph-wide-1280-v3b.png): the DESKTOP side panel has
+// no `.fullscreen` state at all (it's a permanent sticky column -- see reading-modes.css's
+// `@media (min-width: 980px)` block), so BOTH floating pills that live bottom-right on every
+// desktop reader page -- `#modes-pill` (阅读模式, this file) and `#restyle-pill` (✨ 换个读法,
+// mdshare.css) -- are always on screen next to it, and either one covering a node/event there has
+// no "step out of fullscreen" escape the mobile case has. Generalises the mobile-only check above
+// to (a) check every pill that is actually visible, not just one, and (b) accept any CSS selector
+// for the thing-that-must-not-be-covered, so the exact same helper covers both the concept-graph's
+// `.rm-node` boxes and the timeline's `.rm-tl-event` rows.
+async function anyPillOverlapsBox(page, boxSelector, pillSelectors = ['#modes-pill', '#restyle-pill']) {
+  const pillBoxes = [];
+  for (const sel of pillSelectors) {
+    const box = await page.locator(sel).boundingBox().catch(() => null);
+    if (box) pillBoxes.push(box);
+  }
+  if (!pillBoxes.length) return false; // neither pill rendered/visible -- cannot cover anything
+  // Only the part of a node that's actually ON SCREEN counts as "covered" -- a node positioned
+  // past an `overflow: auto/hidden` ancestor's own clip edge (e.g. scrolled out of the panel's
+  // own internal scrollport, reading-modes.css's `.rm-panel-body`) is invisible at the current
+  // scroll position even though its `getBoundingClientRect()` still reports a raw geometric box
+  // there (CSS clipping is a paint-time effect, not a layout-time removal) -- counting that raw
+  // box would flag nodes the reader can only reach by scrolling (not a real overlap) as if they
+  // were on screen right now. Intersect every candidate box with the clip rect of every
+  // `overflow: hidden/auto/scroll` ancestor (and the viewport itself) first; only a box with
+  // positive VISIBLE area after that is checked against the pills.
+  const boxes = await page.evaluate((sel) => Array.from(document.querySelectorAll(sel)).map((n) => {
+    let r = n.getBoundingClientRect();
+    let rect = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    let anc = n.parentElement;
+    while (anc && rect.left < rect.right && rect.top < rect.bottom) {
+      const cs = getComputedStyle(anc);
+      if (cs.overflowY === 'auto' || cs.overflowY === 'hidden' || cs.overflowY === 'scroll' || cs.overflowX === 'auto' || cs.overflowX === 'hidden' || cs.overflowX === 'scroll') {
+        const ar = anc.getBoundingClientRect();
+        rect = { left: Math.max(rect.left, ar.left), top: Math.max(rect.top, ar.top), right: Math.min(rect.right, ar.right), bottom: Math.min(rect.bottom, ar.bottom) };
+      }
+      anc = anc.parentElement;
+    }
+    rect = { left: Math.max(rect.left, 0), top: Math.max(rect.top, 0), right: Math.min(rect.right, innerWidth), bottom: Math.min(rect.bottom, innerHeight) };
+    return { x: rect.left, y: rect.top, width: Math.max(0, rect.right - rect.left), height: Math.max(0, rect.bottom - rect.top) };
+  }), boxSelector);
+  const overlaps = (p, n) => n.width > 0 && n.height > 0 && p.x < n.x + n.width && n.x < p.x + p.width && p.y < n.y + n.height && n.y < p.y + p.height;
+  return boxes.some((n) => pillBoxes.some((p) => overlaps(p, n)));
 }
 async function conceptNodeOverlapCount(page) {
   return page.evaluate(() => {
@@ -1251,7 +1292,7 @@ async function runReadingModes(ctx, ok) {
     const fxDoc = await seedReadingModes(ctx, fx.body);
     await ownerApi(ctx, 'POST', '/api/doc?action=structuregenerate', { id: fxDoc.id });
     const fxRow = ctx.sb.tables.mdshare_doc_structure.find((r) => r.id === fxDoc.id);
-    Object.assign(fxRow, { concepts: fixtureConceptRows(fx), quiz: [], events: [], schema_version: 2 });
+    Object.assign(fxRow, { concepts: fixtureConceptRows(fx), quiz: [], events: fx.events || [], schema_version: 2 });
 
     await withContext(ctx, async (context) => {
       const page = await openOwner(ctx, context, `/v/${fxDoc.id}`);
@@ -1278,6 +1319,30 @@ async function runReadingModes(ctx, ok) {
       ok(clipped.length === 0, `[${fx.name}] no concept-graph node title (<=12 CJK chars) is ellipsized/clipped in the 390px phone full-screen map (offending: ${JSON.stringify(clipped)})`);
       ok(!(await pillOverlapsAnyNode(page)), `[${fx.name}] the modes pill does not cover any node while the map is full-screen`);
     }, { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+
+    // v3c follow-up (2026-12-02, owner review of graph-wide-1280-v3b.png): the DESKTOP side
+    // panel has no `.fullscreen` escape (it's a permanent sticky column -- see reading-modes.css's
+    // `@media (min-width: 980px)`), so the pill-does-not-cover-a-node guarantee the 390px
+    // full-screen check above already has must also hold here, for BOTH pills that live
+    // bottom-right on every desktop reader page (#modes-pill/阅读模式, #restyle-pill/✨换个读法),
+    // on BOTH side panels (概念图 graph + 时间线 timeline), across all 3 fixture shapes, at both
+    // viewport heights the owner asked this covered at (1280x800 and 1440x900 -- not only the
+    // 900px-tall viewport every other desktop assertion in this file already uses, since the
+    // fix's own reserved-space budget is a FIXED pixel amount and a shorter 800px viewport is
+    // exactly where a fixed-size reservation is most likely to have been sized wrong).
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 1440, height: 900 }]) {
+      await withContext(ctx, async (context) => {
+        const page = await openOwner(ctx, context, `/v/${fxDoc.id}`);
+        await waitRendered(page);
+        await pickMode(page, '概念图');
+        await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 10000 });
+        ok(!(await anyPillOverlapsBox(page, '#rm-stage .rm-node')), `[${fx.name}] at ${viewport.width}x${viewport.height}: neither desktop pill (阅读模式/✨换个读法) covers any concept-graph node`);
+
+        await pickMode(page, '时间线');
+        await page.waitForSelector(`${RM.timelinePanel} .rm-tl-event.in`, { timeout: 8000 });
+        ok(!(await anyPillOverlapsBox(page, '.rm-tl-event')), `[${fx.name}] at ${viewport.width}x${viewport.height}: neither desktop pill (阅读模式/✨换个读法) covers any timeline event`);
+      }, { viewport, reducedMotion: 'reduce' });
+    }
   }
 
   // ---------- 390px phone: timeline full-screen takeover ----------

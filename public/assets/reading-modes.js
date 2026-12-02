@@ -290,6 +290,50 @@
   // smooth transform-only transition back to the peeked state when the reader taps "back" or taps
   // a node/event (which also scrolls + highlights the real paragraph).
   // ======================================================================
+  // v3c follow-up (2026-12-02, owner review of graph-wide-1280-v3b.png): on desktop the
+  // floating #modes-pill (阅读模式) and #restyle-pill (✨ 换个读法, restyle.js) are permanently
+  // parked bottom-right next to this panel -- unlike the mobile `.fullscreen` takeover (which the
+  // CSS above simply hides both pills during, since that view has its own ← back control to get
+  // out with), there is no such escape on desktop, so the pill stack was drawn straight on top of
+  // whichever node/label happened to land in that corner (the owner's exact finding: the 差异化
+  // child bubble and 技术's "架构和性能的取舍" gist, both clipped under the pills). A CSS-only
+  // reserve (padding/margin on `.rm-panel-body`, or shrinking `.rm-panel` itself) was tried first
+  // and does not actually work here: on first open (no scroll yet) `.rm-panel`'s own `position:
+  // sticky` has not engaged, so the panel sits in NORMAL flow below the app's own (non-sticky)
+  // header, and a bushy tree's `stage.style.minHeight` escape hatch (layoutGraph's own "accept
+  // the overflow" fallback) can still place a node inside any fixed-pixel band reserved via CSS
+  // alone, regardless of how that band is carved out -- confirmed directly against the WIDE/DEEP
+  // e2e fixtures below, not assumed. Measuring the REAL gap between the panel body's own current
+  // on-screen top and the nearest visible pill's own on-screen top, right after the panel mounts
+  // (and again on resize/scroll, since that gap changes once `position: sticky` actually engages)
+  // is the only thing that stays correct regardless of scroll position, viewport height, or which
+  // pills happen to be visible -- exactly the "no node ever covered, at any viewport height" the
+  // owner asked for, not just "not covered in the one state this was eyeballed in".
+  function visiblePillTops() {
+    return ['modes-pill', 'restyle-pill'].map($).filter(function (el) {
+      if (!el) return false;
+      var cs = getComputedStyle(el);
+      return cs.display !== 'none' && cs.visibility !== 'hidden' && el.getBoundingClientRect().width > 0;
+    }).map(function (el) { return el.getBoundingClientRect().top; });
+  }
+  function reserveBottomForPills(bodyEl) {
+    if (!bodyEl || !bodyEl.isConnected) return;
+    if (isMobile()) { bodyEl.style.maxHeight = ''; return; } // the mobile takeover hides both pills outright (CSS above) -- nothing to reserve for
+    var tops = visiblePillTops();
+    if (!tops.length) { bodyEl.style.maxHeight = ''; return; } // neither pill on screen (e.g. print, or a future state) -- no reserve needed
+    var bodyTop = bodyEl.getBoundingClientRect().top;
+    var safe = Math.min.apply(null, tops) - 16 - bodyTop; // 16px breathing room beyond the nearest pill's own top edge
+    bodyEl.style.maxHeight = Math.max(200, safe) + 'px'; // a real floor, not a negative/zero height, if the viewport is ever absurdly short
+  }
+  var pillReserveBound = false;
+  function ensurePillReserve() {
+    if (pillReserveBound) return;
+    pillReserveBound = true;
+    var recompute = function () { if (panelHandle) reserveBottomForPills(panelHandle.body); };
+    addEventListener('resize', recompute);
+    addEventListener('scroll', recompute, { passive: true });
+  }
+
   function buildPanel(kind, title, zh) {
     var panel = ce('aside', { className: 'rm-panel rm-panel-' + kind, id: 'rm-panel', 'aria-label': title });
     var expandBtn = ce('button', { type: 'button', className: 'rm-expand', 'aria-label': S.expand }, [ce('span', { 'aria-hidden': 'true', text: '⤢' })]);
@@ -548,6 +592,8 @@
     var stage = ce('div', { className: 'rm-stage', id: 'rm-stage' });
     panelHandle.body.appendChild(stage);
     layout.appendChild(panel);
+    reserveBottomForPills(panelHandle.body);
+    ensurePillReserve();
 
     // LAST (next frame, after the grid has reflowed): build nodes at their real positions.
     requestAnimationFrame(function () {
@@ -785,6 +831,8 @@
     var panel = panelHandle.panel;
     panel.id = 'rm-timeline-panel';
     layout.appendChild(panel);
+    reserveBottomForPills(panelHandle.body);
+    ensurePillReserve();
 
     if (!events.length) {
       var empty = ce('div', { className: 'rm-tl-empty' }, [
