@@ -117,6 +117,42 @@
     });
   }
 
+  // F6 (adversarial review 2026-12-02): api/_lib/structure.js's `anchor` string (a slug it
+  // computes itself from the raw Markdown) does not reliably match the id THIS page actually
+  // gave the same heading (render.js's headings() slugs h1-h4 together over the rendered DOM
+  // text; the server only ever slugged h2/h3 over the raw text) — duplicate headings, an h1/h4
+  // mixed in among h2/h3, and a heading containing a link or bold markup can all shift or change
+  // the string the server computed. The server now also ships `anchorIndex`: a plain, already
+  // range-checked position into the SAME ordered list (h2/h3, document order) it built that
+  // string from. Resolving by position here — counting this page's OWN h2/h3 headings via
+  // docHeadings(), the exact ordered list the TOC/spy already treat as canonical — can never
+  // disagree with what the browser actually rendered, because it never recomputes a slug at all.
+  // Run once per structure load (see the 3 call sites below), so every existing reader of
+  // `.anchor` (node click, flyIn, the current-section pulse/read-progress ring, timeline click/
+  // marker, quiz back-to-source/scroll/quizresult) keeps working completely unchanged — they all
+  // just see the corrected id already in place.
+  //
+  // Back-compat: a row cached before this fix has no `anchorIndex` key at all on its concepts/
+  // quiz/events (`typeof item.anchorIndex === 'number'` is false for `undefined`), so this
+  // leaves `item.anchor` exactly as it was — the existing (sometimes wrong) string — rather than
+  // touching it; those old cached rows keep behaving exactly as they did before this fix, per
+  // spec, not retroactively repaired.
+  function resolveAnchors(structure) {
+    if (!structure) return structure;
+    var heads = docHeadings();
+    function fix(list) {
+      (list || []).forEach(function (item) {
+        if (item && typeof item.anchorIndex === 'number' && item.anchorIndex >= 0 && item.anchorIndex < heads.length) {
+          item.anchor = heads[item.anchorIndex].id;
+        }
+      });
+    }
+    fix(structure.concepts);
+    fix(structure.quiz);
+    fix(structure.events);
+    return structure;
+  }
+
   // A single shared "current heading while scrolling" signal, used by BOTH the concept graph
   // (pulses the matching node) and the timeline (moves the position marker) — one
   // IntersectionObserver, one source of truth, instead of two competing spies.
@@ -193,6 +229,7 @@
 
   function build() {
     if (built || !$('content')) return;
+    resolveAnchors(D.structure); // F6: fix up anchors from a cached row before anything reads them
     var hasStructure = D.structure && ((D.structure.concepts && D.structure.concepts.length) || (D.structure.quiz && D.structure.quiz.length) || hasEvents());
     if (!hasStructure && !D.canGenerateModes) return; // nothing to read, viewer can't generate: no pill at all
     built = true;
@@ -256,6 +293,7 @@
       pill.querySelector('.t').textContent = S.pill;
       if (!r.ok) { announceError(r); return; }
       D.structure = r.body;
+      resolveAnchors(D.structure); // F6: fix up anchors from this fresh generation before setMode reads them
       setMode(key);
     }, function () { generating = false; pill.querySelector('.t').textContent = S.pill; });
   }
@@ -1138,6 +1176,7 @@
         if (!r.ok) { status.className = 'rm-error'; status.textContent = (r.body && r.body.error) || S.modelErr; announceError(r); return; }
         status.textContent = '';
         D.structure = r.body;
+        resolveAnchors(D.structure); // F6: fix up anchors from this reshape before rebuildQuiz reads them
         rebuildQuiz(prompt);
       }, function () { btn.disabled = false; status.className = 'rm-error'; status.textContent = S.offline; });
     });

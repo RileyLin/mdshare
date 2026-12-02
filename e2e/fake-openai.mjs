@@ -117,6 +117,38 @@ export async function startFakeOpenAI({ port = 0 } = {}) {
     if (sysMsg && /mdshare reading-mode structure extractor/.test(sysMsg.content || '')) {
       const reshape = /\u9762\u8bd5|interview/i.test(prompt);
       const noEvents = /NO_TIMELINE/.test(prompt);
+      // F6 (adversarial review 2026-12-02): one concept/quiz/event per heading in the
+      // e2e/run.mjs F6_ANCHOR_BODY fixture (4 real h2/h3 headings: two identical "背景" h2s, an
+      // h3 whose own TEXT holds a link + bold markup, then a plain "结论" h2 — with an h1 and an
+      // h4 also in the document, both also literally "背景", so a dedup scheme that counts them
+      // alongside h2/h3 (the browser) numbers duplicates differently than one that does not (the
+      // pre-fix server) — see api/_lib/structure.js's own extractHeadings()/resolveAnchorIndex()
+      // comments). `anchorIndex` 0-3 map 1:1 onto those 4 headings in document order.
+      if (/F6_ANCHOR_PROBE/.test(prompt)) {
+        const payload = {
+          concepts: [
+            { label: '重复标题一', summary: '第一个"背景"标题下的内容', relation: '', quote: '第一个背景标题下的内容', anchorIndex: 0, parentIndex: -1 },
+            { label: '重复标题二', summary: '第二个"背景"标题下的内容', relation: '', quote: '第二个背景标题下的内容', anchorIndex: 1, parentIndex: -1 },
+            { label: '链接粗体标题', summary: '标题本身包含链接和加粗', relation: '', quote: '这一小节的标题本身包含一个链接', anchorIndex: 2, parentIndex: -1 },
+            { label: '结论概念', summary: '中文结论标题', relation: '', quote: '结论部分的内容', anchorIndex: 3, parentIndex: -1 },
+          ],
+          quiz: [
+            { q: '第一个"背景"标题讲的是哪一节？', options: ['第一节', '第二节', '第三节', '第四节'], correct: 0, explanation: '第一个背景标题。', anchorIndex: 0 },
+            { q: '第二个"背景"标题讲的是哪一节？', options: ['第二节', '第一节', '第三节', '第四节'], correct: 0, explanation: '第二个背景标题。', anchorIndex: 1 },
+            { q: '哪一节的标题本身包含链接和加粗？', options: ['第三节', '第一节', '第二节', '第四节'], correct: 0, explanation: '链接粗体标题。', anchorIndex: 2 },
+            { q: '结论对应文档的第几节？', options: ['第四节', '第一节', '第二节', '第三节'], correct: 0, explanation: '结论标题。', anchorIndex: 3 },
+          ],
+          events: [
+            { date: '阶段一', title: '重复标题一事件', gist: '第一个背景标题对应的事件。', anchorIndex: 0 },
+            { date: '阶段二', title: '重复标题二事件', gist: '第二个背景标题对应的事件。', anchorIndex: 1 },
+            { date: '阶段三', title: '链接粗体事件', gist: '链接粗体标题对应的事件。', anchorIndex: 2 },
+            { date: '阶段四', title: '结论事件', gist: '结论标题对应的事件。', anchorIndex: 3 },
+          ],
+        };
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(payload) } }] }));
+        return;
+      }
       const payload = reshape ? {
         concepts: [
           { label: '硬件', summary: '单位算力成本下降', relation: '', quote: '单位算力成本下降的曲线', anchorIndex: 0, parentIndex: -1 },

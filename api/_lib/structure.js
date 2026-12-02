@@ -85,6 +85,25 @@ function resolveAnchor(anchorIndex, headings) {
   return headings[n].id;
 }
 
+// F6 (adversarial review 2026-12-02): resolveAnchor() above turns the model's index into a STRING
+// id by slugging this module's own extracted heading text. That string does not reliably match
+// the id the browser gives the same heading: public/assets/render.js's headings() slugs h1-h4
+// TOGETHER (one shared `used` set for dedup numbering) over the RENDERED DOM text, while this
+// module slugs only h2/h3 over the RAW Markdown text (so a heading with a link or bold markup
+// slugs differently here than in the DOM, and a document mixing h1/h4 with h2/h3 can dedup-number
+// its h2/h3 ids differently here than the browser does). The fix: ship the plain, already
+// range-checked INDEX too, so the client can resolve the real DOM id itself by counting its own
+// h2/h3 headings (public/assets/reading-modes.js's resolveAnchors()/docHeadings() -- the exact
+// same ordered list this module built `headings` from: h2/h3, document order), instead of
+// trusting a slug computed here to ever match one computed there. `null` (not -1) when there is
+// no anchor or the index is out of range -- same contract as resolveAnchor, so the client can
+// tell "no index" (a pre-fix cached row, or no key at all) from "index 0".
+function resolveAnchorIndex(anchorIndex, headings) {
+  const n = Math.round(Number(anchorIndex));
+  if (!Number.isInteger(n) || n < 0 || n >= headings.length) return null;
+  return n;
+}
+
 // concepts form a tree at most 2 levels deep (document -> driver -> child), matching the concept
 // map's layout (root + drivers + their children): a concept whose own parent already has a
 // parent is flattened to top-level, and a parentIndex that isn't a strictly earlier index in the
@@ -110,7 +129,7 @@ function validateConcepts(raw, headings) {
     let parentIndex = c && Number.isFinite(Number(c.parentIndex)) ? Math.round(Number(c.parentIndex)) : -1;
     if (!(parentIndex >= 0 && parentIndex < i)) parentIndex = -1;
     else if (out[parentIndex] && out[parentIndex].parent !== null) parentIndex = -1; // flatten depth > 2
-    out.push({ id: `c${i}`, label, summary, relation: parentIndex >= 0 ? relation : '', quote, anchor: resolveAnchor(anchorIndex, headings), parent: parentIndex >= 0 ? `c${parentIndex}` : null });
+    out.push({ id: `c${i}`, label, summary, relation: parentIndex >= 0 ? relation : '', quote, anchor: resolveAnchor(anchorIndex, headings), anchorIndex: resolveAnchorIndex(anchorIndex, headings), parent: parentIndex >= 0 ? `c${parentIndex}` : null });
   });
   return out;
 }
@@ -131,7 +150,7 @@ function validateEvents(raw, headings) {
     const date = clampStr(e && e.date, 40);
     const gist = clampStr(e && e.gist, 160);
     const anchorIndex = e && Number.isFinite(Number(e.anchorIndex)) ? Math.round(Number(e.anchorIndex)) : -1;
-    out.push({ date, title, gist, anchor: resolveAnchor(anchorIndex, headings) });
+    out.push({ date, title, gist, anchor: resolveAnchor(anchorIndex, headings), anchorIndex: resolveAnchorIndex(anchorIndex, headings) });
     if (out.length >= MAX_EVENTS) break;
   }
   return out;
@@ -149,7 +168,7 @@ function validateQuiz(raw, headings) {
     const correct = clampInt(q.correct, 0, 3, 0);
     const explanation = clampStr(q.explanation, 220);
     const anchorIndex = q && Number.isFinite(Number(q.anchorIndex)) ? Math.round(Number(q.anchorIndex)) : -1;
-    out.push({ q: text, options, correct, explanation, anchor: resolveAnchor(anchorIndex, headings) });
+    out.push({ q: text, options, correct, explanation, anchor: resolveAnchor(anchorIndex, headings), anchorIndex: resolveAnchorIndex(anchorIndex, headings) });
     if (out.length >= MAX_QUIZ) break;
   }
   return out;

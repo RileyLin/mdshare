@@ -876,6 +876,46 @@ const READING_MODES_BODY = `# AI 推理成本下降的驱动因素
 
 ${Array.from({ length: 22 }, () => '这是一段用来拉长正文的填充文字，让页面足够长以便测试滚动和高亮，也让最后一个标题能真正滚到视窗的读局线之上。').join('\n\n')}
 `;
+
+// F6 (adversarial review 2026-12-02): api/_lib/structure.js's extractHeadings() only ever
+// slugged h2/h3 over the RAW Markdown text, while public/assets/render.js's headings() slugs
+// h1-h4 TOGETHER over the RENDERED DOM text -- different dedup counting (h1/h4 included on the
+// browser side, excluded on the server side) and different slug input (a heading's own link/bold
+// markup survives into the server's slug, stripped on the browser's). This fixture packs every
+// one of those triggers into one small document: an h1 AND an h4 that are both the exact same
+// text ("\u80cc\u666f") as two REAL (h2) duplicate headings -- so the browser's combined h1-h4
+// dedup numbers those two h2s "-2"/"-3" while the server's h2/h3-only dedup numbers them
+// ""/"-2" -- plus an h3 whose own heading text holds a Markdown link and bold run (stripped to
+// plain text once rendered, kept verbatim in the server's raw-text slug). The one "\u7ed3\u8bba"
+// h2 at the end happens to slug identically on both sides -- deliberately included as a built-in
+// negative control: a fix that merely got lucky on easy headings would still pass that one.
+const F6_ANCHOR_BODY = `# \u80cc\u666f
+
+\u4e00\u6bb5\u5173\u4e8e F6_ANCHOR_PROBE \u6d4b\u8bd5\u6587\u6863\u7684\u4ecb\u7ecd\u6587\u5b57\uff0c\u7528\u6765\u786e\u8ba4\u8fd9\u7bc7\u6587\u6863\u5305\u542b\u91cd\u590d\u6807\u9898\u3001\u4e00\u7ea7\u6807\u9898\u3001\u56db\u7ea7\u6807\u9898\uff0c\u4ee5\u53ca\u5e26\u94fe\u63a5\u548c\u52a0\u7c97\u6807\u8bb0\u7684\u6807\u9898\uff0c\u8db3\u591f\u957f\u4ee5\u786e\u8ba4\u5185\u5bb9\u672c\u8eab\u88ab\u6b63\u786e\u6e32\u67d3\u3002
+
+## \u80cc\u666f
+
+\u8fd9\u662f\u7b2c\u4e00\u4e2a\u201c\u80cc\u666f\u201d\u6807\u9898\u4e0b\u7684\u5185\u5bb9\uff0c\u7528\u6765\u6d4b\u8bd5\u91cd\u590d\u6807\u9898\u7684\u951a\u70b9\u89e3\u6790\u662f\u5426\u6309\u7167\u6807\u9898\u5728\u6587\u6863\u4e2d\u7684\u771f\u5b9e\u4f4d\u7f6e\uff0c\u800c\u4e0d\u662f\u6309\u7167\u670d\u52a1\u5668\u81ea\u5df1\u8ba1\u7b97\u51fa\u6765\u7684\u5b57\u7b26\u4e32\u53bb\u91cd\u7f16\u53f7\u3002
+
+## \u80cc\u666f
+
+\u8fd9\u662f\u7b2c\u4e8c\u4e2a\u201c\u80cc\u666f\u201d\u6807\u9898\u4e0b\u7684\u5185\u5bb9\uff0c\u548c\u7b2c\u4e00\u4e2a\u6807\u9898\u7684\u6587\u5b57\u5b8c\u5168\u76f8\u540c\uff0c\u4e13\u95e8\u7528\u6765\u6d4b\u8bd5\u91cd\u590d\u6807\u9898\u7684\u573a\u666f\uff0c\u786e\u4fdd\u6309\u4f4d\u7f6e\u89e3\u6790\u800c\u4e0d\u662f\u6309\u5b57\u7b26\u4e32\u89e3\u6790\u3002
+
+### \u67e5\u770b [\u8be6\u60c5](https://example.com) \u4e0e **\u91cd\u70b9**
+
+\u8fd9\u4e00\u5c0f\u8282\u7684\u6807\u9898\u672c\u8eab\u5305\u542b\u4e00\u4e2a\u94fe\u63a5\u548c\u4e00\u6bb5\u52a0\u7c97\u6587\u5b57\uff0c\u7528\u6765\u6d4b\u8bd5\u670d\u52a1\u5668\u7aef\u548c\u6d4f\u89c8\u5668\u7aef\u5bf9\u6807\u9898\u5185\u8054 markup \u5904\u7406\u4e0d\u4e00\u81f4\u5bfc\u81f4\u7684\u951a\u70b9\u5b57\u7b26\u4e32\u4e0d\u5339\u914d\u95ee\u9898\u3002
+
+#### \u80cc\u666f
+
+\u8fd9\u662f\u4e00\u4e2a\u56db\u7ea7\u6807\u9898\uff0c\u6587\u5b57\u548c\u524d\u9762\u7684\u4e8c\u7ea7\u6807\u9898\u5b8c\u5168\u76f8\u540c\uff0c\u7528\u6765\u6d4b\u8bd5\u4e00\u7ea7/\u56db\u7ea7\u6807\u9898\u53c2\u4e0e\u6d4f\u89c8\u5668\u7aef\u53bb\u91cd\u8ba1\u6570\u3001\u4f46\u4e0d\u53c2\u4e0e\u670d\u52a1\u5668\u7aef\u53bb\u91cd\u8ba1\u6570\u65f6\u4ea7\u751f\u7684\u7f16\u53f7\u504f\u79fb\u95ee\u9898\u3002
+
+## \u7ed3\u8bba
+
+\u8fd9\u662f\u7ed3\u8bba\u90e8\u5206\u7684\u5185\u5bb9\uff0c\u4e00\u6bb5\u7528\u4e2d\u6587\u4e66\u5199\u7684\u6700\u7ec8\u603b\u7ed3\uff0c\u786e\u8ba4\u4e2d\u6587\u6807\u9898\u4e5f\u80fd\u88ab\u6b63\u786e\u89e3\u6790\u4e3a\u951a\u70b9\u4f4d\u7f6e\u3002
+
+${Array.from({ length: 10 }, () => '\u8fd9\u662f\u4e00\u6bb5\u7528\u6765\u62c9\u957f\u6b63\u6587\u7684\u586b\u5145\u6587\u5b57\uff0c\u8ba9\u9875\u9762\u8db3\u591f\u957f\u4ee5\u4fbf\u6d4b\u8bd5\u6eda\u52a8\u548c\u9ad8\u4eae\u3002').join('\n\n')}
+`;
+
 async function seedReadingModes(ctx, markdown = READING_MODES_BODY) {
   const r = await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '10.77.9.9' }, body: JSON.stringify({ markdown }) });
   if (!r.ok) throw new Error(`seedReadingModes failed: ${r.status} ${await r.text()}`);
@@ -1440,6 +1480,89 @@ async function runReadingModes(ctx, ok) {
       if (skin === 'warm' || skin === 'editorial') await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-${skin}.png`) });
     }, { viewport: { width: 1280, height: 900 } });
   }
+
+  // ---------- F6 (adversarial review 2026-12-02): server-resolved anchor ids don't reliably
+  // match the browser's own heading ids -- duplicate headings, an h1/h4 mixed in with h2/h3, and
+  // a heading whose own text holds a link + bold run. The fix resolves anchors by INDEX on the
+  // client (reading-modes.js resolveAnchors()/docHeadings()) instead of trusting a slug string
+  // computed twice, once on each side, from two different inputs. This checks every concept,
+  // quiz and timeline anchor against the REAL ordered heading list this page actually rendered,
+  // not a hand-picked lucky case. ----------
+  await withContext(ctx, async (context) => {
+    const f6doc = await seedReadingModes(ctx, F6_ANCHOR_BODY);
+    const page = await openOwner(ctx, context, `/v/${f6doc.id}`);
+    await waitRendered(page);
+
+    // Ground truth: the same ordered h2/h3 list both extractHeadings() (server) and
+    // docHeadings() (client) are meant to agree on -- 4 headings: two identical "背景" h2s, the
+    // link+bold h3, then "结论". The h1 and h4 (both also "背景") must NOT appear here.
+    const expectedHeadings = await page.evaluate(() => Array.from(document.querySelectorAll('#content h2[id], h3[id]'))
+      .filter((h) => !h.closest('.md-compare, .md-cards, .md-tabs, .md-callout, .md-summary, .md-steps-block'))
+      .map((h) => h.id));
+    ok(expectedHeadings.length === 4, `the F6 fixture renders exactly 4 real h2/h3 headings, the h1 and h4 excluded (got ${JSON.stringify(expectedHeadings)})`);
+    ok(new Set(expectedHeadings).size === expectedHeadings.length, `every rendered h2/h3 heading has its own unique DOM id, even the two duplicate "背景" headings (${JSON.stringify(expectedHeadings)})`);
+
+    // Tag-agnostic on purpose: a pre-fix anchor can resolve to the document's own h1 (that id
+    // happens to collide with a real h2's pre-fix slug here -- see the fixture's own header
+    // comment), which a selector scoped to `h2, h3` would just never see, timing out instead of
+    // reporting the wrong target actually reached. Returns null (not a thrown timeout) when
+    // nothing ever flashes -- the pre-fix anchor string can also simply not exist in the DOM at
+    // all (api/_lib/structure.js's own getElementById-miss case) -- so the mutation run below
+    // reports a clean "expected X, got null" FAILED ASSERTION instead of crashing the whole run.
+    async function flashedHeadingId() {
+      try {
+        await page.waitForFunction(() => document.querySelector('.rm-current-flash'), null, { timeout: 3000 });
+      } catch {
+        return null;
+      }
+      const id = await page.evaluate(() => { const h = document.querySelector('.rm-current-flash'); return h && h.id; });
+      await page.waitForTimeout(1750); // let the flash clear so the NEXT click's check can't see a stale one
+      return id;
+    }
+
+    // Concept graph: 4 top-level concepts, one per real heading, in document order.
+    await pickMode(page, '概念图');
+    await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 10000 });
+    const conceptCount = await page.locator(`${RM.stage} .rm-node:not(.root)`).count();
+    ok(conceptCount === 4, `the concept graph has exactly 4 concept nodes, one per real heading (got ${conceptCount})`);
+    for (let i = 0; i < 4; i++) {
+      await page.locator(`${RM.stage} .rm-node:not(.root)`).nth(i).click();
+      const flashedId = await flashedHeadingId();
+      ok(flashedId === expectedHeadings[i], `clicking concept #${i} scrolls to the real heading at that same position (expected "${expectedHeadings[i]}", got "${flashedId}")`);
+    }
+
+    // Timeline: 4 events, same 1:1 mapping onto the real headings.
+    await pickMode(page, '时间线');
+    await page.waitForSelector(`${RM.timelinePanel} .rm-tl-event.in`, { timeout: 8000 });
+    const eventCount = await page.locator(`${RM.timelinePanel} .rm-tl-event`).count();
+    ok(eventCount === 4, `the timeline has exactly 4 events, one per real heading (got ${eventCount})`);
+    for (let i = 0; i < 4; i++) {
+      await page.locator(`${RM.timelinePanel} .rm-tl-event`).nth(i).click();
+      const flashedId = await flashedHeadingId();
+      ok(flashedId === expectedHeadings[i], `clicking timeline event #${i} scrolls to the real heading at that same position (expected "${expectedHeadings[i]}", got "${flashedId}")`);
+    }
+
+    // Quiz: answer each card wrong, then "← 回到原文 (back to source)" must land on that card's
+    // own real heading, same 1:1 mapping.
+    await pickMode(page, '考考我');
+    await page.waitForSelector('.rm-quiz-card.in', { timeout: 8000 });
+    const quizCount = await page.locator('.rm-quiz-card').count();
+    ok(quizCount === 4, `the quiz has exactly 4 questions, one per real heading (got ${quizCount})`);
+    // Selected by the card's own `data-idx` (buildQuizCard sets it to the quiz array index,
+    // always, on both the pre-fix and fixed code), never by DOM VISUAL position: a pre-fix
+    // anchor that resolves to nothing real, or to something outside the article flow, also
+    // scrambles WHERE enterQuizMode's own sectionEndNode()-based insertion lands that card --
+    // `.nth(i)` would then silently grade a DIFFERENT question than the one this loop intends,
+    // masking the exact bug this fixture exists to catch.
+    for (let i = 0; i < 4; i++) {
+      const card = page.locator(`.rm-quiz-card[data-idx="${i}"]`);
+      await card.locator('.opt').nth(1).click(); // every F6 quiz question's correct answer is option 0 -- option 1 is always wrong
+      await page.waitForSelector(`.rm-quiz-card[data-idx="${i}"] .rm-back.show`, { timeout: 3000 });
+      await card.locator('.rm-back').click();
+      const flashedId = await flashedHeadingId();
+      ok(flashedId === expectedHeadings[i], `quiz card #${i}'s "\u2190 \u56de\u5230\u539f\u6587" (back to source) lands on the real heading at that same position (expected "${expectedHeadings[i]}", got "${flashedId}")`);
+    }
+  }, { viewport: { width: 1280, height: 900 } });
 }
 
 async function runXssSafety(ctx, ok) {
