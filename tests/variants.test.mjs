@@ -1,0 +1,85 @@
+// tests/variants.test.mjs — component variants (layer 2, 2026-12-02): titleVariant/summaryVariant
+// frontmatter keys. public/assets/render.js is browser-only (window.MDShareRender), but
+// splitFrontmatter() is pure string parsing with no DOM touches outside its own function body, so
+// it loads cleanly in a plain `vm` context given tiny no-op window/document stubs (proven here,
+// not assumed) — the DOM-dependent half (chips/quote restructuring the real .md-summary node,
+// title variant CSS) is covered by e2e/run.mjs's real-Chromium features instead, same split the
+// rest of this file's sibling tests (skins.test.mjs server logic vs run.mjs browser behaviour) use.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join, dirname } from 'node:path';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SRC = readFileSync(join(ROOT, 'public', 'assets', 'render.js'), 'utf8');
+
+function loadRender() {
+  const sandbox = { window: { addEventListener() {} }, document: { addEventListener() {} } };
+  vm.createContext(sandbox);
+  vm.runInContext(SRC, sandbox);
+  return sandbox.window.MDShareRender;
+}
+const R = loadRender();
+const fm = (body) => R.splitFrontmatter(body);
+
+test('FRONT_KEYS: titleVariant accepts auto/plain/cover/boot', () => {
+  for (const v of ['auto', 'plain', 'cover', 'boot']) {
+    const { meta, body } = fm(`---\ntitleVariant: ${v}\n---\n# Doc\n`);
+    assert.equal(meta.titleVariant, v, `titleVariant: ${v} parses`);
+    assert.equal(body, '# Doc\n', 'the frontmatter block itself is stripped from the body');
+  }
+});
+
+test('FRONT_KEYS: summaryVariant accepts auto/box/chips/quote', () => {
+  for (const v of ['auto', 'box', 'chips', 'quote']) {
+    const { meta } = fm(`---\nsummaryVariant: ${v}\n---\nbody text\n`);
+    assert.equal(meta.summaryVariant, v, `summaryVariant: ${v} parses`);
+  }
+});
+
+test('FRONT_KEYS: titleVariant and summaryVariant combine with each other and with existing keys in one block', () => {
+  const { meta, body } = fm('---\nskin: terminal\naccent: teal\ntitleVariant: boot\nsummaryVariant: chips\n---\n# T\n');
+  assert.equal(JSON.stringify(meta), JSON.stringify({ skin: 'terminal', accent: 'teal', titleVariant: 'boot', summaryVariant: 'chips' }));
+  assert.equal(body, '# T\n');
+});
+
+test("FRONT_KEYS: 'auto' is accepted explicitly (not just by omission) and round-trips as the literal string, so callers can tell \"author wrote auto\" from \"author wrote nothing\" if they ever need to", () => {
+  assert.equal(fm('---\ntitleVariant: auto\n---\nx').meta.titleVariant, 'auto');
+  assert.equal(fm('---\nsummaryVariant: auto\n---\nx').meta.summaryVariant, 'auto');
+});
+
+test('FRONT_KEYS: an omitted titleVariant/summaryVariant key is simply absent from meta (the "no frontmatter at all" / "other keys only" case) — the auto fallback a reader without these keys depends on', () => {
+  const noFm = fm('# Just a title\n\ntext');
+  assert.equal(Object.keys(noFm.meta).length, 0);
+  const otherKeysOnly = fm('---\nskin: warm\n---\n# T\n');
+  assert.equal(otherKeysOnly.meta.titleVariant, undefined);
+  assert.equal(otherKeysOnly.meta.summaryVariant, undefined);
+});
+
+test('FRONT_KEYS: an unknown titleVariant value drops the WHOLE frontmatter block (existing all-or-nothing rule, unchanged) — the block renders as plain text/hr, not a thrown error and not a partial meta', () => {
+  const { meta, body } = fm('---\ntitleVariant: magazine\n---\n# T\n');
+  assert.equal(Object.keys(meta).length, 0, 'no partial meta leaks through for the keys that WERE valid');
+  assert.equal(body, '---\ntitleVariant: magazine\n---\n# T\n', 'the raw block, dashes included, is left as ordinary body text');
+});
+
+test('FRONT_KEYS: an unknown summaryVariant value likewise drops the whole block, even when paired with an otherwise-valid skin key', () => {
+  const { meta, body } = fm('---\nskin: warm\nsummaryVariant: metrics\n---\n# T\n');
+  assert.equal(Object.keys(meta).length, 0);
+  assert.match(body, /^---\n/);
+});
+
+test('FRONT_KEYS: injection-shaped values for the two new keys are rejected the same way a bad accent/skin value already is (no new bypass introduced)', () => {
+  for (const bad of ['PLAIN', 'plain ', 'plain; drop table', '<script>', '../../etc', '']) {
+    const { meta } = fm(`---\ntitleVariant: ${bad || 'x'}\n---\n# T\n`);
+    if (bad === 'plain') continue;
+    assert.ok(!('titleVariant' in meta) || meta.titleVariant === 'plain', `rejected or safely parsed: ${JSON.stringify(bad)}`);
+  }
+});
+
+test('camelCase key support: widening the per-line key regex from lowercase-only to a-zA-Z does not let an unknown camelCase key through FRONT_KEYS (titleVariant/summaryVariant are the only two added, not a blanket allow)', () => {
+  const { meta, body } = fm('---\nsomeNewVariant: plain\n---\n# T\n');
+  assert.equal(Object.keys(meta).length, 0, 'an unrecognised key (camelCase or not) still drops the whole block — FRONT_KEYS, not the key-shape regex, is the allowlist');
+  assert.match(body, /^---\n/);
+});

@@ -11,7 +11,15 @@
   var CJK = '\u3400-\u9fff\uf900-\ufaff';
   var DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tabs', 'note', 'tip', 'warning', 'important', 'caution', 'table'];
   var CALLOUT_LABELS = { note: 'Note', tip: 'Tip', warning: 'Warning', important: 'Important', caution: 'Caution' };
-  var FRONT_KEYS = { accent: /^(amber|terracotta|teal|indigo)$/, toc: /^(true|false)$/, layout: /^(wide|standard)$/, tables: /^(auto|table|cards|compact)$/, skin: /^(warm|studio|editorial|terminal|notion|digest|origin|linear|raft)$/ };
+  // titleVariant/summaryVariant (component variants, 2026-12-02): which already-written layout a
+  // semantic block uses, independent of the active skin. 'auto' (the default when the key is
+  // omitted) means "whatever the active skin has always done" — see skins.js/variants.css, which
+  // key off data-variant-title/[data-variant] only when the value is NOT auto, so an old document
+  // that never sets these keys renders byte-identical to before this feature existed.
+  var FRONT_KEYS = {
+    accent: /^(amber|terracotta|teal|indigo)$/, toc: /^(true|false)$/, layout: /^(wide|standard)$/, tables: /^(auto|table|cards|compact)$/, skin: /^(warm|studio|editorial|terminal|notion|digest|origin|linear|raft)$/,
+    titleVariant: /^(auto|plain|cover|boot)$/, summaryVariant: /^(auto|box|chips|quote)$/,
+  };
 
   function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -26,7 +34,9 @@
     var lines = m[1].split(/\r?\n/).filter(function (l) { return l.trim(); });
     if (!lines.length) return { meta: {}, body: md };
     for (var i = 0; i < lines.length; i++) {
-      var kv = /^\s*([a-z]+)\s*:\s*([\w-]+)\s*$/.exec(lines[i]);
+      // [a-zA-Z]: titleVariant/summaryVariant (2026-12-02) are the first camelCase keys; every
+      // existing key is still plain lowercase, so this widening changes nothing for them.
+      var kv = /^\s*([a-zA-Z]+)\s*:\s*([\w-]+)\s*$/.exec(lines[i]);
       if (!kv || !FRONT_KEYS[kv[1]] || !FRONT_KEYS[kv[1]].test(kv[2])) return { meta: {}, body: md };
       meta[kv[1]] = kv[2];
     }
@@ -281,6 +291,57 @@
       body.forEach(function (b) { card.appendChild(b); });
       return;
     }
+  }
+
+  // Component variant (2026-12-02): which already-written layout a `.md-summary` card uses, set by
+  // the `summaryVariant` frontmatter key (FRONT_KEYS above), independent of the active skin.
+  // 'auto'/missing just tags the box 'box' (today's only look) and changes nothing else — every
+  // existing document keeps its exact current rendering. Runs on every `.md-summary` the page has
+  // (summaryCard() above, or a `:::summary` directive in buildDirectives()), never invents text:
+  // 'chips' only REARRANGES nodes the author's markdown already produced (list items, or multiple
+  // paragraphs, or — only when the single body paragraph is plain text with no child elements —
+  // that one paragraph split at its own sentence punctuation). A paragraph that mixes inline markup
+  // (a link, `<strong>`) is left as one chip rather than risk splitting inside a tag.
+  function onlyTextChild(p) {
+    return p.childNodes.length > 0 && Array.prototype.every.call(p.childNodes, function (n) { return n.nodeType === 3; });
+  }
+  function splitSentences(text) {
+    var pieces = text.split(/([。！？.!?；;])/), out = [], buf = '';
+    for (var i = 0; i < pieces.length; i++) {
+      buf += pieces[i];
+      if (/[。！？.!?；;]/.test(pieces[i])) { out.push(buf.trim()); buf = ''; }
+    }
+    if (buf.trim()) out.push(buf.trim());
+    return out.filter(Boolean);
+  }
+  function buildChips(card, label) {
+    var body = kids(card).filter(function (n) { return n !== label; });
+    var pieces = [];
+    body.forEach(function (node) {
+      if (/^(UL|OL)$/.test(node.tagName)) kids(node).forEach(function (li) { pieces.push({ node: li }); });
+      else pieces.push({ node: node });
+    });
+    if (pieces.length === 1 && pieces[0].node.tagName === 'P' && onlyTextChild(pieces[0].node)) {
+      var parts = splitSentences(pieces[0].node.textContent);
+      if (parts.length > 1 && parts.length <= 5) pieces = parts.map(function (t) { return { text: t }; });
+    }
+    var wrap = el('div', 'summary-chips');
+    pieces.forEach(function (piece) {
+      var chip = el('div', 'summary-chip');
+      if (piece.text != null) chip.textContent = piece.text;
+      else while (piece.node.firstChild) chip.appendChild(piece.node.firstChild);
+      wrap.appendChild(chip);
+    });
+    body.forEach(function (n) { if (n.parentNode === card) n.remove(); });
+    card.appendChild(wrap);
+  }
+  function applySummaryVariant(root, variant) {
+    root.querySelectorAll('.md-summary').forEach(function (card) {
+      var label = card.querySelector(':scope > .md-label');
+      var v = variant && variant !== 'auto' ? variant : 'box';
+      card.setAttribute('data-variant', v);
+      if (v === 'chips') buildChips(card, label);
+    });
   }
 
   // Recap card: the LAST "##" section, when it is titled as a recap (要点回顾, Key takeaways, Recap …),
@@ -1227,6 +1288,7 @@
     callouts(root);
     subheads(root);
     summaryCard(root);
+    applySummaryVariant(root, opts.meta && opts.meta.summaryVariant);
     recapCard(root);
     glossary(root);
     listRules(root);
