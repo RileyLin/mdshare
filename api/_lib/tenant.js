@@ -26,7 +26,7 @@
 import { sessionUid, sessionIssuedAt, rejectSession, sessionRejected, safeHexEqual } from './session.js';
 import { sanitizeSvg, SvgRejected } from './svg-sanitize.js';
 
-export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates'];
+export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics'];
 export const CONTENT_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify'];
 export const SITE_OWNER_UID = 1;
 // Not scoped to one user, on purpose: a document's own page (then isVisible), the credential
@@ -219,6 +219,18 @@ export async function deleteOwned(table, me, id) {
   const res = await request(table, `${ownerFilter(me)}&id=eq.${encodeURIComponent(id)}`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
   if (!res.ok) throw new Error(`Supabase delete failed: ${res.status}`);
   return rowsOf(res);
+}
+
+// Delete `me`'s rows matching an arbitrary `filter` -- deleteOwned() above assumes a single row by
+// its own `id` column, which mdshare_doc_topics (migration 019) doesn't have (its primary key is
+// the pair doc_id/topic_id). Same shape as patchOwned() but DELETE. { ok, rows } | { ok: false,
+// status, error }.
+export async function deleteOwnedWhere(table, me, filter) {
+  if (!filter) throw new Error('deleteOwnedWhere: a filter is required');
+  if (me === null) return { ok: true, rows: [] };
+  const res = await request(table, `${ownerFilter(me)}&${filter}`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
+  if (!res.ok) return { ok: false, status: 502, error: await res.text() };
+  return { ok: true, rows: await rowsOf(res) };
 }
 
 // Stored user markup that a browser could run: a diagram's SVG is sanitised on every insert and

@@ -47,6 +47,7 @@ import {
 } from './_lib/activity.js';
 import { parseCollection, SLUG_HINT, canEditMeta, familyFilter, patchMeta, listCollections, collectionToc } from './_lib/collections.js';
 import { validatePromptInput, validateSaveInput, generateSkin, listSkins, saveSkin, deleteSkin } from './_lib/skins.js';
+import { listTopicsWithCounts, topicDocs, shelfData, retagDocument, editTopic, normalizeSlug } from './_lib/topics.js';
 
 // Reads cost real queries (search: a LIKE scan over every row; collection: a 5000-row index scan or
 // a 3-query TOC) and documents:read / activity:read tokens go to third-party agents, so every GET
@@ -214,6 +215,53 @@ const ACTIONS = {
       if (!Object.keys(patch).length) return [400, { error: 'Send translation_of (an id, or null to unlink) and/or lang' }];
       const w = await patchMeta(me, familyFilter(e.row, e.owner ? null : agentAuth.id), patch);
       return w.dbError ? [503, { error: 'Temporarily unavailable' }] : [200, { ok: true, id: e.row.id, ...patch, group: patch.translation_of === undefined ? translationRoot(e.row) : (patch.translation_of || null), updated: w.ids }];
+    },
+  },
+  // Bookshelf v0 (migration 019, 2026-12-01): topics are owner-scoped LLM tags (api/_lib/topics.js
+  // is the only module that touches mdshare_topics/mdshare_doc_topics). `topics`/`topic`/`shelf`
+  // are read-only, so documents:read may use them like search/collection; `topicedit`/`retag`
+  // change the owner's vocabulary or a document's tags, so they stay owner-session-only (no
+  // scope: the token scopes are about a token's OWN documents, not the reader's own taxonomy).
+  topics: {
+    auth: 'owner|documents:read', httpMethod: 'GET', rate: readLimiter('topic lookups'),
+    async run({ me }) {
+      const { topics, taggedDocCount } = await listTopicsWithCounts(me);
+      return [200, { topics, tagged_doc_count: taggedDocCount }];
+    },
+  },
+  topic: {
+    auth: 'owner|documents:read', httpMethod: 'GET', rate: readLimiter('topic-page lookups'),
+    async run({ query, me }) {
+      if (!query.slug) return [400, { error: 'Pass slug=<topic slug>' }];
+      const r = await topicDocs(me, query.slug);
+      return r ? [200, r] : [404, { error: 'Topic not found' }];
+    },
+  },
+  shelf: {
+    auth: 'owner|documents:read', httpMethod: 'GET', rate: readLimiter('shelf lookups'),
+    async run({ me }) {
+      return [200, await shelfData(me)];
+    },
+  },
+  retag: {
+    auth: 'owner', httpMethod: 'POST',
+    async run({ body, me }) {
+      if (!isValidId(body.id)) return [400, { error: 'Missing or invalid id' }];
+      if (!Array.isArray(body.topics) || !body.topics.length) return [400, { error: 'topics must be a non-empty array of 1-3 slugs (or new topic names)' }];
+      const { row, dbError } = await readOwned('mdshare_pastes', me, body.id, 'id');
+      if (dbError) return [503, { error: 'Temporarily unavailable' }];
+      if (!row) return [404, { error: 'Not found or expired' }];
+      return [200, { ok: true, id: body.id, ...(await retagDocument(me, body.id, body.topics)) }];
+    },
+  },
+  topicedit: {
+    auth: 'owner', httpMethod: 'POST',
+    async run({ body, me }) {
+      if (!normalizeSlug(body.slug)) return [400, { error: 'Pass slug=<existing topic slug>' }];
+      if (body.label === undefined && body.mergeInto === undefined) return [400, { error: 'Send label (rename) and/or mergeInto (merge into another topic\'s slug)' }];
+      const r = await editTopic(me, { slug: body.slug, label: body.label, mergeInto: body.mergeInto });
+      if (r.error) return [400, { error: r.error }];
+      return r.dbError ? [503, { error: 'Temporarily unavailable' }] : [200, r];
     },
   },
   // Restyle (migration 017, api/_lib/skins.js): owner-session-only, no agent-token scope (SPEC

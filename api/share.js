@@ -17,6 +17,7 @@ import { canUseParent, canLinkTranslation, versionFields, translationFields, par
 import { parseCollection, SLUG_HINT } from './_lib/collections.js';
 import { creatorOf, ownerOf, sessionOwner, insertOwned, patchOwned, deleteOwned } from './_lib/tenant.js';
 import { clientIp } from './_lib/rate-limit.js';
+import { tagOnPublishBestEffort } from './_lib/topics.js';
 
 // --- Rate Limiting (in-memory, per Vercel serverless instance) ---
 // Vercel functions can be cold-started, so this is "best effort" rate limiting.
@@ -220,6 +221,14 @@ async function handler(req, res) {
 
     await supabaseSet(creatorOf(req, res, agentAuth), id, markdown, ttl, agentAuth.valid ? agentAuth.id : null, keep, { parentId, rootId: version.root_id, versionNo: version.version_no, origin, lang: docLang, translationOf, collection, docKind });
 
+    // Bookshelf v0 (migration 019, 2026-12-01): best-effort LLM tagging, after the row exists (a
+    // tagging problem can never stop a publish — tagOnPublishBestEffort() never throws). Every
+    // create is tagged, including an anonymous one (filed under the site owner like everything
+    // else an anonymous create produces), so the owner's Bookshelf stays complete regardless of
+    // who published. Documented latency/placement trade-off: api/_lib/topics.js's file-top comment
+    // and bookshelf-2026-12-01/REPORT.md.
+    const tag = await tagOnPublishBestEffort(creatorOf(req, res, agentAuth), id, { title: extractTitle(markdown), markdown });
+
     const base = baseUrl(req);
     const out = { url: `${base}/v/${id}`, id, expires_in: keep ? null : ttl, kept: keep, format_guide: `${base}${FORMAT_GUIDE_PATH}`, checks: lintMarkdown(markdown) };
     if (body?.keep === true && !keep) out.keep_ignored = 'keep:true needs the owner session or an agent token (Authorization: Bearer <token>); this document expires normally.';
@@ -229,6 +238,7 @@ async function handler(req, res) {
     if (translationOf) out.translation_of = translationOf;
     if (collection) out.collection = collection;
     if (docKind) out.kind = docKind;
+    if (tag && tag.tagged && Array.isArray(tag.topics) && tag.topics.length) out.topics = tag.topics.map((t) => t.slug);
     if (coll && !trusted) out.collection_ignored = 'collection needs the owner session or an agent token (Authorization: Bearer <token>); this document is in no collection.';
     return res.status(200).json(out);
   }
