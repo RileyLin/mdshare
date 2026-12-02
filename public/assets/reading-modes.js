@@ -396,7 +396,19 @@
     // layout's own e2e overlap assertions on the "wide" fixture (6 sections x 2-3 children),
     // not by eyeballing a screenshot; the "flat" and "deep" fixtures never had enough siblings at
     // once to hit the floor and expose it.
-    var EXTENT = [92, 76, 66];
+    //
+    // v3b (2026-12-02): bumped from [92, 76, 66] to cover a real rendering quirk this pass found
+    // (not by eyeballing a screenshot -- by the "wide" fixture's own e2e overlap assertion): a
+    // `-webkit-line-clamp` box's own shrink-to-fit width-finding algorithm does NOT simply widen
+    // to fit a short label on one line even when max-width allows it -- it can pick a narrower
+    // "balanced" width that forces a short 4-character title (e.g. 竞争格局) onto 2 lines anyway,
+    // whenever that still satisfies the clamp. That means ANY node can land at its mathematical
+    // worst-case height (title AND gist both wrapped to their full 2-line clamp) regardless of
+    // how short its actual text is, not only a genuinely long title -- so the budget below is the
+    // worst case computed directly from reading-modes.css's own numbers (padding + border + a
+    // 2-line label + the flex gap + a 2-line gist, per node type), with a small rendering-variance
+    // buffer on top, not the smaller heights this pass's own short test strings happened to render.
+    var EXTENT = [92, 94, 80];
     var SIB_GAP = [0, 24, 12];
     function extentAt(d) { return EXTENT[Math.min(d, EXTENT.length - 1)]; }
     function gapAt(d) { return (SIB_GAP[Math.min(d, SIB_GAP.length - 1)]) * gapScale; }
@@ -455,7 +467,20 @@
     // clip a node by a sub-pixel amount on the "flat" fixture — found by this file's own e2e
     // overlap assertions, not by eyeballing a screenshot). Keep in sync with reading-modes.css's
     // `.rm-node .bub` / `.root .bub` / `.child .bub` max-width values ÷ 2, exactly.
-    var HALF = [46, 37, 28];
+    //
+    // v3b (2026-12-02): depth 2 ("child"/leaf) widened from 28 to 55 (half of CSS's new 110px
+    // max-width) -- the owner-review fix for leaf titles clipped to 2 CJK characters + …
+    // (reading-modes.css's `.child .bub` comment has the full before/after). Depth 1
+    // ("plain"/concept) stays at its original 37: widening it too (this pass's first draft) made
+    // the TOTAL depth span exceed the panel's width, which engaged GAP1/GAP2's "shrink the gap"
+    // fallback -- fine for node-vs-node overlap (nodes don't overlap, by construction), but that
+    // fallback was never built to also preserve the relation-label clamp's OWN margin, so a label
+    // started clipping a node instead (found by this file's own "no relation label overlaps a
+    // node" e2e assertion, not a screenshot). Only widening HALF[2] keeps the unshrunk depth span
+    // (margins + GAP1 + GAP2, all below) comfortably under every real panel width this feature
+    // renders at (1280px's narrow ~383px stage and the 390px phone full-screen map alike), so the
+    // shrink path never engages at all -- verified directly, not assumed.
+    var HALF = [46, 37, 55];
     var hasKids = concepts.some(function (c) { return c.parent; });
     var maxDepth = !concepts.length ? 0 : (hasKids ? 2 : 1);
     // The edges only need to clear the ONE node type that actually sits there (root on the left;
@@ -609,7 +634,7 @@
   function drawLinks(svg, layout, concepts, zh) {
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     var defaultRelation = zh ? '包含' : 'includes';
-    var HALF = layout.half || [46, 37, 28];
+    var HALF = layout.half || [46, 37, 55];
     var placedLabels = [];
     function placeLabel(alongVal, acrossVal, textLen, alongLo, alongHi) {
       var lw = textLen * 12 + 10, lh = 16;

@@ -19,6 +19,7 @@ import { startFakeOpenAI } from './fake-openai.mjs';
 import { startServer } from './server.mjs';
 import { installCdnStubs } from './_cdn-stubs.mjs';
 import { makeDocs, checkInPage, monkey } from './fuzz.mjs';
+import { FIXTURES as RM_FIXTURES, fixtureConceptRows } from './_reading-modes-fixtures.mjs';
 
 const OWNER_PASSWORD = 'e2e-test-password';
 const E2E_DIR = path.resolve(new URL('.', import.meta.url).pathname);
@@ -891,6 +892,44 @@ async function pickMode(page, label) {
 }
 const SKINS = ['warm', 'studio', 'editorial', 'terminal', 'notion', 'digest', 'origin', 'linear', 'raft'];
 
+// v3b follow-up (2026-12-02, owner review of reading-modes-2026-12-01/v3/shots/graph-wide-1280.png
+// and graph-deep-390-fullscreen.png): a node title must never be clipped/ellipsized as long as it
+// is <=12 CJK characters (the exact defect was leaf titles like 渗透率/竞争格局/前提一 clipped to
+// 2 characters + …). `scrollWidth <= clientWidth+1` catches a single-line nowrap+ellipsis clip;
+// `scrollHeight <= clientHeight+1` catches a `-webkit-line-clamp` block clip — together they cover
+// both of the truncation mechanisms this file has ever used for `.label`, independent of which one
+// is in effect. A LONGER title (the gist line, or a title over the 12-character budget) is allowed
+// to still truncate — only titles within budget must never clip.
+async function clippedConceptTitles(page) {
+  return page.evaluate(() => {
+    const labels = Array.from(document.querySelectorAll('#rm-stage .rm-node .bub .label'));
+    return labels
+      .map((el) => ({ text: (el.textContent || '').trim(), clipped: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1 }))
+      .filter((r) => r.text.length > 0 && r.text.length <= 12 && r.clipped)
+      .map((r) => r.text);
+  });
+}
+
+// Same fullscreen-takeover bug (owner review): the floating ✨ 换个读法 pill's z-index sat ABOVE
+// the panel's, covering the map's own bottom nodes. Passes either if the pill is not actually
+// visible (the fix: hide it while any reading-mode panel is fullscreen) or if it is visible but
+// genuinely does not overlap any node's own bounding box.
+async function pillOverlapsAnyNode(page) {
+  const pillBox = await page.locator(RM.pill).boundingBox();
+  if (!pillBox) return false; // not rendered/visible at all -- cannot cover anything
+  const nodeBoxes = await page.evaluate(() => Array.from(document.querySelectorAll('#rm-stage .rm-node')).map((n) => { const r = n.getBoundingClientRect(); return { x: r.left, y: r.top, width: r.width, height: r.height }; }));
+  return nodeBoxes.some((n) => pillBox.x < n.x + n.width && n.x < pillBox.x + pillBox.width && pillBox.y < n.y + n.height && n.y < pillBox.y + pillBox.height);
+}
+async function conceptNodeOverlapCount(page) {
+  return page.evaluate(() => {
+    const nodeBoxes = Array.from(document.querySelectorAll('#rm-stage .rm-node')).map((n) => n.getBoundingClientRect());
+    const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    let n = 0;
+    for (let i = 0; i < nodeBoxes.length; i++) for (let j = i + 1; j < nodeBoxes.length; j++) if (overlaps(nodeBoxes[i], nodeBoxes[j])) n++;
+    return n;
+  });
+}
+
 async function runReadingModes(ctx, ok) {
   const doc = await seedReadingModes(ctx);
   await ownerApi(ctx, 'PATCH', '/api/pin', { id: doc.id, kind: 'paste', is_public: true });
@@ -984,6 +1023,12 @@ async function runReadingModes(ctx, ok) {
     ok(layoutProof.labelOverNode === 0, `no relation label overlaps a node (${layoutProof.labelOverNode} offending label/node pairs)`);
     ok(layoutProof.maxEdgeLen > 0 && layoutProof.maxEdgeLen < layoutProof.panelDiag * 0.95, `every relation-line edge is well short of the panel's own diagonal, not scattered corner to corner (longest edge ${Math.round(layoutProof.maxEdgeLen)}px vs panel diagonal ${Math.round(layoutProof.panelDiag)}px)`);
     ok(!layoutProof.outOfBoundsX, "the tidy tree is fitted inside the panel's own width -- no node's box extends past the stage's left/right edge");
+
+    // v3b follow-up (2026-12-02): no node title (<=12 CJK characters) is ellipsized/clipped --
+    // the owner-review defect this pass fixes (leaf titles like 渗透率/竞争格局 clipped to 2
+    // characters + … at the old leaf bubble width).
+    const clippedTitles1280 = await clippedConceptTitles(page);
+    ok(clippedTitles1280.length === 0, `no concept-graph node title (<=12 CJK chars) is ellipsized/clipped at 1280px (offending: ${JSON.stringify(clippedTitles1280)})`);
   }, { viewport: { width: 1280, height: 900 } });
 
   // ---------- Owner: quiz mode, wrong answer -> back to source, finish -> score + reread list ----------
@@ -1178,6 +1223,13 @@ async function runReadingModes(ctx, ok) {
     });
     ok(phoneLayoutProof.nodeOverlaps === 0, `no two concept-graph nodes overlap in the 390px phone full-screen map (${phoneLayoutProof.nodeCount} nodes)`);
 
+    // v3b follow-up (2026-12-02): the same title-clip guarantee as the 1280px check above, at the
+    // panel's narrowest real case -- and the floating ✨ 换个读法 pill (the owner-review's other
+    // defect: it visually covered the map's bottom nodes here) must not overlap any node.
+    const clippedTitlesPhone = await clippedConceptTitles(page);
+    ok(clippedTitlesPhone.length === 0, `no concept-graph node title (<=12 CJK chars) is ellipsized/clipped in the 390px phone full-screen map (offending: ${JSON.stringify(clippedTitlesPhone)})`);
+    ok(!(await pillOverlapsAnyNode(page)), "the \u2728 \u6362\u4e2a\u8bfb\u6cd5 pill does not cover any concept-graph node while the map is full-screen");
+
     const target = page.locator(`${RM.stage} .rm-node:not(.root)`).first();
     await target.click();
     await page.waitForFunction((sel) => !document.querySelector(sel)?.classList.contains('fullscreen'), RM.graphPanel, { timeout: 3000 });
@@ -1188,6 +1240,45 @@ async function runReadingModes(ctx, ok) {
     const fullOverflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     ok(fullOverflow <= 0, `no horizontal overflow at 390px after the full-screen round trip (${fullOverflow}px)`);
   }, { viewport: { width: 390, height: 844 } });
+
+  // ---------- v3b follow-up (2026-12-02): the exact 3 fixture shapes (flat/wide/deep) the owner's
+  // own review screenshots used (reading-modes-2026-12-01/v3/shots/graph-wide-1280.png,
+  // graph-deep-390-fullscreen.png) -- re-checked here as real e2e assertions, not just
+  // screenshots, so a future regression on either defect (clipped leaf titles, the pill covering
+  // bottom nodes) fails `npm run e2e` directly. Every existing reading-modes assertion above is
+  // kept unchanged; this only adds coverage. ----------
+  for (const fx of RM_FIXTURES) {
+    const fxDoc = await seedReadingModes(ctx, fx.body);
+    await ownerApi(ctx, 'POST', '/api/doc?action=structuregenerate', { id: fxDoc.id });
+    const fxRow = ctx.sb.tables.mdshare_doc_structure.find((r) => r.id === fxDoc.id);
+    Object.assign(fxRow, { concepts: fixtureConceptRows(fx), quiz: [], events: [], schema_version: 2 });
+
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${fxDoc.id}`);
+      await waitRendered(page);
+      await pickMode(page, '概念图');
+      await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 10000 });
+      const overlapCount = await conceptNodeOverlapCount(page);
+      ok(overlapCount === 0, `[${fx.name}] no two concept-graph nodes overlap at 1280px (${overlapCount} overlapping pairs)`);
+      const clipped = await clippedConceptTitles(page);
+      ok(clipped.length === 0, `[${fx.name}] no concept-graph node title (<=12 CJK chars) is ellipsized/clipped at 1280px (offending: ${JSON.stringify(clipped)})`);
+    }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${fxDoc.id}`);
+      await waitRendered(page);
+      await pickMode(page, '概念图');
+      await page.waitForSelector(RM.graphPanel, { timeout: 8000 });
+      await page.click(`${RM.graphPanel} .rm-peek`);
+      await page.waitForFunction((sel) => document.querySelector(sel)?.classList.contains('fullscreen'), RM.graphPanel, { timeout: 3000 });
+      await page.waitForSelector(`${RM.graphPanel} .rm-node.root.ready`, { timeout: 10000 });
+      const overlapCount = await conceptNodeOverlapCount(page);
+      ok(overlapCount === 0, `[${fx.name}] no two concept-graph nodes overlap in the 390px phone full-screen map (${overlapCount} overlapping pairs)`);
+      const clipped = await clippedConceptTitles(page);
+      ok(clipped.length === 0, `[${fx.name}] no concept-graph node title (<=12 CJK chars) is ellipsized/clipped in the 390px phone full-screen map (offending: ${JSON.stringify(clipped)})`);
+      ok(!(await pillOverlapsAnyNode(page)), `[${fx.name}] the modes pill does not cover any node while the map is full-screen`);
+    }, { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+  }
 
   // ---------- 390px phone: timeline full-screen takeover ----------
   await withContext(ctx, async (context) => {

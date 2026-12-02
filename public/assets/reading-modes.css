@@ -29,6 +29,17 @@
  * was unreachable because .modes-pill sat on top of it at some viewport heights). */
 body:has(.popover.open) .modes-pill, body:has(.popover.open) .modes-menu { pointer-events: none; }
 
+/* v3b follow-up (2026-12-02): the phone full-screen reading-mode takeover (concept map /
+ * timeline) covers the entire viewport, including the exact bottom-right corner these pills
+ * occupy -- the panel's own z-index (38) sits BELOW the pill's (40), so the pill was drawn on
+ * top of the map's bottom nodes the whole time (owner review: "the pill covers bottom nodes in
+ * the full-screen map"). Hiding the pill while any panel is full-screen beats either raising the
+ * panel above it (would then cover the pill's own menu) or carving out bottom safe-area padding
+ * (would shrink the map on every phone, not just while the pill happens to be open) -- the
+ * takeover already has its own ← back control for getting out, and the mode menu is reachable
+ * again the instant the reader steps back out of full-screen. */
+body:has(.rm-panel.fullscreen) .modes-pill, body:has(.rm-panel.fullscreen) .modes-menu { display: none; }
+
 .modes-menu {
   position: fixed; right: 20px; bottom: 124px; z-index: 41; width: 220px;
   background: var(--card); border: 1px solid var(--chrome-line); border-radius: 14px;
@@ -171,11 +182,25 @@ html[data-reading-mode="timeline"] .doc-layout > .toc { display: none; } /* the 
    * layout cannot scroll) for height (plentiful, the panel is full page/viewport tall). This is
    * the plain (parentless, childless) concept bubble size, between the bigger root and the
    * smaller child override just below; the exact numbers are matched to reading-modes.js's
-   * GAP1/GAP2 column spacing -- change one, check the other.
+   * GAP1/GAP2 column spacing -- change one, check the other. Left at its original v3 width --
+   * see the `.child` override below for the v3b leaf-width fix, this level's own titles are
+   * never more than 2-3 CJK characters in practice (an actual top-level section heading), so it
+   * was never the owner-reported defect.
    */
   max-width: 74px; overflow: hidden;
 }
-.rm-node .bub .label { font: 600 13px/1.3 var(--sans); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-node .bub .label {
+  font: 600 13px/1.3 var(--sans); overflow: hidden; text-overflow: ellipsis;
+  /* v3b (2026-12-02): wrap onto a 2nd line instead of truncating a title after ~2 CJK characters
+   * on one nowrap line (the exact owner-review defect -- graph-wide-1280.png's 渗透…/竞争… and
+   * graph-deep-390-fullscreen.png's 前提…, both leaf titles). A title up to ~12 CJK characters now
+   * fits without clipping on the child/leaf bubble below (the one that actually needed it); only
+   * a genuinely longer title (rare -- these are short AI-generated labels) still falls back to a
+   * clamped 2nd line + …. The gist line right below this one is allowed to keep truncating at 2
+   * lines -- only the TITLE gets this guarantee. */
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  white-space: normal; overflow-wrap: break-word; word-break: break-word;
+}
 .rm-node .bub .gist {
   font: 400 10.5px/1.35 var(--sans); color: var(--ink-3); max-width: 100%;
   /* 2-line clamp, not a single truncated line: this layout is width-starved but height-rich (see
@@ -184,8 +209,23 @@ html[data-reading-mode="timeline"] .doc-layout > .toc { display: none; } /* the 
   display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal;
 }
 .rm-node.root .bub { background: var(--ink); border-color: var(--ink); border-radius: 20px; align-items: center; text-align: center; padding: 12px 20px; max-width: 92px; }
-.rm-node.root .bub .label { color: var(--paper); font-family: var(--serif); font-size: 15px; font-weight: 600; white-space: normal; }
-.rm-node.child .bub { padding: 7px 11px; border-radius: 12px; opacity: .94; max-width: 56px; }
+.rm-node.root .bub .label {
+  color: var(--paper); font-family: var(--serif); font-size: 15px; font-weight: 600;
+  /* The root's own JS-side `.slice(0, 28)` is its only truncation -- cancel the shared 2-line
+   * clamp above so a long document title can wrap onto as many lines as it actually needs. */
+  display: block; -webkit-line-clamp: unset; overflow: visible; white-space: normal;
+}
+/* v3b (2026-12-02) widened from 56px to 110px, now wider than the "plain" concept bubble above
+ * (the owner-review ask: "give leaves the same min width as branch nodes" -- a leaf needs MORE
+ * room than a branch at the SAME character budget, since its own font-size is smaller, so
+ * matching exactly would still clip; 110px/1.5px border measured against the real CJK font stack
+ * comfortably wraps a 12-character title across 2 lines with room to spare). Kept narrow enough
+ * (not simply maximised) to stay inside reading-modes.js's no-shrink budget for GAP2 -- widening
+ * this past ~116px forces the depth-column gap compressor to kick in, which starves the relation
+ * label's own clamp margin and makes IT clip a node instead (the real bug this pass's first,
+ * too-wide draft hit, caught by the existing "no relation label overlaps a node" e2e assertion,
+ * not a screenshot). Keep in sync with reading-modes.js's HALF[2]. */
+.rm-node.child .bub { padding: 7px 11px; border-radius: 12px; opacity: .94; max-width: 110px; }
 .rm-node.child .bub .label { font-size: 11.5px; }
 .rm-node.child .bub .gist { font-size: 9.5px; -webkit-line-clamp: 2; }
 .rm-node:hover .bub, .rm-node:focus-visible .bub { transform: scale(1.04); box-shadow: 0 10px 24px rgba(0, 0, 0, .16); }
