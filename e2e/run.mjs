@@ -3624,11 +3624,13 @@ async function runTapTargets(ctx, ok) {
 // real tagger, so this feature never depends on a model call.
 async function runBookshelfHome(ctx, ok) {
   const { json: tagged1 } = await createAsClient(ctx, { markdown: '# 求职：O-1A 策略笔记\n\n证据链条很关键', keep: true }, { cookie: ctx.ownerCookie });
+  const { json: tagged1b } = await createAsClient(ctx, { markdown: '# 求职：面试复盘笔记\n\n另一条求职文档', keep: true }, { cookie: ctx.ownerCookie });
   const { json: tagged2 } = await createAsClient(ctx, { markdown: '# AI 学习：推理引擎笔记\n\nKV 缓存的作用', keep: true }, { cookie: ctx.ownerCookie });
   const { json: untagged } = await createAsClient(ctx, { markdown: `# Untagged shelf doc ${rand()}\n\nno topic yet` }, { cookie: ctx.ownerCookie });
   const r1 = await ownerApi(ctx, 'POST', '/api/doc?action=retag', { id: tagged1.id, topics: ['job-search'] });
+  const r1b = await ownerApi(ctx, 'POST', '/api/doc?action=retag', { id: tagged1b.id, topics: ['job-search'] });
   const r2 = await ownerApi(ctx, 'POST', '/api/doc?action=retag', { id: tagged2.id, topics: ['ai-learning'] });
-  ok(r1.status === 200 && r2.status === 200, `retag assigns topics outside the model path (statuses ${r1.status}/${r2.status})`);
+  ok(r1.status === 200 && r1b.status === 200 && r2.status === 200, `retag assigns topics outside the model path (statuses ${r1.status}/${r1b.status}/${r2.status})`);
   await ownerApi(ctx, 'POST', '/api/doc?action=read', { id: tagged1.id, scroll: 42, seconds: 30, open: true });
 
   await withContext(ctx, async (context) => {
@@ -3641,12 +3643,20 @@ async function runBookshelfHome(ctx, ok) {
       untaggedText: document.body.innerText.includes('未分类'),
       hasUntagged: document.body.innerText.includes(String(1)),
       coverCount: document.querySelectorAll('.cover').length,
+      noGiantLetterMark: document.querySelectorAll('.cover-mark').length === 0,
+      titlesAreRealText: [...document.querySelectorAll('.cover-title')].every((el) => el.textContent.trim().length >= 4),
+      jobShelfTones: [...document.querySelectorAll('a.shelf-open[href="/topic/job-search"]')].length
+        ? new Set([...document.querySelector('a.shelf-open[href="/topic/job-search"]').closest('.shelf-row').querySelectorAll('.cover-face')].map((el) => el.dataset.tone)).size
+        : null,
     }), [tagged1.id, tagged2.id, untagged.id]);
     ok(d.continueIds.includes(tagged1.id), `the partially-read document shows in Continue reading (${JSON.stringify(d.continueIds)})`);
     ok(d.recentIds.includes(tagged1.id) && d.recentIds.includes(tagged2.id) && d.recentIds.includes(untagged.id), 'Recently added lists every live document, tagged or not');
     ok(d.jobShelf, 'the job-search shelf links to /topic/job-search');
     ok(d.untaggedText, 'an untagged-count row is shown (未分类)');
     ok(d.coverCount > 0, `covers render as typographic cards, not images (${d.coverCount} covers)`);
+    ok(d.noGiantLetterMark, 'v0.1 redesign: no giant single-letter monogram (.cover-mark) remains -- the title is the cover now');
+    ok(d.titlesAreRealText, 'v0.1 redesign: every cover shows real title text, not a 1-character placeholder');
+    ok(d.jobShelfTones === 1, `v0.1 redesign: every cover on the SAME topic shelf shares one colour tone, so a shelf reads as distinct at a glance (saw ${d.jobShelfTones} distinct tones)`);
     await page.screenshot({ path: ctx.proofPath, fullPage: true });
   });
 

@@ -523,7 +523,7 @@ export async function topicDocs(me, slugRaw, { limit = 200 } = {}) {
 // ---------- Shelf (Bookshelf home) ----------
 const RECENT_LIMIT = 16;
 const CONTINUE_LIMIT = 8;
-const SHELF_SAMPLE = 6;
+const SHELF_SAMPLE = 4; // v0.1 fix round 2 (design-critic: page is "too vertically long" with repetitive rows) -- was 6
 const MAX_SHELVES = 12;
 
 export async function shelfData(me) {

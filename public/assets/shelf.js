@@ -15,13 +15,13 @@
   function json(method, body) { return { method: method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }; }
   var HREF = { paste: '/v/' };
 
-  // ---------- Covers: generated from the doc's title/skin -- never an image ----------
+  // ---------- Covers: typographic book covers, generated from the doc's title/topic/skin --
+  // never an image (v0.1 redesign, 2026-12-01 fix round: the old cover was a giant first-letter
+  // monogram with a tiny title -- the title IS the cover now: large, well-set, dominant). Tone is
+  // keyed by TOPIC slug when known (so a whole shelf reads as one consistent colour family at a
+  // glance -- the brief's "shelves read as distinct"), falling back to the doc id for untagged/
+  // recent/continue-reading rows where no single topic applies.
   function hash(s) { var h = 0; for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
-  function firstChar(title) {
-    var chars = Array.from(String(title || '').trim());
-    for (var i = 0; i < chars.length; i++) if (/[^\s#*\-_>]/.test(chars[i])) return chars[i].toUpperCase();
-    return '·';
-  }
   // Same "agent:<id>:<source>[:detail]" origin convention as api/_lib/activity.js's parseOrigin()
   // (public/llms.txt), reimplemented minimally here for the filter chips and the agent select --
   // this page never needs the full inbox grouping, only a friendly label and the raw job key.
@@ -44,16 +44,22 @@
   }
   function coverHtml(doc, opts) {
     opts = opts || {};
-    var tone = hash(doc.id) % 6;
+    var toneKey = opts.topicSlug || doc.id;
+    var tone = hash(toneKey) % 6;
     var lang = doc.lang === 'zh' ? '中' : doc.lang === 'en' ? 'EN' : '';
     var progress = opts.maxScroll != null ? '<div class="cover-progress"><i style="width:' + Math.max(2, Math.min(100, opts.maxScroll)) + '%"></i></div>' : '';
+    var topicLine = opts.topicLabel ? esc(opts.topicLabel) : (opts.untagged ? '未分类' : '');
     return '<a class="cover" href="' + HREF.paste + encodeURIComponent(doc.id) + '" data-id="' + esc(doc.id) + '">' +
       '<div class="cover-face" data-tone="' + tone + '">' +
-        '<span class="cover-mark"' + (doc.lang ? ' lang="' + doc.lang + '"' : '') + '>' + esc(firstChar(doc.title)) + '</span>' +
+        '<span class="cover-spine" aria-hidden="true"></span>' +
+        '<div class="cover-head">' +
+          '<span class="cover-topic">' + topicLine + '</span>' +
+          (lang ? '<span class="cover-lang" lang="' + doc.lang + '">' + esc(lang) + '</span>' : '') +
+        '</div>' +
         '<span class="cover-title"' + (doc.lang ? ' lang="' + doc.lang + '"' : '') + '>' + esc(doc.title || 'Untitled') + '</span>' +
+        '<span class="cover-date">' + esc(ago(doc.created_at)) + '</span>' +
         progress +
       '</div>' +
-      '<div class="cover-caption"><span>' + esc(ago(doc.created_at)) + '</span>' + (lang ? '<span class="lang">' + lang + '</span>' : '') + '</div>' +
     '</a>';
   }
   function track(docs, opts) { return docs.length ? docs.map(function (d) { return coverHtml(d, opts); }).join('') : ''; }
@@ -81,7 +87,7 @@
       var rows = (data.shelves || []).map(function (s) {
         return '<section class="shelf-row"><div class="shelf-row-head"><h2>' + esc(s.label) + '<span class="en">' + s.count + '</span></h2>' +
           '<a class="shelf-open" href="/topic/' + encodeURIComponent(s.slug) + '">Open shelf →</a></div>' +
-          '<div class="shelf-track">' + track(s.docs) + '</div></section>';
+          '<div class="shelf-track">' + track(s.docs, { topicSlug: s.slug, topicLabel: s.label }) + '</div></section>';
       });
       if (data.untaggedCount > 0) {
         rows.push('<section class="shelf-row"><div class="shelf-row-head"><h2>未分类<span class="en">' + data.untaggedCount + ' not yet tagged</span></h2></div>' +
@@ -108,11 +114,19 @@
       box.hidden = false;
       status.hidden = false;
       var n = data.results.length;
-      status.textContent = n ? (n + (n === 1 ? ' result' : ' results') + (data.filtered ? ' (filtered)' : '')) : 'No matches for “' + query + '”' + (data.filtered ? ' with these filters' : '');
+      var semN = data.results.filter(function (r) { return r.semantic; }).length;
+      var exactN = n - semN;
+      // v0.1: exact phrase hits always come first (unchanged); when the page had room, semantic
+      // neighbours fill the rest -- said here so it reads as a deliberate second tier, not a
+      // vague "results" count (bookshelf-2026-12-01-v01/REPORT.md: this is the fix for the
+      // benchmark's "0/3 vague queries found anything" gap).
+      status.textContent = n
+        ? (exactN ? (exactN + (exactN === 1 ? ' result' : ' results')) : '0 exact matches') + (semN ? ', ' + semN + ' more by meaning' : '') + (data.filtered ? ' (filtered)' : '')
+        : 'No matches for “' + query + '”' + (data.filtered ? ' with these filters' : '');
       status.setAttribute('data-state', n ? 'done' : 'empty');
       box.innerHTML = data.results.map(function (r) {
         return '<a class="shelf-result" href="/v/' + encodeURIComponent(r.id) + '">' +
-          '<p class="title">' + esc(r.title) + '</p>' +
+          '<p class="title">' + esc(r.title) + (r.semantic ? '<span class="tag sem">by meaning</span>' : '') + '</p>' +
           '<p class="snippet" data-snip="' + esc(r.id) + '"></p>' +
           '<p class="meta"><span class="tag">' + esc(ago(r.created_at)) + '</span></p>' +
         '</a>';

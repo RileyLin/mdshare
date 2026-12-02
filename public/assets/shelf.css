@@ -26,6 +26,7 @@
 .shelf-result:first-child { border-top: 0; }
 .shelf-result:hover { background: var(--card-2); }
 .shelf-result .title { display: flex; align-items: baseline; gap: 8px; margin: 0 0 4px; font: 500 15px var(--sans); color: var(--ink); }
+.shelf-result .title .tag.sem { flex: none; font: 600 10px var(--sans); letter-spacing: .03em; color: var(--accent-ink); background: var(--accent-soft); border-radius: 999px; padding: 2px 8px; }
 .shelf-result .snippet { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--ink-3); overflow-wrap: anywhere; }
 .shelf-result .snippet mark { background: var(--accent-soft); color: var(--ink); border-radius: 3px; padding: 0 2px; }
 .shelf-result .meta { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
@@ -34,9 +35,17 @@
 .shelf-row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 0 0 12px; }
 .shelf-row-head h2 { margin: 0; font: 600 16px var(--sans); color: var(--ink); letter-spacing: -.005em; }
 .shelf-row-head h2 .en { font-weight: 400; color: var(--ink-3); font-size: 13px; margin-left: 2px; }
-.shelf-row-head a.shelf-open { font-size: 13px; color: var(--accent-ink); text-decoration: none; white-space: nowrap; }
+.shelf-row-head a.shelf-open { font: 600 13px var(--sans); color: var(--accent-ink); text-decoration: none; white-space: nowrap; }
 .shelf-row-head a.shelf-open:hover { text-decoration: underline; }
-.shelf-row { margin-bottom: 30px; }
+/* v0.1 fix round 2 (design-critic: "dividers too faint to structure the layout but still
+   visible enough to add noise -- either commit to clear shelf boundaries or remove the lines")
+   -- committing: a real shelf-ledge shadow under each row instead of a hairline, which also
+   reads as the bookshelf metaphor itself rather than a generic section divider. */
+.shelf-row { position: relative; margin-bottom: 36px; padding-bottom: 22px; }
+.shelf-row:not(:last-child)::after {
+  content: ''; position: absolute; left: 0; right: 40px; bottom: 6px; height: 4px; border-radius: 2px;
+  background: color-mix(in oklab, var(--ink) 18%, var(--line-2)); box-shadow: 0 4px 7px -2px rgba(0, 0, 0, .22);
+}
 html.motion-ok .shelf-row { opacity: 0; transform: translateY(8px); animation: shelf-in .36s var(--ease) both; }
 html.motion-ok .shelf-row:nth-of-type(2) { animation-delay: .04s; }
 .shelf-track { display: flex; gap: 14px; overflow-x: auto; overflow-y: hidden; padding: 2px 2px 14px; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
@@ -44,24 +53,35 @@ html.motion-ok .shelf-row:nth-of-type(2) { animation-delay: .04s; }
 .shelf-track::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 3px; }
 .shelf-empty-row { padding: 18px; border: 1px dashed var(--line-2); border-radius: 14px; color: var(--ink-3); font-size: 13.5px; text-align: center; }
 
-/* ---------- Cover card: typographic, generated from title/skin -- no image generation ---------- */
-.cover { flex: none; width: 138px; scroll-snap-align: start; text-decoration: none; color: inherit; display: block; }
+/* ---------- Cover card: typographic book cover -- the TITLE is the cover (v0.1 redesign,
+   2026-12-01 fix round). Design-critic evidence: bookshelf-2026-12-01-v01/critic-*.json. Per-
+   topic colour (data-tone keyed by the topic slug's hash, set in shelf.js) so a whole shelf reads
+   as one consistent colour family at a glance; a "spine" accent bar reinforces the book metaphor
+   on every size, including the 2-per-row phone width. No image, ever -- still pure CSS tokens. */
+.cover { flex: none; width: 150px; scroll-snap-align: start; text-decoration: none; color: inherit; display: block; }
 .cover-face {
-  position: relative; width: 138px; height: 184px; border-radius: 12px; overflow: hidden;
-  border: 1px solid var(--line); box-shadow: var(--shadow-1);
-  display: flex; flex-direction: column; justify-content: flex-end;
+  position: relative; width: 150px; height: 204px; border-radius: 6px; overflow: hidden;
+  border: 1px solid color-mix(in oklab, var(--cover-fg, var(--ink)) 18%, var(--cover-bg, var(--card-2)));
+  display: flex; flex-direction: column;
+  padding: 14px 14px 12px 20px; /* extra left padding clears the spine */
   transition: transform .18s var(--ease), box-shadow .18s var(--ease);
   background: var(--cover-bg, var(--card-2));
 }
-.cover:hover .cover-face, .cover:focus-visible .cover-face { transform: translateY(-4px); box-shadow: var(--shadow-2); }
-.cover-mark { position: absolute; top: 12px; left: 14px; font: 400 30px/1 var(--serif); color: var(--cover-fg, var(--ink)); opacity: .9; }
-.cover-mark:lang(zh) { font-family: var(--cjk-head, 'Noto Serif SC'), var(--serif); font-size: 26px; }
-.cover-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: color-mix(in oklab, var(--cover-fg, var(--ink)) 20%, transparent); }
+.cover:hover .cover-face, .cover:focus-visible .cover-face { transform: translateY(-4px); box-shadow: var(--shadow-1); }
+.cover-spine { position: absolute; left: 0; top: 0; bottom: 0; width: 7px; background: var(--cover-spine, var(--cover-fg, var(--ink))); opacity: .85; }
+.cover-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-bottom: 10px; }
+.cover-topic { font: 700 10px var(--sans); letter-spacing: .09em; text-transform: uppercase; color: var(--cover-fg, var(--ink)); opacity: .82; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cover-lang { flex: none; font: 600 9.5px var(--sans); letter-spacing: .04em; color: var(--cover-fg, var(--ink)); opacity: .55; }
+/* The cover: large, well-set CJK/Latin title filling most of the face -- this is the redesign's
+   whole point, replacing the old giant-letter monogram + tiny title. */
+.cover-title {
+  flex: 0 1 auto; display: -webkit-box; -webkit-line-clamp: 5; line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden;
+  font: 500 16px/1.32 var(--serif); color: var(--cover-fg, var(--ink)); letter-spacing: -.005em;
+}
+.cover-title:lang(zh) { font-family: var(--cjk-head, 'Noto Serif SC'), var(--serif); font-weight: 600; font-size: 16.5px; line-height: 1.38; }
+.cover-date { margin-top: auto; padding-top: 8px; font: 500 10.5px var(--sans); color: var(--cover-fg, var(--ink)); opacity: .68; font-variant-numeric: tabular-nums; }
+.cover-progress { position: absolute; left: 7px; right: 0; bottom: 0; height: 3px; background: color-mix(in oklab, var(--cover-fg, var(--ink)) 20%, transparent); }
 .cover-progress > i { display: block; height: 100%; background: var(--cover-fg, var(--accent)); }
-.cover-title { padding: 10px 11px 12px; font: 500 12.5px/1.32 var(--sans); color: var(--cover-fg, var(--ink)); background: linear-gradient(to top, color-mix(in oklab, var(--cover-bg, var(--card-2)) 88%, black 4%), transparent); display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.cover-title:lang(zh) { font-family: var(--cjk-head, inherit); }
-.cover-caption { margin-top: 6px; font-size: 11.5px; color: var(--ink-3); padding: 0 2px; display: flex; justify-content: space-between; gap: 6px; }
-.cover-caption .lang { flex: none; }
 
 /* ---------- Topic shelves list ---------- */
 .shelf-topics .shelf-row:last-child { margin-bottom: 8px; }
@@ -85,34 +105,43 @@ html.motion-ok .shelf-row:nth-of-type(2) { animation-delay: .04s; }
 .memory-slot-card h3 { margin: 0 0 8px; font: 500 15px var(--sans); color: var(--ink-2); }
 .memory-slot-card p { margin: 0; font-size: 13px; line-height: 1.55; color: var(--ink-3); }
 
-/* Cover tones: 6 deterministic variants (hash of the doc id), each just a different mix of the
-   CURRENT skin's own tokens -- never a hardcoded colour, so every tone already matches all 9
-   skins and light/dark/paper. This is the "generated from the doc's skin/title/typography" cover:
-   no raster image, ever. */
-.cover-face[data-tone="0"] { --cover-bg: var(--accent-soft); --cover-fg: var(--accent-ink); }
-.cover-face[data-tone="1"] { --cover-bg: color-mix(in oklab, var(--accent) 22%, var(--card)); --cover-fg: var(--ink); }
-.cover-face[data-tone="2"] { --cover-bg: var(--card-2); --cover-fg: var(--ink-2); }
-.cover-face[data-tone="3"] { --cover-bg: color-mix(in oklab, var(--ink) 88%, var(--card)); --cover-fg: var(--paper); }
-.cover-face[data-tone="4"] { --cover-bg: var(--paper-2); --cover-fg: var(--accent-ink); }
-.cover-face[data-tone="5"] { --cover-bg: color-mix(in oklab, var(--accent-2, var(--accent)) 30%, var(--card-2)); --cover-fg: var(--ink); }
+/* Cover tones: 6 deterministic variants (hash of the topic slug when known, else the doc id --
+   shelf.js), each just a different mix of the CURRENT skin's own tokens -- never a hardcoded
+   colour, so every tone already matches all 9 skins and light/dark/paper. This is the "generated
+   from the doc's skin/topic/typography" cover: no raster image, ever. */
+/* v0.1 fix round 2 (design-critic round 2: "the color system is muddy... close enough to feel
+   indecisive" -- every tone used to be a warm accent/ink variant, so a skin whose --accent is
+   itself warm produced six near-identical beige/peach/brown swatches). Spread across the app's
+   own existing SEMANTIC tokens (--info/--warn/--bad/--accent), which are deliberately different
+   hues in every skin (a cool blue, an amber, a red, the skin's own accent) -- still never a
+   hardcoded colour, still correct in all 9 skins and light/dark/paper by construction, but now
+   actually spread across the hue wheel instead of all living in one warm family. */
+.cover-face[data-tone="0"] { --cover-bg: var(--accent-soft); --cover-fg: var(--accent-ink); --cover-spine: var(--accent); }
+.cover-face[data-tone="1"] { --cover-bg: var(--info-soft); --cover-fg: var(--info); --cover-spine: var(--info); }
+.cover-face[data-tone="2"] { --cover-bg: var(--card-2); --cover-fg: var(--ink-2); --cover-spine: var(--ink-3); }
+.cover-face[data-tone="3"] { --cover-bg: color-mix(in oklab, var(--ink) 88%, var(--card)); --cover-fg: var(--paper); --cover-spine: var(--accent); }
+.cover-face[data-tone="4"] { --cover-bg: var(--warn-soft); --cover-fg: var(--warn); --cover-spine: var(--warn); }
+.cover-face[data-tone="5"] { --cover-bg: var(--bad-soft); --cover-fg: var(--bad); --cover-spine: var(--bad); }
 
-.cover-skel { flex: none; width: 138px; height: 184px; border-radius: 12px; border-top: 0 !important; }
+.cover-skel { flex: none; width: 150px; height: 204px; border-radius: 10px; border-top: 0 !important; }
 
 @media (prefers-reduced-motion: reduce) {
   html.motion-ok .shelf-row { animation: none; opacity: 1; transform: none; }
   .cover:hover .cover-face { transform: none; }
 }
 
-/* ---------- Widening past phone width ---------- */
+/* ---------- Widening past phone width (390px base deliberately fits ~2 full covers + a peek of
+   a 3rd across the shelf-track's real content width, per the task brief's "2 per row" option --
+   checked against .page's own 16px/clamp(...) side padding, not guessed) ---------- */
 @media (min-width: 640px) {
   .shelf-hero h1 { font-size: 48px; }
-  .cover, .cover-face, .cover-skel { width: 152px; }
-  .cover-face, .cover-skel { height: 202px; }
+  .cover, .cover-face, .cover-skel { width: 164px; }
+  .cover-face, .cover-skel { height: 220px; }
   .topic-layout { grid-template-columns: minmax(0, 1fr) 280px; }
 }
 @media (min-width: 1080px) {
-  .cover, .cover-face, .cover-skel { width: 168px; }
-  .cover-face, .cover-skel { height: 224px; }
+  .cover, .cover-face, .cover-skel { width: 180px; }
+  .cover-face, .cover-skel { height: 240px; }
 }
 
 @keyframes shelf-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
