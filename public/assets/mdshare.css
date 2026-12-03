@@ -1092,7 +1092,25 @@ html:not(.motion-ok) .rs-gen-swatches, html:not(.motion-ok) .rs-gen-swatches *, 
    clears 44x44 by eye/measurement and is intentionally left out so this rule stays about ACTUAL
    gaps, not a blanket "touch everything" pass. */
 @media (pointer: coarse) {
-  .app-header .btn, .app-header .pill, .restyle-pill, .restyle-panel .btn, .restyle-panel .rs-chip,
+  /* Bug fix (2026-12-02, 390px pill clipped at the left edge): `.restyle-pill` is ALREADY
+     `position: fixed` (its own rule above) — fixed, like absolute, already establishes a valid
+     positioning context for an absolutely-positioned `::before`, so it never needed `position:
+     relative` here too. Including it in this list overwrote its `position: fixed` with `position:
+     relative` (same specificity, this rule simply comes later in the file) ONLY on a real
+     touch/stylus pointer (`pointer: coarse` — Playwright's `isMobile`+`hasTouch` mobile-width
+     emulation included, which is why this only showed up at 390px, never at 1280px/desktop mouse).
+     `position: relative` turned the pill from viewport-anchored into an ordinary in-flow element
+     at wherever `document.body.appendChild(pill)` (restyle.js) happens to land it — which measured
+     flush against the LEFT edge of its own static position — so the `right`/`bottom` offsets
+     (meant to read as viewport-fixed corner insets) instead shifted an already near-x=0 box
+     further left, clipping it off-screen (confirmed directly: `getBoundingClientRect()` returned
+     `left: -14` at 390px before this fix). `.app-header .btn/.pill`, `.restyle-panel .btn/.rs-chip`,
+     `.rs-card .rs-del` and `.fb-bar > button` are all normal in-flow buttons with no positioning
+     of their own — they still need `position: relative` here for their own `::before` hit-slop,
+     and are unaffected by this fix (`.restyle-pill` is simply removed from this one list; its
+     `::before` rule two lines below is untouched, since `position: fixed` already provides
+     everything an absolutely-positioned child pseudo-element needs). */
+  .app-header .btn, .app-header .pill, .restyle-panel .btn, .restyle-panel .rs-chip,
   .rs-card .rs-del, .fb-bar > button {
     position: relative;
   }

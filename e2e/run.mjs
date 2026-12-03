@@ -1003,6 +1003,72 @@ async function runTitleVariants(ctx, ok) {
     }
   }
 
+  // Bug fix (2026-12-02, real document "风格元数据测试文档"): the cover accent rule's own
+  // bottom edge used to land EXACTLY at the headline's own border-box top (0px CSS gap) -- which
+  // overlapped the actual PAINTED GLYPHS (measured with a throwaway Playwright script reading
+  // `Range.getClientRects()` on the h1's own first character, not just the element's layout box:
+  // the real glyph top sits 1-6px ABOVE the h1's own border-box top on every one of the 9 skins,
+  // CJK/serif overshoot at this font-weight/size, worst on editorial) -- overlapping "数据" under
+  // editorial at both widths, merely touching (no visible gap) under the default warm skin. Pin
+  // the actual visible property across all 9 skins, at both the real document's reported widths
+  // (390/1280): the rule's own box never intersects the h1's own box, the clear space between them
+  // is at least 12px, and the rule stays centred on the headline (within 2px) -- not just "looks
+  // right at 1280 on one skin", which is what shipped broken last time.
+  for (const skin of SKINS) {
+    for (const width of [390, 1280]) {
+      await withContext(ctx, async (context) => {
+        const page = await openOwner(ctx, context, `/v/${cover.id}`);
+        await page.evaluate((s) => localStorage.setItem('mdshare-skin', s), skin);
+        await page.reload({ waitUntil: 'load' });
+        await waitRendered(page);
+        const r = await page.evaluate(() => {
+          const meta = document.querySelector('.doc-cover .doc-meta');
+          const h1 = document.querySelector('.doc-cover h1');
+          const metaRect = meta.getBoundingClientRect();
+          const h1Rect = h1.getBoundingClientRect();
+          const afterCS = getComputedStyle(meta, '::after');
+          const leftPx = parseFloat(afterCS.left);
+          const afterWidth = parseFloat(afterCS.width);
+          const afterHeight = parseFloat(afterCS.height);
+          const bottomPx = parseFloat(afterCS.bottom); // negative: below meta's own bottom edge
+          const m = /matrix\(([^)]+)\)/.exec(afterCS.transform);
+          const tx = m ? parseFloat(m[1].split(',')[4]) : 0;
+          const afterLeft = metaRect.left + leftPx + tx;
+          const afterBottom = metaRect.bottom - bottomPx;
+          const afterTop = afterBottom - afterHeight;
+          // The rule's OWN bounding box, for the "never intersects h1's box" assertion.
+          const ruleBox = { left: afterLeft, right: afterLeft + afterWidth, top: afterTop, bottom: afterBottom };
+          // The title's actual painted glyph top (not just the element's layout box) via a Range
+          // over its first non-empty text node -- the same measurement method that found the bug.
+          let glyphTop = h1Rect.top;
+          const walker = document.createTreeWalker(h1, NodeFilter.SHOW_TEXT);
+          let tn;
+          while ((tn = walker.nextNode())) {
+            if (tn.textContent.trim().length) {
+              const rg = document.createRange();
+              rg.setStart(tn, 0);
+              rg.setEnd(tn, 1);
+              const rects = rg.getClientRects();
+              if (rects.length) { glyphTop = rects[0].top; break; }
+            }
+          }
+          return {
+            ruleBox, glyphTop,
+            h1Box: { left: h1Rect.left, right: h1Rect.right, top: h1Rect.top, bottom: h1Rect.bottom },
+            ruleCenter: afterLeft + afterWidth / 2,
+            h1Center: (h1Rect.left + h1Rect.right) / 2,
+          };
+        });
+        const intersectsH1Box = !(r.ruleBox.right < r.h1Box.left || r.ruleBox.left > r.h1Box.right || r.ruleBox.bottom < r.h1Box.top || r.ruleBox.top > r.h1Box.bottom);
+        ok(!intersectsH1Box, `cover accent rule never overlaps the h1's own box on ${skin} at ${width}px (rule ${JSON.stringify(r.ruleBox)}, h1 ${JSON.stringify(r.h1Box)})`);
+        const glyphGap = r.glyphTop - r.ruleBox.bottom;
+        ok(glyphGap >= 12, `cover accent rule keeps >=12px clear of the title's actual painted glyph top on ${skin} at ${width}px (gap ${glyphGap.toFixed(1)}px)`);
+        const centerDiff = Math.abs(r.ruleCenter - r.h1Center);
+        ok(centerDiff <= 2, `cover accent rule stays centred on the headline on ${skin} at ${width}px (diff ${centerDiff.toFixed(2)}px)`);
+      }, { viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: 'reduce' });
+    }
+  }
+
   // Works with a reading mode open: the cover title's chrome survives opening the concept-graph panel.
   await withContext(ctx, async (context) => {
     const page = await openOwner(ctx, context, `/v/${cover.id}`);
@@ -2136,6 +2202,35 @@ async function runReadingModes(ctx, ok) {
       ok(flashedId === expectedHeadings[i], `quiz card #${i}'s "\u2190 \u56de\u5230\u539f\u6587" (back to source) lands on the real heading at that same position (expected "${expectedHeadings[i]}", got "${flashedId}")`);
     }
   }, { viewport: { width: 1280, height: 900 } });
+
+  // Bug fix (2026-12-02, phone widths): the floating #restyle-pill (✨ 换个读法) lost its
+  // `position: fixed` on a real touch pointer -- mdshare.css's touch hit-slop pass
+  // (`@media (pointer: coarse)`) listed `.restyle-pill` alongside ordinary in-flow buttons and set
+  // `position: relative` on it too, overwriting the pill's own `position: fixed` (same
+  // specificity, later in the file) ONLY under `pointer: coarse` (Playwright's `isMobile` +
+  // `hasTouch` phone emulation included) -- so it never showed up at 1280px/desktop-mouse, only
+  // at phone widths. `position: relative` turns a viewport-anchored corner pill into an ordinary
+  // in-flow element wherever `document.body.appendChild(pill)` (restyle.js) happens to land it,
+  // which measured flush against the body's own left edge -- so the `right: 14px` meant to read
+  // as "14px inset from the viewport's right edge" instead shifted an already near-x=0 box
+  // further left, clipping part of its border/padding off-screen (confirmed directly with a
+  // throwaway Playwright script before the fix: `getBoundingClientRect()` returned `left: -14` at
+  // 390px). Pin the actual visible property -- the pill's own box stays fully inside the
+  // viewport, left AND right -- at a spread of phone widths, not just 390 (375/393/412-class
+  // devices all round to something in this range; a fix tuned to exactly 390 could still clip a
+  // real phone a few px either side of it).
+  for (const width of [320, 360, 390, 430]) {
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${doc.id}`);
+      await waitRendered(page);
+      const r = await page.evaluate(() => {
+        const pr = document.getElementById('restyle-pill').getBoundingClientRect();
+        return { left: pr.left, right: pr.right, top: pr.top, bottom: pr.bottom, innerWidth: innerWidth, innerHeight: innerHeight };
+      });
+      ok(r.left >= 0 && r.right <= r.innerWidth, `the ✨ 换个读法 pill stays fully inside the viewport at ${width}px (left ${r.left.toFixed(1)}, right ${r.right.toFixed(1)}, innerWidth ${r.innerWidth})`);
+      ok(r.top >= 0 && r.bottom <= r.innerHeight, `the ✨ 换个读法 pill stays fully inside the viewport vertically at ${width}px (top ${r.top.toFixed(1)}, bottom ${r.bottom.toFixed(1)}, innerHeight ${r.innerHeight})`);
+    }, { viewport: { width, height: 800 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
+  }
 }
 
 async function runXssSafety(ctx, ok) {

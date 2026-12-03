@@ -96,10 +96,20 @@
    line of grey text wedged underneath it; this version is the first time the masthead sequence has
    actually been visible). Top padding + the larger kicker/rule/headline gaps give the opening real
    vertical rhythm instead of starting flush against the page's own top chrome. */
-:root[data-variant-title="cover"] .doc-cover { text-align: center; padding: 8px 0 30px; border-bottom: 1px solid var(--line); }
+/* `align-items: center` (not just `text-align: center`): the shared `:root[data-variant-title]
+   .doc-cover` reset above never sets `align-items` on the flex column, so a skin whose OWN
+   `.doc-cover` rule sets a non-stretch `align-items` (found: `linear`'s `align-items: flex-start`,
+   skins2.css) leaves every child (`.doc-meta`/h1/`.ed-deck`) shrink-wrapped to its own content
+   width and pinned to the column's start edge instead of stretching full-width — `text-align`
+   alone only centers TEXT inside an already-full-width box, so the kicker/rule/headline all
+   rendered flush-left under `linear` (measured: the rule's own centre was 55–105px off the
+   title's at 390/1280px) while every other skin (default `stretch`, or `origin`'s own explicit
+   `center`) looked fine — the bug was invisible without checking every skin individually, not a
+   linear-specific CSS fix this variant lacked on purpose. */
+:root[data-variant-title="cover"] .doc-cover { text-align: center; align-items: center; padding: 8px 0 30px; border-bottom: 1px solid var(--line); }
 :root[data-variant-title="cover"] .doc-cover .doc-meta {
   order: 0; font: 650 11px var(--sans); letter-spacing: .18em; text-transform: uppercase;
-  color: var(--accent-ink); justify-content: center; margin: 0 0 16px; position: relative;
+  color: var(--accent-ink); justify-content: center; margin: 0 0 34px; position: relative;
 }
 :root[data-variant-title="cover"] .doc-cover .doc-meta::after {
   /* the short rule between kicker and headline (cleared by the shared reset above for every
@@ -121,8 +131,25 @@
      `justify-content: center`, fixing that same second symptom too) and keeps its own fixed
      30×2px size; `left: 50%; transform: translateX(-50%)` centers it against `.doc-meta`'s own
      full (stretched) width, which is the same width as — and therefore the same center as — the
-     headline below it. */
-  content: ''; display: block; position: absolute; left: 50%; bottom: -16px; transform: translateX(-50%);
+     headline below it.
+
+     Round 2 bug fix (2026-12-02, real document "风格元数据测试文档", editorial + warm skins):
+     `bottom: -16px` placed the rule's own bottom edge EXACTLY at the headline's margin-top edge
+     (0px CSS gap) — `.doc-meta`'s `margin-bottom` and the pseudo's `bottom` offset were the same
+     16px, so the margin box the pseudo computes `bottom` against and the headline's own top edge
+     coincide exactly. That alone reads as "touching" (warm skin); worse, measured directly with a
+     throwaway Playwright script (`getClientRects()` on the h1's own first text `Range`, not the
+     element's layout box): the title's REAL PAINTED GLYPH top sits 1–6px ABOVE the h1 element's
+     own border-box top across all 9 skins (serif/CJK glyph ascent overshoots the UA's computed
+     line-box at this font-weight/size combo) — editorial measured the worst, 6px, which is why
+     "数据" visibly overlapped the rule there while other skins only touched. A 12px CSS gap to
+     the BOX edge is therefore not enough; the gap must clear glyph overshoot too. Fixed by
+     widening the margin-bottom to 34px (was 16) and pulling the rule 4px closer to `.doc-meta`
+     (`bottom: -12px`, was -16) — net 22px of empty space between the rule's own bottom edge and
+     the headline's box top on every skin, verified >= 12px clear of the actual glyph top (not
+     just the box) with the worst-case 6px overshoot plus margin. Kicker row/kicker-to-rule
+     spacing (`.doc-meta`'s own height + the rule's `bottom: -12px`) is untouched by this change. */
+  content: ''; display: block; position: absolute; left: 50%; bottom: -12px; transform: translateX(-50%);
   width: 30px; height: 2px; margin: 0; background: var(--accent-ink);
 }
 :root[data-variant-title="cover"] .doc-cover h1 {
