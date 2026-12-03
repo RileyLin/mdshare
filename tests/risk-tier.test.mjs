@@ -88,9 +88,11 @@ test('mcp/src/, mcp/bin/, and the published manifest/lockfile are all sensitive 
 
 test('mcp/src/ mutation proof: without the SENSITIVE entry, the same files are wrongly auto tier', async () => {
   const { mkdtempSync, writeFileSync, readFileSync, rmSync } = await import('node:fs');
-  // Off /tmp on purpose (ship-with-checks rule 4: keep temp copies under /home/node, /tmp is a
-  // small shared tmpfs other agents' leftovers can fill).
-  const d = mkdtempSync('/home/node/tier-mcp-mutant-');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  // os.tmpdir(), not a hardcoded home path: CI runners have no /home/node. The file is one small
+  // module and is removed in finally{}.
+  const d = mkdtempSync(join(tmpdir(), 'tier-mcp-mutant-'));
   try {
     const src = readFileSync(new URL('../scripts/risk-tier.mjs', import.meta.url), 'utf8');
     const mutated = src.replace("  [/^mcp\\/(src\\/|bin\\/|package(-lock)?\\.json$|tsconfig\\.json$)/, 'mcp server: write-capable agent surface (style:write tools can restyle a document; the published manifest/lockfile/bin ship to every install; tsconfig controls what dist/ contains)'],\n", '');
