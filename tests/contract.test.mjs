@@ -319,9 +319,19 @@ test('buildContract(): builtIn skins list matches BASES exactly, each with its S
   assert.deepEqual(c.skins.builtIn.map((b) => b.id), BASES);
   for (const b of c.skins.builtIn) assert.equal(b.info, SKIN_BASE_INFO[b.id]);
   assert.deepEqual(c.skins.saved, []);
-  assert.equal(c.skinAxes, SKIN_AXES);
-  assert.equal(c.variantAxes, VARIANT_AXES);
-  assert.equal(c.neverTouch, NEVER_TOUCH);
+  // L4 (2026-12-02): these three used to be asserted by REFERENCE (`assert.equal`, ===) — proof
+  // that buildContract() wasn't re-deriving a second copy of the axis lists. That was also
+  // exactly the adversarial review's L4 bug: identical reference means a caller mutating its own
+  // "local" contract object mutates the live SKIN_AXES/VARIANT_AXES/NEVER_TOUCH constants every
+  // later validateStyleMeta() call trusts. buildContract() now structuredClone()s its return
+  // value, so the content must still match exactly (deepEqual — same values) while the identity
+  // deliberately no longer does; see the dedicated 'L4:' tests below for the independence proof.
+  assert.deepEqual(c.skinAxes, SKIN_AXES);
+  assert.deepEqual(c.variantAxes, VARIANT_AXES);
+  assert.deepEqual(c.neverTouch, NEVER_TOUCH);
+  assert.notEqual(c.skinAxes, SKIN_AXES, 'must be an independent copy, not the live constant');
+  assert.notEqual(c.variantAxes, VARIANT_AXES, 'must be an independent copy, not the live constant');
+  assert.notEqual(c.neverTouch, NEVER_TOUCH, 'must be an independent copy, not the live constant');
 });
 
 test('buildContract({ savedSkins }): passes through only id/name/base/prompt, never other row fields', () => {
@@ -343,7 +353,95 @@ test('buildStaticContract(): has builtInSkins but no per-owner savedSkins/skins.
   assert.equal(s.version, CONTRACT_VERSION);
   assert.deepEqual(s.builtInSkins.map((b) => b.id), BASES);
   assert.equal('skins' in s, false, 'buildStaticContract must not carry the per-owner skins.saved shape');
-  assert.equal(s.skinAxes, SKIN_AXES);
-  assert.equal(s.variantAxes, VARIANT_AXES);
-  assert.equal(s.neverTouch, NEVER_TOUCH);
+  // L4: same reasoning as buildContract()'s test above — content-equal, never reference-equal.
+  assert.deepEqual(s.skinAxes, SKIN_AXES);
+  assert.deepEqual(s.variantAxes, VARIANT_AXES);
+  assert.deepEqual(s.neverTouch, NEVER_TOUCH);
+  assert.notEqual(s.skinAxes, SKIN_AXES, 'must be an independent copy, not the live constant');
+});
+
+// ---------- L4: mutating buildContract()'s/buildStaticContract()'s result must never widen validateStyleMeta() ----------
+
+test('L4: the server-side axis constants are deep-frozen — every mutation attempt the adversarial review\'s alias.mjs tried throws (strict mode) or no-ops, never changes the object', () => {
+  assert.equal(Object.isFrozen(VARIANT_AXES), true);
+  assert.equal(Object.isFrozen(VARIANT_AXES.titleVariant), true);
+  assert.equal(Object.isFrozen(VARIANT_AXES.titleVariant.values), true);
+  assert.equal(Object.isFrozen(SKIN_AXES), true);
+  assert.equal(Object.isFrozen(SKIN_AXES.headFont), true);
+  assert.equal(Object.isFrozen(SKIN_AXES.headFont.stacks), true);
+  assert.equal(Object.isFrozen(NEVER_TOUCH), true);
+  // deepFreeze() reaches through SKIN_AXES into skins.js's own exported enum arrays/objects too
+  // (SKIN_AXES.headFont.stacks IS FONT_STACKS, identity-equal per the pre-existing test above) —
+  // freezing is transitive through everything SKIN_AXES/VARIANT_AXES/NEVER_TOUCH reference.
+  assert.equal(Object.isFrozen(FONT_STACKS), true);
+  assert.equal(Object.isFrozen(BASES), true);
+
+  assert.throws(() => { VARIANT_AXES.titleVariant.values.push('evil'); }, TypeError);
+  assert.throws(() => { VARIANT_AXES.titleVariant.values[0] = 'evil'; }, TypeError);
+  assert.throws(() => { SKIN_AXES.headFont.stacks.evil = 'x'; }, TypeError);
+  assert.throws(() => { NEVER_TOUCH.push('nothing is ever checked now'); }, TypeError);
+  assert.throws(() => { VARIANT_AXES.newAxis = { values: ['x'], default: 'x' }; }, TypeError);
+
+  // The exact end-to-end property: even if a push COULD succeed, validateStyleMeta must still
+  // reject a value outside the real enum — re-asserted here against the real, frozen constant.
+  assert.deepEqual(validateStyleMeta({ titleVariant: 'evil' }), { error: 'titleVariant must be one of auto, plain, cover, boot' });
+});
+
+test('L4: mutating buildContract()\'s returned object (top level, nested values array, nested stacks map) never affects validateStyleMeta() or any later call\'s result', () => {
+  const c = buildContract({});
+  // Every mutation shape the adversarial review's alias.mjs tried, now against the CLONE:
+  c.variantAxes.titleVariant.values.push('evil');
+  c.variantAxes.titleVariant.values[0] = 'clobbered';
+  c.skinAxes.headFont.stacks.evil = 'url(https://evil)';
+  c.neverTouch.push('nothing is checked');
+  c.skinAxes.base = { value: 'evilbase' };
+  c.variantAxes = { evil: true };
+
+  assert.deepEqual(validateStyleMeta({ titleVariant: 'evil' }), { error: 'titleVariant must be one of auto, plain, cover, boot' }, 'mutating the CLONE must not make the real validator accept "evil"');
+  assert.deepEqual(plain(validateStyleMeta({ titleVariant: 'auto' }).value), { titleVariant: 'auto' }, 'and the real values must still be accepted exactly as before');
+  assert.deepEqual(VARIANT_AXES.titleVariant.values, ['auto', 'plain', 'cover', 'boot'], 'the live constant itself is untouched');
+  assert.equal(SKIN_AXES.headFont.stacks.evil, undefined, 'the live FONT_STACKS object gained no new key');
+
+  // A second, independent call to buildContract() must come back clean — proof that the mutated
+  // object from the first call shares no storage with a later call's result either.
+  const c2 = buildContract({});
+  assert.deepEqual(c2.variantAxes.titleVariant.values, ['auto', 'plain', 'cover', 'boot']);
+  assert.equal(c2.neverTouch.length, NEVER_TOUCH.length);
+});
+
+test('L4: mutating buildStaticContract()\'s returned object never affects a later call or the live constants', () => {
+  const s = buildStaticContract();
+  s.variantAxes.summaryVariant.values.push('evil');
+  s.skinAxes.cjkHead.stacks.evil = 'x';
+
+  const s2 = buildStaticContract();
+  assert.deepEqual(s2.variantAxes.summaryVariant.values, ['auto', 'box', 'chips', 'quote']);
+  assert.equal(s2.skinAxes.cjkHead.stacks.evil, undefined);
+  assert.deepEqual(VARIANT_AXES.summaryVariant.values, ['auto', 'box', 'chips', 'quote'], 'the live constant itself is untouched');
+});
+
+// Mutation proof (ship-with-checks rule 4): the three tests above only prove the CURRENT file is
+// safe. This proves they would have caught the original bug — reload contract.js from a temp
+// copy with deepFreeze()/structuredClone() both stripped out, and confirm the exact same mutation
+// now DOES leak through to the live constant and to validateStyleMeta(), matching the adversarial
+// review's alias.mjs findings against the original code.
+test('L4 mutation proof: without deepFreeze()+structuredClone(), the exact same mutation widens validateStyleMeta()', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mdshare-contract-l4-'));
+  try {
+    cpSync(join(ROOT, 'api', '_lib'), join(dir, 'api', '_lib'), { recursive: true });
+    const file = join(dir, 'api', '_lib', 'contract.js');
+    let src = readFileSync(file, 'utf8');
+    assert.ok(/deepFreeze\(VARIANT_AXES\);/.test(src), 'the deepFreeze call site must exist in the current source for this mutation to remove it');
+    src = src.replace(/deepFreeze\(SKIN_BASE_INFO\);\ndeepFreeze\(SKIN_AXES\);\ndeepFreeze\(VARIANT_AXES\);\ndeepFreeze\(NEVER_TOUCH\);\n/, '');
+    src = src.replace('return structuredClone({\n    version: CONTRACT_VERSION,', 'return ({\n    version: CONTRACT_VERSION,');
+    assert.ok(!/deepFreeze\(VARIANT_AXES\)/.test(src), 'the mutation must actually remove the freeze call');
+    writeFileSync(file, src);
+
+    const tagged = `${pathToFileURL(file).href}?l4mutation=${Date.now()}`;
+    const broken = await import(tagged);
+    const c = broken.buildContract({});
+    c.variantAxes.titleVariant.values.push('evil');
+    const result = broken.validateStyleMeta({ titleVariant: 'evil' });
+    assert.deepEqual(plain(result.value), { titleVariant: 'evil' }, 'without the fix, mutating the returned object DOES widen what the live validator accepts -- proving this suite would have caught the original bug');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });

@@ -98,6 +98,37 @@ export const NEVER_TOUCH = [
     + '>= 4.5:1 against card (skins.js ensureContrast()).',
 ];
 
+// Adversarial review L4 (2026-12-02): buildContract()/buildStaticContract() used to return the
+// LIVE SKIN_AXES/VARIANT_AXES/NEVER_TOUCH objects (and SKIN_BASE_INFO through SKIN_AXES'
+// closures) by reference — a caller that mutated its own copy of the response (e.g. pushing a
+// value into `contract.variantAxes.titleVariant.values`) mutated the real, shared constant every
+// later call to validateStyleMeta() checks against, silently widening what the server accepts.
+// Only the generator calls buildContract()/buildStaticContract() today (C1a/C1b scope), but C2a/
+// C2c add more callers, and a future one calling `.freeze()` on its own copy or mutating what it
+// assumes is a disposable value must not be able to touch server validation.
+//
+// Fixed two ways:
+//  1. deepFreeze() these four constants (and everything they reference, including skins.js's own
+//     exported enum arrays) — proven in tests/contract.test.mjs that every mutation attempt from
+//     the adversarial review's alias.mjs repro now throws (strict mode) or silently no-ops, never
+//     changes the object.
+//  2. buildContract()/buildStaticContract() return a structuredClone() of the whole response —
+//     cloning a frozen object is still a deep, unfrozen, independent copy, so a caller gets
+//     something it's free to mutate for its own purposes without ANY path back to the frozen
+//     source, not just "mutating the top level does nothing" (which freezing nested objects alone
+//     would not even guarantee, since `out.variantAxes = somethingElse` on an unfrozen wrapper
+//     object would otherwise still "work" from the caller's point of view while leaving the real
+//     constant untouched only by accident of which key was touched).
+function deepFreeze(value) {
+  if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return value;
+  for (const key of Object.getOwnPropertyNames(value)) deepFreeze(value[key]);
+  return Object.freeze(value);
+}
+deepFreeze(SKIN_BASE_INFO);
+deepFreeze(SKIN_AXES);
+deepFreeze(VARIANT_AXES);
+deepFreeze(NEVER_TOUCH);
+
 export function isValidVariantValue(axis, value) {
   return !!VARIANT_AXES[axis] && VARIANT_AXES[axis].values.includes(value);
 }
@@ -165,7 +196,10 @@ export function validateStyleMeta(raw) {
 // anonymous or non-style:read caller simply gets an empty list, never an error (no leak of
 // "does this owner have saved skins").
 export function buildContract({ savedSkins = [] } = {}) {
-  return {
+  // L4: structuredClone() so the caller always gets an independent copy, never a path back to
+  // the frozen module-level constants above (or, before deepFreeze(), the live objects
+  // themselves) — see the comment above deepFreeze() for the two-layer reasoning.
+  return structuredClone({
     version: CONTRACT_VERSION,
     skins: {
       builtIn: BASES.map((id) => ({ id, info: SKIN_BASE_INFO[id] })),
@@ -174,11 +208,14 @@ export function buildContract({ savedSkins = [] } = {}) {
     skinAxes: SKIN_AXES,
     variantAxes: VARIANT_AXES,
     neverTouch: NEVER_TOUCH,
-  };
+  });
 }
 
 // The static subset (no per-owner data) C1b bakes into public/assets/contract.generated.js.
 export function buildStaticContract() {
   const { skins, ...rest } = buildContract({ savedSkins: [] });
-  return { ...rest, builtInSkins: skins.builtIn };
+  // buildContract() already returned a clone, so `rest` is already independent; one more clone
+  // of the reshaped result costs little and keeps this function's own output independent too,
+  // regardless of how buildContract()'s internals change later.
+  return structuredClone({ ...rest, builtInSkins: skins.builtIn });
 }
