@@ -97,9 +97,35 @@ the owner's behalf).
 GET  /api/doc?action=reads&unread=1&days=7   documents the owner hasn't opened yet (activity:read)
 GET  /api/doc?action=reads&ids=a,b          opens, last opened, max scroll %, active seconds
 GET  /api/doc?action=feedback&status=open   open feedback: {id, doc_id, doc_title, origin, kind,
-     quote, note, context: {heading, before, after}}. kind: example | unclear | wrong | expand | note
-     (the reader selected `quote` and asked for an example / said it's unclear / wrong / wants more /
-     wrote `note`).
+     quote, note, context: {heading, before, after}, label, label_tip, verdict, question_key,
+     answer, source, client, agent_host, agent_session, task_type}. kind: example | unclear |
+     wrong | expand | note | label | verdict | answer (R1, 2026-12-03: quick labels + the
+     whole-document verdict bar -- "corrections become rules"). Reading a reader's intent:
+       - example/unclear/wrong/expand/note: the original five -- the reader selected `quote` and
+         asked for an example / said it's unclear / wrong / wants more / wrote a free-text `note`.
+       - label: a quick-label chip with no legacy mapping (one of the 12 ids below); `label` names
+         it, `label_tip` is the instruction to act on -- always filled by the server from the
+         catalog, never trust a client-sent value for it (there is none to trust: it never reaches
+         a client at all). The four legacy kinds above are ALSO label ids (example/unclear/wrong/
+         expand), so an item with one of those kinds may carry a matching `label`/`label_tip` too.
+         Full catalog (id: emoji zh/en): ask: 🙋 用问的/Ask, don't assert; lead: 🧭 先说结论/Lead
+         with the answer; source: 📊 要有来源/Source this number; example: 🔬 举个例子/Give me an
+         example; verify: 🔍 核实一下/Verify this; unclear: ❓ 没看懂/Unclear; wrong: ❌ 这里不对/This
+         is wrong; expand: ➕ 展开讲/Expand; long: 📏 太长了/Too long; offtopic: 🎯 跑题了/
+         Off-topic; tradeoff: ⚖️ 说清取舍/Show the trade-offs; good: 👍 这个好/Looks good (no tip).
+       - verdict: the reader's whole-document call, not tied to a `quote`. `verdict` is one of
+         approved | approved-with-notes | denied (可以 / 可以但… / 不行); `note` carries the "but"
+         when present.
+       - answer: a reply to a `:::question` card. `question_key` names the question; `answer` is
+         {choice?, choices?, text?}.
+     `source` is one of page | chat | import | agent (where the correction came from); `client`
+     defaults to "mdshare"; `agent_host`/`agent_session` are filled from the document's own
+     `origin` field when it has one -- never from the request.
+POST /api/doc?action=feedback {"id", "label": "<one of the 12 ids above>", "quote"?, "note"?,
+     "context"?} a quick label (owner session only, same as every POST on this action); {"id",
+     "verdict": "approved"|"approved-with-notes"|"denied", "note"?} the verdict bar; {"id", "kind":
+     "example"|"unclear"|"wrong"|"expand"|"note", "quote"?, "note"?, "context"?} the original shape,
+     unchanged and still accepted.
 POST /api/doc?action=resolve {"ids": ["fb_..."], "status": "resolved", "resolved_in": "<new id>"}
      after you publish the fix as a new version (activity:write).
 GET  /api/doc?action=versions&id=<id>        the version chain, oldest first (documents:read).

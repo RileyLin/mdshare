@@ -452,6 +452,6 @@ Group a series with `"collection": "glm-study"` (lowercase letters, digits and h
 
 When you (the owner) read a document, mdshare notes that you opened it and how far you got. Nobody else's reading is recorded.
 
-Select any text in a document and a small bar appears: **Example**, **Unclear**, **Wrong**, **Expand** or **Note…** (in Chinese documents: 举个例子, 没看懂, 这里不对, 展开讲, 写一句…). Your feedback goes to the agent that wrote the document, with the passage you selected. The **Feedback** button at the bottom left lists what you sent and links each item to the version that fixed it.
+Select any text in a document and a row of emoji quick-label chips appears — 🙋 用问的, 🧭 先说结论, 📊 要有来源, 🔬 举个例子, 🔍 核实一下, ❓ 没看懂, ❌ 这里不对, ➕ 展开讲, 📏 太长了, 🎯 跑题了, ⚖️ 说清取舍, 👍 这个好 (digit keys 1-9, 0 pick the first ten on a keyboard) — plus "…" for a free-text note. Tap one and the passage you selected is highlighted in that label's colour (it stays highlighted after you reload the page) and your choice goes to the agent that wrote the document, along with a short instruction for what to do about it. At the end of the document, a verdict bar lets you say 可以 / 可以但… / 不行 for the whole thing. The **Feedback** button at the bottom left lists everything you sent (with a quick emoji tally, e.g. 🙋×2 📊×1) and links each item to the version that fixed it.
 
 Setting up an agent to publish here, read this feedback back and revise? See [/agents](/agents).
