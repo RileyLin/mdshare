@@ -20,6 +20,23 @@
     accent: /^(amber|terracotta|teal|indigo)$/, toc: /^(true|false)$/, layout: /^(wide|standard)$/, tables: /^(auto|table|cards|compact)$/, skin: /^(warm|studio|editorial|terminal|notion|digest|origin|linear|raft)$/,
     titleVariant: /^(auto|plain|cover|boot)$/, summaryVariant: /^(auto|box|chips|quote)$/,
   };
+  // C1b: titleVariant/summaryVariant now read their allowed values from window.MDShareContract
+  // (public/assets/contract.generated.js, a committed+generated asset — contract/PLAN.md §1.3)
+  // when it has loaded, instead of trusting only the literal regexes above. The regexes above
+  // stay exactly as they are and are used verbatim as the fallback when the contract script
+  // hasn't loaded (a CDN hiccup, a cached-old page, a future page that forgets to add the script
+  // tag): the renderer must never break, and an unrecognised value is always simply ignored (the
+  // whole frontmatter block drops, same all-or-nothing rule as today). Every OTHER key
+  // (accent/toc/layout/tables/skin) falls through to its literal regex unchanged, because
+  // window.MDShareContract.variantAxes has no entry for them.
+  function escapeRegex(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  function frontKeyRegex(key) {
+    var c = window.MDShareContract;
+    var axis = c && c.variantAxes && c.variantAxes[key];
+    var values = axis && Array.isArray(axis.values) && axis.values.length ? axis.values : null;
+    if (!values) return FRONT_KEYS[key];
+    return new RegExp('^(' + values.map(escapeRegex).join('|') + ')$');
+  }
 
   function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -37,7 +54,7 @@
       // [a-zA-Z]: titleVariant/summaryVariant (2026-12-02) are the first camelCase keys; every
       // existing key is still plain lowercase, so this widening changes nothing for them.
       var kv = /^\s*([a-zA-Z]+)\s*:\s*([\w-]+)\s*$/.exec(lines[i]);
-      if (!kv || !FRONT_KEYS[kv[1]] || !FRONT_KEYS[kv[1]].test(kv[2])) return { meta: {}, body: md };
+      if (!kv || !FRONT_KEYS[kv[1]] || !frontKeyRegex(kv[1]).test(kv[2])) return { meta: {}, body: md };
       meta[kv[1]] = kv[2];
     }
     return { meta: meta, body: md.slice(m[0].length) };

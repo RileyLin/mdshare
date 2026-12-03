@@ -189,7 +189,17 @@
   // sans/serif (which stay Latin-only, per public/fonts/cjk/README.md) — 'none' clears the
   // override back to whatever the chosen base layout already does for CJK headings (unchanged
   // behaviour for warm/studio/editorial/terminal when a generated skin doesn't ask for one).
-  var SAFE_CJK_HEAD_STACKS = [
+  //
+  // C1b: these five allow-lists now read window.MDShareContract (public/assets/
+  // contract.generated.js, a committed+generated asset -- contract/PLAN.md section 1.3) instead
+  // of each being its own hand-maintained literal copy -- the exact drift risk the old "kept in
+  // lockstep" comments used to flag by discipline alone. Each falls back to the literal list
+  // right below it (unchanged from before this change) if the contract script hasn't loaded for
+  // any reason: applyTokens() must never break, and an unrecognised value is always simply
+  // ignored, same as today. Computed once at script-load (this file's own load order, api/_lib/
+  // ui.js, guarantees contract.generated.js runs first), matching the one-time `var` style this
+  // file already used for these lists.
+  var FALLBACK_CJK_HEAD_STACKS = [
     "'Smiley Sans', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif",
     "'LXGW WenKai', 'Noto Serif SC', 'Songti SC', Georgia, serif",
     "'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', Georgia, serif",
@@ -198,15 +208,14 @@
   // style-v2 (2026-12-01): the generator's three new composable enums (D in the brief) — each one
   // a plain allow-listed string written straight onto <html> as a data-attribute, consumed only by
   // public/assets/skins2.css. Never free text, never touches #content.
-  var SAFE_MOTIFS = ['numerals', 'prompt', 'seal', 'rule-marks', 'corner-mark', 'bubble', 'none'];
-  var SAFE_COLOR_FIELDS = ['full-bleed', 'band', 'duotone', 'none'];
-  var SAFE_CARD_SHAPES = ['sharp', 'pill', 'bracket', 'rounded'];
-  // The exact font stacks api/_lib/skins.js's FONT_STACKS can send (kept in lockstep: a change to
-  // one without the other just means a custom font is quietly ignored, never a broken page) —
-  // only these literal strings are ever accepted, never an arbitrary font-family value. Space
-  // Grotesk/Archivo/Space Mono added 2026-12-01 (taste follow-ups) — self-hosted the same way as
-  // Inter/Fraunces/JetBrains Mono (public/fonts/README.md), OFL, Latin + Latin-Ext only.
-  var SAFE_FONT_STACKS = [
+  var FALLBACK_MOTIFS = ['numerals', 'prompt', 'seal', 'rule-marks', 'corner-mark', 'bubble', 'none'];
+  var FALLBACK_COLOR_FIELDS = ['full-bleed', 'band', 'duotone', 'none'];
+  var FALLBACK_CARD_SHAPES = ['sharp', 'pill', 'bracket', 'rounded'];
+  // The exact font stacks api/_lib/skins.js's FONT_STACKS can send — only these literal strings
+  // are ever accepted, never an arbitrary font-family value. Space Grotesk/Archivo/Space Mono
+  // added 2026-12-01 (taste follow-ups) — self-hosted the same way as Inter/Fraunces/JetBrains
+  // Mono (public/fonts/README.md), OFL, Latin + Latin-Ext only.
+  var FALLBACK_FONT_STACKS = [
     "'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif",
     "'DM Sans', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif",
     "'Fraunces', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif",
@@ -216,6 +225,27 @@
     "'Archivo', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif",
     "'Space Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', ui-monospace, monospace",
   ];
+  // skinAxes.<axis>.values includes 'auto' (server-side "inherit the base layout's own default");
+  // the client never receives an unresolved 'auto' inside a resolved token set, so it's filtered
+  // out here the same way the literal FALLBACK_* lists above never had it.
+  function contractSkinValues(axis) {
+    var c = window.MDShareContract, a = c && c.skinAxes && c.skinAxes[axis];
+    var values = a && Array.isArray(a.values) ? a.values : null;
+    return values ? values.filter(function (v) { return v !== 'auto'; }) : null;
+  }
+  function contractStacks(axis) {
+    var c = window.MDShareContract, a = c && c.skinAxes && c.skinAxes[axis];
+    var stacks = a && a.stacks && typeof a.stacks === 'object' ? a.stacks : null;
+    if (!stacks) return null;
+    var out = [];
+    for (var k in stacks) if (Object.prototype.hasOwnProperty.call(stacks, k)) out.push(stacks[k]);
+    return out.length ? out : null;
+  }
+  var SAFE_CJK_HEAD_STACKS = contractStacks('cjkHead') || FALLBACK_CJK_HEAD_STACKS;
+  var SAFE_MOTIFS = contractSkinValues('motif') || FALLBACK_MOTIFS;
+  var SAFE_COLOR_FIELDS = contractSkinValues('colorField') || FALLBACK_COLOR_FIELDS;
+  var SAFE_CARD_SHAPES = contractSkinValues('cardShape') || FALLBACK_CARD_SHAPES;
+  var SAFE_FONT_STACKS = contractStacks('headFont') || FALLBACK_FONT_STACKS;
   var BACKDROP_VALUES = ['glow', 'sunset', 'grid', 'paper-grain', 'scanlines'];
   // A pure-CSS background layer (public/assets/skins.css, :root[data-skin-backdrop="..."] body),
   // same technique as data-skin/data-theme/data-accent — no new DOM element, no image, no network.
