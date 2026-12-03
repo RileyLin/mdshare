@@ -55,12 +55,18 @@ export function isValidTokenId(id) {
 }
 
 // The only scope strings a scoped token may ever be issued with (activity:* added 2026-11-25 for
-// read receipts and feedback, api/doc.js). Enforced in api/auth.js
+// read receipts and feedback, api/doc.js; style:* added 2026-12-02, contract/PLAN.md §4, for
+// api/_lib/style.js's `style` action and the widened skin actions). Enforced in api/auth.js
 // before createToken() is ever called (reject unknown values there, 400, before any Supabase
 // write) — this constant is exported so that validation and this module's own usage never drift
 // out of sync. documents:publish:any is intentionally separate from documents:publish (see the
-// comment above and api/pin.js) — it is never implied by it.
-export const ALLOWED_SCOPES = ['documents:read', 'documents:write', 'documents:publish', 'documents:publish:any', 'activity:read', 'activity:write'];
+// comment above and api/pin.js) — it is never implied by it. style:read/style:write are likewise
+// a deliberately SEPARATE scope family from documents:*/activity:* — an owner may grant an agent
+// the ability to restyle a document (titleVariant, summaryVariant, which skin) without granting
+// it the ability to rewrite content, or vice versa. Neither style scope is ever implied by any
+// other scope, and no other scope is ever implied by either of these: hasScope() below checks one
+// exact string, so there is no scope-implication code path that a future scope could get wrong.
+export const ALLOWED_SCOPES = ['documents:read', 'documents:write', 'documents:publish', 'documents:publish:any', 'activity:read', 'activity:write', 'style:read', 'style:write'];
 
 // true only for a token row whose `scopes` column is literally null — i.e. every token that
 // existed before migration 006 ran, by construction (no backfill), plus any new token created by
