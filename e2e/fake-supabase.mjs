@@ -53,7 +53,7 @@ const OWNER_USER = () => ({ id: 1, created_at: '2026-11-27T07:58:07.865Z', label
 // not already set (the app always sets most of these explicitly on create; this only covers what
 // a real Postgres DEFAULT would silently fill in).
 const TABLE_DEFAULTS = {
-  mdshare_pastes: () => ({ owner_id: 1, is_public: false, pinned: false, created_at: new Date().toISOString(), created_by_token: null, title: null, parent_id: null, root_id: null, version_no: null, origin: null, lang: null, translation_of: null, collection: null, doc_kind: null }),
+  mdshare_pastes: () => ({ owner_id: 1, is_public: false, pinned: false, created_at: new Date().toISOString(), created_by_token: null, title: null, parent_id: null, root_id: null, version_no: null, origin: null, lang: null, translation_of: null, collection: null, doc_kind: null, style_meta: null }),
   mdshare_diagrams: () => ({ owner_id: 1, is_public: false, pinned: false, created_at: new Date().toISOString(), created_by_token: null, markdown: null }),
   mdshare_archify: () => ({ owner_id: 1, is_public: false, pinned: false, created_at: new Date().toISOString(), created_by_token: null, ir: null, markdown: null }),
   mdshare_agent_tokens: () => ({ owner_id: 1, created_at: new Date().toISOString(), revoked_at: null, last_used_at: null, scopes: null, expires_at: null }),

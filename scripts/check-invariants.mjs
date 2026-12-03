@@ -1006,7 +1006,7 @@ const checks = [
   },
   {
     id: 'skins-single-writer',
-    why: 'Restyle (migration 017, 2026-12-01): mdshare_skins / mdshare_skin_generates are read and written only by api/_lib/skins.js, through tenant.js\'s scoped helpers — the same "one allowlisted writer" shape as mdshare_reads/mdshare_feedback (invariant "activity-writes-allowlist"), so api/doc.js\'s 4 new actions can never touch a row directly.',
+    why: 'Restyle (migration 017, 2026-12-01): mdshare_skins / mdshare_skin_generates are read and written only by api/_lib/skins.js, through tenant.js\'s scoped helpers — the same "one allowlisted writer" shape as mdshare_reads/mdshare_feedback (invariant "activity-writes-allowlist"), so api/doc.js\'s 4 new actions can never touch a row directly. Extended 2026-12-02 (C2a) for mdshare_pastes.style_meta: unlike mdshare_skins this is a COLUMN on an already-multi-writer table, so the rule is scoped to PATCH only (mutating an EXISTING row\'s style) — api/share.js legitimately sets it at INSERT time when a new version inherits its parent\'s style_meta, the exact same precedent api/_lib/collections.js\'s META_FIELDS (lang/translation_of/collection) already set: inserted in api/share.js, patched thereafter only through one allowlisted module (collections.js\'s patchMeta() there; api/_lib/style.js\'s patchStyle() here).',
     run() {
       const errs = [];
       for (const f of apiFiles()) {
@@ -1026,6 +1026,26 @@ const checks = [
       const src = read('api/_lib/skins.js');
       if (/rest\/v1\//.test(src)) errs.push('api/_lib/skins.js: no PostgREST URL of its own; write through tenant.js\'s scoped helpers like every other module.');
       if (!/from '\.\/tenant\.js'/.test(src) || !/\binsertOwned\(/.test(src)) errs.push("api/_lib/skins.js: import and use tenant.js's insertOwned/selectOwned/deleteOwned.");
+
+      // style_meta (C2a): PATCH only from api/_lib/style.js; INSERT only from api/_lib/style.js or
+      // api/share.js's version-inherit path (the one documented exception above).
+      for (const f of apiFiles()) {
+        if (f === 'api/_lib/style.js') continue;
+        lines(f).forEach((l, i) => {
+          if (isCommentLine(l)) return;
+          if (/style_meta/.test(l) && /\bpatchOwned\(/.test(l)) errs.push(`${f}:${i + 1}: style_meta is only ever PATCHed from api/_lib/style.js ("${l.trim()}").`);
+          if (f !== 'api/share.js' && /style_meta/.test(l) && /\b(insertOwned|insertManyOwned)\(/.test(l)) errs.push(`${f}:${i + 1}: style_meta is only ever inserted by api/share.js's version-inherit path or api/_lib/style.js ("${l.trim()}").`);
+        });
+      }
+      if (!exists('api/_lib/style.js')) { errs.push('api/_lib/style.js is missing.'); return errs; }
+      const styleAction = (/\n {2}style: \{([\s\S]*?)\n {2}\},/.exec(doc) || [])[1];
+      if (styleAction === undefined) errs.push('api/doc.js: the style action is missing.');
+      else if (/\b(insertOwned|selectOwned|deleteOwned|patchOwned)\(|rest\/v1\//.test(styleAction)) errs.push("api/doc.js: the style action must call api/_lib/style.js's exported functions, never touch a table directly.");
+      const styleSrc = read('api/_lib/style.js');
+      if (/rest\/v1\//.test(styleSrc)) errs.push('api/_lib/style.js: no PostgREST URL of its own; write through tenant.js\'s scoped helpers like every other module.');
+      if (!/from '\.\/tenant\.js'/.test(styleSrc) || !/\bpatchOwned\(/.test(styleSrc)) errs.push("api/_lib/style.js: import and use tenant.js's patchOwned (and readOwned via canEditMeta()).");
+      if (!/from '\.\/contract\.js'/.test(styleSrc) || !/\bvalidateStyleMeta\(/.test(styleSrc)) errs.push("api/_lib/style.js: validate only through contract.js's validateStyleMeta() — no second enum list.");
+      if (!/from '\.\/collections\.js'/.test(styleSrc) || !/\bcanEditMeta\(/.test(styleSrc)) errs.push("api/_lib/style.js: gate ownership only through collections.js's canEditMeta() — no second ownership check.");
       return errs;
     },
   },

@@ -24,18 +24,31 @@
 //                          or {rule: 'older_than', days, agent?, job?, dryRun?} -> same shape (or
 //                          {ok, count} when dryRun) over the current waiting group (migration 018,
 //                          2026-12-01 "batch clean" api/_lib/activity.js markDoneBulk/archiveByRule).
+//   GET  ?action=contract  owner | style:read. The customization contract (api/_lib/contract.js
+//                          buildContract()): built-in skins, this owner's saved skins (empty, never
+//                          an error, for any other caller), every variant axis + allowed values,
+//                          the rules that never change. Same shape the client's generated asset
+//                          (public/assets/contract.generated.js) serves statically; this is the
+//                          live, per-owner version (C2a, contract/PLAN.md §1/§4).
+//   GET  ?action=style     owner | style:read. ?id=<doc> -> {id, style}: this document's current
+//                          style metadata (api/_lib/style.js getStyle()), already sanitized.
+//   POST ?action=style     owner | style:write. {id, style: {axis: value, ...}} -> {ok, id, style}.
+//                          Merges (not clobbers) over whatever is already stored; a key sent as
+//                          `null` clears that axis. Same id, no new version, stored Markdown never
+//                          touched (api/_lib/style.js patchStyle(); contract/PLAN.md §2).
 // Every action is declared in ACTIONS with its `auth`, and every GET action with its own `rate`
 // limiter (READ_RATE_LIMIT a minute per token, or per IP for the owner session -> 429, checked in
 // handler() after the auth check and before run()); scripts/check-invariants.mjs fails if one
 // isn't. This file never writes directly: activity writes go through api/_lib/activity.js (activity
-// tables only) and metadata writes through api/_lib/collections.js patchMeta (lang, translation_of,
-// collection only), so nothing here can change stored content, visibility or expiry.
+// tables only), metadata writes through api/_lib/collections.js patchMeta (lang, translation_of,
+// collection only), and style writes through api/_lib/style.js patchStyle (style_meta only), so
+// nothing here can change stored content, visibility or expiry.
 // Multi-user (2026-11-27): "owner" in an auth rule means the signed-in user acting on their own
 // documents; every action runs with `me` (tenant.js ownerOf: the token's user or the cookie's), and
 // every query below is scoped to it, so another user's id answers exactly like a missing one.
 import { isValidId, setPrivacyHeaders } from './_lib/access.js';
 import { ownerOf, readOwned, userStats, maxUsers, selectOwned } from './_lib/tenant.js';
-import { resolveAgentToken } from './_lib/agent-tokens.js';
+import { resolveAgentToken, hasScope } from './_lib/agent-tokens.js';
 import { parseJsonBody } from './_lib/body.js';
 import { withErrors } from './_lib/events.js';
 import { validateSearch, searchDocs } from './_lib/search.js';
@@ -48,6 +61,8 @@ import {
 } from './_lib/activity.js';
 import { parseCollection, SLUG_HINT, canEditMeta, familyFilter, patchMeta, listCollections, collectionToc } from './_lib/collections.js';
 import { validatePromptInput, validateSaveInput, generateSkin, listSkins, saveSkin, deleteSkin } from './_lib/skins.js';
+import { buildContract } from './_lib/contract.js';
+import { getStyle, patchStyle } from './_lib/style.js';
 import { listTopicsWithCounts, topicDocs, shelfData, retagDocument, editTopic, normalizeSlug, docIdsForTopic } from './_lib/topics.js';
 import { augmentWithSemantic } from './_lib/embeddings.js';
 import { validateGenerateInput, generateStructure } from './_lib/structure.js';
@@ -57,6 +72,16 @@ import { validateGenerateInput, generateStructure } from './_lib/structure.js';
 // action caps each credential (adversarial reviews 2026-11-26). Each action counts on its own.
 export const READ_RATE_LIMIT = 60;
 const readLimiter = (what) => ({ what, ...rateLimiter({ limit: READ_RATE_LIMIT, windowMs: 60 * 1000 }) });
+
+// skinsave (C2a, contract/PLAN.md §3): until now this was an owner-click-only POST with no
+// per-call limiter of its own (the 50-skins-per-user cap in skins.js is the only backstop, and it
+// is cheap to hit once, slowly, by hand). A style:write TOKEN can now reach it without a human
+// clicking, so it gets the same per-credential shape readLimiter()'s GET actions already use
+// (handler() only auto-checks GET actions' own `rate`; this is checked explicitly inside
+// skinsave's own run(), since it is a POST). 20/min mirrors the order of magnitude of
+// reserveGeneration()'s daily caps (skins.js), scaled down to a per-minute write limiter.
+const SKIN_SAVE_RATE_LIMIT = 20;
+const skinSaveLimiter = rateLimiter({ limit: SKIN_SAVE_RATE_LIMIT, windowMs: 60 * 1000 });
 
 // Bookshelf v0 (2026-12-01): narrows the search action's already-ranked results to the optional
 // topic/agent/date_from/date_to filters api/_lib/search.js's validateSearch() validated the shape
@@ -305,13 +330,16 @@ const ACTIONS = {
       return r.dbError ? [503, { error: 'Temporarily unavailable' }] : [200, r];
     },
   },
-  // Restyle (migration 017, api/_lib/skins.js): owner-session-only, no agent-token scope (SPEC
-  // default — a token's own-document scopes have nothing to do with the reader's own skin
-  // preference, so none of documents:*/activity:* is a sensible fit; a future scope can be added
-  // deliberately if an agent use case shows up). skingenerate never writes mdshare_skins itself —
-  // only skinsave does — and never returns anything but validateTokens()'s output (skins.js).
+  // Restyle (migration 017, api/_lib/skins.js): owner-session-only by default, widened 2026-12-02
+  // (C2a) to also accept a token holding style:read (list) or style:write (generate/save/delete)
+  // — a deliberately SEPARATE scope family from documents:*/activity:* (contract/PLAN.md §4): an
+  // owner may let an agent restyle its own documents without letting it rewrite content, or vice
+  // versa. Every action below still calls the exact same skins.js function it always has — only
+  // the `auth` string changed; the owner's cookie session is unaffected. skingenerate never
+  // writes mdshare_skins itself — only skinsave does — and never returns anything but
+  // validateTokens()'s output (skins.js).
   skingenerate: {
-    auth: 'owner', httpMethod: 'POST',
+    auth: 'owner|style:write', httpMethod: 'POST',
     async run({ body, me }) {
       const v = validatePromptInput(body);
       if (v.error) return [400, { error: v.error }];
@@ -325,26 +353,67 @@ const ACTIONS = {
     },
   },
   skinlist: {
-    auth: 'owner', httpMethod: 'GET', rate: readLimiter('skin lookups'),
+    auth: 'owner|style:read', httpMethod: 'GET', rate: readLimiter('skin lookups'),
     async run({ me }) {
       return [200, { skins: await listSkins(me) }];
     },
   },
+  // A style:write token reaches this without a human clicking (C2a, contract/PLAN.md §3), so it
+  // gets its own per-credential rate limit (skinSaveLimiter, module scope above) — checked here,
+  // explicitly, since handler()'s automatic rate check only runs for GET actions.
   skinsave: {
-    auth: 'owner', httpMethod: 'POST',
-    async run({ body, me }) {
-      const v = validateSaveInput(body);
-      if (v.error) return [400, { error: v.error }];
-      const skin = await saveSkin(me, v.value);
-      return [200, { ok: true, skin }];
+    auth: 'owner|style:write', httpMethod: 'POST',
+    async run({ body, me, req, res, agentAuth }) {
+      const rate = skinSaveLimiter.check(agentAuth.valid ? `token:${agentAuth.id}` : `owner:${clientIp(req)}`);
+      if (rate.allowed) {
+        const v = validateSaveInput(body);
+        if (v.error) return [400, { error: v.error }];
+        const skin = await saveSkin(me, v.value);
+        return [200, { ok: true, skin }];
+      }
+      res.setHeader('Retry-After', String(rate.retryAfter));
+      return [429, { error: `Too many skin saves: at most ${SKIN_SAVE_RATE_LIMIT} a minute. Retry in ${rate.retryAfter}s.`, retry_after: rate.retryAfter }];
     },
   },
   skindelete: {
-    auth: 'owner', httpMethod: 'POST',
+    auth: 'owner|style:write', httpMethod: 'POST',
     async run({ body, me }) {
       if (!isValidId(body.id)) return [400, { error: 'Missing or invalid id' }];
       const ok = await deleteSkin(me, body.id);
       return ok ? [200, { ok: true }] : [404, { error: 'Not found' }];
+    },
+  },
+  // The customization contract (C2a, contract/PLAN.md §1/§4): one source three other readers
+  // already use (api/_lib/contract.js direct import; the client's generated asset, C1b) or will
+  // (MCP, C2c). `savedSkins` is this owner's own rows — never baked into anything static, always
+  // fetched live, and only for a caller who can actually use style:read; anyone else (the auth
+  // gate above already requires owner|style:read to reach here, but this stays defensive, the
+  // same "never an error, so it cannot leak" posture skins.js's own sanitizers have) gets an empty
+  // list, never an error.
+  contract: {
+    auth: 'owner|style:read', httpMethod: 'GET', rate: readLimiter('contract lookups'),
+    async run({ me, agentAuth }) {
+      const canReadSaved = !!me && (me.via === 'cookie' || (agentAuth.valid && hasScope(agentAuth, 'style:read')));
+      const savedSkins = canReadSaved ? await listSkins(me) : [];
+      return [200, buildContract({ savedSkins })];
+    },
+  },
+  // Per-document style metadata (C2a, contract/PLAN.md §2): same id, no new version, stored
+  // Markdown never touched. Both methods go through api/_lib/style.js, which gates ownership with
+  // collections.js's canEditMeta() (the SAME check collection/translation use) and validates ONLY
+  // through contract.js's validateStyleMeta().
+  style: {
+    auth: { GET: 'owner|style:read', POST: 'owner|style:write' }, httpMethod: ['GET', 'POST'], rate: readLimiter('style lookups'),
+    async run({ method, body, query, req, res, agentAuth }) {
+      if (method === 'GET') {
+        if (!isValidId(query.id)) return [400, { error: 'Missing or invalid id' }];
+        const r = await getStyle(String(query.id), req, res, agentAuth);
+        return r.ok ? [200, { id: r.id, style: r.style }] : [r.status, { error: r.error }];
+      }
+      if (!isValidId(body.id)) return [400, { error: 'Missing or invalid id' }];
+      if (!body.style || typeof body.style !== 'object' || Array.isArray(body.style)) return [400, { error: 'style must be an object of axis:value pairs (null clears an axis)' }];
+      const r = await patchStyle(body.id, req, res, agentAuth, body.style);
+      return r.ok ? [200, { ok: true, id: r.id, style: r.style }] : [r.status, { error: r.error }];
     },
   },
   // Reading modes (migration 021, api/_lib/structure.js): 概念图 (concept map) and 考考我 (quiz) as
