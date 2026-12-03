@@ -125,6 +125,11 @@ export function scripts(list) {
     marked: '/vendor/marked-12.0.2.min.js',
     purify: '/vendor/purify-3.4.18.min.js',
     hljs: '/vendor/highlight-11.9.0.min.js',
+    // The customization contract's generated+committed client asset (contract/PLAN.md §1.3): sets
+    // window.MDShareContract before render.js/skins.js's own <script> tags, which read it (and
+    // fall back to their own literal copy if this one is ever missing or fails to load). Every
+    // page/view below that loads 'render' or 'skins' lists 'contract' first.
+    contract: `/assets/contract.generated.js?v=${ASSET_V}`,
     render: `/assets/render.js?v=${ASSET_V}`,
     app: `/assets/app.js?v=${ASSET_V}`,
     skins: `/assets/skins.js?v=${ASSET_V}`,

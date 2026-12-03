@@ -28,7 +28,7 @@ ${row.markdown ? '<section class="notes"><div class="prose" id="content"></div><
 <div class="notes"><footer class="doc-footer"><span>Published with <a href="/">mdshare</a></span><a href="/guide">Formatting guide</a></footer></div>
 ${toast()}
 ${dataBlock(data)}
-${scripts(['marked', 'purify', 'hljs', 'render', 'app'])}
+${scripts(['marked', 'purify', 'hljs', 'contract', 'render', 'app'])}
 </body></html>`;
 }
 
