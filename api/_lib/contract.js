@@ -157,20 +157,41 @@ export function selfCheckContract() {
   return problems;
 }
 
-// Never trusts the caller's shape: an unknown axis name is dropped silently (the same "ignore,
-// don't 500" posture FRONT_KEYS already has for an unrecognised frontmatter key), a known axis
-// with an unknown value is a 400 the caller sees (message names the allowed values so an agent
-// can self-correct without reading this file), a known axis with a known value is the only thing
-// that ever reaches `out`. `out` has no prototype and is built key-by-key from the fixed axis
-// list — never `Object.assign`/spread from `raw` — so a payload shaped like
-// `{"__proto__": {...}}` or `{"constructor": {...}}` can neither reach `out` as a key nor, because
-// nothing here ever assigns INTO raw's prototype chain or spreads raw's keys, affect
-// Object.prototype. Non-string values (objects, arrays) and over-length strings fail the plain
-// `values.includes()` check the same way any other free-text string does.
+// Never trusts the caller's shape: a known axis with an unknown value is a 400 the caller sees
+// (message names the allowed values so an agent can self-correct without reading this file), a
+// known axis with a known value is the only thing that ever reaches `out`. `out` has no
+// prototype and is built key-by-key from the fixed axis list — never `Object.assign`/spread from
+// `raw` — so a payload shaped like `{"__proto__": {...}}` or `{"constructor": {...}}` can
+// neither reach `out` as a key nor, because nothing here ever assigns INTO raw's prototype chain
+// or spreads raw's keys, affect Object.prototype. Non-string values (objects, arrays) and
+// over-length strings fail the plain `values.includes()` check the same way any other free-text
+// string does.
+//
+// L1 (adversarial review, 2026-12-02): an UNKNOWN axis name used to be dropped silently (the
+// same "ignore, don't 500" posture FRONT_KEYS has for an unrecognised frontmatter key) even
+// though set_document_style's own tool description and llms.txt both promise a 400 naming the
+// allowed axes for exactly this case -- an agent sending a typo'd or made-up axis got
+// `ok: true` back and believed the change applied. Now a 400 names every unknown key. This is
+// still the ONE validator both callers share:
+//  - the write side (api/_lib/style.js patchStyle(), via splitStylePatch() + this function over
+//    the WHOLE patch at once) now genuinely rejects the whole call, matching the promised 400.
+//  - the read side (sanitizeStyleMeta(), one call per STORED key) already discarded any key this
+//    function returned an error for, so a stale/unknown key already stored drops exactly as
+//    before -- frontmatter parsing (public/assets/render.js's own FRONT_KEYS, a separate
+//    client-side regex) and the render path are both unaffected, proven in
+//    tests/doc-style-action.test.mjs and tests/render-merge-style.test.mjs.
 export function validateStyleMeta(raw) {
   const r = (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
   const out = Object.create(null);
   const errors = [];
+  // Object.keys() on a plain parsed-JSON object only ever returns OWN enumerable keys -- a key
+  // literally named "__proto__" or "constructor" (the real shape JSON.parse('{"__proto__":...}')
+  // produces, proven in tests/contract.test.mjs) is just another unknown key here, reported the
+  // same way, never read as a value and never able to reach `out` or Object.prototype.
+  const knownKeys = [...Object.keys(VARIANT_AXES), 'skin'];
+  for (const key of Object.keys(r)) {
+    if (!knownKeys.includes(key)) errors.push(`${key} is not a known style axis (use one of ${knownKeys.join(', ')})`);
+  }
   for (const [axis, def] of Object.entries(VARIANT_AXES)) {
     if (!Object.prototype.hasOwnProperty.call(r, axis)) continue;
     const value = r[axis];

@@ -241,11 +241,13 @@ test('style action: an unknown value for a known axis is 400 with the allowed va
   // Directly against the shared validator too, so this test would fail if the action ever
   // stopped routing through it.
   assert.deepEqual(validateStyleMeta({ titleVariant: 'magazine' }), { error: `titleVariant must be one of ${VARIANT_AXES.titleVariant.values.join(', ')}` });
-  // An unknown axis name entirely is dropped silently, not an error (consistent with
-  // contract.test.mjs's own coverage of validateStyleMeta()).
+  // L1 (adversarial review, 2026-12-02): an unknown axis name entirely is now a 400 naming the
+  // known axes -- matches what set_document_style's own description and llms.txt already
+  // promised, and matches contract.test.mjs's own coverage of validateStyleMeta().
   const r2 = await stylePost({ id, style: { notAnAxis: 'whatever' } }, OWNER);
-  assert.equal(r2.statusCode, 200);
-  assert.deepEqual(r2.body.style, {});
+  assert.equal(r2.statusCode, 400);
+  assert.match(r2.body.error, /notAnAxis is not a known style axis/);
+  assert.equal(row(id).style_meta ?? null, null, 'the bad key never reached storage either');
 });
 
 // ============================================================================

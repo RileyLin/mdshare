@@ -63,11 +63,18 @@ test("validateStyleMeta: 'auto' is accepted explicitly for both axes at once", (
   assert.deepEqual(plain(value), { titleVariant: 'auto', summaryVariant: 'auto' });
 });
 
-test('validateStyleMeta: an unknown axis name is dropped silently, not an error', () => {
+test('validateStyleMeta: an unknown axis name is REJECTED with a 400 naming the known axes (L1, adversarial review 2026-12-02)', () => {
   const { value, error } = validateStyleMeta({ titleVariant: 'cover', calloutVariant: 'whatever' });
+  assert.equal(value, undefined);
+  assert.match(error, /calloutVariant is not a known style axis/);
+  for (const axis of Object.keys(VARIANT_AXES)) assert.match(error, new RegExp(axis));
+  assert.match(error, /skin/);
+});
+
+test('validateStyleMeta: a request with ONLY known axes/values never mentions an unknown-axis error', () => {
+  const { value, error } = validateStyleMeta({ titleVariant: 'cover', summaryVariant: 'chips', skin: 'warm' });
   assert.equal(error, undefined);
-  assert.deepEqual(plain(value), { titleVariant: 'cover' });
-  assert.equal('calloutVariant' in value, false);
+  assert.deepEqual(plain(value), { titleVariant: 'cover', summaryVariant: 'chips', skin: 'warm' });
 });
 
 test('validateStyleMeta: an unknown value for a known axis is an error naming the allowed values', () => {
@@ -132,19 +139,30 @@ test('validateStyleMeta: the array form of raw itself is treated as empty input,
   assert.deepEqual(plain(value), {});
 });
 
-test('validateStyleMeta: __proto__/constructor-named input keys never reach the output and never pollute Object.prototype', () => {
+test('validateStyleMeta: __proto__/constructor-named input keys are rejected as unknown axes (L1), never reach the output and never pollute Object.prototype', () => {
   const before = Object.prototype.polluted;
   // JSON.parse never triggers the object-literal __proto__ setter: this creates an OWN
   // enumerable property literally named "__proto__", the real shape an HTTP body takes.
   const raw = JSON.parse('{"titleVariant":"cover","__proto__":{"polluted":"yes"},"constructor":{"foo":"bar"}}');
   const { value, error } = validateStyleMeta(raw);
-  assert.equal(error, undefined);
-  assert.deepEqual(plain(value), { titleVariant: 'cover' });
-  assert.equal('__proto__' in value, false);
-  assert.equal(Object.prototype.hasOwnProperty.call(value, '__proto__'), false);
-  assert.equal('constructor' in value, false, 'null-prototype output has no inherited constructor either, so no own "constructor" key leaked in');
-  assert.equal(Object.getPrototypeOf(value), null, 'output object has a null prototype');
+  // L1: the whole call is now a 400 (two unknown keys alongside one valid one) -- stronger than
+  // the old "drop the bad keys, keep the good one" behaviour, and still never touches the output
+  // or Object.prototype either way.
+  assert.equal(value, undefined);
+  assert.match(error, /__proto__ is not a known style axis/);
+  assert.match(error, /constructor is not a known style axis/);
   assert.equal(Object.prototype.polluted, before, 'Object.prototype must be unchanged');
+});
+
+test('validateStyleMeta: a __proto__-named key alongside ONLY otherwise-unknown keys still never reaches the output or Object.prototype, even on the per-key read path sanitizeStyleMeta() uses', () => {
+  const before = Object.prototype.polluted;
+  const raw = JSON.parse('{"__proto__":{"polluted":"yes"}}');
+  // Simulates sanitizeStyleMeta()'s per-key call shape (api/_lib/style.js): one call per stored
+  // key, errors silently dropped -- the read path's existing behaviour, unaffected by L1.
+  const { value, error } = validateStyleMeta(raw);
+  assert.notEqual(error, undefined);
+  assert.equal(value, undefined);
+  assert.equal(Object.prototype.polluted, before);
 });
 
 test('validateStyleMeta: the real object-literal __proto__ attack (sets the prototype, not an own key) still cannot inject an axis value', () => {
