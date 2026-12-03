@@ -238,14 +238,16 @@ export const TOOLS = [
   {
     name: "get_style_contract",
     description:
-      "Read mdshare's customization contract: every built-in skin, this token's own saved skins " +
-      "(empty if it lacks style:read), every variant axis (title/summary block style, etc.) with " +
+      "Read mdshare's customization contract: every built-in skin, THIS ACCOUNT's saved skins " +
+      "(every skin saved by any token or the owner's own browser -- requires the style:read " +
+      "scope, or this call itself is refused with a 403), every variant axis (title/summary " +
+      "block style, etc.) with " +
       "its allowed values and a one-line 'when to use', and the rules that never change (no raw " +
       "CSS/JS from a prompt ever reaches the page, no external URLs, contrast is enforced not " +
       "advisory). ALWAYS call this BEFORE get_document_style / set_document_style / " +
       "generate_skin / save_skin -- it is the only source of truth for which values are " +
       "currently allowed; a later mdshare release can add axes/values without this tool's shape " +
-      "changing, so don't guess a value from memory. Requires the style:read scope.",
+      "changing, so don't guess a value from memory.",
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -296,7 +298,12 @@ export const TOOLS = [
       "short description (e.g. 'warm editorial magazine feel'). This does NOT save or apply " +
       "anything to any document -- it only returns the generated tokens so you (or the human) " +
       "can look at them and decide; pass the ones you want to keep to save_skin to actually " +
-      "store them. Requires the style:write scope. Call get_style_contract first if you want to " +
+      "store them. Each call -- success OR failure -- spends ONE of this account's daily " +
+      "generations (20/day normally, more for the site owner), a cap SHARED with the human's " +
+      "own Restyle button in the browser: don't call this in a loop (for example cycling " +
+      "`variation` hoping for a better result), because that can exhaust the human's own quota " +
+      "for the day. A 429 names the real limit and when it resets. Requires the style:write " +
+      "scope. Call get_style_contract first if you want to " +
       "steer \`base\` toward a real built-in skin id instead of leaving it to the generator.",
     inputSchema: {
       type: "object",
@@ -336,22 +343,47 @@ export const TOOLS = [
   },
   {
     name: "list_skins",
-    description: "List this account's saved custom skins (id, name, prompt, base). Requires the style:read scope.",
+    description: "List this account's saved custom skins, each with its full resolved details (not a summary) -- id, created_at, name, prompt, base, dark, backdrop, css (the complete ready-to-apply token set), and raw (the original model-facing fields). Requires the style:read scope.",
     inputSchema: { type: "object", properties: {} },
   },
 ];
 
-async function fetchJson(url: string, init: RequestInit, errorPrefix: string): Promise<any> {
-  const response = await fetch(url, init);
+// L7 (adversarial review, 2026-12-02): neither the error path nor the success path had any size
+// bound, and no fetch() call anywhere in this file had a timeout -- a hung upstream never
+// answered (still hadn't after 20s in the review's own probe), and a 30MB body (error OR
+// success) went straight into the agent's context verbatim. MAX_RESULT_CHARS/truncate() is the
+// one place every forwarded error body AND every JSON-shaped tool result passes through;
+// REQUEST_TIMEOUT_MS/GENERATE_TIMEOUT_MS is the one place every fetchJson() call gets its abort
+// signal from -- no branch below sets its own.
+const MAX_RESULT_CHARS = 20000;
+const REQUEST_TIMEOUT_MS = 15000;
+// generate_skin's own server-side call can retry once against a second model inside the SAME
+// 20s-per-attempt budget (api/_lib/skins.js TIMEOUT_MS, MODELS) -- give it enough client-side
+// headroom for both attempts plus network latency, rather than timing out before the server's
+// own failure response would have arrived.
+const GENERATE_TIMEOUT_MS = 45000;
+
+function truncate(text: string, max: number = MAX_RESULT_CHARS): string {
+  return text.length > max ? `${text.slice(0, max)}…[truncated ${text.length - max} more chars]` : text;
+}
+
+async function fetchJson(url: string, init: RequestInit, errorPrefix: string, timeoutMs: number = REQUEST_TIMEOUT_MS): Promise<any> {
+  const response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
   if (!response.ok) {
     const errorText = await response.text().catch(() => "unknown error");
-    throw new Error(`${errorPrefix}: ${response.status} ${response.statusText} — ${errorText}`);
+    throw new Error(`${errorPrefix}: ${response.status} ${response.statusText} — ${truncate(errorText)}`);
   }
   return response.json();
 }
 
 function textContent(text: string) {
-  return { content: [{ type: "text" as const, text }] };
+  return { content: [{ type: "text" as const, text: truncate(text) }] };
+}
+
+// Every tool below that returns a server's JSON response as its result goes through this, so
+// the same size cap applies to success bodies as to error bodies.
+function jsonContent(data: any) {
+  return textContent(JSON.stringify(data, null, 2));
 }
 
 // The actual tool implementations, factored out of the request handler so tests can call them
@@ -393,7 +425,7 @@ export async function callTool(toolName: string, args: Record<string, any>) {
     const token = resolveAgentToken();
     if (!token) throw new Error("No MDSHARE_AGENT_TOKEN / MDSHARE_AGENT_TOKEN_FILE configured for this agent");
     const data = await fetchJson(`${MDSHARE_AUTH_API}?action=whoami`, { headers: authHeaders() }, "mdshare auth_status error");
-    return textContent(JSON.stringify(data, null, 2));
+    return jsonContent(data);
   }
 
   if (toolName === "search_documents") {
@@ -403,17 +435,17 @@ export async function callTool(toolName: string, args: Record<string, any>) {
     if (args.limit !== undefined) params.set("limit", String(args.limit));
     if (args.offset !== undefined) params.set("offset", String(args.offset));
     const data = await fetchJson(`${MDSHARE_PASTES_API}?${params.toString()}`, { headers: authHeaders() }, "mdshare search_documents error. Requires a bearer token with the documents:read scope");
-    return textContent(JSON.stringify(data, null, 2));
+    return jsonContent(data);
   }
 
   if (toolName === "read_document") {
     if (!args.id || !args.kind) throw new Error("id and kind are required");
     const api = READ_API[args.kind];
     if (!api) throw new Error(`Unknown kind: ${args.kind}`);
-    const response = await fetch(`${api}?id=${encodeURIComponent(args.id)}`, { headers: authHeaders() });
+    const response = await fetch(`${api}?id=${encodeURIComponent(args.id)}`, { headers: authHeaders(), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     if (!response.ok) {
       const errorText = await response.text().catch(() => "unknown error");
-      throw new Error(`mdshare read_document error: ${response.status} — ${errorText}`);
+      throw new Error(`mdshare read_document error: ${response.status} — ${truncate(errorText)}`);
     }
     const text = await response.text();
     return textContent(text);
@@ -428,7 +460,7 @@ export async function callTool(toolName: string, args: Record<string, any>) {
       { method: "PATCH", headers: authHeaders(), body: JSON.stringify({ id: args.id, kind: args.kind, is_public: args.is_public }) },
       "mdshare publish_document error. Requires documents:publish on a document this token itself created"
     );
-    return textContent(JSON.stringify(data, null, 2));
+    return jsonContent(data);
   }
 
   if (toolName === "list_feedback") {
@@ -436,7 +468,7 @@ export async function callTool(toolName: string, args: Record<string, any>) {
     if (args.id) params.set("id", args.id);
     if (args.status) params.set("status", args.status);
     const data = await fetchJson(`${MDSHARE_DOC_API}?${params.toString()}`, { headers: authHeaders() }, "mdshare list_feedback error. Requires the activity:read scope");
-    return textContent(JSON.stringify(data, null, 2));
+    return jsonContent(data);
   }
 
   if (toolName === "resolve_feedback") {
@@ -447,7 +479,7 @@ export async function callTool(toolName: string, args: Record<string, any>) {
       { method: "POST", headers: authHeaders(), body: JSON.stringify(body) },
       "mdshare resolve_feedback error. Requires the activity:write scope"
     );
-    return textContent(JSON.stringify(data, null, 2));
+    return jsonContent(data);
   }
 
   // Style (C2c): each of these is a thin forward to the matching api/doc.js action -- see this
@@ -455,16 +487,24 @@ export async function callTool(toolName: string, args: Record<string, any>) {
   // argument shape" rule. The server's response body (including a 400's allowed-values list or
   // a 403's scope name) is returned to the caller exactly as fetchJson() already does for every
   // other tool above.
+  //
+  // L5 (adversarial review, 2026-12-02): the errorPrefix for each of these six used to always
+  // say "Requires the style:read/write scope", even for a 400 (a bad value), a 401 (an invalid
+  // token), a 404 (not yours) or a 429 (rate limit) -- every failure read like a scope problem,
+  // which nudges an agent (or the human it reports to) toward minting a broader token for an
+  // error that has nothing to do with scope. The prefix below is now neutral; the server's own
+  // 403 already names the exact missing scope in its body (api/doc.js's handler()), which
+  // fetchJson() forwards verbatim either way.
   if (toolName === "get_style_contract") {
-    const data = await fetchJson(`${MDSHARE_DOC_API}?action=contract`, { headers: authHeaders() }, "mdshare get_style_contract error. Requires the style:read scope");
-    return textContent(JSON.stringify(data, null, 2));
+    const data = await fetchJson(`${MDSHARE_DOC_API}?action=contract`, { headers: authHeaders() }, "mdshare get_style_contract error");
+    return jsonContent(data);
   }
 
   if (toolName === "get_document_style") {
     if (!args.id || typeof args.id !== "string") throw new Error("id is required and must be a string");
     const params = new URLSearchParams({ action: "style", id: args.id });
-    const data = await fetchJson(`${MDSHARE_DOC_API}?${params.toString()}`, { headers: authHeaders() }, "mdshare get_document_style error. Requires the style:read scope");
-    return textContent(JSON.stringify(data, null, 2));
+    const data = await fetchJson(`${MDSHARE_DOC_API}?${params.toString()}`, { headers: authHeaders() }, "mdshare get_document_style error");
+    return jsonContent(data);
   }
 
   if (toolName === "set_document_style") {
@@ -475,9 +515,9 @@ export async function callTool(toolName: string, args: Record<string, any>) {
     const data = await fetchJson(
       `${MDSHARE_DOC_API}?action=style`,
       { method: "POST", headers: authHeaders(), body: JSON.stringify({ id: args.id, style: args.style }) },
-      "mdshare set_document_style error. Requires the style:write scope"
+      "mdshare set_document_style error"
     );
-    return textContent(JSON.stringify(data, null, 2));
+    return jsonContent(data);
   }
 
   if (toolName === "generate_skin") {
@@ -488,9 +528,10 @@ export async function callTool(toolName: string, args: Record<string, any>) {
     const data = await fetchJson(
       `${MDSHARE_DOC_API}?action=skingenerate`,
       { method: "POST", headers: authHeaders(), body: JSON.stringify(body) },
-      "mdshare generate_skin error. Requires the style:write scope"
+      "mdshare generate_skin error",
+      GENERATE_TIMEOUT_MS
     );
-    return textContent(JSON.stringify(data, null, 2));
+    return jsonContent(data);
   }
 
   if (toolName === "save_skin") {
@@ -501,14 +542,14 @@ export async function callTool(toolName: string, args: Record<string, any>) {
     const data = await fetchJson(
       `${MDSHARE_DOC_API}?action=skinsave`,
       { method: "POST", headers: authHeaders(), body: JSON.stringify(body) },
-      "mdshare save_skin error. Requires the style:write scope"
+      "mdshare save_skin error"
     );
-    return textContent(JSON.stringify(data, null, 2));
+    return jsonContent(data);
   }
 
   if (toolName === "list_skins") {
-    const data = await fetchJson(`${MDSHARE_DOC_API}?action=skinlist`, { headers: authHeaders() }, "mdshare list_skins error. Requires the style:read scope");
-    return textContent(JSON.stringify(data, null, 2));
+    const data = await fetchJson(`${MDSHARE_DOC_API}?action=skinlist`, { headers: authHeaders() }, "mdshare list_skins error");
+    return jsonContent(data);
   }
 
   throw new Error(`Unknown tool: ${toolName}`);

@@ -253,3 +253,157 @@ test('the token never appears in any thrown error message', async () => {
     assert.doesNotMatch(String(e.message), /mds_test_token_value/);
   }
 });
+
+// ============================================================================
+// L5 (adversarial review, 2026-12-02): a style tool's error prefix used to say
+// "Requires the style:.. scope" for EVERY failure, not just a 403 -- making a 400 (a bad value),
+// a 401 (invalid token), a 404 (not yours) or a 429 (rate limit) all read like a scope problem.
+// ============================================================================
+test("L5: a style tool's error for a NON-403 failure never claims 'Requires the ... scope' when the server's own body doesn't say so", async () => {
+  const cases = [
+    ['get_style_contract', {}],
+    ['get_document_style', { id: 'd1' }],
+    ['set_document_style', { id: 'd1', style: { titleVariant: 'cover' } }],
+    ['generate_skin', { prompt: 'x' }],
+    ['save_skin', { tokens: { base: 'warm' } }],
+    ['list_skins', {}],
+  ];
+  for (const status of [400, 401, 404, 429, 500]) {
+    for (const [tool, args] of cases) {
+      mockFetch({ status, statusText: 'x', body: { error: 'a totally unrelated failure, nothing to do with scope' } });
+      try {
+        await mcp.callTool(tool, args);
+        assert.fail(`${tool} at ${status} should have thrown`);
+      } catch (e) {
+        assert.doesNotMatch(String(e.message), /[Rr]equires the .* scope/, `${tool} at ${status}: error wrongly claims a scope problem: ${e.message}`);
+      }
+    }
+  }
+});
+
+test('L5: a real 403 still names the exact scope, because the SERVER body does -- not a static client-side claim', async () => {
+  mockFetch({ status: 403, statusText: 'Forbidden', body: { error: 'This token needs the style:write scope' } });
+  await assert.rejects(mcp.callTool('set_document_style', { id: 'd1', style: { titleVariant: 'cover' } }), /style:write scope/);
+});
+
+// ============================================================================
+// L7 (adversarial review, 2026-12-02): bound result/error size, and attach a request timeout.
+// ============================================================================
+
+test('L7: a huge (30-char-per-"X"-times-large) error body is truncated with a note, never forwarded verbatim', async () => {
+  const big = 'X'.repeat(500000);
+  mockFetch({ status: 500, statusText: 'err', body: { error: big } });
+  try {
+    await mcp.callTool('list_skins', {});
+    assert.fail('expected a rejection');
+  } catch (e) {
+    assert.ok(e.message.length < 100000, `error message should be capped, got ${e.message.length} chars`);
+    assert.match(e.message, /truncated/);
+  }
+});
+
+test('L7: a huge success body is truncated with a note in the tool result text, never forwarded verbatim', async () => {
+  const big = 'X'.repeat(500000);
+  mockFetch({ status: 200, body: { skins: [{ name: big }] } });
+  const r = await mcp.callTool('list_skins', {});
+  assert.ok(r.content[0].text.length < 100000, `result text should be capped, got ${r.content[0].text.length} chars`);
+  assert.match(r.content[0].text, /truncated/);
+});
+
+test('L7: a normal-sized real contract-shaped response is NOT truncated (the cap must not break ordinary use)', async () => {
+  const contractBody = { version: '2026-12-02.1', skins: { builtIn: Array.from({ length: 9 }, (_, i) => ({ id: `base${i}`, info: 'x'.repeat(60) })), saved: [] }, skinAxes: {}, variantAxes: {}, neverTouch: [] };
+  mockFetch({ status: 200, body: contractBody });
+  const r = await mcp.callTool('get_style_contract', {});
+  assert.doesNotMatch(r.content[0].text, /truncated/);
+  assert.deepEqual(JSON.parse(r.content[0].text), contractBody);
+});
+
+test('L7: every fetchJson()-backed style tool call attaches a real AbortSignal (a request timeout), not an unbounded fetch', async () => {
+  const cases = [
+    ['get_style_contract', {}],
+    ['get_document_style', { id: 'd1' }],
+    ['set_document_style', { id: 'd1', style: { titleVariant: 'cover' } }],
+    ['generate_skin', { prompt: 'x' }],
+    ['save_skin', { tokens: { base: 'warm' } }],
+    ['list_skins', {}],
+  ];
+  for (const [tool, args] of cases) {
+    const calls = mockFetch({ status: 200, body: { ok: true, skins: [] } });
+    await mcp.callTool(tool, args).catch(() => {});
+    assert.ok(calls[0].opts.signal instanceof AbortSignal, `${tool}'s fetch call has no AbortSignal (no request timeout)`);
+  }
+});
+
+// ============================================================================
+// L6 (adversarial review, 2026-12-02): kill the 6 mutants mutants.sh proved surviving.
+// ============================================================================
+
+test('L6/M1: generate_skin makes exactly ONE http call (to skingenerate), never also auto-saving the preview', async () => {
+  const calls = mockFetch({ status: 200, body: { base: 'warm', dark: false, css: {}, raw: {}, model: 'test-model' } });
+  await mcp.callTool('generate_skin', { prompt: 'calm' });
+  assert.equal(calls.length, 1, 'generate_skin must make exactly one HTTP call');
+  assert.equal(new URL(calls[0].url).searchParams.get('action'), 'skingenerate');
+});
+
+test('L6/M2+M3: generate_skin and list_skins forward the server body verbatim, not just a static prefix (a body-only marker proves it, independent of any "scope" wording)', async () => {
+  const marker = 'UNIQUE_SERVER_BODY_MARKER_M2M3_7f3a';
+  mockFetch({ status: 500, statusText: 'err', body: { error: marker } });
+  await assert.rejects(mcp.callTool('generate_skin', { prompt: 'x' }), new RegExp(marker));
+  mockFetch({ status: 500, statusText: 'err', body: { error: marker } });
+  await assert.rejects(mcp.callTool('list_skins', {}), new RegExp(marker));
+});
+
+test('L6/M4: the token never appears in any error thrown by ANY style tool, for every status code', async () => {
+  const cases = [
+    ['get_style_contract', {}],
+    ['get_document_style', { id: 'd1' }],
+    ['set_document_style', { id: 'd1', style: { titleVariant: 'cover' } }],
+    ['generate_skin', { prompt: 'x' }],
+    ['save_skin', { tokens: { base: 'warm' } }],
+    ['list_skins', {}],
+  ];
+  for (const status of [400, 401, 403, 404, 429, 500]) {
+    for (const [tool, args] of cases) {
+      mockFetch({ status, statusText: 'x', body: { error: 'boom' } });
+      try {
+        await mcp.callTool(tool, args);
+        assert.fail(`${tool} at ${status} should have thrown`);
+      } catch (e) {
+        assert.doesNotMatch(String(e.message), /mds_test_token_value/, `${tool} at status ${status} leaked the token`);
+      }
+    }
+  }
+});
+
+test('L6/M5: get_document_style encodes a hostile id as one query parameter value, never concatenated unencoded', async () => {
+  const calls = mockFetch({ status: 200, body: { id: 'x', style: {} } });
+  const hostileId = 'x&action=skinlist&foo=bar#frag';
+  await mcp.callTool('get_document_style', { id: hostileId });
+  const u = new URL(calls[0].url);
+  assert.equal(u.searchParams.get('id'), hostileId, 'the whole hostile string must survive as ONE decoded id value');
+  assert.equal(u.searchParams.getAll('action').length, 1, 'an unencoded concatenation would inject a second action= pair into the query string');
+  assert.equal(u.searchParams.get('action'), 'style');
+});
+
+test("L6/M9: mcp/src/tools.ts never hardcodes a local .includes()-style allow-list of known axis values (Riley's no-local-copy rule)", async () => {
+  const { readFileSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const { join, dirname } = await import('node:path');
+  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'mcp', 'src', 'tools.ts'), 'utf8');
+  // Known axis values from the server's own contract -- a crude but effective shape match: an
+  // array literal of 2+ quoted strings immediately followed by `.includes(`, the EXACT pattern
+  // the M9 mutant introduced (`["auto", "plain", "cover"].includes(...)`), as opposed to naming
+  // one example value in a sentence of English prose (which this must NOT flag).
+  const axisValues = ['auto', 'plain', 'cover', 'boot', 'box', 'chips', 'quote'];
+  const arrayIncludesPattern = /\[\s*(?:"[^"]+"|'[^']+')(?:\s*,\s*(?:"[^"]+"|'[^']+'))*\s*\]\s*\.includes\(/g;
+  let m;
+  let hits = 0;
+  while ((m = arrayIncludesPattern.exec(src))) {
+    const literal = m[0];
+    const strings = [...literal.matchAll(/["']([^"']+)["']/g)].map((x) => x[1]);
+    const hit = strings.filter((s) => axisValues.includes(s));
+    if (hit.length) hits += 1;
+    assert.equal(hit.length, 0, `tools.ts has a local .includes() allow-list containing known axis values: ${JSON.stringify(strings)} -- no local copy allowed, let the server's 400 name the allowed values`);
+  }
+  assert.equal(hits, 0);
+});
