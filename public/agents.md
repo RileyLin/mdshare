@@ -18,6 +18,8 @@ create; checking boxes adds capability:
 | `documents:publish` | toggle public/private — only on documents this token created |
 | `activity:read` | read receipts + reader feedback (the loop below needs this) |
 | `activity:write` | mark feedback resolved after a revision |
+| `style:read` | read the customization contract, a document's current style, and this account's saved skins |
+| `style:write` | change a document's style, generate/save a skin -- **also lets this token delete any of this account's saved skins** (not just ones it created), which drops that skin from any document that referenced it |
 
 :::tip
 A reasonable agent token: `documents:write`, `documents:read`, `activity:read`, `activity:write`.
@@ -168,9 +170,11 @@ flowchart LR
   D --> B
 ```
 
-1. Call `get_style_contract` (requires `style:read`). It returns every built-in skin, this
-   token's own saved skins, every variant axis (e.g. `titleVariant`, `summaryVariant`) with its
-   allowed values and a one-line "when to use", and the rules that never change.
+1. Call `get_style_contract` (requires `style:read` -- a token without it gets a 403, not an
+   empty list). It returns every built-in skin, THIS ACCOUNT's saved skins (every skin any
+   token or the owner's own browser has saved, not just this token's own), every variant axis
+   (e.g. `titleVariant`, `summaryVariant`) with its allowed values and a one-line "when to use",
+   and the rules that never change.
 2. To change how one document looks right now: `set_document_style({id, style: {titleVariant:
    "cover"}})` (requires `style:write`, and only works on a document this token created). It's a
    merge patch -- only the keys you send change; send a key as `null` to clear it back to
@@ -178,8 +182,18 @@ flowchart LR
 3. To design a reusable look: `generate_skin({prompt: "warm editorial magazine feel"})` returns
    a PREVIEW of tokens (not saved). Like it? `save_skin({name, prompt, tokens})` persists it (50
    per account); then `set_document_style({id, style: {skin: "<the saved skin's id>"}})` applies
-   it. `list_skins` lists what's already saved.
-4. A 403 names the exact scope you're missing (`style:read` or `style:write`) in its error.
+   it. `list_skins` lists what's already saved (full details per skin -- id, created_at, name,
+   prompt, base, dark, backdrop, css, raw).
+4. `generate_skin`'s real limit: 20 calls a day per account (200 for the site owner) -- counting
+   FAILED attempts too, and SHARED with the human's own Restyle button in the browser. Don't
+   call it in a loop (e.g. trying every `variation`) hoping for a better result; a 429 names the
+   real limit and when it resets.
+5. There is no `delete_skin` tool, but `style:write` already reaches the HTTP action that deletes
+   ANY of the account's saved skins (not just this token's own) -- including ones the human made
+   in the browser -- and un-skins any document that still referenced it. Treat `style:write` as
+   able to do that, even without a dedicated tool for it.
+6. A 403 names the exact scope you're missing (`style:read` or `style:write`) in its error; a
+   400/401/404/429 are unrelated to scope and say so plainly.
 
 ## Privacy and secrets
 

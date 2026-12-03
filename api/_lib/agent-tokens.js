@@ -68,6 +68,35 @@ export function isValidTokenId(id) {
 // exact string, so there is no scope-implication code path that a future scope could get wrong.
 export const ALLOWED_SCOPES = ['documents:read', 'documents:write', 'documents:publish', 'documents:publish:any', 'activity:read', 'activity:write', 'style:read', 'style:write'];
 
+// UI metadata for the Settings -> API tokens panel (api/dashboard.js) and its client-side
+// createToken() payload builder (public/assets/library.js) -- co-located with ALLOWED_SCOPES,
+// not a second list elsewhere, so a new scope can't ship without its own checkbox (M2,
+// adversarial review 2026-12-02: library.js used to hold its OWN hard-coded copy of the scope
+// list, missing style:read/style:write entirely -- there was no documented way to mint a token
+// the new style tools would accept). `id` is the checkbox element id (kept backward-compatible
+// with the ids the pre-existing scopes already used, since e2e/screenshot selectors reference
+// them); `label`/`hint` are shown next to the checkbox; `advanced` puts it under the collapsed
+// <details> section; `danger` gives it the warning colour documents:publish:any already had.
+// tests/scopes.test.mjs's drift check fails the build the moment an ALLOWED_SCOPES entry has no
+// matching key here.
+export const SCOPE_UI = {
+  'documents:read': { id: 'scope-read', label: 'read the library' },
+  'documents:write': { id: 'scope-write', label: 'publish' },
+  'documents:publish': { id: 'scope-publish', label: 'share its own docs' },
+  'activity:read': { id: 'scope-activity-read', label: 'see reads + feedback', hint: 'Read receipts and reader feedback (api/doc.js).' },
+  'activity:write': { id: 'scope-activity-write', label: 'resolve feedback', hint: 'Mark feedback resolved after revising.' },
+  'style:read': { id: 'scope-style-read', label: "read the style contract + a document's style + saved skins", hint: 'get_style_contract, get_document_style, list_skins (api/_lib/style.js, api/_lib/skins.js).' },
+  'style:write': { id: 'scope-style-write', label: 'restyle a document, generate/save/delete a skin', hint: 'Includes deleting ANY of this account\u2019s saved skins, not just ones this token made -- that can un-skin a document that referenced it.' },
+  'documents:publish:any': { id: 'scope-publish-any', label: 'share any document', advanced: true, danger: true, hint: 'Lets this token change public/private on ANY document, not just ones it created.' },
+};
+
+// Every ALLOWED_SCOPES entry must have a SCOPE_UI entry, or the Settings panel silently has no
+// way to mint a token for it (exactly M2's bug). Exported so tests/scopes.test.mjs can assert
+// this returns [] and mutation-prove that removing an entry makes it non-empty again.
+export function scopeUiDrift() {
+  return ALLOWED_SCOPES.filter((s) => !SCOPE_UI[s]);
+}
+
 // true only for a token row whose `scopes` column is literally null — i.e. every token that
 // existed before migration 006 ran, by construction (no backfill), plus any new token created by
 // explicitly omitting `scopes` from the create_token request body (see api/auth.js). A legacy

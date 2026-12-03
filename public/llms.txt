@@ -229,9 +229,14 @@ skin: editorial       (warm | studio | editorial | terminal; a reader's own Aa c
 
 Restyle (the live skin switcher + one-sentence custom skins, /v/:id's ✨ pill / Aa menu / "S"
 key) is also reachable off-browser, as of 2026-12-02 (contract/PLAN.md): two scopes, neither
-implied by documents:*/activity:* -- request them explicitly.
-  style:read   read the customization contract, read a document's current style, list saved skins.
-  style:write  change a document's style, generate a preview skin, save a skin.
+implied by documents:*/activity:* -- request them explicitly (Settings -> API tokens, or
+`mdshare-cli login --scopes ...,style:read,style:write`).
+  style:read   read the customization contract, read a document's current style, list saved
+               skins (THIS ACCOUNT's -- every skin any token or the owner's browser saved, not
+               just this token's own). A token without style:read gets a 403, not an empty list.
+  style:write  change a document's style, generate a preview skin, save a skin -- AND delete any
+               of this account's saved skins (skindelete), not just ones this token made, which
+               drops that skin from any document that still referenced it.
 
 GET  /api/doc?action=contract   built-in skins, YOUR saved skins, every variant axis (e.g.
      titleVariant, summaryVariant) with its allowed values and a one-line "when to use", and the
@@ -254,13 +259,25 @@ POST /api/doc?action=skinsave {"name"?, "prompt"?, "tokens": {...}}
      this account's reusable named skins; validated and contrast-corrected server-side. 50 saved
      skins max per account.
 GET  /api/doc?action=skinlist   list this account's saved skins (id, name, prompt, base).
+     Full row per skin: id, created_at, name, prompt, base, dark, backdrop, css (the full
+     ready-to-apply token set), raw (the original model-facing fields).
+POST /api/doc?action=skindelete {"id"}
+     Delete one of this account's saved skins -- not limited to skins THIS token saved -- and
+     silently drops it from any document's style_meta.skin that referenced it (that document
+     falls back to its base/frontmatter skin on next load). No MCP tool wraps this directly, but
+     any style:write token can call it over HTTP.
 Every style POST (and skinsave) is rate-limited at 20/min per token; past that 429 with
 Retry-After (seconds) and {"retry_after"}.
+skingenerate's real limit is a DAILY cap, not the 20/min above: 20 generations a day per
+account (200 for the site owner), counting FAILED attempts too, and SHARED with the human's own
+Restyle button in the browser -- don't call it in a loop (e.g. cycling "variation") hoping for a
+better result. A 429 at this limit names it and when it resets.
 
 MCP tools (mcp/src/tools.ts): get_style_contract, get_document_style, set_document_style,
 generate_skin, save_skin, list_skins. Each tool's own description tells you to call
 get_style_contract first, before picking any axis/skin value -- none of them carry their own copy
-of the allowed values, and a 403 names the exact scope (style:read or style:write) you're missing.
+of the allowed values. A 403 names the exact scope (style:read or style:write) you're missing;
+any OTHER status (400/401/404/429) is unrelated to scope and says so plainly.
 ## Charts (```mermaid; drawn in the page colours, readable on a phone)
 
 Pick the chart for the reader's question; put the numbers in the text too.

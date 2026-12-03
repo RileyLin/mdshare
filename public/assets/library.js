@@ -379,9 +379,21 @@
       list.innerHTML = tokens.length ? tokens.map(tokenRow).join('') : '<div class="lib-empty">No tokens yet. Create one for an agent or script.</div>';
     } catch (e) { list.innerHTML = '<div class="lib-empty">Couldn’t load tokens: ' + esc(e.message) + '</div>'; }
   }
+  // M2 (adversarial review, 2026-12-02): the scope/checkbox-id list used to be hard-coded here,
+  // a second copy of api/_lib/agent-tokens.js's ALLOWED_SCOPES that was missing style:read/
+  // style:write (so there was no documented way to mint a token the new style tools would
+  // accept). api/dashboard.js now embeds the SAME list (ALLOWED_SCOPES + SCOPE_UI ids) as JSON;
+  // this reads it once instead of keeping its own copy. Non-legacy scope ids only (document
+  // id === 'scope-legacy' is handled separately, by its own checkbox, below).
+  function scopeCatalog() {
+    var el = $('scope-catalog');
+    try { return el ? JSON.parse(el.textContent) : []; } catch (e) { return []; }
+  }
+  var SCOPE_CATALOG = scopeCatalog();
+
   function onLegacy() {
     var legacy = $('scope-legacy').checked;
-    ['scope-read', 'scope-write', 'scope-publish', 'scope-publish-any', 'scope-activity-read', 'scope-activity-write'].forEach(function (id) { $(id).disabled = legacy; });
+    SCOPE_CATALOG.forEach(function (x) { $(x.id).disabled = legacy; });
     $('scope-row').style.opacity = legacy ? '0.45' : '1';
   }
   async function createToken() {
@@ -394,8 +406,7 @@
       var days = $('new-token-days').value;
       if (days === 'never') payload.never_expires = true; else payload.expires_in_days = Number(days);
       if (!$('scope-legacy').checked) {
-        payload.scopes = [['documents:read', 'scope-read'], ['documents:write', 'scope-write'], ['documents:publish', 'scope-publish'], ['documents:publish:any', 'scope-publish-any'], ['activity:read', 'scope-activity-read'], ['activity:write', 'scope-activity-write']]
-          .filter(function (x) { return $(x[1]).checked; }).map(function (x) { return x[0]; });
+        payload.scopes = SCOPE_CATALOG.filter(function (x) { return $(x.id).checked; }).map(function (x) { return x.scope; });
       }
       var data = await api('/api/auth', json('POST', payload));
       lastToken = data.token;
@@ -404,7 +415,9 @@
       $('new-token-agent').textContent = lastAgentBlock;
       $('new-token-reveal').hidden = false;
       $('new-token-name').value = '';
-      $('scope-legacy').checked = false; $('scope-read').checked = true; $('scope-write').checked = false; $('scope-publish').checked = false; $('scope-publish-any').checked = false; $('scope-activity-read').checked = false; $('scope-activity-write').checked = false; onLegacy();
+      $('scope-legacy').checked = false;
+      SCOPE_CATALOG.forEach(function (x) { $(x.id).checked = x.scope === 'documents:read'; });
+      onLegacy();
       toast('Token created. Copy it now');
       loadTokens();
     } catch (e) { toast('Failed: ' + e.message, true); }

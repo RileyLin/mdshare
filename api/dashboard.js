@@ -6,8 +6,9 @@
 // /assets/library.js); this handler only renders the shell.
 import { checkAuthAndRefresh } from './auth.js';
 import { sessionOwner, SITE_OWNER_UID } from './_lib/tenant.js';
-import { head, header, libraryNav, toast, scripts, loginPage, CSP_PAGE, ASSET_V, esc } from './_lib/ui.js';
+import { head, header, libraryNav, toast, scripts, loginPage, CSP_PAGE, ASSET_V, esc, jsonForScript } from './_lib/ui.js';
 import { withErrors } from './_lib/events.js';
+import { ALLOWED_SCOPES, SCOPE_UI } from './_lib/agent-tokens.js';
 
 function shell({ current, body, title, extraHead = '', scriptList = ['app', 'library'] }) {
   const right = '<a class="btn primary" href="/#new" id="btn-new">New</a>';
@@ -195,6 +196,24 @@ const ENTRY_LINK = `<section class="set-card" id="entry-link">
       <div class="token-reveal" id="entry-link-reveal" hidden><div class="h">Your new link. The old one no longer works.</div><div class="row"><code id="entry-link-value"></code><button class="btn sm" type="button" id="btn-copy-entry">Copy</button></div></div>
     </section>`;
 
+// M2 (adversarial review, 2026-12-02): the Settings -> API tokens scope checkboxes, and the
+// scope catalog embedded for public/assets/library.js's createToken() to read, are both
+// generated from ALLOWED_SCOPES/SCOPE_UI (api/_lib/agent-tokens.js) -- the ONE place a scope and
+// its checkbox id are declared. Previously library.js held its own hard-coded copy of this list
+// (missing style:read/style:write entirely, so there was no documented way to mint a token the
+// new style tools would accept); that duplicate is gone now, replaced by SCOPE_CATALOG below.
+function scopeCheckbox(scope) {
+  const meta = SCOPE_UI[scope];
+  const checkedAttr = scope === 'documents:read' ? ' checked' : '';
+  const titleAttr = meta.hint ? ` title="${esc(meta.hint)}"` : '';
+  const style = meta.danger ? ' style="color:var(--bad)"' : '';
+  return `<label class="check"${style}${titleAttr}><input type="checkbox" id="${esc(meta.id)}"${checkedAttr}> <span><code class="inline">${esc(scope)}</code> ${esc(meta.label)}</span></label>`;
+}
+// Non-legacy scope ids, in ALLOWED_SCOPES order -- library.js reads this instead of keeping its
+// own copy, so onLegacy()'s disable-list and createToken()'s payload builder can't drift from
+// the real scope set either.
+const SCOPE_CATALOG = ALLOWED_SCOPES.map((s) => ({ scope: s, id: SCOPE_UI[s].id }));
+
 const SETTINGS = (owner) => `<main class="page" id="settings">
   <div class="page-head"><div><h1>Settings</h1><p>Publishing defaults, reading preferences and API access.</p></div></div>
   <div class="settings">
@@ -220,20 +239,14 @@ const SETTINGS = (owner) => `<main class="page" id="settings">
           </select>
           <button class="btn primary" type="button" id="btn-create-token">Create token</button>
         </div>
-        <div class="scopes" id="scope-row">
-          <label class="check"><input type="checkbox" id="scope-read" checked> <span><code class="inline">documents:read</code> read the library</span></label>
-          <label class="check"><input type="checkbox" id="scope-write"> <span><code class="inline">documents:write</code> publish</span></label>
-          <label class="check"><input type="checkbox" id="scope-publish"> <span><code class="inline">documents:publish</code> share its own docs</span></label>
-          <label class="check" title="Read receipts and reader feedback (api/doc.js)."><input type="checkbox" id="scope-activity-read"> <span><code class="inline">activity:read</code> see reads + feedback</span></label>
-          <label class="check" title="Mark feedback resolved after revising."><input type="checkbox" id="scope-activity-write"> <span><code class="inline">activity:write</code> resolve feedback</span></label>
-        </div>
+        <div class="scopes" id="scope-row">${['documents:read', ...ALLOWED_SCOPES.filter((s) => !SCOPE_UI[s].advanced && s !== 'documents:read')].map(scopeCheckbox).join('')}</div>
         <details><summary>Advanced</summary>
-          <div class="scopes" style="margin-top:10px">
-            <label class="check" style="color:var(--bad)" title="Lets this token change public/private on ANY document, not just ones it created."><input type="checkbox" id="scope-publish-any"> <span><code class="inline">documents:publish:any</code> share any document</span></label>
+          <div class="scopes" style="margin-top:10px">${ALLOWED_SCOPES.filter((s) => SCOPE_UI[s].advanced).map(scopeCheckbox).join('')}
             <label class="check" title="Omits the scopes field entirely: the old pre-scopes contract (create + read back only its own rows)."><input type="checkbox" id="scope-legacy"> <span>Legacy token (no scopes field)</span></label>
           </div>
         </details>
       </div>
+      <script type="application/json" id="scope-catalog">${jsonForScript(SCOPE_CATALOG)}</script>
       <div class="token-reveal" id="new-token-reveal" hidden><div class="h">Copy this now. It won't be shown again.</div><div class="row"><code id="new-token-value"></code><button class="btn sm" type="button" id="btn-copy-token">Copy</button></div>
         <div class="agent-block"><div class="agent-head"><span>For an agent: paste this block (whoami, read, search, publish)</span><button class="btn sm" type="button" id="btn-copy-agent">Copy block</button></div><pre id="new-token-agent"></pre></div></div>
       <div class="token-list" id="tokens-list"><div class="lib-empty">Loading…</div></div>
