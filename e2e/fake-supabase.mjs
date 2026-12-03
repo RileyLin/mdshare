@@ -246,14 +246,36 @@ function parsePrefer(req) {
   return { return: ret ? ret.slice('return='.length) : null };
 }
 
-export async function startFakeSupabase({ port = 0 } = {}) {
+export async function startFakeSupabase({ port = 0, unknownColumns = {} } = {}) {
   /** @type {Record<string, any[]>} */
   const tables = Object.fromEntries(KNOWN_TABLES.map((t) => [t, []]));
   tables.mdshare_users.push(OWNER_USER());
   // Migration 016; reached only through rpc/mdshare_reserve_doc, never as a REST table.
   tables.mdshare_quota_usage = [];
 
+  // H1 (adversarial review, 2026-12-02): `unknownColumns` lets a test simulate a column whose
+  // migration hasn't actually run yet (`{ mdshare_pastes: ['style_meta'] }`) and prove the
+  // application code degrades the way real PostgREST would, rather than this fake always
+  // accepting any column name the app asks for. Real PostgREST answers an unknown column in a
+  // select= with 400 code 42703, and an unknown KEY in an insert/PATCH body with 400 code
+  // PGRST204 ("Could not find the '<col>' column of '<table>' in the schema cache") -- see
+  // contract/c2a/ADVERSARIAL-REVIEW-C2A.md H1 for the exact bodies this mirrors. Empty by
+  // default, so every existing test keeps seeing every column.
+  function unknownColumnSelectError(table, col) {
+    return { code: '42703', details: null, hint: null, message: `column ${table}.${col} does not exist` };
+  }
+  function unknownColumnWriteError(table, col) {
+    return { code: 'PGRST204', details: null, hint: null, message: `Could not find the '${col}' column of '${table}' in the schema cache` };
+  }
+
   function handleGet(table, searchParams, res) {
+    const selectCols = String(searchParams.get('select') || '').split(',');
+    const badSelect = (unknownColumns[table] || []).find((c) => selectCols.includes(c));
+    if (badSelect) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(unknownColumnSelectError(table, badSelect)));
+      return;
+    }
     const filterFn = buildFilterFn(searchParams);
     let rows = tables[table].filter(filterFn);
     rows = applyOrder(rows, searchParams.get('order'));
@@ -275,6 +297,12 @@ export async function startFakeSupabase({ port = 0 } = {}) {
       throw new UnsupportedQueryError(`POST body was not valid JSON: ${bodyText.slice(0, 200)}`);
     }
     const bodies = Array.isArray(body) ? body : [body];
+    const badWriteKey = (unknownColumns[table] || []).find((c) => bodies.some((b) => Object.prototype.hasOwnProperty.call(b, c)));
+    if (badWriteKey) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(unknownColumnWriteError(table, badWriteKey)));
+      return;
+    }
     if (OWNER_TABLES.includes(table) && bodies.some((b) => !Object.prototype.hasOwnProperty.call(b, 'owner_id'))) {
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ error: `fake-supabase: insert into ${table} without owner_id (the app must always set it, migration 013)` }));
@@ -325,6 +353,12 @@ export async function startFakeSupabase({ port = 0 } = {}) {
       patch = JSON.parse(bodyText || '{}');
     } catch {
       throw new UnsupportedQueryError(`PATCH body was not valid JSON: ${bodyText.slice(0, 200)}`);
+    }
+    const badPatchKey = (unknownColumns[table] || []).find((c) => Object.prototype.hasOwnProperty.call(patch, c));
+    if (badPatchKey) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(unknownColumnWriteError(table, badPatchKey)));
+      return;
     }
     const filterFn = buildFilterFn(searchParams);
     const matched = [];
@@ -446,6 +480,50 @@ export async function startFakeSupabase({ port = 0 } = {}) {
         const used = tables.mdshare_structure_generates.filter((r) => r.owner_id === args.p_owner && new Date(r.created_at).getTime() >= since).length;
         if (used < args.p_max) {
           tables.mdshare_structure_generates.push({ id: args.p_id, owner_id: args.p_owner, created_at: new Date().toISOString() });
+          allowed = true;
+        }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(allowed));
+      return;
+    }
+    // migrations/024_style_atomic.sql mdshare_patch_style_meta(p_owner, p_id, p_set, p_clears)
+    // (L2, 2026-12-02): the atomic jsonb merge `style_meta = (style_meta || p_set) - p_clears`,
+    // done here with no `await` between the read and the write so two "concurrent" fake calls
+    // for the same row can't interleave either, same reasoning as the skin-generate rpc above.
+    // Returns the row's style_meta AFTER the merge, or null when p_id/p_owner match no row.
+    if (name === 'mdshare_patch_style_meta') {
+      let args;
+      try { args = JSON.parse((await readBody(req)) || '{}'); } catch { throw new UnsupportedQueryError('rpc body was not valid JSON'); }
+      let result = null;
+      if (Number.isInteger(args.p_owner) && typeof args.p_id === 'string' && args.p_id) {
+        const row = tables.mdshare_pastes.find((r) => r.id === args.p_id && r.owner_id === args.p_owner);
+        if (row) {
+          const set = args.p_set && typeof args.p_set === 'object' ? args.p_set : {};
+          const clears = Array.isArray(args.p_clears) ? args.p_clears : [];
+          const merged = { ...(row.style_meta || {}), ...set };
+          for (const k of clears) delete merged[k];
+          row.style_meta = merged;
+          result = merged;
+        }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(result));
+      return;
+    }
+    // migrations/024_style_atomic.sql mdshare_reserve_skin_save(p_owner, p_max, p_id, p_name,
+    // p_prompt, p_base, p_tokens) (L6, 2026-12-02): the same count-then-insert-as-one-statement
+    // shape as mdshare_reserve_skin_generate above, over mdshare_skins' own 50-per-user cap
+    // instead of mdshare_skin_generates' daily one -- the actual data row is inserted only while
+    // under p_max, no `await` between the count and the push.
+    if (name === 'mdshare_reserve_skin_save') {
+      let args;
+      try { args = JSON.parse((await readBody(req)) || '{}'); } catch { throw new UnsupportedQueryError('rpc body was not valid JSON'); }
+      let allowed = false;
+      if (Number.isInteger(args.p_owner) && Number.isInteger(args.p_max) && args.p_max > 0 && typeof args.p_id === 'string' && args.p_id) {
+        const used = tables.mdshare_skins.filter((r) => r.owner_id === args.p_owner).length;
+        if (used < args.p_max) {
+          tables.mdshare_skins.push({ ...TABLE_DEFAULTS.mdshare_skins(), id: args.p_id, owner_id: args.p_owner, name: args.p_name, prompt: args.p_prompt, base: args.p_base, tokens: args.p_tokens });
           allowed = true;
         }
       }

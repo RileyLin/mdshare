@@ -60,7 +60,7 @@ import {
   validateQuizResult, createQuizResult,
 } from './_lib/activity.js';
 import { parseCollection, SLUG_HINT, canEditMeta, familyFilter, patchMeta, listCollections, collectionToc } from './_lib/collections.js';
-import { validatePromptInput, validateSaveInput, generateSkin, listSkins, saveSkin, deleteSkin } from './_lib/skins.js';
+import { validatePromptInput, validateSaveInput, generateSkin, listSkins, saveSkin, deleteSkin, BASES } from './_lib/skins.js';
 import { buildContract } from './_lib/contract.js';
 import { getStyle, patchStyle } from './_lib/style.js';
 import { listTopicsWithCounts, topicDocs, shelfData, retagDocument, editTopic, normalizeSlug, docIdsForTopic } from './_lib/topics.js';
@@ -80,8 +80,28 @@ const readLimiter = (what) => ({ what, ...rateLimiter({ limit: READ_RATE_LIMIT, 
 // (handler() only auto-checks GET actions' own `rate`; this is checked explicitly inside
 // skinsave's own run(), since it is a POST). 20/min mirrors the order of magnitude of
 // reserveGeneration()'s daily caps (skins.js), scaled down to a per-minute write limiter.
-const SKIN_SAVE_RATE_LIMIT = 20;
-const skinSaveLimiter = rateLimiter({ limit: SKIN_SAVE_RATE_LIMIT, windowMs: 60 * 1000 });
+//
+// Adversarial review L1/L5 (2026-12-02): "the same reasoning that justifies limiting skinsave
+// applies to the style action (and to skindelete)" -- one shared writeLimiter(what) helper for
+// every token-reachable POST that costs a real write, so a future write action gets the same
+// shape by construction instead of needing its own ad hoc check. L5: the GET readLimiter's
+// owner:${clientIp(req)} key means two different signed-in users behind one IP (a shared office,
+// a VPN) share one bucket and can 429 each other -- proven for skinsave (owner cookie, 25 saves
+// from one IP; a second user's cookie from that same IP got 429s right after, with no saves of
+// its own). writeRateLimited() below keys a cookie caller by `user:${me.uid}` (ownerOf() already
+// resolved it for every run()), which only ever identifies ONE signed-in account, never an IP a
+// stranger might share; a token keeps its own `token:<id>` key, unchanged.
+const WRITE_RATE_LIMIT = 20;
+const writeLimiter = (what) => ({ what, ...rateLimiter({ limit: WRITE_RATE_LIMIT, windowMs: 60 * 1000 }) });
+function writeRateLimited(limiter, req, res, agentAuth, me) {
+  const rate = limiter.check(agentAuth.valid ? `token:${agentAuth.id}` : `user:${me.uid}`);
+  if (rate.allowed) return null;
+  res.setHeader('Retry-After', String(rate.retryAfter));
+  return [429, { error: `Too many ${limiter.what}: at most ${WRITE_RATE_LIMIT} a minute. Retry in ${rate.retryAfter}s.`, retry_after: rate.retryAfter }];
+}
+const skinSaveLimiter = writeLimiter('skin saves');
+const skinDeleteLimiter = writeLimiter('skin deletes');
+const styleLimiter = writeLimiter('style updates');
 
 // Bookshelf v0 (2026-12-01): narrows the search action's already-ranked results to the optional
 // topic/agent/date_from/date_to filters api/_lib/search.js's validateSearch() validated the shape
@@ -364,20 +384,19 @@ const ACTIONS = {
   skinsave: {
     auth: 'owner|style:write', httpMethod: 'POST',
     async run({ body, me, req, res, agentAuth }) {
-      const rate = skinSaveLimiter.check(agentAuth.valid ? `token:${agentAuth.id}` : `owner:${clientIp(req)}`);
-      if (rate.allowed) {
-        const v = validateSaveInput(body);
-        if (v.error) return [400, { error: v.error }];
-        const skin = await saveSkin(me, v.value);
-        return [200, { ok: true, skin }];
-      }
-      res.setHeader('Retry-After', String(rate.retryAfter));
-      return [429, { error: `Too many skin saves: at most ${SKIN_SAVE_RATE_LIMIT} a minute. Retry in ${rate.retryAfter}s.`, retry_after: rate.retryAfter }];
+      const limited = writeRateLimited(skinSaveLimiter, req, res, agentAuth, me);
+      if (limited) return limited;
+      const v = validateSaveInput(body);
+      if (v.error) return [400, { error: v.error }];
+      const skin = await saveSkin(me, v.value);
+      return [200, { ok: true, skin }];
     },
   },
   skindelete: {
     auth: 'owner|style:write', httpMethod: 'POST',
-    async run({ body, me }) {
+    async run({ body, me, req, res, agentAuth }) {
+      const limited = writeRateLimited(skinDeleteLimiter, req, res, agentAuth, me);
+      if (limited) return limited;
       if (!isValidId(body.id)) return [400, { error: 'Missing or invalid id' }];
       const ok = await deleteSkin(me, body.id);
       return ok ? [200, { ok: true }] : [404, { error: 'Not found' }];
@@ -401,18 +420,22 @@ const ACTIONS = {
   // Per-document style metadata (C2a, contract/PLAN.md §2): same id, no new version, stored
   // Markdown never touched. Both methods go through api/_lib/style.js, which gates ownership with
   // collections.js's canEditMeta() (the SAME check collection/translation use) and validates ONLY
-  // through contract.js's validateStyleMeta().
+  // through contract.js's validateStyleMeta(). The POST gets its own per-credential rate limit
+  // (styleLimiter) for the same reason skinsave does (adversarial review L1, 2026-12-02): a
+  // style:write token can now PATCH this without a human clicking.
   style: {
     auth: { GET: 'owner|style:read', POST: 'owner|style:write' }, httpMethod: ['GET', 'POST'], rate: readLimiter('style lookups'),
-    async run({ method, body, query, req, res, agentAuth }) {
+    async run({ method, body, query, req, res, agentAuth, me }) {
       if (method === 'GET') {
         if (!isValidId(query.id)) return [400, { error: 'Missing or invalid id' }];
         const r = await getStyle(String(query.id), req, res, agentAuth);
         return r.ok ? [200, { id: r.id, style: r.style }] : [r.status, { error: r.error }];
       }
+      const limited = writeRateLimited(styleLimiter, req, res, agentAuth, me);
+      if (limited) return limited;
       if (!isValidId(body.id)) return [400, { error: 'Missing or invalid id' }];
       if (!body.style || typeof body.style !== 'object' || Array.isArray(body.style)) return [400, { error: 'style must be an object of axis:value pairs (null clears an axis)' }];
-      const r = await patchStyle(body.id, req, res, agentAuth, body.style);
+      const r = await patchStyle(body.id, req, res, agentAuth, body.style, { builtInBases: BASES });
       return r.ok ? [200, { ok: true, id: r.id, style: r.style }] : [r.status, { error: r.error }];
     },
   },

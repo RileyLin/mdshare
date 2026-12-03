@@ -45,8 +45,17 @@ const SIGNUP_RPC = 'rpc/mdshare_signup_user';
 const QUOTA_RPC = 'rpc/mdshare_reserve_doc';
 const SKIN_QUOTA_RPC = 'rpc/mdshare_reserve_skin_generate';
 const STRUCTURE_QUOTA_RPC = 'rpc/mdshare_reserve_structure_generate';
-const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC];
-export const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats'];
+// Atomic helpers added by the adversarial review fixes (contract/c2a/ADVERSARIAL-REVIEW-C2A.md,
+// 2026-12-02): L2 (concurrent style patches losing an axis) and L6 (the 50-skins-per-user cap's
+// check-then-insert race, the same shape reserveSkinGenerate fixed for generation quota on
+// 2026-12-01). Both pass p_owner in the rpc's JSON body, same as SKIN_QUOTA_RPC/STRUCTURE_QUOTA_RPC
+// above, so they belong in this same "owner-scoped via rpc body, not a URL filter" group rather
+// than needing a second scoping mechanism. migrations/024_style_atomic.sql (additive, NOT applied
+// to any database by this change) defines both functions.
+const STYLE_PATCH_RPC = 'rpc/mdshare_patch_style_meta';
+const SKIN_SAVE_RPC = 'rpc/mdshare_reserve_skin_save';
+const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC, STYLE_PATCH_RPC, SKIN_SAVE_RPC];
+export const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats'];
 
 // A request refused for a reason the caller should see (a quota, a disabled account, owner-only):
 // withErrors() (api/_lib/events.js) answers it with `status` and `message`, never a 500.
@@ -169,13 +178,40 @@ const withOwnerColumn = (select) => (String(select).split(',').includes('owner_i
 const expired = (row) => !!row.expires_at && new Date(row.expires_at) < new Date();
 const assertNoOwner = (obj, fn) => { if (obj && Object.prototype.hasOwnProperty.call(obj, 'owner_id')) throw new Error(`${fn}: owner_id is set only by insertOwned() from the request owner`); };
 
+// Columns an additive migration adds that application code may start SELECTing before that
+// migration has actually run in production (adversarial review H1, 2026-12-02: api/share.js,
+// api/_lib/collections.js's canEditMeta() and api/_lib/activity.js's canUseParent() all widened
+// their select= to include style_meta the moment migration 023 was WRITTEN, not once it was
+// APPLIED -- the normal order CLAUDE.md 10a describes is migrate first, ship second, but a green
+// branch merges automatically and neither npm run verify/e2e (the in-memory fake accepts any
+// column) nor the release check (it never exercises parent/collection/translation/style) would
+// have caught shipping in the wrong order). Real PostgREST answers an unknown column in a
+// select= with 400 code 42703 (see contract/c2a/ADVERSARIAL-REVIEW-C2A.md H1 for the exact
+// body); byId() retries once without an OPTIONAL_COLUMNS member on exactly that error, so every
+// reader that merely selects the column -- never one that needs its value to do its job -- keeps
+// working before the migration lands. A row missing the column simply reads back `undefined` for
+// it, which every caller already treats the same as a stored `null` (api/_lib/style.js's
+// sanitizeStyleMeta(undefined) -> {}). This is NOT a general "swallow any unknown column" escape
+// hatch -- a typo'd column name anywhere else is still a real, loud bug; only a column explicitly
+// listed here, by name, ever gets the retry.
+const OPTIONAL_COLUMNS = ['style_meta'];
+const isUnknownColumnError = (status, bodyText) => status === 400 && /"code"\s*:\s*"42703"/.test(bodyText || '');
+const dropOptionalColumns = (select) => select.split(',').filter((c) => !OPTIONAL_COLUMNS.includes(c)).join(',');
+
 // { row } | { row: null } (missing, expired, invalid id, not yours) | { row: null, dbError: true }
 async function byId(table, scope, id, select) {
   if (!CONTENT_TABLES.includes(table)) throw new Error(`tenant: ${table} is not a content table`);
   if (!isValidId(id)) return { row: null };
   try {
-    const res = await request(table, `${scope}id=eq.${encodeURIComponent(id)}&select=${withOwnerColumn(select)}`);
-    if (!res.ok) return { row: null, dbError: true };
+    const fullSelect = withOwnerColumn(select);
+    let res = await request(table, `${scope}id=eq.${encodeURIComponent(id)}&select=${fullSelect}`);
+    if (!res.ok) {
+      const strippedSelect = withOwnerColumn(dropOptionalColumns(select));
+      if (strippedSelect !== fullSelect && isUnknownColumnError(res.status, await res.text().catch(() => ''))) {
+        res = await request(table, `${scope}id=eq.${encodeURIComponent(id)}&select=${strippedSelect}`);
+      }
+      if (!res.ok) return { row: null, dbError: true };
+    }
     const rows = await rowsOf(res);
     if (!rows.length || expired(rows[0])) return { row: null };
     return { row: rows[0] };
@@ -529,6 +565,43 @@ export async function reserveStructureGenerate(uid, max, id) {
   if (!isUid(uid)) throw new Error('reserveStructureGenerate: uid required');
   if (!isValidId(id)) throw new Error('reserveStructureGenerate: id must be a valid row id');
   const r = await request(STRUCTURE_QUOTA_RPC, '', jsonInit('POST', { p_owner: uid, p_max: max, p_id: id })).catch(() => null);
+  if (!r || !r.ok) throw new Refused(503, 'Temporarily unavailable');
+  const allowed = await r.json().catch(() => undefined);
+  if (typeof allowed !== 'boolean') throw new Refused(503, 'Temporarily unavailable');
+  return allowed;
+}
+
+// The atomic style-metadata merge (migration 024, L2 2026-12-02): api/_lib/style.js's patchStyle()
+// used to read style_meta, merge in JS, then PATCH the whole object back -- two concurrent calls
+// setting different axes raced and the slower one's axis vanished every time (proven: 20/20
+// trials lost one axis, contract/c2a/ADVERSARIAL-REVIEW-C2A.md L2). mdshare_patch_style_meta does
+// the merge inside one UPDATE (`style_meta = (style_meta || p_set) - p_clears`), so two concurrent
+// callers each keep their own axis regardless of ordering. Returns the row's style_meta AFTER the
+// merge (never validated -- the caller still runs it through sanitizeStyleMeta(), same as any
+// other read of this column), or null when `id` doesn't belong to `uid`. A database error throws
+// Refused(503) like every other RPC wrapper here.
+export async function patchStyleMetaAtomic(uid, id, set, clears) {
+  if (!isUid(uid)) throw new Error('patchStyleMetaAtomic: uid required');
+  if (!isValidId(id)) throw new Error('patchStyleMetaAtomic: id must be a valid row id');
+  const r = await request(STYLE_PATCH_RPC, '', jsonInit('POST', { p_owner: uid, p_id: id, p_set: set && typeof set === 'object' ? set : {}, p_clears: Array.isArray(clears) ? clears : [] })).catch(() => null);
+  if (!r || !r.ok) throw new Refused(503, 'Temporarily unavailable');
+  const styleMeta = await r.json().catch(() => undefined);
+  if (styleMeta === undefined) throw new Refused(503, 'Temporarily unavailable');
+  return styleMeta;
+}
+
+// The atomic 50-skins-per-user cap (migration 024, L6 2026-12-02): api/_lib/skins.js's saveSkin()
+// used to SELECT a count then, in the caller, INSERT the new row -- the same check-then-act shape
+// reserveSkinGenerate() was moved off of on 2026-12-01 (MEDIUM-1) for exactly this reason; C2a lets
+// a style:write TOKEN drive skinsave at machine speed, and the review proved the race for real (45
+// existing + 20 concurrent callers -> 51 stored, 1 over the cap). mdshare_reserve_skin_save counts
+// and inserts the full row in one statement, under a per-owner advisory lock, only while under
+// p_max; the id is generated by the caller (api/_lib/skins.js, same nanoid shape as every other
+// id) so a denied attempt leaves no row behind.
+export async function reserveSkinSave(uid, max, id, { name, prompt, base, tokens }) {
+  if (!isUid(uid)) throw new Error('reserveSkinSave: uid required');
+  if (!isValidId(id)) throw new Error('reserveSkinSave: id must be a valid row id');
+  const r = await request(SKIN_SAVE_RPC, '', jsonInit('POST', { p_owner: uid, p_max: max, p_id: id, p_name: name, p_prompt: prompt, p_base: base, p_tokens: tokens })).catch(() => null);
   if (!r || !r.ok) throw new Refused(503, 'Temporarily unavailable');
   const allowed = await r.json().catch(() => undefined);
   if (typeof allowed !== 'boolean') throw new Refused(503, 'Temporarily unavailable');

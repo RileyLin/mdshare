@@ -543,8 +543,8 @@ const restyleMutations = [
     '  return { ...result.raw, model: result.model };',
   )],
   ['skins-validator-only', "saveSkin stores the caller's tokens object verbatim", 'api/_lib/skins.js', (s) => s.replace(
-    "  const { value } = validateTokens({ ...tokens, name: name ?? tokens?.name, why: tokens?.why });\n  const id = `sk_${nanoid(12)}`;\n  const row = { id, name: value.name, prompt: clampStr(prompt, 200), base: value.base, tokens: { base: value.base, dark: value.dark, backdrop: value.backdrop, css: value.css, raw: value.raw } };",
-    "  const id = `sk_${nanoid(12)}`;\n  const row = { id, name: clampStr(name, 40), prompt: clampStr(prompt, 200), base: tokens?.base || 'warm', tokens };",
+    "  const { value } = validateTokens({ ...tokens, name: name ?? tokens?.name, why: tokens?.why });\n  const id = `sk_${nanoid(12)}`;\n  const promptClamped = clampStr(prompt, 200);\n  const row = { base: value.base, tokens: { base: value.base, dark: value.dark, backdrop: value.backdrop, css: value.css, raw: value.raw } };\n  const allowed = await reserveSkinSave(uidOf(me), MAX_SKINS_PER_USER, id, { name: value.name, prompt: promptClamped, base: value.base, tokens: row.tokens });",
+    "  const id = `sk_${nanoid(12)}`;\n  const promptClamped = clampStr(prompt, 200);\n  const row = { base: tokens?.base || 'warm', tokens };\n  const allowed = await reserveSkinSave(uidOf(me), MAX_SKINS_PER_USER, id, { name: clampStr(name, 40), prompt: promptClamped, base: row.base, tokens: row.tokens });",
   )],
   ['skins-validator-only', 'the skingenerate action stops calling generateSkin()', 'api/doc.js', (s) => s.replace(
     '        const skin = await generateSkin(me, v.value);',
@@ -578,8 +578,8 @@ const styleSingleWriterMutations = [
   ['skins-single-writer', 'api/_lib/collections.js patches style_meta directly', 'api/_lib/collections.js', (s) => s + "\nexport async function sneakStylePatch(me) {\n  const { patchOwned } = await import('./tenant.js');\n  return patchOwned('mdshare_pastes', me, 'id=eq.x', { style_meta: {} });\n}\n"],
   ['skins-single-writer', 'api/_lib/collections.js inserts a row carrying style_meta directly (not the share.js version-inherit exception)', 'api/_lib/collections.js', (s) => s + "\nexport async function sneakStyleInsert(me) {\n  const { insertOwned } = await import('./tenant.js');\n  return insertOwned('mdshare_pastes', me, { style_meta: {} });\n}\n"],
   ['skins-single-writer', "api/doc.js's style action touches mdshare_pastes directly instead of calling style.js", 'api/doc.js', (s) => s.replace(
-    "  style: {\n    auth: { GET: 'owner|style:read', POST: 'owner|style:write' }, httpMethod: ['GET', 'POST'], rate: readLimiter('style lookups'),\n    async run({ method, body, query, req, res, agentAuth }) {",
-    "  style: {\n    auth: { GET: 'owner|style:read', POST: 'owner|style:write' }, httpMethod: ['GET', 'POST'], rate: readLimiter('style lookups'),\n    async run({ method, body, query, req, res, agentAuth }) {\n      const { selectOwned, ownerOf } = await import('./_lib/tenant.js');\n      const extra = await selectOwned('mdshare_pastes', ownerOf(req, res, agentAuth), 'select=id'); void extra;",
+    "  style: {\n    auth: { GET: 'owner|style:read', POST: 'owner|style:write' }, httpMethod: ['GET', 'POST'], rate: readLimiter('style lookups'),\n    async run({ method, body, query, req, res, agentAuth, me }) {",
+    "  style: {\n    auth: { GET: 'owner|style:read', POST: 'owner|style:write' }, httpMethod: ['GET', 'POST'], rate: readLimiter('style lookups'),\n    async run({ method, body, query, req, res, agentAuth, me }) {\n      const { selectOwned, ownerOf } = await import('./_lib/tenant.js');\n      const extra = await selectOwned('mdshare_pastes', ownerOf(req, res, agentAuth), 'select=id'); void extra;",
   )],
   ['skins-single-writer', 'the style action is missing', 'api/doc.js', (s) => s.replace(/ {2}style: \{[\s\S]*?\n {2}\},\n/, '')],
   ['skins-single-writer', 'api/_lib/style.js builds a PostgREST URL of its own', 'api/_lib/style.js', (s) => s.replace(

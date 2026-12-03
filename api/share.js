@@ -77,7 +77,15 @@ async function supabaseSet(me, id, content, ttlSeconds, createdByToken, keep, li
     // lang/translation_of/collection (migration 012): translation_of only from translationFields()
     // of a row canLinkTranslation() allowed, or inherited from the gated parent ("translation-gated").
     // owner_id: insertOwned() sets it from `me` (creatorOf(req)), never from this row or the body.
-    { id, content, expires_at: expiresAt, pinned, title, is_public: false, created_by_token: createdByToken || null, parent_id: links.parentId || null, root_id: links.rootId || null, version_no: links.versionNo || null, origin: links.origin || null, lang: links.lang || null, translation_of: links.translationOf || null, collection: links.collection || null, doc_kind: links.docKind || null, style_meta: links.styleMeta || null });
+    // style_meta (H1, adversarial review 2026-12-02): the key is only ADDED to the insert body when
+    // non-null — never `style_meta: null` on every plain create — so this insert still succeeds
+    // even if migration 023 hasn't run in production yet. Real PostgREST rejects an unknown KEY
+    // in an insert body with 400 PGRST204 ("Could not find the 'style_meta' column... in the
+    // schema cache"); it never rejects a row simply for omitting a nullable column. The overwhelming
+    // majority of creates (no parent, or a parent that was never styled) now send no style_meta
+    // key at all, so they work regardless of deploy order; only a version of an already-styled
+    // parent sends the key, exactly when the column is known to be needed.
+    { id, content, expires_at: expiresAt, pinned, title, is_public: false, created_by_token: createdByToken || null, parent_id: links.parentId || null, root_id: links.rootId || null, version_no: links.versionNo || null, origin: links.origin || null, lang: links.lang || null, translation_of: links.translationOf || null, collection: links.collection || null, doc_kind: links.docKind || null, ...(links.styleMeta != null ? { style_meta: links.styleMeta } : {}) });
 }
 
 // Note: DELETE/PATCH here are auth-gated (owner-only) and already used encodeURIComponent for

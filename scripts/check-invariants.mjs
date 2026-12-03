@@ -28,6 +28,28 @@ function walk(dir, filter) {
   return out;
 }
 
+// Collapses every call `fnName(...)` in `src` (balanced parens, so a call split across several
+// lines collapses to one string) into { name, text, line }. A per-LINE regex scan can be dodged
+// by a multi-line call (adversarial review L4, 2026-12-02, mutant M1: a multi-line PATCH escaped
+// the old "style_meta and patchOwned( on the same line" check) — scanning the whole call's text
+// instead closes that gap for any check that cares about one call's full argument list.
+function collapseCalls(src, fnNames) {
+  const re = new RegExp(`\\b(${fnNames.join('|')})\\s*\\(`, 'g');
+  const out = [];
+  let m;
+  while ((m = re.exec(src))) {
+    let depth = 1;
+    let i = m.index + m[0].length;
+    while (i < src.length && depth > 0) {
+      if (src[i] === '(') depth++;
+      else if (src[i] === ')') depth--;
+      i++;
+    }
+    out.push({ name: m[1], text: src.slice(m.index, i), line: src.slice(0, m.index).split('\n').length });
+  }
+  return out;
+}
+
 const apiTopLevel = () => readdirSync(join(ROOT, 'api')).filter((f) => f.endsWith('.js') && !f.startsWith('_')).sort();
 const apiFiles = () => walk('api', (f) => f.endsWith('.js'));
 
@@ -596,15 +618,15 @@ const checks = [
       if (listed.join() !== UNSCOPED.join()) errs.push(`${T}: UNSCOPED must be exactly [${UNSCOPED.join(', ')}] (got [${listed.join(', ')}]). A new unscoped read is a cross-user leak until proven otherwise: scope it with ownerFilter(me) instead.`);
       if ((src.match(/\bfetch\(/g) || []).length !== 1 || !/function request\(table, query, init = \{\}\) \{\n\s*if \(!USER_TABLES\.includes\(table\) && !ACCOUNT_PATHS\.includes\(table\)\) throw/.test(src)) errs.push(`${T}: exactly one fetch(), inside request(table, query, init), which throws for a table outside USER_TABLES and ACCOUNT_PATHS.`);
       // Accounts (P3): the users table and the stats rpc, only in the Accounts section, which touches nothing else.
-      if (!/const USERS = 'mdshare_users';\nconst STATS_RPC = 'rpc\/mdshare_user_stats';\nconst SIGNUP_RPC = 'rpc\/mdshare_signup_user';\nconst QUOTA_RPC = 'rpc\/mdshare_reserve_doc';\nconst SKIN_QUOTA_RPC = 'rpc\/mdshare_reserve_skin_generate';\nconst STRUCTURE_QUOTA_RPC = 'rpc\/mdshare_reserve_structure_generate';\nconst ACCOUNT_PATHS = \[USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC\];/.test(src)) errs.push(`${T}: keep \`const USERS = 'mdshare_users'; const STATS_RPC = 'rpc/mdshare_user_stats'; const SIGNUP_RPC = 'rpc/mdshare_signup_user'; const QUOTA_RPC = 'rpc/mdshare_reserve_doc'; const SKIN_QUOTA_RPC = 'rpc/mdshare_reserve_skin_generate'; const STRUCTURE_QUOTA_RPC = 'rpc/mdshare_reserve_structure_generate'; const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC];\`.`);
-      const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats'];
+      if (!/const USERS = 'mdshare_users';\nconst STATS_RPC = 'rpc\/mdshare_user_stats';\nconst SIGNUP_RPC = 'rpc\/mdshare_signup_user';\nconst QUOTA_RPC = 'rpc\/mdshare_reserve_doc';\nconst SKIN_QUOTA_RPC = 'rpc\/mdshare_reserve_skin_generate';\nconst STRUCTURE_QUOTA_RPC = 'rpc\/mdshare_reserve_structure_generate';\n(?:[^\n]*\n){7}const STYLE_PATCH_RPC = 'rpc\/mdshare_patch_style_meta';\nconst SKIN_SAVE_RPC = 'rpc\/mdshare_reserve_skin_save';\nconst ACCOUNT_PATHS = \[USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC, STYLE_PATCH_RPC, SKIN_SAVE_RPC\];/.test(src)) errs.push(`${T}: keep the USERS/STATS_RPC/SIGNUP_RPC/QUOTA_RPC/SKIN_QUOTA_RPC/STRUCTURE_QUOTA_RPC/STYLE_PATCH_RPC/SKIN_SAVE_RPC consts and an ACCOUNT_PATHS listing all eight.`);
+      const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats'];
       const accList = ((/export const ACCOUNTS = \[([^\]]*)\];/.exec(src) || [])[1] || '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) || [];
       if (accList.join() !== ACCOUNTS.join()) errs.push(`${T}: ACCOUNTS must be exactly [${ACCOUNTS.join(', ')}] (got [${accList.join(', ')}]).`);
       const accAt = src.indexOf('\n// ---------- Accounts (');
       const accounts = accAt < 0 ? '' : src.slice(accAt);
       if (accAt < 0) errs.push(`${T}: keep the users-table code in a final "// ---------- Accounts (...) ----------" section.`);
-      for (const m of accounts.matchAll(/\brequest\((\w+)/g)) if (!['USERS', 'STATS_RPC', 'SIGNUP_RPC', 'QUOTA_RPC', 'SKIN_QUOTA_RPC', 'STRUCTURE_QUOTA_RPC'].includes(m[1])) errs.push(`${T}: the Accounts section queries only USERS / STATS_RPC / SIGNUP_RPC / QUOTA_RPC / SKIN_QUOTA_RPC / STRUCTURE_QUOTA_RPC (found request(${m[1]}, ...)); user tables go through the scoped helpers above.`);
-      for (const m of src.slice(0, accAt < 0 ? src.length : accAt).matchAll(/\brequest\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC)\b/g)) errs.push(`${T}: request(${m[1]}, ...) outside the Accounts section; add an ACCOUNTS function instead.`);
+      for (const m of accounts.matchAll(/\brequest\((\w+)/g)) if (!['USERS', 'STATS_RPC', 'SIGNUP_RPC', 'QUOTA_RPC', 'SKIN_QUOTA_RPC', 'STRUCTURE_QUOTA_RPC', 'STYLE_PATCH_RPC', 'SKIN_SAVE_RPC'].includes(m[1])) errs.push(`${T}: the Accounts section queries only USERS / STATS_RPC / SIGNUP_RPC / QUOTA_RPC / SKIN_QUOTA_RPC / STRUCTURE_QUOTA_RPC / STYLE_PATCH_RPC / SKIN_SAVE_RPC (found request(${m[1]}, ...)); user tables go through the scoped helpers above.`);
+      for (const m of src.slice(0, accAt < 0 ? src.length : accAt).matchAll(/\brequest\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC)\b/g)) errs.push(`${T}: request(${m[1]}, ...) outside the Accounts section; add an ACCOUNTS function instead.`);
       for (const m of accounts.matchAll(/\nexport (?:async )?function (\w+)\(/g)) if (!ACCOUNTS.includes(m[1]) && m[1] !== 'isAdmin' && m[1] !== 'maxUsers') errs.push(`${T}: ${m[1]}() is exported from the Accounts section but not listed in ACCOUNTS.`);
       if (/export (async )?function request\b/.test(src)) errs.push(`${T}: request() stays private; export scoped helpers instead.`);
       if (!/function ownerFilter\(me\) \{\n\s*return `owner_id=eq\.\$\{encodeURIComponent\(uidOf\(me\)\)\}`;\n\}/.test(src)) errs.push(`${T}: ownerFilter(me) returns \`owner_id=eq.\${encodeURIComponent(uidOf(me))}\`.`);
@@ -670,8 +692,8 @@ const checks = [
         if (!/if \(!PRINCIPALS\.has\(owner\) \|\| !isUid\(owner\.uid\)\) throw/.test(insM)) errs.push(`${T}: insertManyOwned() accepts only a principal minted by tenant.js (PRINCIPALS) as the owner.`);
         if (!/body: JSON\.stringify\(rows\.map\(\(row\) => \(\{ \.\.\.cleanStored\(table, row\), owner_id: uid \}\)\)\)/.test(insM)) errs.push(`${T}: insertManyOwned() writes \`{ ...cleanStored(table, row), owner_id: uid }\` per row (the principal's uid last, so nothing in a row overrides it).`);
       }
-      if ((src.match(/method: 'POST'/g) || []).length !== 2) errs.push(`${T}: insertOwned() and insertManyOwned() are the only two POSTs (inserts) in this file; the Accounts section POSTs only with request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC, ..., jsonInit('POST', ...)).`);
-      src.split('\n').forEach((l, i) => { if (/jsonInit\('POST'/.test(l) && !/request\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC), /.test(l)) errs.push(`${T}:${i + 1}: jsonInit('POST', ...) only for request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC, ...) ("${l.trim()}").`); });
+      if ((src.match(/method: 'POST'/g) || []).length !== 2) errs.push(`${T}: insertOwned() and insertManyOwned() are the only two POSTs (inserts) in this file; the Accounts section POSTs only with request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC, ..., jsonInit('POST', ...)).`);
+      src.split('\n').forEach((l, i) => { if (/jsonInit\('POST'/.test(l) && !/request\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC), /.test(l)) errs.push(`${T}:${i + 1}: jsonInit('POST', ...) only for request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC, ...) ("${l.trim()}").`); });
       if (!/function assertNoOwner|const assertNoOwner = /.test(src) || !/assertNoOwner\(patch, 'patchOwned'\);/.test(src)) errs.push(`${T}: patchOwned() refuses a patch that sets owner_id (assertNoOwner(patch, 'patchOwned')).`);
       // Creates: the owner is creatorOf(req, res, agentAuth) (the token's user, the cookie's, or the site owner for anonymous).
       for (const f of CREATE_ROUTES) {
@@ -1025,16 +1047,37 @@ const checks = [
       }
       const src = read('api/_lib/skins.js');
       if (/rest\/v1\//.test(src)) errs.push('api/_lib/skins.js: no PostgREST URL of its own; write through tenant.js\'s scoped helpers like every other module.');
-      if (!/from '\.\/tenant\.js'/.test(src) || !/\binsertOwned\(/.test(src)) errs.push("api/_lib/skins.js: import and use tenant.js's insertOwned/selectOwned/deleteOwned.");
+      if (!/from '\.\/tenant\.js'/.test(src) || !/\b(insertOwned|reserveSkinSave)\(/.test(src)) errs.push("api/_lib/skins.js: import and use tenant.js's selectOwned/deleteOwned/reserveSkinSave (the atomic save, migration 024) or insertOwned.");
 
-      // style_meta (C2a): PATCH only from api/_lib/style.js; INSERT only from api/_lib/style.js or
-      // api/share.js's version-inherit path (the one documented exception above).
+      // style_meta (C2a; adversarial review L4, 2026-12-02): PATCH-shaped writes (patchOwned, and
+      // the one atomic PATCH-equivalent patchStyleMetaAtomic) may mention style_meta only from
+      // api/_lib/style.js; INSERT-shaped writes (insertOwned/insertManyOwned) may mention it only
+      // from api/_lib/style.js or api/share.js's version-inherit path (the one documented
+      // exception above). Scanned per CALL, not per physical line (collapseCalls(): balanced
+      // parens, so a call split across lines can't dodge this — L4 mutant M1), and with a
+      // quote/concatenation-agnostic pattern so a computed key (`['style' + '_meta']`, mutant M2)
+      // is caught too, not just the literal token.
+      const STYLE_META_LOOSE = /style_meta|['"`]style['"`]\s*\+\s*['"`]_meta['"`]/;
       for (const f of apiFiles()) {
-        if (f === 'api/_lib/style.js') continue;
-        lines(f).forEach((l, i) => {
-          if (isCommentLine(l)) return;
-          if (/style_meta/.test(l) && /\bpatchOwned\(/.test(l)) errs.push(`${f}:${i + 1}: style_meta is only ever PATCHed from api/_lib/style.js ("${l.trim()}").`);
-          if (f !== 'api/share.js' && /style_meta/.test(l) && /\b(insertOwned|insertManyOwned)\(/.test(l)) errs.push(`${f}:${i + 1}: style_meta is only ever inserted by api/share.js's version-inherit path or api/_lib/style.js ("${l.trim()}").`);
+        const callSrc = read(f);
+        for (const call of collapseCalls(callSrc, ['patchOwned', 'insertOwned', 'insertManyOwned', 'patchStyleMetaAtomic'])) {
+          if (!STYLE_META_LOOSE.test(call.text)) continue;
+          const patchLike = call.name === 'patchOwned' || call.name === 'patchStyleMetaAtomic';
+          if (patchLike && f !== 'api/_lib/style.js') errs.push(`${f}:${call.line}: style_meta is only ever PATCHed from api/_lib/style.js (found a ${call.name}(...) call mentioning it).`);
+          if (!patchLike && f !== 'api/_lib/style.js' && f !== 'api/share.js') errs.push(`${f}:${call.line}: style_meta is only ever inserted by api/share.js's version-inherit path or api/_lib/style.js (found a ${call.name}(...) call mentioning it).`);
+        }
+      }
+      // api/share.js's version-inherit path (L4 mutants M4/M7): the only ALLOWED shapes, pinned
+      // exactly — a parent's style_meta reaches a child only through sanitizeStyleMeta() (never
+      // copied verbatim, so a stale-invalid axis on the parent is never copied raw, M7), and the
+      // insert's own styleMeta field comes only from that gated, sanitized `inherited` value,
+      // never the request body (a body.style_meta on ANY create must be ignored, M4).
+      const shareSrcForStyle = read('api/share.js');
+      if (/style_meta|\bstyleMeta\b/.test(shareSrcForStyle)) {
+        if (!/sanitizeStyleMeta\(p\.row\.style_meta\)/.test(shareSrcForStyle)) errs.push("api/share.js: inherit style only as `sanitizeStyleMeta(p.row.style_meta)` (the parent's row) — never copy a parent's style_meta verbatim (adversarial review M7).");
+        if (!/styleMeta: inherited\.styleMeta \?\? null/.test(shareSrcForStyle)) errs.push("api/share.js: pass `styleMeta: inherited.styleMeta ?? null` into supabaseSet()'s links — never from the request body.");
+        lines('api/share.js').forEach((l, i) => {
+          if (!isCommentLine(l) && /\bbody\??\.(style_meta|style|styleMeta)\b/.test(l)) errs.push(`api/share.js:${i + 1}: a create's style_meta comes only from the gated parent's row, never the request body (adversarial review M4, 2026-12-02) ("${l.trim()}").`);
         });
       }
       if (!exists('api/_lib/style.js')) { errs.push('api/_lib/style.js is missing.'); return errs; }
@@ -1043,7 +1086,9 @@ const checks = [
       else if (/\b(insertOwned|selectOwned|deleteOwned|patchOwned)\(|rest\/v1\//.test(styleAction)) errs.push("api/doc.js: the style action must call api/_lib/style.js's exported functions, never touch a table directly.");
       const styleSrc = read('api/_lib/style.js');
       if (/rest\/v1\//.test(styleSrc)) errs.push('api/_lib/style.js: no PostgREST URL of its own; write through tenant.js\'s scoped helpers like every other module.');
-      if (!/from '\.\/tenant\.js'/.test(styleSrc) || !/\bpatchOwned\(/.test(styleSrc)) errs.push("api/_lib/style.js: import and use tenant.js's patchOwned (and readOwned via canEditMeta()).");
+      if (!/from '\.\/tenant\.js'/.test(styleSrc) || !/\bpatchStyleMetaAtomic\(/.test(styleSrc)) errs.push("api/_lib/style.js: import and use tenant.js's patchStyleMetaAtomic (the atomic merge, migration 024) — and readOwned via canEditMeta().");
+      if (!/patchStyleMetaAtomic\(uidOf\(me\), id, value, clears\)/.test(styleSrc)) errs.push("api/_lib/style.js: patchStyle() must call `patchStyleMetaAtomic(uidOf(me), id, value, clears)` — only validateStyleMeta()'s own validated `value` ever reaches the write, never the caller's rawPatch/body (adversarial review L4 mutant M5).");
+      if (!/from '\.\/skins\.js'/.test(styleSrc) || !/\bgetSkin\(/.test(styleSrc)) errs.push("api/_lib/style.js: check a saved skin id's ownership only through skins.js's getSkin() — no second ownership query (adversarial review L7).");
       if (!/from '\.\/contract\.js'/.test(styleSrc) || !/\bvalidateStyleMeta\(/.test(styleSrc)) errs.push("api/_lib/style.js: validate only through contract.js's validateStyleMeta() — no second enum list.");
       if (!/from '\.\/collections\.js'/.test(styleSrc) || !/\bcanEditMeta\(/.test(styleSrc)) errs.push("api/_lib/style.js: gate ownership only through collections.js's canEditMeta() — no second ownership check.");
       return errs;

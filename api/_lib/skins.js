@@ -1,6 +1,6 @@
 // api/_lib/skins.js — Restyle's one-sentence custom skins (migration 017). The only module that
 // reads or writes mdshare_skins / mdshare_skin_generates (invariant "skins-single-writer"): every
-// call below goes through tenant.js's scoped helpers (insertOwned/selectOwned/deleteOwned), never
+// call below goes through tenant.js's scoped helpers (selectOwned/deleteOwned/reserveSkinSave), never
 // a PostgREST URL of its own, so the existing "tenant-scoped" invariant already stops a second
 // writer from appearing anywhere else in api/**.
 //
@@ -11,7 +11,7 @@
 // they look like they came from a prior generate() response, because a skin-save call is reachable
 // on its own (invariant "skins-validator-only").
 import { randomBytes } from 'crypto';
-import { insertOwned, selectOwned, deleteOwned, uidOf, reserveSkinGenerate, SITE_OWNER_UID, Refused } from './tenant.js';
+import { selectOwned, deleteOwned, uidOf, reserveSkinGenerate, reserveSkinSave, SITE_OWNER_UID, Refused } from './tenant.js';
 
 const nanoid = (size) => randomBytes(size).toString('base64url').slice(0, size);
 
@@ -449,16 +449,24 @@ export async function getSkin(me, id) {
 
 // `tokens` is re-validated here regardless of where it came from (SPEC: never trust it just
 // because it looks like a prior generate() response — skin-save is reachable on its own).
+//
+// Adversarial review L6 (2026-12-02): this used to SELECT a count of the owner's rows, then, in
+// the caller, INSERT the new one — the same check-then-act shape reserveGeneration() above was
+// moved off of for the generation quota (review fixes 2026-12-01, MEDIUM-1). C2a lets a
+// style:write TOKEN drive this at machine speed, and a review proved the race for real (45
+// existing + 20 concurrent callers -> 51 rows stored, one over MAX_SKINS_PER_USER). The count and
+// the insert are now one statement (migration 024's mdshare_reserve_skin_save, under a per-owner
+// advisory lock, same shape as reserveSkinGenerate), so a denied attempt never inserts a row.
 export async function saveSkin(me, { name, prompt, tokens }) {
-  const existing = await selectOwned('mdshare_skins', me, 'select=id&limit=' + MAX_SKINS_PER_USER);
-  if (existing.length >= MAX_SKINS_PER_USER) {
-    throw new Refused(400, `You already have ${MAX_SKINS_PER_USER} saved skins (the most this beta keeps). Delete one before saving another.`);
-  }
   const { value } = validateTokens({ ...tokens, name: name ?? tokens?.name, why: tokens?.why });
   const id = `sk_${nanoid(12)}`;
-  const row = { id, name: value.name, prompt: clampStr(prompt, 200), base: value.base, tokens: { base: value.base, dark: value.dark, backdrop: value.backdrop, css: value.css, raw: value.raw } };
-  await insertOwned('mdshare_skins', me, row);
-  return toApi({ ...row, created_at: new Date().toISOString() });
+  const promptClamped = clampStr(prompt, 200);
+  const row = { base: value.base, tokens: { base: value.base, dark: value.dark, backdrop: value.backdrop, css: value.css, raw: value.raw } };
+  const allowed = await reserveSkinSave(uidOf(me), MAX_SKINS_PER_USER, id, { name: value.name, prompt: promptClamped, base: value.base, tokens: row.tokens });
+  if (!allowed) {
+    throw new Refused(400, `You already have ${MAX_SKINS_PER_USER} saved skins (the most this beta keeps). Delete one before saving another.`);
+  }
+  return toApi({ id, created_at: new Date().toISOString(), name: value.name, prompt: promptClamped, base: value.base, tokens: row.tokens });
 }
 
 export async function deleteSkin(me, id) {

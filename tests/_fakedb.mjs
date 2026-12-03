@@ -4,8 +4,8 @@
 import http from 'node:http';
 import { startFakeSupabase } from '../e2e/fake-supabase.mjs';
 
-export async function useFakeDb() {
-  const sb = await startFakeSupabase({});
+export async function useFakeDb(options = {}) {
+  const sb = await startFakeSupabase(options);
   const calls = [];
   const original = global.fetch;
   process.env.SUPABASE_URL = sb.url;
