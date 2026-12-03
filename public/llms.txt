@@ -225,10 +225,42 @@ tables: cards         (auto | table | cards | compact)
 skin: editorial       (warm | studio | editorial | terminal; a reader's own Aa choice overrides this)
 ---
 
-# Restyle (the live skin switcher + one-sentence custom skins a human reader uses in the browser,
-# /v/:id's ✨ pill / Aa menu / "S" key) is a browser-session feature with no agent-token scope: every
-# skingenerate/skinlist/skinsave/skindelete call needs the owner's signed-in cookie and answers any
-# Bearer token, any scope, with 403. Nothing here for an agent to call.
+## Style (customize how a document looks, as its own agent)
+
+Restyle (the live skin switcher + one-sentence custom skins, /v/:id's ✨ pill / Aa menu / "S"
+key) is also reachable off-browser, as of 2026-12-02 (contract/PLAN.md): two scopes, neither
+implied by documents:*/activity:* -- request them explicitly.
+  style:read   read the customization contract, read a document's current style, list saved skins.
+  style:write  change a document's style, generate a preview skin, save a skin.
+
+GET  /api/doc?action=contract   built-in skins, YOUR saved skins, every variant axis (e.g.
+     titleVariant, summaryVariant) with its allowed values and a one-line "when to use", and the
+     rules that never change (no raw CSS/JS from a prompt or token ever reaches the page, no
+     external URLs, contrast enforced not advisory). Call this FIRST, every time -- it is the
+     only place the current allowed values live; a later release can add axes/values without any
+     other shape here changing.
+GET  /api/doc?action=style&id=<id>   a document's current style metadata.
+POST /api/doc?action=style {"id", "style": {"titleVariant": "cover", ...}}
+     Sets ONLY the keys you send; a key you don't mention is left exactly as it was; a key sent
+     as the JSON value null clears that one axis back to its default. Does not create a new
+     version, does not touch the stored Markdown, takes effect on next load, same id and links.
+     Unknown axis or an unknown value for a known axis: 400 naming the exact allowed values.
+     Own-token-created documents only; otherwise 404, the same as a missing id.
+POST /api/doc?action=skingenerate {"prompt", "base"?, "variation"?}
+     A PREVIEW of colour/font tokens from a one-sentence description -- NOT saved anywhere until
+     you call skinsave with the result.
+POST /api/doc?action=skinsave {"name"?, "prompt"?, "tokens": {...}}
+     Save a custom skin -- your own model's tokens, or a kept skingenerate result -- as one of
+     this account's reusable named skins; validated and contrast-corrected server-side. 50 saved
+     skins max per account.
+GET  /api/doc?action=skinlist   list this account's saved skins (id, name, prompt, base).
+Every style POST (and skinsave) is rate-limited at 20/min per token; past that 429 with
+Retry-After (seconds) and {"retry_after"}.
+
+MCP tools (mcp/src/tools.ts): get_style_contract, get_document_style, set_document_style,
+generate_skin, save_skin, list_skins. Each tool's own description tells you to call
+get_style_contract first, before picking any axis/skin value -- none of them carry their own copy
+of the allowed values, and a 403 names the exact scope (style:read or style:write) you're missing.
 ## Charts (```mermaid; drawn in the page colours, readable on a phone)
 
 Pick the chart for the reader's question; put the numbers in the text too.

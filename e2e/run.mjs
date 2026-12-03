@@ -3066,7 +3066,10 @@ async function runAgentsPage(ctx, ok) {
     ok(r.h1 === 'Connect your agent' && r.toc > 4, `/agents renders through mdshare itself (${JSON.stringify(r)})`);
     await page.waitForFunction(() => [...document.querySelectorAll('#content .mermaid')].every((n) => n.classList.contains('mermaid-drawn') || n.classList.contains('mermaid-failed')), null, { timeout: 15000 }).catch(() => {});
     const dg = await page.evaluate(() => ({ total: document.querySelectorAll('#content .mermaid').length, drawn: document.querySelectorAll('#content .mermaid.mermaid-drawn svg').length }));
-    ok(dg.total === 1 && dg.drawn === 1, `the publish -> feedback -> revise loop diagram on /agents draws (${JSON.stringify(dg)})`);
+    // Two diagrams since C2c (contract/PLAN.md §5, 2026-12-02): the original publish -> feedback
+    // -> revise loop, plus the new get_style_contract -> set_document_style / generate_skin ->
+    // save_skin styling workflow.
+    ok(dg.total === 2 && dg.drawn === 2, `both /agents loop diagrams (publish/feedback and styling) draw (${JSON.stringify(dg)})`);
     await page.screenshot({ path: ctx.proofPath });
   });
 }

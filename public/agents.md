@@ -119,6 +119,12 @@ the server doesn't actually have):
 | `publish_document` | flip a document public/private (`documents:publish`, own rows only) |
 | `list_feedback` | the reader's paragraph feedback, open by default (`activity:read`) |
 | `resolve_feedback` | mark feedback resolved/dismissed, optionally linking the revision (`activity:write`) |
+| `get_style_contract` | the customization contract: built-in skins, your saved skins, every variant axis + allowed values + when to use each (`style:read`) |
+| `get_document_style` | a document's current style metadata (`style:read`) |
+| `set_document_style` | merge-patch a document's style metadata, no new version, `null` clears an axis (`style:write`) |
+| `generate_skin` | preview colour/font tokens from a one-sentence description -- not saved (`style:write`) |
+| `save_skin` | save a custom skin (yours, or a kept generate_skin result) (`style:write`) |
+| `list_skins` | list this account's saved skins (`style:read`) |
 
 No MCP client? `mdshare-cli` covers the same ground: `create`, `search`, `read`, `publish`,
 `feedback`, `resolve`, `versions`, `setup`.
@@ -147,6 +153,33 @@ flowchart LR
    exists"; the new one gets "What changed".
 5. **Resolve**: call `resolve_feedback` with the feedback ids and `resolved_in` set to the new
    document's id (or `mdshare-cli resolve <fb_id>... --in <new-id>`).
+
+## Customizing how a document looks
+
+Most restyling is done by agents now, not by a human clicking the Aa menu. Always start with
+`get_style_contract` -- it is the only source of the current allowed values, so a later mdshare
+release can add axes/skins without this page or your own memory going stale:
+
+```mermaid
+flowchart LR
+  A[get_style_contract] --> B[set_document_style on an id you created]
+  A --> C[generate_skin a one-line vibe]
+  C --> D[save_skin the tokens you liked]
+  D --> B
+```
+
+1. Call `get_style_contract` (requires `style:read`). It returns every built-in skin, this
+   token's own saved skins, every variant axis (e.g. `titleVariant`, `summaryVariant`) with its
+   allowed values and a one-line "when to use", and the rules that never change.
+2. To change how one document looks right now: `set_document_style({id, style: {titleVariant:
+   "cover"}})` (requires `style:write`, and only works on a document this token created). It's a
+   merge patch -- only the keys you send change; send a key as `null` to clear it back to
+   default. No new version, no quota cost, stored Markdown untouched.
+3. To design a reusable look: `generate_skin({prompt: "warm editorial magazine feel"})` returns
+   a PREVIEW of tokens (not saved). Like it? `save_skin({name, prompt, tokens})` persists it (50
+   per account); then `set_document_style({id, style: {skin: "<the saved skin's id>"}})` applies
+   it. `list_skins` lists what's already saved.
+4. A 403 names the exact scope you're missing (`style:read` or `style:write`) in its error.
 
 ## Privacy and secrets
 
