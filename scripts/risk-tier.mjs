@@ -28,7 +28,7 @@ export const SENSITIVE = [
   [/^api\/pin\.js$/, 'public/private and keep'],
   [/^api\/health\.js$/, 'monitoring endpoint'],
   [/^api\/archify-(html|render)\.js$/, 'archify sandbox'],
-  [/^mcp\/src\//, 'mcp server: write-capable agent surface (style:write tools can restyle a document)'],
+  [/^mcp\/(src\/|bin\/|package(-lock)?\.json$|tsconfig\.json$)/, 'mcp server: write-capable agent surface (style:write tools can restyle a document; the published manifest/lockfile/bin ship to every install; tsconfig controls what dist/ contains)'],
 ];
 const TEST_PATH = /^(tests\/|e2e\/(?!proof\/))/;
 

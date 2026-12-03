@@ -66,16 +66,24 @@ test('removing or rewriting test lines needs the owner, even in a UI change', ()
 // C2c (contract/PLAN.md §5/§8): mcp/ is now a write-capable, auth-bearing agent surface (the
 // style:write tools can restyle a document) -- any change under mcp/src/ needs the owner, the
 // same way a new api/ server file or agent-tokens.js does.
-test('mcp/src/ is sensitive -- a write-capable agent surface, not just read-only sharing', () => {
-  for (const p of ['mcp/src/tools.ts', 'mcp/src/index.ts', 'mcp/src/new-helper.ts']) {
+//
+// L9 (adversarial review, 2026-12-02): the original rule covered only mcp/src/ -- the PUBLISHED
+// package surface (mcp/package.json: dependencies, a postinstall that would run on every user's
+// machine, bin, files; mcp/package-lock.json: published dependency pins; mcp/bin/mdshare-cli.mjs:
+// password login, writes the token file, publish/resolve with the token) stayed `auto`, and a
+// test even PINNED mcp/bin/mdshare-cli.mjs as `auto` -- the exact gap the review found and the
+// exact line this test used to assert. Widened to cover all three; mcp/README.md and the
+// gitignored/generated mcp/dist/ stay `auto` on purpose (no new capability either carries).
+test('mcp/src/, mcp/bin/, and the published manifest/lockfile are all sensitive -- a write-capable agent surface, not just read-only sharing', () => {
+  for (const p of ['mcp/src/tools.ts', 'mcp/src/index.ts', 'mcp/src/new-helper.ts', 'mcp/bin/mdshare-cli.mjs', 'mcp/package.json', 'mcp/package-lock.json', 'mcp/tsconfig.json']) {
     const r = classify([f(p)]);
     assert.equal(r.tier, 'owner', p);
     assert.match(r.reasons[0], /mcp server/);
   }
-  // Outside mcp/src/ (the built dist/, bin/, README) is unaffected -- those aren't in this list
-  // on purpose (dist/ is gitignored/generated; bin/ and README.md carry no new capability here).
+  // Outside that set (the gitignored/generated dist/, README) is unaffected -- neither carries a
+  // new capability.
   assert.equal(classify([f('mcp/README.md')]).tier, 'auto');
-  assert.equal(classify([f('mcp/bin/mdshare-cli.mjs')]).tier, 'auto');
+  assert.equal(classify([f('mcp/dist/index.js')]).tier, 'auto');
 });
 
 test('mcp/src/ mutation proof: without the SENSITIVE entry, the same files are wrongly auto tier', async () => {
@@ -85,12 +93,14 @@ test('mcp/src/ mutation proof: without the SENSITIVE entry, the same files are w
   const d = mkdtempSync('/home/node/tier-mcp-mutant-');
   try {
     const src = readFileSync(new URL('../scripts/risk-tier.mjs', import.meta.url), 'utf8');
-    const mutated = src.replace("  [/^mcp\\/src\\//, 'mcp server: write-capable agent surface (style:write tools can restyle a document)'],\n", '');
+    const mutated = src.replace("  [/^mcp\\/(src\\/|bin\\/|package(-lock)?\\.json$|tsconfig\\.json$)/, 'mcp server: write-capable agent surface (style:write tools can restyle a document; the published manifest/lockfile/bin ship to every install; tsconfig controls what dist/ contains)'],\n", '');
     assert.notEqual(mutated, src, 'mutation did not remove the mcp/src/ SENSITIVE entry -- update this test to match the real source line');
     const mutantPath = `${d}/risk-tier-mutant.mjs`;
     writeFileSync(mutantPath, mutated);
     const { classify: mutantClassify } = await import(mutantPath);
-    assert.equal(mutantClassify([f('mcp/src/tools.ts')]).tier, 'auto', 'mutant (no mcp/src/ rule) should wrongly call this auto -- proving the real rule is what catches it');
+    assert.equal(mutantClassify([f('mcp/src/tools.ts')]).tier, 'auto', 'mutant (no mcp/ rule) should wrongly call this auto -- proving the real rule is what catches it');
+    assert.equal(mutantClassify([f('mcp/bin/mdshare-cli.mjs')]).tier, 'auto', 'mutant (no mcp/ rule) should wrongly call the published CLI auto too (L9)');
+    assert.equal(mutantClassify([f('mcp/package.json')]).tier, 'auto', 'mutant (no mcp/ rule) should wrongly call the published manifest auto too (L9)');
   } finally {
     rmSync(d, { recursive: true, force: true });
   }
