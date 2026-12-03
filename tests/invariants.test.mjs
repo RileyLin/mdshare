@@ -349,6 +349,44 @@ test('invariant "contract-generated-in-sync" passes on the real generated file a
   }
 });
 
+// Adversarial review L2 (2026-12-02): the check used to fail OPEN (return [], a pass) the moment
+// ANY of its three inputs (the committed asset, the generator script, or contract.js itself) was
+// missing — proven by this exact repro before the fix: `rm public/assets/contract.generated.js
+// && node scripts/check-invariants.mjs; echo $?` printed `exit=0`. These three cases delete
+// exactly one of the three from a FULL public/ checkout (copyWithPublic(), so the
+// 'public/assets/render.js is missing' skip signal does NOT apply) and confirm each is now a
+// hard failure naming the missing file, never a silent pass.
+test('invariant "contract-generated-in-sync" fails closed when one of its own three inputs is deleted (not a partial checkout)', () => {
+  for (const [label, relPath, expectedNameFragment] of [
+    ['contract.generated.js deleted', join('public', 'assets', 'contract.generated.js'), 'contract.generated.js is missing'],
+    ['build-contract-assets.mjs deleted', join('scripts', 'build-contract-assets.mjs'), 'build-contract-assets.mjs is missing'],
+    ['api/_lib/contract.js deleted', join('api', '_lib', 'contract.js'), 'contract.js is missing'],
+  ]) {
+    const dir = copyWithPublic();
+    try {
+      rmSync(join(dir, relPath));
+      const r = run(dir);
+      assert.equal(r.code, 1, `${label}: deleting this file must fail the build, not silently pass\n${r.out}`);
+      assert.match(r.out, /✗ contract-generated-in-sync /, r.out);
+      assert.ok(r.out.includes(expectedNameFragment), `${label}: error message should name the missing file ("${expectedNameFragment}")\n${r.out}`);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
+// The one case that SHOULD still skip: a genuine partial checkout that never had public/ at all
+// (copyRepo() without the public/ overlay) — the pre-existing baseline test elsewhere in this
+// file already proves `copyRepo()` alone passes every invariant; this re-asserts it specifically
+// for contract-generated-in-sync so a future change to the skip condition can't quietly start
+// requiring public/ in every other invariant's test fixture.
+test('invariant "contract-generated-in-sync" still skips (not fails) a genuine partial checkout with no public/ at all', () => {
+  const dir = copyRepo();
+  try {
+    const r = run(dir);
+    assert.equal(r.code, 0, r.out);
+    assert.doesNotMatch(r.out, /✗ contract-generated-in-sync/, r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 // Worktrees symlink node_modules; git then lists the link itself (".gitignore: node_modules/" only
 // matches a real directory) and no-secrets used to crash reading it (EISDIR, REPORT-P4).
 test('invariant "no-secrets" skips a symlinked node_modules in a git checkout (no EISDIR crash)', () => {

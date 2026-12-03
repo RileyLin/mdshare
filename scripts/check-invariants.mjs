@@ -1157,10 +1157,20 @@ const checks = [
     run() {
       const assetPath = 'public/assets/contract.generated.js';
       const genScript = 'scripts/build-contract-assets.mjs';
-      // A partial checkout (tests/invariants.test.mjs's default copyRepo() doesn't include
-      // public/) has nothing to compare — same posture as the 'mermaid-vendored' check's
-      // `if (!exists('public/assets/render.js')) return [];`.
-      if (!exists(assetPath) || !exists(genScript) || !exists('api/_lib/contract.js')) return [];
+      // Adversarial review L2 (2026-12-02): the ORIGINAL version of this skip condition was "any
+      // of the three is missing" -- which fails OPEN (returns [], not an error) the moment the
+      // committed asset, the generator, or contract.js itself is ever deleted or renamed, exactly
+      // the drift this check exists to catch. The only state that should skip is a genuine
+      // partial checkout that never had public/ at all (tests/invariants.test.mjs's default
+      // copyRepo()) -- same posture, and the same canary file, as the 'mermaid-vendored' check
+      // immediately above this one: public/assets/render.js is always present together with
+      // contract.generated.js whenever public/ was actually checked out, so its absence is the
+      // one reliable "nothing to compare" signal. Once render.js is present, every other absence
+      // below is a real failure, never a skip.
+      if (!exists('public/assets/render.js')) return [];
+      if (!exists('api/_lib/contract.js')) return [`api/_lib/contract.js is missing; ${assetPath} can't be verified against its source.`];
+      if (!exists(genScript)) return [`${genScript} is missing; ${assetPath} can't be regenerated or verified.`];
+      if (!exists(assetPath)) return [`${assetPath} is missing: run \`node ${genScript}\` and commit the result.`];
       let expected;
       try {
         expected = execFileSync(process.execPath, [join(ROOT, genScript), '--stdout'], {
@@ -1175,6 +1185,10 @@ const checks = [
       } catch (e) {
         return [`${genScript} --stdout failed to run: ${e.message}`];
       }
+      // L3: a generator that exits 0 but silently prints/writes nothing (the space-path/symlink
+      // bug) must never read as "matches" -- the committed file is never empty, but this is belt-
+      // and-suspenders against that ever changing, and gives a clearer message than a plain diff.
+      if (!expected) return [`${genScript} --stdout produced no output; the generator silently did nothing (see L3 in ADVERSARIAL-REVIEW-C1.md).`];
       const actual = read(assetPath);
       return actual === expected
         ? []
