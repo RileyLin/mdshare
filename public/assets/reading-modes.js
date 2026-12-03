@@ -466,12 +466,113 @@
   // over its own children and different top-level concepts' subtrees never share breadth-axis
   // space with each other — this is what GUARANTEES no two nodes ever overlap, by construction,
   // not by after-the-fact checking.
+  // Flat-star grid (2026-12-02, Riley's real doc NR3YjbN19O: 7 concepts, ALL top-level,
+  // NONE with children -- the document root plus 7 leaves in one column). The tidy-tree
+  // algorithm below (layoutGraph) places every top-level concept in exactly ONE shared column
+  // (breadth along the vertical axis only) because it was built for a PARENT-CHILD hierarchy --
+  // depth columns exist to show nesting, and with zero nesting there is only ever one column to
+  // put things in, no matter how many siblings there are. That is the actual cause of both the
+  // owner's findings: the single populated column sits noticeably right-of-centre inside the
+  // panel's full width (nothing else ever occupies the left/right edges a hierarchy's OTHER
+  // depth columns would have), and a genuine flat list -- unlike a real hierarchy, which fans
+  // out across both a width and a height budget -- has nowhere to put extra siblings except
+  // taller (every one of them squeezed through the SAME breadth-axis budget), which is exactly
+  // where the shrink-to-zero-gap fallback and a tight viewport can turn into real overlap. A
+  // flat list of independent ideas has no nesting to show at all, so reusing the parent/child
+  // columns for it both wastes the panel's own width (see above) and fights its height instead
+  // of using it -- wrapping into a small grid (2 columns up to 8 leaves, 3 beyond) is a more
+  // honest visual match for "these are independent, not a chain" and spends BOTH panel
+  // dimensions instead of only one. Kept as its own dedicated function (not a parameter bolted
+  // onto the tree algorithm) because it needs none of the recursive measure/place machinery --
+  // every node here is a direct, equal sibling of every other, by definition.
+  function layoutFlatGrid(topConcepts, w, h) {
+    var N = topConcepts.length;
+    // Same per-node footprint as a real `.child`/leaf bubble (reading-modes.css) -- every node
+    // in a pure flat star IS a leaf (no children, by this function's own entry condition), so it
+    // gets the SAME role-based sizing buildGraph()'s class assignment now gives it; see that
+    // function's own comment for why role (leaf vs branch), not structural depth, decides a
+    // node's visual size everywhere in this file.
+    var EXTENT_LEAF = 80, SIB_GAP_LEAF = 12, HALF_LEAF = 55, HALF_ROOT = 46;
+    var topDown = w > h * 1.15; // matches layoutGraph's own (effectively dead) fallback.
+    var alongSize = topDown ? h : w;
+    var acrossSize = topDown ? w : h;
+
+    // Along axis (depth: root, then one or more leaf columns side by side). No relation label
+    // is ever drawn on a root->top-level edge (drawLinks: `c.parent ? (...) : ''`), so the gap
+    // only has to clear the two bubbles themselves, not a label's own clamp margin too.
+    var marginLeft = HALF_ROOT + 10, marginRight = HALF_LEAF + 10;
+    var gapRootToCol = HALF_ROOT + HALF_LEAF + 30;
+    var colGap = HALF_LEAF * 2 + 24;
+    var usableAlong = Math.max(1, alongSize - marginLeft - marginRight);
+    // v3e fix (found by THIS pass's own e2e mutation, not eyeballed): a document's desired
+    // column count (2 up to 8 leaves, 3 beyond -- enough to keep any one column's own height
+    // reasonable) must never exceed what the panel's actual WIDTH can fit at each column's own
+    // FIXED bubble width (`HALF_LEAF*2`) -- that width, unlike the flexible margin padded onto
+    // it, must never shrink below what two adjacent leaf bubbles need or they overlap (exactly
+    // the defect a naive proportional shrink of the whole gap produced on the 390px phone
+    // full-screen map: shrinking `colGap` by the SAME floor the tree algorithm uses for its own,
+    // much roomier `GAP1`/`GAP2` margins pushed it below `HALF_LEAF*2`, the hard minimum, which
+    // is real overlap, not a close call). Picking `cols` so it ALWAYS fits at full, unshrunk
+    // spacing removes the need for any shrink at all here -- a narrow enough panel (390px) just
+    // falls back to fewer columns instead of ever compressing a fixed-width bubble.
+    var desiredCols = N <= 8 ? 2 : 3;
+    var maxColsByWidth = 1 + Math.max(0, Math.floor((usableAlong - gapRootToCol) / colGap));
+    var cols = Math.max(1, Math.min(desiredCols, maxColsByWidth));
+    var rows = Math.ceil(N / cols);
+    var depthSpan = gapRootToCol + (cols - 1) * colGap; // <= usableAlong by construction (floor above)
+    var depthOffset = marginLeft + Math.max(0, (usableAlong - depthSpan) / 2);
+
+    // Across axis (breadth: rows within a column) -- the exact same "shrink gaps to zero, then
+    // accept the overflow" fallback layoutGraph's own tree algorithm uses, just over a single
+    // column's row count instead of a recursive subtree size (there is no subtree here).
+    var marginAcross = 30;
+    var usableAcross = Math.max(1, acrossSize - marginAcross * 2);
+    var fullColHeight = rows * EXTENT_LEAF + Math.max(0, rows - 1) * SIB_GAP_LEAF;
+    var extentOnlyColHeight = rows * EXTENT_LEAF;
+    var sumGaps = Math.max(0, fullColHeight - extentOnlyColHeight);
+    var gapScale = 1, colHeight = fullColHeight;
+    if (fullColHeight > usableAcross) {
+      if (sumGaps > 0) {
+        gapScale = Math.max(0, (sumGaps - (fullColHeight - usableAcross)) / sumGaps);
+        colHeight = rows * EXTENT_LEAF + Math.max(0, rows - 1) * SIB_GAP_LEAF * gapScale;
+      } else colHeight = extentOnlyColHeight;
+    }
+    var acrossOffset = marginAcross + Math.max(0, (usableAcross - colHeight) / 2);
+
+    var positions = {};
+    topConcepts.forEach(function (c, i) {
+      var col = i % cols, row = Math.floor(i / cols);
+      var along = depthOffset + gapRootToCol + col * colGap;
+      var across = acrossOffset + row * (EXTENT_LEAF + SIB_GAP_LEAF * gapScale) + EXTENT_LEAF / 2;
+      positions[c.id] = topDown ? { x: across, y: along } : { x: along, y: across };
+    });
+
+    // Root centred over the FIRST column's own vertical span (every column starts at the same
+    // `acrossOffset` top; the first column is always the tallest or tied-tallest since rows are
+    // filled row-major) -- the same "root centred over its children" guarantee the tree algorithm
+    // gives, re-checked below as a real e2e assertion via each node's own `data-toplevel`
+    // attribute (every node here IS top-level, by this function's own entry condition).
+    var rootAcross = acrossOffset + colHeight / 2;
+    var rootPos = topDown ? { x: rootAcross, y: depthOffset } : { x: depthOffset, y: rootAcross };
+    var acrossExtent = acrossOffset + colHeight + marginAcross;
+    return { root: rootPos, positions: positions, topDown: topDown, acrossExtent: acrossExtent, half: [HALF_ROOT, HALF_LEAF, HALF_LEAF], rootExtent: 92 };
+  }
+
   function layoutGraph(concepts, w, h) {
     var byId = {};
     concepts.forEach(function (c) { byId[c.id] = c; });
     var kidsOf = {};
     concepts.forEach(function (c) { if (c.parent) (kidsOf[c.parent] = kidsOf[c.parent] || []).push(c); });
     var topConcepts = concepts.filter(function (c) { return !c.parent; });
+
+    // Pure flat star: every concept is top-level AND none has any children at all -- no
+    // hierarchy whatsoever to lay out (Riley's real doc NR3YjbN19O's exact shape). Delegate to
+    // the dedicated grid layout above once there are enough leaves that a single column would
+    // otherwise need real compression (3 or fewer -- the pre-existing "flat" fixture's own shape
+    // -- already reads fine as one column and is kept exactly as before, zero regression risk).
+    if (concepts.length > 3 && topConcepts.length === concepts.length) {
+      return layoutFlatGrid(topConcepts, w, h);
+    }
 
     function makeNode(c) {
       return { id: c ? c.id : null, kids: (c ? (kidsOf[c.id] || []) : topConcepts).map(makeNode) };
@@ -508,17 +609,31 @@
     // worst case computed directly from reading-modes.css's own numbers (padding + border + a
     // 2-line label + the flex gap + a 2-line gist, per node type), with a small rendering-variance
     // buffer on top, not the smaller heights this pass's own short test strings happened to render.
-    var EXTENT = [92, 94, 80];
+    // v3e (2026-12-02, flat-layout bug fix): EXTENT is now indexed by ROLE (root / leaf), not
+    // structural depth. `measure()`'s own leaf branch below is the ONLY caller -- a node with
+    // children always derives its size from the sum of ITS children instead (the `else` branch)
+    // -- so this table never needs a "branch" entry at all; a branch's own visual width still
+    // comes from HALF[1]/CSS `.rm-node .bub` unchanged. The bug this fixes: a depth-1 concept
+    // with NO children (a flat top-level leaf -- any fixture with 4-800 of these previously hit
+    // this table's old `EXTENT[1]=94` branch-sized slot while buildGraph() below still rendered
+    // it with the PLAIN/branch CSS class -- the real mismatch, not a wrong constant: a childless
+    // top-level concept is visually and functionally a LEAF (same role as an actual child
+    // elsewhere in the tree), it was only ever classed as "plain" because the old CSS-class
+    // check used `c.parent` (whether THIS node has a parent) instead of "does this node have any
+    // children" -- see buildGraph()'s own comment for the matching class-assignment fix. Once
+    // every leaf (whatever its depth) gets the SAME role-based CSS class and the SAME sizing
+    // budget here, the two can never disagree again, by construction, not by re-tuning numbers.
+    var EXTENT = [92, 80]; // [0]=root (rootExtent below), [1]=leaf (any node with no children)
     var SIB_GAP = [0, 24, 12];
-    function extentAt(d) { return EXTENT[Math.min(d, EXTENT.length - 1)]; }
+    function leafExtent(d) { return d === 0 ? EXTENT[0] : EXTENT[1]; }
     function gapAt(d) { return (SIB_GAP[Math.min(d, SIB_GAP.length - 1)]) * gapScale; }
     var gapScale = 1;
 
     function measure(n, d) {
-      if (!n.kids.length) { n._size = extentAt(d); return n._size; }
+      if (!n.kids.length) { n._size = leafExtent(d); return n._size; }
       var gap = gapAt(d + 1), total = 0;
       n.kids.forEach(function (k, i) { if (i) total += gap; total += measure(k, d + 1); });
-      n._size = Math.max(total, extentAt(d));
+      n._size = Math.max(total, leafExtent(d));
       return n._size;
     }
     function place(n, d, start) {
@@ -583,18 +698,35 @@
     var HALF = [46, 37, 55];
     var hasKids = concepts.some(function (c) { return c.parent; });
     var maxDepth = !concepts.length ? 0 : (hasKids ? 2 : 1);
-    // The edges only need to clear the ONE node type that actually sits there (root on the left;
-    // whichever depth is deepest on the right) — a symmetric margin sized for root on BOTH sides,
-    // the v2-replacement's first bug (see the screenshot that started this pass), wasted exactly
-    // the width this narrow panel doesn't have.
+    // v3e (2026-12-02): the RIGHTMOST column is always populated exclusively by LEAVES (depth-2
+    // nodes are always leaves in this 2-level schema; depth-1 IS the rightmost column only when
+    // `maxDepth===1`, meaning no concept anywhere has a child, so every depth-1 node there is
+    // ALSO a leaf -- see `measure()`'s own role-based sizing above) -- so the right margin only
+    // ever needs to clear a leaf-sized bubble, never the (now dead for this purpose) per-depth
+    // lookup `HALF[maxDepth]` used to give (HALF[1]=37 when maxDepth was 1 -- 18px too narrow
+    // for the leaf-styled 55px-half bubble actually rendered there once buildGraph() classes it
+    // by role instead of by `c.parent`, which is the other half of this fix).
     var marginLeft = HALF[0] + 10;
-    var marginRight = HALF[maxDepth] + 10;
+    var marginRight = HALF[2] + 10;
     // Column-to-column spacing: half-width of each side's node + half-width of the other + a
     // fixed allowance comfortably wider than any real relation label (2-4 CJK characters at
     // 10.5px, e.g. "是一种"/"支撑") PLUS its own clamp margin below, so the label sitting in this
     // gap never has to crowd a node even when it isn't perfectly centred.
-    var GAP1 = HALF[0] + HALF[1] + 40; // root -> concept
-    var GAP2 = HALF[1] + HALF[2] + 40; // concept -> child
+    // v3e: GAP1's own "concept-side" half-width must match whatever role the depth-1 column
+    // actually renders as -- a BRANCH (HALF[1]) only when a deeper depth-2 column exists at all
+    // (`maxDepth>=2`, so SOME depth-1 node has a child); otherwise depth-1 IS the terminal leaf
+    // column (see marginRight's own comment just above) and needs the wider HALF[2] budget. A
+    // mixed depth-1 column (MIXED fixture: a childless concept alongside concepts that DO have
+    // children, so maxDepth===2 but one depth-1 node still renders at the wider leaf width) stays
+    // safe under the branch-sized GAP1 here too: the existing +40 relation-label buffer below
+    // (40px) already exceeds the 18px gap between HALF[1] and HALF[2], confirmed directly against
+    // the MIXED fixture's own e2e overlap assertions below, not assumed.
+    var depth1Half = maxDepth >= 2 ? HALF[1] : HALF[2];
+    var GAP1 = HALF[0] + depth1Half + 40; // root -> concept
+    var GAP2 = HALF[1] + HALF[2] + 40; // concept -> child (depth-1 side here is ALWAYS a branch:
+                                        // only a node with children ever reaches a depth-2 column
+                                        // at all, so HALF[1] -- the branch width -- stays correct
+                                        // unconditionally, unlike GAP1 above).
     var depthSpan = maxDepth >= 2 ? GAP1 + GAP2 : (maxDepth >= 1 ? GAP1 : 0);
     var usableAlong = Math.max(1, alongSize - marginLeft - marginRight);
     // Clamped down proportionally (never below a floor that would start crowding bubbles) if the
@@ -741,6 +873,17 @@
     // scrollable axis (see layoutGraph's minScale comment) — never the width, so this can never
     // introduce the one thing this layout must not produce: horizontal scroll.
     if (!layout.topDown && layout.acrossExtent > h) inner.style.height = layout.acrossExtent + 'px';
+    // v3e (2026-12-02, flat-layout bug fix): a concept's own CSS/sizing ROLE is now "does it
+    // have any children" (a real leaf, however deep), not "does it have a parent" (a structural
+    // depth check) -- a childless TOP-LEVEL concept (Riley's real doc NR3YjbN19O: 7 concepts, all
+    // top-level, none with children) is visually and functionally a leaf exactly like an actual
+    // child elsewhere in the tree, and layoutGraph()'s own `measure()` now sizes it that way too
+    // (see that function's comment) -- classing it as "plain"/branch here while sizing it as a
+    // leaf there was the mismatch that made it squeeze into a too-narrow slot and, with enough
+    // siblings or a short panel, actually overlap. A node WITH children (any depth) still gets
+    // the bigger "plain" branch look -- unchanged for every existing hierarchical fixture.
+    var hasChildMap = {};
+    concepts.forEach(function (c) { if (c.parent) hasChildMap[c.parent] = true; });
     var nodes = [];
     var rootEl = ce('div', { className: 'rm-node root', id: 'rm-n-root', tabindex: '-1' }, [
       ce('div', { className: 'bub' }, [ce('div', { className: 'label', text: (D.title || '').slice(0, 28) })]),
@@ -750,11 +893,17 @@
     nodes.push({ el: rootEl, x: layout.root.x, y: layout.root.y, id: null, anchor: null });
     concepts.forEach(function (c) {
       var pos = layout.positions[c.id] || layout.root;
+      var isLeaf = !hasChildMap[c.id];
       var kids = [ce('div', { className: 'label', text: c.label })];
       if (c.summary) kids.push(ce('div', { className: 'gist', text: c.summary }));
       var ring = ce('div', { className: 'rm-ring', 'aria-hidden': 'true' });
       var bub = ce('div', { className: 'bub' }, kids);
-      var el = ce('div', { className: 'rm-node' + (c.parent ? ' child' : ''), id: 'rm-n-' + c.id, tabindex: '0', role: 'button', 'aria-label': c.label + (c.summary ? ('. ' + c.summary) : '') }, [bub, ring]);
+      var el = ce('div', { className: 'rm-node' + (isLeaf ? ' child' : ''), id: 'rm-n-' + c.id, tabindex: '0', role: 'button', 'aria-label': c.label + (c.summary ? ('. ' + c.summary) : '') }, [bub, ring]);
+      // `data-toplevel`: whether this concept has no PARENT (independent of its own leaf/branch
+      // CSS class above) -- e2e's own root-centring check (conceptMapFit, e2e/run.mjs) needs this
+      // to find "the direct children of the root" now that a childless top-level concept and an
+      // actual nested child can share the exact same `.child` CSS class.
+      el.setAttribute('data-toplevel', c.parent ? '0' : '1');
       if (c.quote) {
         var infoBtn = ce('button', { type: 'button', className: 'rm-info', 'aria-label': S.preview, text: '“' });
         infoBtn.addEventListener('click', function (e) { e.stopPropagation(); toggleQuote(el, c.quote); });

@@ -88,6 +88,22 @@ html[data-reading-mode="timeline"] .doc-layout > .toc { display: none; } /* the 
   html[data-reading-mode="graph"] .doc-layout > article,
   html[data-reading-mode="timeline"] .doc-layout > article { grid-column: 2; }
   .rm-panel { grid-column: 3; }
+  /* v3e follow-up (2026-12-02, flat-layout bug fix): Riley's own review of the real desktop
+   * squeeze ("the panel feels too narrow") plus the flat-star grid (reading-modes.js's own
+   * `layoutFlatGrid`, which spends the panel's WIDTH as well as its height once a document has
+   * no hierarchy to show) both want more than the shared `min(30vw, 440px)` the timeline still
+   * keeps -- the concept map alone gets a wider column so 2-3 leaf columns have real room
+   * without the narrow-width floor (`Math.max(0.72, ...)`, layoutGraph/layoutFlatGrid) kicking
+   * in on every normal document. Only `[data-reading-mode="graph"]` is touched; the timeline
+   * keeps its original width unchanged (it never needed more than one rail's worth of width).
+   * The reading column itself (`var(--measure)`) has its own fixed character-width cap and is
+   * never affected -- the first grid track (`minmax(0, 1fr)`, the left gutter) is the one that
+   * absorbs the panel's extra width, confirmed by sweeping 1280/1440/1920/1100/900px below
+   * (ship-with-checks step 8) and checking the article column's own rendered width is unchanged
+   * at every one of them. */
+  html[data-reading-mode="graph"] .doc-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--measure) * var(--zoom-measure, 1))) min(38vw, 560px);
+  }
 }
 
 .rm-panel {
@@ -234,8 +250,23 @@ html[data-reading-mode="timeline"] .doc-layout > .toc { display: none; } /* the 
  * this past ~116px forces the depth-column gap compressor to kick in, which starves the relation
  * label's own clamp margin and makes IT clip a node instead (the real bug this pass's first,
  * too-wide draft hit, caught by the existing "no relation label overlaps a node" e2e assertion,
- * not a screenshot). Keep in sync with reading-modes.js's HALF[2]. */
-.rm-node.child .bub { padding: 7px 11px; border-radius: 12px; opacity: .94; max-width: 110px; }
+ * not a screenshot). Keep in sync with reading-modes.js's HALF[2].
+ *
+ * v3e follow-up (2026-12-02, flat-layout bug fix): `width` added alongside `max-width`. A
+ * `max-width`-only box with a `-webkit-line-clamp` child lets the browser's own shrink-to-fit
+ * balance algorithm pick ANY width up to the max that still produces <=2 lines -- found by this
+ * pass's own e2e mutation on a 7-CJK-character leaf title (建议的管理办法, the length real
+ * top-level leaves can reach once a childless top-level concept gets this same `.child` class --
+ * see reading-modes.js's role-based class assignment): the balance algorithm chose a 65px
+ * "optimum", not the full 110px, which then forced that specific title onto 3 real lines and
+ * clipped the 3rd under the 2-line clamp, while shorter/longer titles on the SAME panel happened
+ * to balance onto a wider box and rendered fine -- an unpredictable per-string quirk, not a
+ * budget that was simply too small (110px alone comfortably fits 12 characters across 2 lines,
+ * per the comment above). A fixed `width` removes the browser's own choice entirely: every leaf
+ * bubble is now exactly 110px regardless of its text, which `reading-modes.js`'s own column/gap
+ * math already assumed uniformly (HALF[2]=55, half of 110) -- this costs no extra layout space,
+ * it only stops some bubbles from being narrower than the math already reserved room for. */
+.rm-node.child .bub { padding: 7px 11px; border-radius: 12px; opacity: .94; width: 110px; max-width: 110px; }
 .rm-node.child .bub .label { font-size: 11.5px; }
 .rm-node.child .bub .gist { font-size: 9.5px; -webkit-line-clamp: 2; }
 .rm-node:hover .bub, .rm-node:focus-visible .bub { transform: scale(1.04); box-shadow: 0 10px 24px rgba(0, 0, 0, .16); }
