@@ -9,6 +9,8 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { TOOLS, callTool } from "./tools.js";
 
 export { TOOLS, callTool, resolveAgentToken } from "./tools.js";
@@ -39,7 +41,18 @@ async function main() {
 // Only actually connect the stdio transport when this file is the process entrypoint (matches
 // mcp/bin/mdshare-cli.mjs's convention) — importing TOOLS/callTool from a test must never start a
 // server or touch stdio.
-const isDirectRun = process.argv[1] != null && import.meta.url === `file://${process.argv[1]}`;
+//
+// H1 (adversarial review, 2026-12-02): comparing import.meta.url to a raw `file://${argv[1]}`
+// string broke the moment argv[1] was a SYMLINK -- which is exactly how every documented install
+// path launches this file (`npx -y mdshare` resolves through node_modules/.bin/mdshare, an npm-
+// managed symlink to this file). Node resolves import.meta.url to the REAL file path, so the
+// symlink path never equal-ed it and main() never ran: the server exited 0 without answering
+// initialize, silently, for every 1.0.3 install. realpathSync() resolves BOTH sides the same way
+// before comparing, so a symlink, a relative argv[1], or any other alias to this exact file still
+// counts as a direct run; an import from a test (a different file entirely) still does not.
+const isDirectRun = process.argv[1] != null && (() => {
+  try { return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url); } catch { return false; }
+})();
 if (isDirectRun) {
   main().catch((err) => {
     console.error("mdshare fatal error:", err);

@@ -30,9 +30,10 @@
 // `login` writes by default) if it exists. No match at any step -> '' (anonymous), same as
 // before this default-file fallback existed. Base URL: MDSHARE_BASE_URL env var, default the
 // public hosted instance (same default as mcp/src/index.ts).
-import { readFileSync, writeFileSync, chmodSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, chmodSync, mkdirSync, realpathSync } from 'node:fs';
 import { homedir, hostname } from 'node:os';
 import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const BASE_URL = (process.env.MDSHARE_BASE_URL || 'https://mdshare-rileylins-projects.vercel.app').replace(/\/$/, '');
 const DEFAULT_TOKEN_FILE = join(homedir(), '.mdshare', 'token');
@@ -523,7 +524,17 @@ async function main() {
 // this file is the process entrypoint. Importing it as a module (tests/cli-login.test.mjs) must
 // never trigger argv parsing or process.exit — it only wants the exported functions below with
 // global.fetch mocked.
-const isDirectRun = process.argv[1] && import.meta.url === `file://${process.argv[1]}`;
+//
+// H1 (adversarial review, 2026-12-02): same bug as mcp/src/index.ts's isDirectRun -- comparing
+// import.meta.url to a raw `file://${argv[1]}` string never matched when argv[1] was a SYMLINK,
+// which is exactly how the documented install path runs this file (`npx -y -p mdshare
+// mdshare-cli ...` resolves through node_modules/.bin/mdshare-cli, an npm-managed symlink).
+// realpathSync() resolves both sides before comparing, so the symlink (or any other alias to
+// this exact file) still counts as a direct run.
+const isDirectRun = (() => {
+  if (!process.argv[1]) return false;
+  try { return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url); } catch { return false; }
+})();
 if (isDirectRun) {
   main().catch((err) => {
     process.stderr.write((err && err.message ? err.message : String(err)) + '\n');
