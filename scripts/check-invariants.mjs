@@ -284,6 +284,23 @@ const checks = [
     },
   },
   {
+    id: 'qcards-owner-only',
+    why: 'The question-card tap-to-answer script writes owner-only answers (question-cards.js); it must load only on owner pages, same rule as loop-owner-only, twin invariant added integrating agent/loop-r12 (2026-12-03).',
+    run() {
+      const errs = [];
+      for (const f of apiFiles()) {
+        lines(f).forEach((l, i) => {
+          if (isCommentLine(l) || !/'qcards'/.test(l)) return;
+          if (!(f === 'api/render.js' && /scripts\(owner \? \[[^\]]*'qcards'[^\]]*\] : \[(?![^\]]*'qcards')/.test(l))) errs.push(`${f}:${i + 1}: load the 'qcards' script only as scripts(owner ? [..., 'qcards'] : [...]) in api/render.js.`);
+        });
+        lines(f).forEach((l, i) => {
+          if (!isCommentLine(l) && /\bquestion-cards\.js\b/.test(l) && f !== 'api/_lib/ui.js') errs.push(`${f}:${i + 1}: don't reference question-cards.js directly; add 'qcards' through scripts(owner ? [...] : [...]) in api/render.js.`);
+        });
+      }
+      return errs;
+    },
+  },
+  {
     id: 'version-reads-constant',
     why: 'Version lookups once walked parent links one query per hop on every page view (adversarial review 2026-11-25); root_id/version_no make them one query.',
     run() {

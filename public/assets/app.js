@@ -461,6 +461,14 @@
     var y = window.scrollY;
     docMeta = MDShareRender.render(D.content, c, renderOpts({ motion: false })) || {};
     afterRender(c); window.scrollTo(0, y);
+    // Shared re-scan hook (one event, not two ad hoc mechanisms): loop.js (highlights, the
+    // Feedback pill/panel, the verdict bar's picked state) and question-cards.js (card tap
+    // bindings + the N/M answered pill) both listen for this -- rerender() just replaced
+    // #content's innerHTML wholesale, which wipes any <mark>/input state either of them had
+    // placed inside it. Not dispatched from renderDoc() (the FIRST render): those two scripts are
+    // deferred to DOMContentLoaded and haven't registered their listeners yet at that point, and
+    // they already do their own first bind once they load, same as before this hook existed.
+    document.dispatchEvent(new CustomEvent('mdshare:content-rerendered', { detail: { content: c } }));
   }
   function renderDoc() {
     var c = $('content'); if (!c || D.content == null || !window.MDShareRender) return;

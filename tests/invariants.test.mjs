@@ -301,6 +301,29 @@ test('invariant "loop-owner-only" fails when a page links loop.js directly', () 
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('invariant "qcards-owner-only" fails when a page links question-cards.js directly', () => {
+  const dir = copyRepo();
+  try {
+    edit(dir, 'api/_lib/diagram-page.js', (s) => s.replace('</body></html>', '<script src="/assets/question-cards.js"></script></body></html>'));
+    const r = run(dir);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /✗ qcards-owner-only /, r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('invariant "qcards-owner-only" fails when render.js offers qcards to non-owners too', () => {
+  const dir = copyRepo();
+  try {
+    edit(dir, 'api/render.js', (s) => s.replace(
+      "['marked', 'purify', 'hljs', 'contract', 'qblocks', 'render', 'app', 'skins', 'restyle', 'modes'])}",
+      "['marked', 'purify', 'hljs', 'contract', 'qblocks', 'render', 'app', 'skins', 'restyle', 'modes', 'qcards'])}",
+    ));
+    const r = run(dir);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /✗ qcards-owner-only /, r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('invariant "version-reads-constant" fails when a new version stops storing root_id', () => {
   const dir = copyRepo();
   try {

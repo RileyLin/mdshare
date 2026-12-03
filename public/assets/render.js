@@ -299,12 +299,11 @@
   // PAST answer (none is ever embedded in the page) -- a non-owner/signed-out reader seeing "no
   // answers" falls straight out of that, with no separate check needed here.
   var QUESTION_T = {
-    zh: { pickOne: '单选一项', pickAny: '可多选', freeText: '简答', recommended: '推荐', settled: '已确定', pros: '优点', cons: '缺点', tradeoffs: '权衡', answered: '已回答', ownerOnly: '仅文档所有者可以回答' },
-    en: { pickOne: 'Pick one', pickAny: 'Pick any', freeText: 'Free text', recommended: 'Recommended', settled: 'Settled', pros: 'Pros', cons: 'Cons', tradeoffs: 'Trade-offs', answered: 'answered', ownerOnly: 'Only the document owner can answer' },
+    zh: { pickOne: '单选', pickAny: '多选', freeText: '简答', recommended: '推荐', settled: '已确定', pros: '优点', cons: '缺点', tradeoffs: '权衡', answered: '已回答', ownerOnly: '仅文档所有者可以回答', other: '其他…', otherPh: '说说看…', addNote: '加备注', notePh: '补一句…', noteSave: '保存', noteCancel: '取消', skip: '跳过', skipped: '已跳过', unskip: '取消跳过' },
+    en: { pickOne: 'Pick one', pickAny: 'Pick any', freeText: 'Free text', recommended: 'Recommended', settled: 'Settled', pros: 'Pros', cons: 'Cons', tradeoffs: 'Trade-offs', answered: 'answered', ownerOnly: 'Only the document owner can answer', other: 'Other…', otherPh: 'Say more…', addNote: 'Add a note', notePh: 'Add a note…', noteSave: 'Save', noteCancel: 'Cancel', skip: 'Skip', skipped: 'Skipped', unskip: 'Unskip' },
   };
   function questionCalloutFallback(kind, raw) {
     var box = el('div', 'md-callout note');
-    box.appendChild(el('div', 'md-label', kind));
     var body = raw.length > 2000 ? raw.slice(0, 2000) + '\u2026' : raw;
     body.split(/\n{2,}/).forEach(function (para) { if (para.trim()) box.appendChild(el('p', null, para.trim())); });
     if (!box.querySelector('p')) box.appendChild(el('p', null, '\u2014'));
@@ -328,6 +327,51 @@
     if (choice.recommended) row.appendChild(el('span', 'mq-tag mq-tag-rec', T.recommended));
     else if (choice.settled) row.appendChild(el('span', 'mq-tag mq-tag-settled', T.settled));
     return row;
+  }
+  // Plannotator's "Other…" (ui/components/blocks/QuestionBlock.tsx, design reference only --
+  // see docs/third-party/plannotator.md): one more row at the end of the choice list, a radio
+  // (single) or checkbox (multi) like any other choice, paired with a free-text field that only
+  // this row's own pick enables (question-cards.js). A reader gets the same read-only dot every
+  // other choice gets, with no text field -- no stored answer is ever shown on this page anyway.
+  function questionOtherRow(name, kind, owner, T) {
+    var row = el('label', 'mq-choice mq-other');
+    row.setAttribute('data-choice-index', 'other');
+    if (owner) {
+      var input = document.createElement('input');
+      input.type = kind === 'multi' ? 'checkbox' : 'radio';
+      input.name = name; input.value = '__other__'; input.className = 'mq-input mq-other-input';
+      row.appendChild(input);
+    } else {
+      row.appendChild(el('span', 'mq-dot', ''));
+    }
+    var main = el('span', 'mq-choice-main');
+    main.appendChild(el('span', 'mq-choice-label', T.other));
+    if (owner) {
+      var text = document.createElement('input');
+      text.type = 'text'; text.className = 'mq-other-text'; text.placeholder = T.otherPh; text.disabled = true;
+      main.appendChild(text);
+    }
+    row.appendChild(main);
+    return row;
+  }
+  // "add a note" + "Skip" (Plannotator's QuestionAnswer.note / .skipped -- docs/third-party/
+  // plannotator.md): owner-only, every kind. Mirrors mdshare's OWN existing note-chip pattern
+  // (loop.js's "…" chip + its small inline form), not Plannotator's panel-row UI -- one note
+  // affordance in the product, not two different-looking ones.
+  function questionFooter(T) {
+    var footer = el('div', 'mq-footer');
+    var noteBtn = el('button', 'mq-note-btn', '\uD83D\uDCDD ' + T.addNote); noteBtn.type = 'button';
+    var skipBtn = el('button', 'mq-skip-btn', T.skip); skipBtn.type = 'button';
+    footer.appendChild(noteBtn); footer.appendChild(skipBtn);
+    var form = el('form', 'mq-note-form'); form.hidden = true;
+    var ta = document.createElement('textarea'); ta.rows = 2; ta.maxLength = 2000; ta.placeholder = T.notePh;
+    var row2 = el('div');
+    var cancel = el('button', null, T.noteCancel); cancel.type = 'button'; cancel.setAttribute('data-act', 'cancel');
+    var save = el('button', 'primary', T.noteSave); save.type = 'submit';
+    row2.appendChild(cancel); row2.appendChild(save);
+    form.appendChild(ta); form.appendChild(row2);
+    footer.appendChild(form);
+    return footer;
   }
   function questionTradeoffs(choices, T) {
     if (!choices.some(function (c) { return c.pros || c.cons; })) return null;
@@ -367,6 +411,7 @@
       var list = el('div', 'mq-choices');
       list.setAttribute('role', q.kind === 'multi' ? 'group' : 'radiogroup');
       q.choices.forEach(function (c, idx) { list.appendChild(questionChoiceRow(c, idx, card.id, q.kind, owner, T)); });
+      list.appendChild(questionOtherRow(card.id, q.kind, owner, T));
       card.appendChild(list);
       var tt = questionTradeoffs(q.choices, T);
       if (tt) card.appendChild(tt);
@@ -378,6 +423,7 @@
         card.appendChild(ta);
       } else card.appendChild(hint);
     }
+    if (owner) card.appendChild(questionFooter(T));
     return card;
   }
   function buildQuestionCards(root, zh, owner, idPrefix) {

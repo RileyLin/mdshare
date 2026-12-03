@@ -283,17 +283,41 @@ function validateVerdict(b, extras) {
 // {choice?: string, choices?: string[], text?: string}, size-capped, validated server-side --
 // the contract R2 (a parallel agent's question-card feature) builds against; this module never
 // renders a question, it only stores and lists the answer.
+// {choice?: string, choices?: string[], text?: string, other?: string, note?: string,
+// skipped?: boolean}, size-capped, validated server-side -- the contract R2 (a parallel agent's
+// question-card feature) builds against, extended in the agent/loop-r12 integration to mirror
+// Plannotator's own QuestionAnswer shape for "Other…", a free-text note and Skip (see
+// docs/third-party/plannotator.md). This module never renders a question, it only stores and
+// lists the answer; `other`/`note`/`skipped` are otherwise ordinary optional fields of the same
+// jsonb column, same validator, same storage kind -- not a second answer shape.
 function validateAnswer(b, extras) {
   if (!QUESTION_KEY_RE.test(String(b.question_key ?? ''))) return { error: 'question_key must be 1-100 letters, digits, _ or -' };
   const a = b.answer;
-  if (!a || typeof a !== 'object' || Array.isArray(a)) return { error: 'answer must be an object: {choice?, choices?, text?}' };
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return { error: 'answer must be an object: {choice?, choices?, text?, other?, note?, skipped?}' };
   if (a.choice !== undefined && a.choice !== null && typeof a.choice !== 'string') return { error: 'answer.choice must be a string' };
   if (a.choices !== undefined && a.choices !== null && (!Array.isArray(a.choices) || a.choices.length > MAX_ANSWER_CHOICES || a.choices.some((c) => typeof c !== 'string'))) return { error: `answer.choices must be an array of at most ${MAX_ANSWER_CHOICES} strings` };
+  for (const field of ['text', 'other', 'note']) {
+    if (a[field] !== undefined && a[field] !== null && typeof a[field] !== 'string') return { error: `answer.${field} must be a string` };
+  }
+  if (a.skipped !== undefined && a.skipped !== null && typeof a.skipped !== 'boolean') return { error: 'answer.skipped must be a boolean' };
   const choice = clip(a.choice, 200);
   const choices = Array.isArray(a.choices) ? a.choices.slice(0, MAX_ANSWER_CHOICES).map((c) => clip(c, 200)).filter(Boolean) : null;
   const text = clip(a.text, 2000);
-  if (!(choice && choice.trim()) && !(choices && choices.length) && !(text && text.trim())) return { error: 'answer needs a choice, choices, or text' };
-  const answer = { ...(choice ? { choice } : {}), ...(choices?.length ? { choices } : {}), ...(text ? { text } : {}) };
+  const other = clip(a.other, 2000);
+  const note = clip(a.note, 2000);
+  const skipped = a.skipped === true;
+  // Plannotator's own isQuestionAnswerEmpty(): a pick/Other/free-text answer, OR a note, OR Skip
+  // alone is worth keeping; nothing at all is refused the same way an empty choice/text always was.
+  const answered = !!((choice && choice.trim()) || (choices && choices.length) || (text && text.trim()) || (other && other.trim()));
+  if (!answered && !skipped && !(note && note.trim())) return { error: 'answer needs a choice, choices, text, other, a note, or skipped' };
+  const answer = {
+    ...(choice ? { choice } : {}),
+    ...(choices?.length ? { choices } : {}),
+    ...(text ? { text } : {}),
+    ...(other && other.trim() ? { other } : {}),
+    ...(note && note.trim() ? { note } : {}),
+    ...(skipped ? { skipped: true } : {}),
+  };
   return { value: { doc_id: b.id, kind: 'answer', quote: null, note: null, context: {}, ...EMPTY_FEEDBACK_VALUE, question_key: b.question_key, answer, ...extras } };
 }
 

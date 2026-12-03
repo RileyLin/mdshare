@@ -620,6 +620,19 @@ mark.fb-mark[data-color="info"] { background: var(--info-soft); box-shadow: inse
 .verdict-bar .vb-note button.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .verdict-bar .vb-status { flex: 1 0 100%; font: 500 12.5px var(--sans); color: var(--ink-3); }
 .verdict-bar .vb-status[hidden] { display: none; }
+/* Floating-stack polish (owner screenshot review, 2026-12-03): at narrow widths the verdict bar
+   spans close to the full column, so any bottom-corner floating pill in view when the reader
+   scrolls this far lands on top of its buttons/text. loop.js's IntersectionObserver toggles
+   `body.vb-in-view` the instant any part of #verdict-bar is on screen; every floating control
+   that shares a bottom corner with it fades out AND goes `pointer-events: none` here, which is
+   what actually makes `elementFromPoint` at a verdict button's centre see straight through to
+   the button -- "not covered" and "clickable" come from the same property, not two fixes. The
+   reading-modes "compass" pill/menu get the same treatment in reading-modes.css, next to that
+   file's own identical `body:has(...)` escape-hatch rules for the SAME two elements. */
+body.vb-in-view .fb-pill, body.vb-in-view .fb-panel, body.vb-in-view .qc-pill,
+body.vb-in-view .restyle-pill, body.vb-in-view .restyle-panel, body.vb-in-view .to-top {
+  opacity: 0 !important; pointer-events: none !important; transition: opacity .15s var(--ease);
+}
 .fb-summary { padding: 2px 10px 8px; font: 500 12.5px var(--sans); color: var(--ink-2); border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .fb-note { display: flex; flex-direction: column; gap: 6px; width: min(340px, calc(100vw - 32px)); padding: 4px; }
 .fb-note[hidden] { display: none; }
@@ -1023,6 +1036,22 @@ body.editing .view-actions { display: none; }
 @media (min-width: 560px) { .mq-tradeoffs-row { grid-template-columns: minmax(0,.9fr) minmax(0,1fr) minmax(0,1fr); align-items: start; } }
 .mq-freetext { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card-2); color: var(--ink); font: 13.5px/1.5 var(--sans); resize: vertical; }
 .mq-freetext-hint { margin: 6px 0 0; font: 500 12.5px var(--sans); color: var(--ink-4); font-style: italic; }
+/* "Other…" (Plannotator-compatible answer shape) and "add a note"/"Skip" (question-cards.js). */
+.mq-other-text { width: 100%; margin-top: 4px; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--line-2); background: var(--paper); color: var(--ink); font: 13px/1.4 var(--sans); }
+.mq-other-text:disabled { opacity: .5; cursor: not-allowed; }
+.mq-footer { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.mq-footer button { min-height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink-3); font: 500 12.5px var(--sans); cursor: pointer; }
+.mq-footer button:hover { background: var(--paper-2); color: var(--ink-2); }
+.mq-note-btn.mq-has-note { color: var(--accent-ink); border-color: var(--accent-line); background: var(--accent-soft); }
+.mq-skip-btn.mq-picked { color: var(--ink); border-color: var(--line-2); background: var(--paper-2); }
+.mq-note-form { display: flex; flex-direction: column; gap: 6px; width: 100%; margin-top: 8px; }
+.mq-note-form[hidden] { display: none; }
+.mq-note-form textarea { width: 100%; resize: vertical; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--paper); color: var(--ink); font: 13px/1.5 var(--sans); }
+.mq-note-form div { display: flex; justify-content: flex-end; gap: 6px; }
+.mq-note-form button { height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: 500 12.5px var(--sans); cursor: pointer; }
+.mq-note-form button.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.md-question.mq-skipped { opacity: .72; }
+.md-question.mq-skipped .mq-choices, .md-question.mq-skipped .mq-freetext { pointer-events: none; }
 /* The document-level "N/M answered" pill (question-cards.js, owner only). */
 .qc-pill {
   position: fixed; right: 16px; bottom: 18px; z-index: 59; height: 32px; padding: 0 13px;

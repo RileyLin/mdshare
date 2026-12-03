@@ -303,6 +303,23 @@
     '<form class="vb-note" hidden><textarea rows="2" maxlength="2000" placeholder="' + esc(T.verdictNotePh) + '"></textarea><div><button type="button" data-act="cancel">' + esc(T.cancel) + '</button><button type="submit" class="primary">' + esc(T.send) + '</button></div></form>' +
     '<span class="vb-status" id="vb-status" hidden></span>';
   if (content && content.parentNode) content.parentNode.insertBefore(verdictBar, content.nextSibling);
+  // Floating-stack polish (owner screenshot review, 2026-12-03): on a 390px phone, the Feedback
+  // pill, the toast, the reading-modes compass pill and the Restyle (换个读法) pill are
+  // ALL position:fixed in the bottom corners, and the verdict bar is a wide, non-fixed block near
+  // the end of #content -- at narrow widths it spans close to the full column, so whichever of
+  // those pills happens to be in view lands ON TOP of its buttons/text once the reader scrolls
+  // that far. One shared rule beats four one-off nudges: whenever ANY part of the verdict bar is
+  // in the viewport, every bottom-corner floating control (this file's own fb-pill, plus
+  // question-cards.js's qc-pill, restyle.js's restyle-pill and reading-modes.js's modes-pill,
+  // app.js's to-top) fades out and -- critically -- goes pointer-events:none (mdshare.css
+  // body.vb-in-view rules), which also makes elementFromPoint skip straight through to the
+  // verdict button underneath: "not covered" and "fully tappable" are the SAME property, not two
+  // separate things to get right. They return the instant the verdict bar scrolls back out.
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(function (entries) {
+      document.body.classList.toggle('vb-in-view', entries[0].isIntersecting);
+    }).observe(verdictBar);
+  }
   function renderVerdict(item) {
     var buttons = verdictBar.querySelectorAll('button[data-verdict]');
     for (var i = 0; i < buttons.length; i++) buttons[i].classList.toggle('picked', !!item && buttons[i].getAttribute('data-verdict') === item.verdict);
@@ -377,6 +394,18 @@
     } catch (e) { /* the panel is optional */ }
   }
   loadFeedback();
+
+  // Shared re-scan hook (app.js's rerender(), fired after the owner edits and saves, dispatches
+  // ONE event that both this file and question-cards.js listen for -- not two separate per-script
+  // mechanisms): rerender() replaces #content's innerHTML wholesale, which wipes any <mark>
+  // highlight this file already applied. `highlighted` just tracks which feedback ids already
+  // got a mark so loadFeedback() doesn't re-search a quote it already placed; after a rerender
+  // those marks are gone, so the tracker is cleared too, or a real edit (not just a no-op save)
+  // would leave every highlight missing until the next full page load.
+  document.addEventListener('mdshare:content-rerendered', function () {
+    highlighted = {};
+    loadFeedback();
+  });
 
   // ---------- 3. What changed (version diff) ----------
   function lines(s) { return String(s || '').replace(/\r/g, '').split('\n'); }

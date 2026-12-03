@@ -1,17 +1,25 @@
 /* mdshare question-card interactivity (owner pages only; api/render.js loads this only when the
  * owner views a document, exactly like loop.js). The static, read-only card markup (prompt,
- * choices, Recommended tag, Pros/Cons) is built for EVERY viewer by public/assets/render.js's
- * enhance() -> buildQuestionCards(); this file adds, for the owner only:
+ * choices, Recommended tag, Pros/Cons, the Other\u2026 row and the note/Skip footer) is built for
+ * EVERY viewer by public/assets/render.js's enhance() -> buildQuestionCards(); this file adds,
+ * for the owner only:
  *   1. Tap-to-answer: a tap selects (radio/checkbox), a small "pop" + navigator.vibrate(10).
- *   2. Persistence: the answer survives reload on this browser (localStorage), and best-effort
- *      round-trips through the storage contract the task brief defines:
+ *   2. Plannotator-compatible answer shape (docs/third-party/plannotator.md): {choice?, choices?,
+ *      text?, other?, note?, skipped?} -- "Other\u2026" is its own row at the end of the choice
+ *      list with an inline text field; "add a note"/"Skip" are a small footer, mirroring
+ *      mdshare's OWN existing note-chip pattern (loop.js's "\u2026" chip) rather than a new widget.
+ *   3. Persistence, server-authoritative: localStorage is an OFFLINE CACHE (applied immediately
+ *      on load so the UI never flashes empty), then GET /api/doc?action=feedback&id=<doc> fetches
+ *      this document's stored 'answer' rows (agent/labels-r1's server contract -- FEEDBACK_KINDS
+ *      includes 'answer', migration 025 adds question_key/answer) and OVERWRITES the local cache
+ *      for every question_key the server already has -- the server wins on any conflict, exactly
+ *      like loop.js's own loadFeedback() is the source of truth for highlights/verdict state.
+ *      Every answer change still POSTs the storage contract
  *        POST /api/doc?action=feedback {id, kind:'answer', question_key, answer:{...}, quote}
- *      Today's server (api/_lib/activity.js FEEDBACK_KINDS) has no 'answer' kind yet -- that
- *      migration + server acceptance is agent/labels-r1's (see REPORT.md). The POST is always
- *      attempted (so it starts working the moment labels-r1 merges, with no client change) but
- *      never blocks the UI: a failure is logged once and otherwise ignored. localStorage is the
- *      source of truth for "persists on reload" until that migration lands.
- *   3. The document-level "N/M 已回答"/"N/M answered" pill.
+ *      best-effort: a failure is logged once and otherwise ignored (localStorage already has it,
+ *      and the next load's GET will reconcile once the write does succeed).
+ *   4. The document-level "N/M 已回答"/"N/M answered" pill (unaffected by note/Skip -- only a
+ *      real pick/Other/free-text answer counts, matching Plannotator's own isQuestionAnswered()).
  * Non-owners/signed-out readers never load this file, so they get the static card from render.js
  * with no inputs, no pill and no answer -- "read-only, no answer controls, no answers" is simply
  * what happens when this script never runs, not a separate code path to keep in sync.
@@ -20,6 +28,10 @@
  * the end of <body>, which runs before app.js's own `boot()` (also DOMContentLoaded-gated, and
  * added to the queue first since app.js parses earlier) has called renderDoc() and actually
  * populated #content with the cards -- scanning for `.md-question` any earlier always finds zero.
+ * After the FIRST bind, this file also listens for app.js's shared `mdshare:content-rerendered`
+ * event (the SAME one loop.js listens for -- one hook, not two) so an owner's edit-save, which
+ * replaces #content's innerHTML wholesale and wipes every checked input, gets its cards rebuilt
+ * from the merged (server+local) answers again, not left looking unanswered until a reload.
  */
 (function () {
   'use strict';
@@ -31,8 +43,8 @@
     if (!content) return;
     var zh = ((D.content || '').match(/[\u3400-\u9fff]/g) || []).length > 30;
     var T = zh
-      ? { answered: '已回答', pillDone: '全部已回答' }
-      : { answered: 'answered', pillDone: 'All answered' };
+      ? { answered: '\u5df2\u56de\u7b54', pillDone: '\u5168\u90e8\u5df2\u56de\u7b54', skip: '\u8df3\u8fc7', unskip: '\u53d6\u6d88\u8df3\u8fc7' }
+      : { answered: 'answered', pillDone: 'All answered', skip: 'Skip', unskip: 'Unskip' };
 
     var STORE_KEY = 'mdshare:qanswer:' + D.id;
     function loadLocal() {
@@ -41,7 +53,10 @@
     function saveLocal(all) {
       try { localStorage.setItem(STORE_KEY, JSON.stringify(all)); } catch (e) { /* private mode / quota */ }
     }
-    var answers = loadLocal(); // { [questionKey]: { choice?, choices?, text?, answeredAt } }
+    // { [questionKey]: { choice?, choices?, text?, other?, note?, skipped?, answeredAt } } --
+    // loaded from localStorage immediately (job 3 above), then reconciled against the server
+    // once loadServerAnswers() resolves (server wins; see the module header).
+    var answers = loadLocal();
 
     var postedWarned = false;
     function postAnswer(key, prompt, answerBody) {
@@ -51,11 +66,27 @@
       }).then(function (r) {
         if (!r.ok && !postedWarned) {
           postedWarned = true;
-          // Expected until agent/labels-r1 ships the 'answer' kind + question_key column; see
-          // REPORT.md. localStorage already holds the answer, so the UI is unaffected.
-          console.warn('mdshare: question-card answer not yet accepted by the server (needs agent/labels-r1): HTTP ' + r.status);
+          console.warn('mdshare: question-card answer POST failed (localStorage already has it): HTTP ' + r.status);
         }
       }).catch(function () { /* best effort; localStorage already has it */ });
+    }
+
+    // The server's current answer rows for this document, newest first (listFeedback()'s own
+    // order) -- the first row per question_key is the one that wins, matching how loop.js's
+    // loadFeedback() already picks "the most recent verdict (items are newest-first)".
+    function loadServerAnswers() {
+      return fetch('/api/doc?action=feedback&id=' + encodeURIComponent(D.id), { credentials: 'same-origin' })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data) return null;
+          var byKey = {};
+          (data.items || []).forEach(function (f) {
+            if (f.kind !== 'answer' || !f.question_key || byKey[f.question_key]) return;
+            byKey[f.question_key] = f.answer && typeof f.answer === 'object' ? f.answer : {};
+          });
+          return byKey;
+        })
+        .catch(function () { return null; }); // offline/unavailable: localStorage stays authoritative
     }
 
     function cards() { return Array.prototype.slice.call(content.querySelectorAll('.md-question')); }
@@ -79,67 +110,99 @@
       card.classList.toggle('mq-answered', has);
     }
 
+    // A real answer: a pick, "Other\u2026" text, or free text -- never a note or Skip alone
+    // (Plannotator's own isQuestionAnswered(); keeps the "N/M answered" pill's meaning unchanged).
+    function hasAnswerContent(a) {
+      return !!(a && (a.choice || (a.choices && a.choices.length) || (a.text && String(a.text).trim()) || (a.other && String(a.other).trim())));
+    }
+
+    function syncFooter(card, key) {
+      var a = answers[key] || {};
+      var noteBtn = card.querySelector('.mq-note-btn');
+      if (noteBtn) noteBtn.classList.toggle('mq-has-note', !!(a.note && String(a.note).trim()));
+      var skipBtn = card.querySelector('.mq-skip-btn');
+      if (skipBtn) {
+        skipBtn.classList.toggle('mq-picked', !!a.skipped);
+        skipBtn.textContent = a.skipped ? T.unskip : T.skip;
+      }
+      card.classList.toggle('mq-skipped', !!a.skipped);
+    }
+
+    // Reflects answers[key] onto the card's DOM: checked inputs, the Other\u2026 field, the
+    // free-text value, and the note/Skip footer state. Called on first bind AND after the
+    // server reconciliation / a shared re-scan (job 3/\"shared hook\" above).
     function applyAnswer(card, key) {
-      var a = answers[key];
+      var a = answers[key] || {};
       var kind = card.getAttribute('data-question-kind');
       if (kind === 'text') {
         var ta = card.querySelector('.mq-freetext');
-        if (ta && a && typeof a.text === 'string') ta.value = a.text;
-        markAnswered(card, !!(a && a.text && a.text.trim()));
-        return;
-      }
-      var picked = a ? (a.choices || (a.choice != null ? [a.choice] : [])) : [];
-      var any = false;
-      card.querySelectorAll('.mq-choice').forEach(function (row) {
-        var input = row.querySelector('.mq-input');
-        if (!input) return;
-        var on = picked.indexOf(input.value) !== -1;
-        input.checked = on;
-        row.classList.toggle('mq-picked', on);
-        if (on) any = true;
-      });
-      markAnswered(card, any);
-    }
-
-    function selectedChoices(card) {
-      return card.querySelectorAll('.mq-input:checked');
-    }
-
-    function onChoiceChange(card, key, prompt) {
-      var kind = card.getAttribute('data-question-kind');
-      var inputs = selectedChoices(card);
-      card.querySelectorAll('.mq-choice').forEach(function (row) {
-        var input = row.querySelector('.mq-input');
-        row.classList.toggle('mq-picked', !!(input && input.checked));
-      });
-      var body;
-      if (kind === 'multi') {
-        var choices = Array.prototype.map.call(inputs, function (i) { return i.value; });
-        answers[key] = { choices: choices, answeredAt: new Date().toISOString() };
-        body = { choices: choices };
+        if (ta) ta.value = typeof a.text === 'string' ? a.text : '';
       } else {
-        var one = inputs[0] ? inputs[0].value : null;
-        answers[key] = one ? { choice: one, answeredAt: new Date().toISOString() } : {};
-        body = one ? { choice: one } : {};
+        var picked = a.choices || (a.choice != null ? [a.choice] : []);
+        card.querySelectorAll('.mq-choice').forEach(function (row) {
+          var input = row.querySelector('.mq-input');
+          if (!input || input.classList.contains('mq-other-input')) return;
+          var on = picked.indexOf(input.value) !== -1;
+          input.checked = on;
+          row.classList.toggle('mq-picked', on);
+        });
+        var otherInput = card.querySelector('.mq-other-input');
+        var otherText = card.querySelector('.mq-other-text');
+        var hasOther = typeof a.other === 'string' && a.other.trim();
+        if (otherInput) {
+          otherInput.checked = !!hasOther;
+          var otherRow = otherInput.closest('.mq-choice');
+          if (otherRow) otherRow.classList.toggle('mq-picked', !!hasOther);
+        }
+        if (otherText) { otherText.disabled = !hasOther; otherText.value = hasOther ? a.other : ''; }
       }
-      markAnswered(card, inputs.length > 0);
+      markAnswered(card, hasAnswerContent(a));
+      syncFooter(card, key);
+    }
+
+    // Rebuilds answers[key] from the card's LIVE DOM (picks, Other\u2026 text, free text) plus
+    // whatever note/skipped answers[key] already carries (those two have no choice/text input of
+    // their own to read back from) -- one function, so every mutation path (a choice tap, typing
+    // in Other\u2026, typing free text, saving a note, toggling Skip) ends up at the exact same
+    // object shape, posted and saved the same way.
+    function composeAnswer(card, key) {
+      var kind = card.getAttribute('data-question-kind');
+      var a = {};
+      if (kind === 'text') {
+        var ta = card.querySelector('.mq-freetext');
+        var text = ta ? ta.value : '';
+        if (text && text.trim()) a.text = text;
+      } else {
+        var normal = []; var otherOn = false;
+        card.querySelectorAll('.mq-input').forEach(function (input) {
+          if (!input.checked) return;
+          if (input.classList.contains('mq-other-input')) otherOn = true; else normal.push(input.value);
+        });
+        if (kind === 'multi') { if (normal.length) a.choices = normal; } else if (normal[0]) a.choice = normal[0];
+        if (otherOn) {
+          var ot = card.querySelector('.mq-other-text');
+          var otv = ot ? ot.value : '';
+          if (otv && otv.trim()) a.other = otv;
+        }
+      }
+      var prev = answers[key] || {};
+      if (prev.note && String(prev.note).trim()) a.note = prev.note;
+      if (prev.skipped) a.skipped = true;
+      return a;
+    }
+
+    // The single write path every mutation funnels through: recompute from the DOM, decide
+    // whether there's anything worth keeping (a pick/Other/text, a note, or Skip -- Plannotator's
+    // own isQuestionAnswerEmpty()), save it (or drop it), refresh the UI, and best-effort POST.
+    function persist(card, key, prompt) {
+      var a = composeAnswer(card, key);
+      var keep = hasAnswerContent(a) || !!a.note || !!a.skipped;
+      if (keep) { a.answeredAt = new Date().toISOString(); answers[key] = a; } else { delete answers[key]; }
+      markAnswered(card, hasAnswerContent(a));
+      syncFooter(card, key);
       saveLocal(answers);
       updatePill();
-      postAnswer(key, prompt, body);
-    }
-
-    var textTimers = {};
-    function onTextInput(card, key, prompt) {
-      var ta = card.querySelector('.mq-freetext');
-      clearTimeout(textTimers[key]);
-      textTimers[key] = setTimeout(function () {
-        var text = ta.value;
-        answers[key] = text.trim() ? { text: text, answeredAt: new Date().toISOString() } : {};
-        markAnswered(card, !!text.trim());
-        saveLocal(answers);
-        updatePill();
-        if (text.trim()) postAnswer(key, prompt, { text: text });
-      }, 500);
+      if (keep) postAnswer(key, prompt, a);
     }
 
     function pop(row) {
@@ -150,30 +213,118 @@
       if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) { /* unsupported */ } }
     }
 
-    cards().forEach(function (card) {
+    function syncOtherField(card) {
+      var otherInput = card.querySelector('.mq-other-input');
+      var otherText = card.querySelector('.mq-other-text');
+      if (!otherInput || !otherText) return;
+      otherText.disabled = !otherInput.checked;
+      if (otherInput.checked) otherText.focus();
+    }
+
+    var debounceTimers = {};
+    function debounced(key, fn) {
+      clearTimeout(debounceTimers[key]);
+      debounceTimers[key] = setTimeout(fn, 500);
+    }
+
+    // One bind pass per card: applies the current merged answer to the DOM and wires every
+    // control. Safe to call again on the SAME (fresh, re-rendered) card after a shared re-scan --
+    // event listeners attach to the new DOM nodes render.js just created, never to stale ones.
+    function bindCard(card) {
       var key = card.getAttribute('data-question-key');
       var kind = card.getAttribute('data-question-kind');
       var prompt = (card.querySelector('.mq-prompt') || {}).textContent || '';
       if (!key) return;
       applyAnswer(card, key);
+
       if (kind === 'text') {
         var ta = card.querySelector('.mq-freetext');
-        if (ta) ta.addEventListener('input', function () { onTextInput(card, key, prompt); });
-        return;
+        if (ta) ta.addEventListener('input', function () { debounced(key, function () { persist(card, key, prompt); }); });
+      } else {
+        var choicesBox = card.querySelector('.mq-choices');
+        if (choicesBox) {
+          choicesBox.addEventListener('click', function (e) {
+            var row = e.target.closest('.mq-choice');
+            if (row && !e.target.closest('.mq-other-text')) pop(row);
+          });
+          choicesBox.addEventListener('change', function (e) {
+            if (!e.target.classList || !e.target.classList.contains('mq-input')) return;
+            syncOtherField(card);
+            card.querySelectorAll('.mq-choice').forEach(function (row) {
+              var input = row.querySelector('.mq-input');
+              row.classList.toggle('mq-picked', !!(input && input.checked));
+            });
+            persist(card, key, prompt);
+          });
+        }
+        var otherText = card.querySelector('.mq-other-text');
+        if (otherText) otherText.addEventListener('input', function () { debounced(key + ':other', function () { persist(card, key, prompt); }); });
       }
-      var choicesBox = card.querySelector('.mq-choices');
-      if (!choicesBox) return;
-      choicesBox.addEventListener('click', function (e) {
-        var row = e.target.closest('.mq-choice');
-        if (row) pop(row);
-      });
-      choicesBox.addEventListener('change', function (e) {
-        if (e.target.classList && e.target.classList.contains('mq-input')) onChoiceChange(card, key, prompt);
-      });
-    });
-    updatePill();
 
-    window.MDShareQuestionCards = { answers: answers };
+      // "Add a note" / Skip (job 2 above): the only two affordances every kind shares.
+      var noteBtn = card.querySelector('.mq-note-btn');
+      var noteForm = card.querySelector('.mq-note-form');
+      if (noteBtn && noteForm) {
+        noteBtn.addEventListener('click', function () {
+          noteForm.hidden = !noteForm.hidden;
+          if (!noteForm.hidden) {
+            var ta2 = noteForm.querySelector('textarea');
+            ta2.value = (answers[key] && answers[key].note) || '';
+            ta2.focus();
+          }
+        });
+        noteForm.addEventListener('click', function (e) { if (e.target.closest('[data-act="cancel"]')) noteForm.hidden = true; });
+        noteForm.addEventListener('submit', function (e) {
+          e.preventDefault();
+          var v = noteForm.querySelector('textarea').value;
+          var a = Object.assign({}, answers[key] || {});
+          if (v && v.trim()) a.note = v; else delete a.note;
+          answers[key] = a;
+          noteForm.hidden = true;
+          persist(card, key, prompt);
+        });
+      }
+      var skipBtn = card.querySelector('.mq-skip-btn');
+      if (skipBtn) {
+        skipBtn.addEventListener('click', function () {
+          var a = Object.assign({}, answers[key] || {});
+          a.skipped = !a.skipped;
+          answers[key] = a;
+          persist(card, key, prompt);
+        });
+      }
+    }
+
+    // The shared re-scan entry point (bound once at first load, re-run after the server GET
+    // resolves, and again on every `mdshare:content-rerendered` -- the SAME hook loop.js uses).
+    function bindCards() {
+      cards().forEach(bindCard);
+      updatePill();
+      window.MDShareQuestionCards = { answers: answers };
+    }
+
+    bindCards(); // immediate: localStorage only, so the UI never flashes empty while the GET runs
+
+    loadServerAnswers().then(function (serverAnswers) {
+      if (!serverAnswers) return;
+      var changed = false;
+      Object.keys(serverAnswers).forEach(function (key) {
+        answers[key] = serverAnswers[key]; // server wins on any key it has an opinion about
+        changed = true;
+      });
+      if (!changed) return;
+      saveLocal(answers);
+      cards().forEach(function (card) {
+        var key = card.getAttribute('data-question-key');
+        if (key) applyAnswer(card, key);
+      });
+      updatePill();
+    });
+
+    // One shared event, not a second per-script mechanism (see app.js rerender() and loop.js's
+    // own listener for the same event): an owner edit-save just replaced #content's innerHTML,
+    // so every card is a brand-new DOM node with no listeners yet.
+    document.addEventListener('mdshare:content-rerendered', bindCards);
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 }());

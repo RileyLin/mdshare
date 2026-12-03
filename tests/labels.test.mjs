@@ -125,6 +125,30 @@ test('validateFeedback: an answer needs a question_key and a non-empty choice/ch
   assert.deepEqual(multi.value.answer, { choices: ['a', 'b'], text: 'because' });
 });
 
+// ---------- validateFeedback(): answer "Other…"/note/skipped (agent/loop-r12 integration,
+// Plannotator's own QuestionAnswer.other/.note/.skipped shape -- docs/third-party/plannotator.md) ----------
+test('validateFeedback: an answer accepts other/note/skipped, each alone is enough to keep', () => {
+  const otherOnly = validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'q1', answer: { other: 'Something not listed' } });
+  assert.deepEqual(otherOnly.value.answer, { other: 'Something not listed' });
+  const noteOnly = validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'q1', answer: { note: 'Ask again next sprint' } });
+  assert.deepEqual(noteOnly.value.answer, { note: 'Ask again next sprint' });
+  const skippedOnly = validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'q1', answer: { skipped: true } });
+  assert.deepEqual(skippedOnly.value.answer, { skipped: true });
+  // A choice plus a note plus Other together: every field survives, nothing overwrites another.
+  const combined = validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'q1', answer: { choice: 'A', other: 'or maybe B', note: 'leaning A', skipped: false } });
+  assert.deepEqual(combined.value.answer, { choice: 'A', other: 'or maybe B', note: 'leaning A' });
+  // skipped: false is simply dropped (never stored as an explicit false), and a non-string/
+  // non-boolean value for any of the three is a clean 400, not a throw.
+  assert.equal('skipped' in combined.value.answer, false);
+  assert.match(validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'q1', answer: { other: 42 } }).error, /answer\.other must be a string/);
+  assert.match(validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'q1', answer: { note: 42 } }).error, /answer\.note must be a string/);
+  assert.match(validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'q1', answer: { skipped: 'yes' } }).error, /answer\.skipped must be a boolean/);
+  // other/note are size-capped exactly like text (2000 chars).
+  const capped = validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'q1', answer: { other: 'x'.repeat(5000), note: 'y'.repeat(5000) } });
+  assert.equal(capped.value.answer.other.length, 2000);
+  assert.equal(capped.value.answer.note.length, 2000);
+});
+
 // ---------- validateFeedback(): optional provenance metadata ----------
 test('validateFeedback: source must be one of the four values; client/task_type are free text, capped', () => {
   assert.match(validateFeedback({ id: 'p1234567890', label: 'good', quote: 'x', source: 'carrier-pigeon' }).error, /source must be one of/);
