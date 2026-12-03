@@ -27,6 +27,10 @@ function copyRepo() {
   for (const p of ['api', 'migrations', 'scripts', 'vercel.json', 'CLAUDE.md', 'README.md', 'public/enter.html']) {
     cpSync(join(ROOT, p), join(dir, p), { recursive: true });
   }
+  // mcp/ (L8, adversarial review 2026-12-02: check-invariants.mjs's mcp-pack-complete check
+  // reads mcp/package.json and checks mcp/README.md's existence) -- node_modules and dist/ are
+  // generated/gitignored and irrelevant to that check, so skip them to keep the copy small.
+  cpSync(join(ROOT, 'mcp'), join(dir, 'mcp'), { recursive: true, filter: (src) => !/[\\/](node_modules|dist)(?:[\\/]|$)/.test(src) });
   return dir;
 }
 
@@ -701,3 +705,35 @@ for (const [id, label, file, fn] of restyleHtmlMutations) {
   });
 }
 
+// L8 (adversarial review, 2026-12-02): mcp/package.json had no prepack/prepare script (dist/ is
+// gitignored, so a clean checkout's `npm publish` shipped only 2 files, bin.mdshare pointing at
+// a missing file), and its "files" list named a README.md that never existed.
+test('invariant "mcp-pack-complete" fails when mcp/package.json has no prepack build script', () => {
+  const dir = copyRepo();
+  try {
+    edit(dir, 'mcp/package.json', (s) => s.replace('"prepack": "tsc",\n    ', ''));
+    const r = run(dir);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /✗ mcp-pack-complete /, r.out);
+    assert.match(r.out, /no "prepack" script/, r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('invariant "mcp-pack-complete" fails when "files" lists a path that does not exist', () => {
+  const dir = copyRepo();
+  try {
+    edit(dir, 'mcp/package.json', (s) => s.replace('"README.md"', '"README.md", "CHANGELOG.md"'));
+    const r = run(dir);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /✗ mcp-pack-complete /, r.out);
+    assert.match(r.out, /CHANGELOG\.md.*does not exist/, r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('invariant "mcp-pack-complete": the real mcp/package.json passes (dist/ itself, being generated/gitignored, is exempt)', () => {
+  const dir = copyRepo();
+  try {
+    const r = run(dir);
+    assert.equal(r.code, 0, r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

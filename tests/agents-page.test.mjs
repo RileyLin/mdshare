@@ -64,3 +64,18 @@ test('skills/mdshare/SKILL.md has the required frontmatter and mentions the real
     assert.ok(serverToolNames.has(name), `sanity: ${name} must itself be a real tool`);
   }
 });
+
+// L8 (adversarial review, 2026-12-02): mcp/README.md didn't exist at all, even though
+// mcp/package.json's "files" already listed it (so a clean `npm publish` would ship with a
+// non-existent file named in its manifest). Same docs-drift guard as public/agents.md above, so
+// the published README can't silently list a stale tool either.
+test('mcp/README.md exists, documents only real MCP tool names, and documents every one of them', () => {
+  const readme = readFileSync(join(root, 'mcp/README.md'), 'utf8');
+  const documented = toolNamesFromMcpTable(readme);
+  for (const name of documented) {
+    assert.ok(serverToolNames.has(name), `mcp/README.md documents "${name}", which is not a real MCP tool`);
+  }
+  for (const name of serverToolNames) {
+    assert.ok(documented.includes(name), `mcp/README.md is missing the real MCP tool "${name}"`);
+  }
+});

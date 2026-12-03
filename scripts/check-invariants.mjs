@@ -1330,6 +1330,26 @@ const checks = [
         : [];
     },
   },
+  {
+    id: 'mcp-pack-complete',
+    why: 'L8 (adversarial review, 2026-12-02): npm publish from a clean checkout shipped 2 files -- dist/ is gitignored and nothing built it first (no prepack/prepare script), and mcp/package.json\'s "files" listed a README.md that never existed, so bin.mdshare pointed at a missing file. Nothing caught it: CI never touched mcp/, and the dist-drift test (tests/agents-page.test.mjs) only runs when dist/ happens to already exist.',
+    run() {
+      const errs = [];
+      const pkg = JSON.parse(read('mcp/package.json'));
+      if (!pkg.scripts || !/\btsc\b/.test(pkg.scripts.prepack || '')) {
+        errs.push('mcp/package.json: no "prepack" script that runs tsc -- `npm publish`/`npm pack` from a clean checkout (dist/ is gitignored) would ship without dist/.');
+      }
+      for (const f of pkg.files || []) {
+        const p = f.replace(/\/$/, '');
+        // dist/ is gitignored and only exists after a build -- the prepack check above is what
+        // guarantees it exists at PACK time, not at every commit; everything else "files" lists
+        // must exist right now (that is exactly how README.md went missing unnoticed).
+        if (p === 'dist') continue;
+        if (!exists(`mcp/${p}`)) errs.push(`mcp/package.json: "files" lists "${f}", but mcp/${f} does not exist.`);
+      }
+      return errs;
+    },
+  },
 ];
 
 let failed = 0;

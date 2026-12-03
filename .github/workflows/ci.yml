@@ -68,6 +68,46 @@ jobs:
           path: e2e/proof/
           retention-days: 14
 
+  mcp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mcp/package-lock.json
+      - run: npm ci
+        working-directory: mcp
+      - run: npm run build
+        working-directory: mcp
+      # L8 (adversarial review, 2026-12-02): nothing ever built or packed mcp/ in CI, so a stale
+      # prepack script or a "files" entry pointing at a missing file (both happened) shipped
+      # straight to npm from a clean checkout. This builds it for real and checks the actual
+      # `npm pack` output, not just that the build command exits 0.
+      - name: npm pack must ship a working dist/ + README
+        working-directory: mcp
+        run: |
+          npm pack --dry-run 2>&1 | tee pack.out
+          grep -q 'dist/index.js' pack.out || { echo "::error::npm pack would not ship dist/index.js"; exit 1; }
+          grep -q 'README.md' pack.out || { echo "::error::npm pack would not ship README.md"; exit 1; }
+          test -f README.md || { echo "::error::mcp/package.json lists README.md in \"files\" but it does not exist"; exit 1; }
+          node -e "const b=require('./package.json').bin; const fs=require('fs'); for (const [n,p] of Object.entries(b)) { if (!fs.existsSync(p)) { console.error('::error::bin.'+n+' -> '+p+' does not exist after build'); process.exit(1); } }"
+      - name: Launch the packed server through a real bin symlink (H1 regression guard)
+        run: |
+          set -e
+          cd mcp
+          npm pack --silent
+          tgz="$(ls mdshare-*.tgz)"
+          mkdir -p /tmp/mcp-pack-test && cd /tmp/mcp-pack-test
+          npm init -y >/dev/null
+          npm install "$OLDPWD/$tgz" >/dev/null
+          INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}'
+          out=$( (echo "$INIT"; sleep 2) | timeout 10 node_modules/.bin/mdshare | head -c 300)
+          echo "server answered: $out"
+          echo "$out" | grep -q '"serverInfo"' || { echo "::error::the packed server, launched through its real npm bin symlink, never answered initialize"; exit 1; }
+
   tier:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/agent/')
     runs-on: ubuntu-latest
@@ -95,7 +135,7 @@ jobs:
           fi
 
   promote:
-    needs: [verify, e2e, tier]
+    needs: [verify, e2e, tier, mcp]
     runs-on: ubuntu-latest
     environment: ${{ needs.tier.outputs.gate == 'owner' && 'owner-approval' || 'auto-release' }}
     concurrency:
