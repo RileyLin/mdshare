@@ -1,0 +1,330 @@
+// tests/contract.test.mjs — api/_lib/contract.js (customization contract, C1a). Proven here:
+//  - validateStyleMeta(): enum-exact titleVariant/summaryVariant values; 'auto' accepted
+//    explicitly for both; an unknown axis name is dropped silently (FRONT_KEYS's existing
+//    "ignore, don't 500" posture); an unknown value for a known axis is a listed 400-shaped error
+//    naming the allowed values; non-enum strings, objects, arrays, very long strings and
+//    prototype-named keys (__proto__, constructor) never reach the output and never touch
+//    Object.prototype.
+//  - selfCheckContract(): passes on the real module; proven to actually fail (not just "would
+//    fail") by running it against a deliberately mutated copy of contract.js in a temp dir, once
+//    per broken invariant (ship-with-checks rule 4: a check that can't fail proves nothing).
+//  - drift guard vs. public/assets/render.js's FRONT_KEYS: VARIANT_AXES values and the client
+//    regexes must agree exactly, so this suite goes red the moment either side drifts, before
+//    C1b wires render.js to read the contract directly.
+//  - buildContract()/buildStaticContract() shape.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFileSync, mkdtempSync, cpSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+// contract.js imports skins.js, which requires one of these two env vars to be set at import
+// time (same requirement tests/skins.test.mjs already has) even though this suite never touches
+// the database.
+process.env.MDSHARE_HMAC_SECRET ||= 'test-hmac-secret';
+process.env.SUPABASE_SERVICE_KEY ||= 'test-service-key';
+
+const {
+  CONTRACT_VERSION, SKIN_BASE_INFO, SKIN_AXES, VARIANT_AXES, NEVER_TOUCH,
+  isValidVariantValue, selfCheckContract, validateStyleMeta, buildContract, buildStaticContract,
+} = await import('../api/_lib/contract.js');
+const { BASES } = await import('../api/_lib/skins.js');
+
+// validateStyleMeta()'s output is deliberately a null-prototype object (defense in depth against
+// prototype pollution, proven below); assert.deepEqual compares prototypes too, so tests that
+// check its exact key/value shape compare against a plain-object copy instead.
+const plain = (o) => ({ ...o });
+
+// ---------- validateStyleMeta: enum / auto / unknown-axis ----------
+
+test('validateStyleMeta: every titleVariant enum value is accepted', () => {
+  for (const v of VARIANT_AXES.titleVariant.values) {
+    const { value, error } = validateStyleMeta({ titleVariant: v });
+    assert.equal(error, undefined, `titleVariant=${v} should not error`);
+    assert.equal(value.titleVariant, v);
+  }
+});
+
+test('validateStyleMeta: every summaryVariant enum value is accepted', () => {
+  for (const v of VARIANT_AXES.summaryVariant.values) {
+    const { value, error } = validateStyleMeta({ summaryVariant: v });
+    assert.equal(error, undefined, `summaryVariant=${v} should not error`);
+    assert.equal(value.summaryVariant, v);
+  }
+});
+
+test("validateStyleMeta: 'auto' is accepted explicitly for both axes at once", () => {
+  const { value, error } = validateStyleMeta({ titleVariant: 'auto', summaryVariant: 'auto' });
+  assert.equal(error, undefined);
+  assert.deepEqual(plain(value), { titleVariant: 'auto', summaryVariant: 'auto' });
+});
+
+test('validateStyleMeta: an unknown axis name is dropped silently, not an error', () => {
+  const { value, error } = validateStyleMeta({ titleVariant: 'cover', calloutVariant: 'whatever' });
+  assert.equal(error, undefined);
+  assert.deepEqual(plain(value), { titleVariant: 'cover' });
+  assert.equal('calloutVariant' in value, false);
+});
+
+test('validateStyleMeta: an unknown value for a known axis is an error naming the allowed values', () => {
+  const { value, error } = validateStyleMeta({ titleVariant: 'magazine' });
+  assert.equal(value, undefined);
+  assert.match(error, /titleVariant must be one of/);
+  for (const v of VARIANT_AXES.titleVariant.values) assert.match(error, new RegExp(v));
+});
+
+test('validateStyleMeta: free text never passes for either axis', () => {
+  for (const bad of ['Cover', 'cover ', ' cover', 'cover;drop', '<script>', '']) {
+    const { error, value } = validateStyleMeta({ titleVariant: bad });
+    assert.notEqual(error, undefined, `titleVariant=${JSON.stringify(bad)} must error`);
+    assert.equal(value, undefined);
+  }
+});
+
+test('validateStyleMeta: an empty/missing raw body validates to an empty object, no error', () => {
+  assert.deepEqual(plain(validateStyleMeta({}).value), {});
+  assert.deepEqual(plain(validateStyleMeta(undefined).value), {});
+  assert.deepEqual(plain(validateStyleMeta(null).value), {});
+});
+
+test('validateStyleMeta: skin accepts a built-in base id or a saved-skin id shape, rejects anything else', () => {
+  for (const b of BASES) {
+    const { value, error } = validateStyleMeta({ skin: b });
+    assert.equal(error, undefined, `base skin id ${b} should be accepted`);
+    assert.equal(value.skin, b);
+  }
+  const ok = validateStyleMeta({ skin: 'sk_AbC123-xyz' });
+  assert.equal(ok.error, undefined);
+  assert.equal(ok.value.skin, 'sk_AbC123-xyz');
+
+  const bad = validateStyleMeta({ skin: 'not-a-real-skin-id!!' });
+  assert.match(bad.error, /skin must be/);
+});
+
+// ---------- validateStyleMeta: never passes non-enum strings, objects, arrays, very long
+// strings, or prototype-named keys through to the validated output ----------
+
+test('validateStyleMeta: an object or array value for a known axis is rejected, never passed through', () => {
+  for (const bad of [{ titleVariant: { toString: () => 'cover' } }, { titleVariant: ['cover'] }, { titleVariant: null }, { titleVariant: 123 }]) {
+    const { value, error } = validateStyleMeta(bad);
+    assert.notEqual(error, undefined, `${JSON.stringify(bad)} must error`);
+    assert.equal(value, undefined);
+  }
+});
+
+test('validateStyleMeta: a very long string value is rejected, not truncated-and-accepted', () => {
+  const long = 'cover'.repeat(10000);
+  const { value, error } = validateStyleMeta({ titleVariant: long });
+  assert.notEqual(error, undefined);
+  assert.equal(value, undefined);
+  // the error message itself must stay small (never echoes the attacker's long string back)
+  assert.ok(error.length < 500, 'error message must not grow with the bad input length');
+});
+
+test('validateStyleMeta: the array form of raw itself is treated as empty input, not iterated', () => {
+  const arrLikeRaw = ['cover', 'box'];
+  const { value, error } = validateStyleMeta(arrLikeRaw);
+  assert.equal(error, undefined);
+  assert.deepEqual(plain(value), {});
+});
+
+test('validateStyleMeta: __proto__/constructor-named input keys never reach the output and never pollute Object.prototype', () => {
+  const before = Object.prototype.polluted;
+  // JSON.parse never triggers the object-literal __proto__ setter: this creates an OWN
+  // enumerable property literally named "__proto__", the real shape an HTTP body takes.
+  const raw = JSON.parse('{"titleVariant":"cover","__proto__":{"polluted":"yes"},"constructor":{"foo":"bar"}}');
+  const { value, error } = validateStyleMeta(raw);
+  assert.equal(error, undefined);
+  assert.deepEqual(plain(value), { titleVariant: 'cover' });
+  assert.equal('__proto__' in value, false);
+  assert.equal(Object.prototype.hasOwnProperty.call(value, '__proto__'), false);
+  assert.equal('constructor' in value, false, 'null-prototype output has no inherited constructor either, so no own "constructor" key leaked in');
+  assert.equal(Object.getPrototypeOf(value), null, 'output object has a null prototype');
+  assert.equal(Object.prototype.polluted, before, 'Object.prototype must be unchanged');
+});
+
+test('validateStyleMeta: the real object-literal __proto__ attack (sets the prototype, not an own key) still cannot inject an axis value', () => {
+  // `{ __proto__: {...} }` as a literal sets the new object's prototype (spec-special-cased).
+  // This is NOT how JSON.parse behaves (proven above) but is tested here too for completeness:
+  // even though plain property read would find titleVariant via the prototype chain, the
+  // hasOwnProperty guard in validateStyleMeta refuses to read it.
+  const raw = { __proto__: { titleVariant: 'cover' } };
+  const { value, error } = validateStyleMeta(raw);
+  assert.equal(error, undefined);
+  assert.deepEqual(plain(value), {}, 'an inherited (non-own) axis value must not be read');
+});
+
+// ---------- self-checks: every value has a whenToUse, every BASES id has SKIN_BASE_INFO ----------
+
+test('selfCheckContract(): the shipped contract is internally consistent (no problems)', () => {
+  assert.deepEqual(selfCheckContract(), []);
+});
+
+test('selfCheckContract(): every VARIANT_AXES value has a non-empty whenToUse line', () => {
+  for (const [axis, def] of Object.entries(VARIANT_AXES)) {
+    for (const v of def.values) {
+      assert.equal(typeof def.whenToUse[v], 'string', `${axis}.${v} needs a whenToUse string`);
+      assert.ok(def.whenToUse[v].trim().length > 0, `${axis}.${v}'s whenToUse must not be blank`);
+    }
+  }
+});
+
+test('selfCheckContract(): every BASES id has a SKIN_BASE_INFO entry', () => {
+  for (const id of BASES) {
+    assert.equal(typeof SKIN_BASE_INFO[id], 'string', `SKIN_BASE_INFO.${id} missing`);
+    assert.ok(SKIN_BASE_INFO[id].trim().length > 0);
+  }
+});
+
+// ---------- mutation-prove the self-checks: break one in a temp copy, confirm selfCheckContract()
+// on THAT copy now reports it. This is the proof the check can actually fail (ship-with-checks
+// rule 4), not just an assertion that the shipped file happens to be fine today. ----------
+
+function mutatedContractImport(mutate) {
+  const dir = mkdtempSync(join(tmpdir(), 'mdshare-contract-'));
+  cpSync(join(ROOT, 'api', '_lib'), join(dir, 'api', '_lib'), { recursive: true });
+  const contractPath = join(dir, 'api', '_lib', 'contract.js');
+  writeFileSync(contractPath, mutate(readFileSync(contractPath, 'utf8')));
+  const url = `${pathToFileURL(contractPath).href}?t=${Date.now()}-${Math.random()}`; // bust the ESM cache per test
+  return import(url).finally(() => rmSync(dir, { recursive: true, force: true }));
+}
+
+test('mutation proof: removing one whenToUse line makes selfCheckContract() fail', async () => {
+  const mutated = await mutatedContractImport((src) => src.replace(
+    "      boot: \"a terminal-style '# ' prefixed heading — code/CLI/retro-computing docs\",\n",
+    '',
+  ));
+  const problems = mutated.selfCheckContract();
+  assert.ok(problems.length > 0, 'mutated contract must report at least one problem');
+  assert.ok(
+    problems.some((p) => p.includes('titleVariant') && p.includes('boot')),
+    `expected a problem naming titleVariant's "boot" value, got: ${JSON.stringify(problems)}`,
+  );
+});
+
+test('mutation proof: removing one SKIN_BASE_INFO entry makes selfCheckContract() fail', async () => {
+  const mutated = await mutatedContractImport((src) => src.replace(
+    "  raft: 'playful nostalgic chat feel',\n",
+    '',
+  ));
+  const problems = mutated.selfCheckContract();
+  assert.ok(problems.length > 0, 'mutated contract must report at least one problem');
+  assert.ok(
+    problems.some((p) => p.includes('raft')),
+    `expected a problem naming base "raft", got: ${JSON.stringify(problems)}`,
+  );
+});
+
+test('mutation proof: an unmutated copy of contract.js still reports zero problems (the control case)', async () => {
+  const unmutated = await mutatedContractImport((src) => src);
+  assert.deepEqual(unmutated.selfCheckContract(), []);
+});
+
+// ---------- drift guard vs. public/assets/render.js's FRONT_KEYS ----------
+
+// render.js is browser-only (window.MDShareRender) and doesn't export its FRONT_KEYS regexes
+// directly, but splitFrontmatter() is pure string parsing with no DOM touches, so it loads
+// cleanly in a plain `vm` context given tiny no-op window/document stubs — the same proven split
+// tests/variants.test.mjs already uses. Each VARIANT_AXES value must round-trip through it
+// exactly, and each known-bad value must drop the whole frontmatter block (FRONT_KEYS's existing
+// all-or-nothing rule) — either direction failing means this contract and render.js have drifted.
+function loadRender() {
+  const src = readFileSync(join(ROOT, 'public', 'assets', 'render.js'), 'utf8');
+  const sandbox = { window: { addEventListener() {} }, document: { addEventListener() {} } };
+  vm.createContext(sandbox);
+  vm.runInContext(src, sandbox);
+  return sandbox.window.MDShareRender;
+}
+const Render = loadRender();
+const fm = (body) => Render.splitFrontmatter(body);
+
+test('drift guard: VARIANT_AXES.titleVariant.values all round-trip through render.js FRONT_KEYS', () => {
+  for (const v of VARIANT_AXES.titleVariant.values) {
+    const { meta, body } = fm(`---\ntitleVariant: ${v}\n---\n# Doc\n`);
+    assert.equal(meta.titleVariant, v, `render.js must accept titleVariant: ${v}`);
+    assert.equal(body, '# Doc\n');
+  }
+  for (const bad of ['magazine', 'Cover', 'plain2']) {
+    const { meta } = fm(`---\ntitleVariant: ${bad}\n---\n# Doc\n`);
+    assert.deepEqual(plain(meta), {}, `render.js must reject titleVariant: ${bad} (drop the whole block)`);
+  }
+});
+
+test('drift guard: VARIANT_AXES.summaryVariant.values all round-trip through render.js FRONT_KEYS', () => {
+  for (const v of VARIANT_AXES.summaryVariant.values) {
+    const { meta } = fm(`---\nsummaryVariant: ${v}\n---\nbody text\n`);
+    assert.equal(meta.summaryVariant, v, `render.js must accept summaryVariant: ${v}`);
+  }
+  for (const bad of ['pullquote', 'Box', 'chip']) {
+    const { meta } = fm(`---\nsummaryVariant: ${bad}\n---\nbody text\n`);
+    assert.deepEqual(plain(meta), {}, `render.js must reject summaryVariant: ${bad} (drop the whole block)`);
+  }
+});
+
+test("drift guard: render.js accepts no titleVariant/summaryVariant value outside this contract's lists", () => {
+  // Enumerate a bounded set of plausible-looking-but-wrong strings and confirm none slip through
+  // on either side — a stronger property than "the known lists match", in case a side silently
+  // grew an extra accepted value nobody added to the other.
+  const candidates = ['auto', 'plain', 'cover', 'boot', 'box', 'chips', 'quote', 'card', 'hero', 'default', 'none'];
+  for (const v of candidates) {
+    const inContract = VARIANT_AXES.titleVariant.values.includes(v);
+    const { meta } = fm(`---\ntitleVariant: ${v}\n---\n# Doc\n`);
+    const inRender = meta.titleVariant === v;
+    assert.equal(inRender, inContract, `titleVariant candidate "${v}": contract says ${inContract}, render.js says ${inRender}`);
+  }
+  for (const v of candidates) {
+    const inContract = VARIANT_AXES.summaryVariant.values.includes(v);
+    const { meta } = fm(`---\nsummaryVariant: ${v}\n---\nbody text\n`);
+    const inRender = meta.summaryVariant === v;
+    assert.equal(inRender, inContract, `summaryVariant candidate "${v}": contract says ${inContract}, render.js says ${inRender}`);
+  }
+});
+
+// ---------- isValidVariantValue ----------
+
+test('isValidVariantValue: true only for a known axis + known value pair', () => {
+  assert.equal(isValidVariantValue('titleVariant', 'cover'), true);
+  assert.equal(isValidVariantValue('titleVariant', 'nope'), false);
+  assert.equal(isValidVariantValue('notAnAxis', 'cover'), false);
+});
+
+// ---------- buildContract() / buildStaticContract() shape ----------
+
+test('buildContract(): builtIn skins list matches BASES exactly, each with its SKIN_BASE_INFO line', () => {
+  const c = buildContract({});
+  assert.equal(c.version, CONTRACT_VERSION);
+  assert.deepEqual(c.skins.builtIn.map((b) => b.id), BASES);
+  for (const b of c.skins.builtIn) assert.equal(b.info, SKIN_BASE_INFO[b.id]);
+  assert.deepEqual(c.skins.saved, []);
+  assert.equal(c.skinAxes, SKIN_AXES);
+  assert.equal(c.variantAxes, VARIANT_AXES);
+  assert.equal(c.neverTouch, NEVER_TOUCH);
+});
+
+test('buildContract({ savedSkins }): passes through only id/name/base/prompt, never other row fields', () => {
+  const savedSkins = [
+    { id: 'sk_abc', name: 'My Skin', base: 'editorial', prompt: 'a calm newsletter', owner_id: 'secret-uid', created_at: '2026-01-01' },
+  ];
+  const c = buildContract({ savedSkins });
+  assert.deepEqual(c.skins.saved, [{ id: 'sk_abc', name: 'My Skin', base: 'editorial', prompt: 'a calm newsletter' }]);
+  assert.equal('owner_id' in c.skins.saved[0], false);
+  assert.equal('created_at' in c.skins.saved[0], false);
+});
+
+test('buildContract(): no-args call behaves exactly like savedSkins: []', () => {
+  assert.deepEqual(buildContract(), buildContract({ savedSkins: [] }));
+});
+
+test('buildStaticContract(): has builtInSkins but no per-owner savedSkins/skins.saved field at all', () => {
+  const s = buildStaticContract();
+  assert.equal(s.version, CONTRACT_VERSION);
+  assert.deepEqual(s.builtInSkins.map((b) => b.id), BASES);
+  assert.equal('skins' in s, false, 'buildStaticContract must not carry the per-owner skins.saved shape');
+  assert.equal(s.skinAxes, SKIN_AXES);
+  assert.equal(s.variantAxes, VARIANT_AXES);
+  assert.equal(s.neverTouch, NEVER_TOUCH);
+});
