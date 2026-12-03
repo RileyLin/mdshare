@@ -708,6 +708,28 @@
     ]
   },
   {
+    "id": "quick-labels",
+    "name": "Quick-label chips + verdict bar: label with a server-filled tip, highlight persists, verdict saved",
+    "path": "/v/:id -> /api/doc?action=feedback",
+    "steps": [
+      "owner selects text, taps a quick-label chip (390 and 1280)",
+      "reloads the page",
+      "opens the verdict bar and picks 可以但… with a note",
+      "reloads again",
+      "checks every chip's touch target on a phone",
+      "checks light and dark contrast of the chip/mark colours"
+    ],
+    "assertions": [
+      "the row is stored with {label, label_tip} (tip filled server-side, provenance client/source filled)",
+      "the quoted text is highlighted in the label's colour and the highlight survives a reload",
+      "the Feedback pill shows a Label Summary (emoji×count)",
+      "the verdict is stored with its note and the bar shows it, including after a reload",
+      "the chip row never causes sideways page scroll, at 390 or 1280",
+      "every chip (and the note chip) reaches >=44x44 on a coarse pointer",
+      "light and dark both pass WCAG AA for every token the chips/marks/verdict bar reuse"
+    ]
+  },
+  {
     "id": "versions",
     "name": "Versions: newer-version banner and what changed",
     "path": "/v/:id (parent)",

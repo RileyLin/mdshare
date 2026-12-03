@@ -3401,14 +3401,22 @@ async function runFeedbackLoop(ctx, ok) {
     await page.waitForTimeout(300);
     ok(quote && quote.startsWith('LOOPMARK'), `dragging across text selects it ("${quote}")`);
     ok(await barOnScreen(page), 'selecting text shows the feedback bar, fully on screen');
-    const labels = await page.$$eval('#fb-bar > button', (bs) => bs.map((b) => b.textContent));
-    ok(JSON.stringify(labels) === JSON.stringify(['举个例子', '没看懂', '这里不对', '展开讲', '写一句…']), `a Chinese document gets Chinese buttons (${labels.join(' / ')})`);
+    // R1 (2026-12-03): the old 5 plain-English-label buttons (data-kind) became 12 emoji quick-
+    // label chips (data-label) + one note chip (data-act="note") -- see PLAN.md and loop.js.
+    // Updating this pinned assertion to the new chip set (reason required by CLAUDE.md §6).
+    const chips = await page.$$eval('#fb-bar > button', (bs) => bs.map((b) => ({ label: b.dataset.label || null, act: b.dataset.act || null, text: b.textContent })));
+    ok(chips.length === 13, `the bar shows all 12 quick-label chips plus the note chip (${chips.length})`);
+    ok(chips.filter((c) => c.label).every((c) => c.text.length > 1), 'every quick-label chip shows emoji + Chinese text for a Chinese document');
+    const exampleChip = chips.find((c) => c.label === 'example');
+    ok(exampleChip && exampleChip.text.includes('举个例子'), `the legacy "example" kind is now the 🔬 quick-label chip (got "${exampleChip && exampleChip.text}")`);
+    ok(chips[chips.length - 1].act === 'note' && chips[chips.length - 1].text.includes('写一句'), 'the note chip is last');
     await page.screenshot({ path: ctx.proofPath });
-    await page.click('#fb-bar [data-kind="example"]');
+    await page.click('#fb-bar [data-label="example"]');
     await page.waitForFunction(() => document.getElementById('toast').classList.contains('show'), null, { timeout: 3000 });
     ok((await page.textContent('#toast')).includes('已记下'), 'sending shows a confirmation');
     const fb = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === d.id);
     ok(fb && fb.kind === 'example' && fb.status === 'open' && fb.quote === quote.replace(/\s+/g, ' ').trim(), 'the feedback is stored with the exact quote');
+    ok(fb && fb.label === 'example' && typeof fb.label_tip === 'string' && fb.label_tip.length > 0, `the legacy kind is backfilled a label and a server-filled tip (label="${fb && fb.label}")`);
     ok(fb && fb.context && fb.context.heading === '第一部分：背景' && fb.context.after.length > 0, `it carries the section heading and nearby text (heading "${fb && fb.context && fb.context.heading}")`);
     ok(await page.evaluate(() => document.getElementById('fb-bar').hidden), 'the bar closes after sending');
     await page.waitForFunction(() => !document.getElementById('fb-pill').hidden, null, { timeout: 3000 });
@@ -3417,7 +3425,7 @@ async function runFeedbackLoop(ctx, ok) {
     // Note flow with typed text, then Escape on a fresh selection.
     await selectText(page, '学生会钻空子', 6);
     await page.waitForTimeout(300);
-    await page.click('#fb-bar [data-kind="note"]');
+    await page.click('#fb-bar [data-act="note"]');
     ok(await page.isVisible('#fb-bar textarea'), '"写一句…" opens a note box');
     await page.fill('#fb-bar textarea', '这里换成客服退款的例子');
     await page.click('#fb-bar button[type="submit"]');
@@ -3472,6 +3480,103 @@ async function runFeedbackLoop(ctx, ok) {
   });
   const anonPost = await fetch(`${ctx.serverUrl}/api/doc?action=feedback`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: d.id, kind: 'wrong', quote: 'spam' }) });
   ok(anonPost.status === 401 && ctx.sb.tables.mdshare_feedback.length === 2, 'anonymous feedback is refused and nothing is stored');
+}
+
+// R1 of "corrections become rules" (2026-12-03): the quick-label chip row (api/_lib/labels.js's
+// 12-label catalog) and the whole-document verdict bar, evolving the SAME feedback-loop action
+// runFeedbackLoop above exercises. tapBox()/themeContrast() are defined further down this file as
+// hoisted/module-top-level bindings, safe to call from here (same pattern every other runner uses).
+async function runQuickLabels(ctx, ok) {
+  const { json: d } = await createAs(ctx, { markdown: fixture('loop-doc.md') }, { cookie: ctx.ownerCookie });
+
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${d.id}`);
+    await waitRendered(page);
+    const quote = await dragSelect(page, 'LOOPMARK', 20);
+    await page.waitForTimeout(300);
+    ok(quote && quote.startsWith('LOOPMARK'), `1280: dragging across text selects it ("${quote}")`);
+    ok(await barOnScreen(page), '1280: selecting text shows the chip row, fully on screen');
+    const overflowAtOpen = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(overflowAtOpen <= 0, `1280: the chip row introduces no sideways page scroll (${overflowAtOpen}px)`);
+
+    await page.click('#fb-bar [data-label="verify"]');
+    await page.waitForFunction(() => document.getElementById('toast').classList.contains('show'), null, { timeout: 3000 });
+    ok((await page.textContent('#toast')).includes('核实一下'), 'tapping a chip toasts the emoji + label text');
+    const fb = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === d.id && f.label === 'verify');
+    ok(fb && fb.kind === 'verify' && typeof fb.label_tip === 'string' && fb.label_tip.length > 10, `stored with label "verify" and a server-filled tip, never the client's ("${fb && fb.label_tip}")`);
+    ok(fb && fb.client === 'mdshare' && fb.source === 'page', `provenance metadata filled server-side (client=${fb && fb.client}, source=${fb && fb.source})`);
+    await page.waitForFunction(() => !!document.querySelector('mark.fb-mark[data-color="warn"]'), null, { timeout: 3000 });
+    ok(await page.$eval('mark.fb-mark[data-color="warn"]', (m) => m.textContent.startsWith('LOOPMARK')), "the quoted text is highlighted in the label's colour");
+    await page.screenshot({ path: ctx.proofPath });
+
+    // Reload: the highlight survives (loop.js re-locates the stored quote in the live DOM).
+    await gotoResilient(page, `${ctx.serverUrl}/v/${d.id}`, { waitUntil: 'load' });
+    await waitRendered(page);
+    await page.waitForFunction(() => !!document.querySelector('mark.fb-mark[data-color="warn"]'), null, { timeout: 3000 });
+    ok(await page.$eval('mark.fb-mark[data-color="warn"]', (m) => m.textContent.startsWith('LOOPMARK')), 'the highlight persists after a reload');
+    ok((await page.evaluate(() => document.getElementById('content').textContent)).includes('LOOPMARK'), 'the underlying document text is unchanged (only wrapped, nothing inserted into its words)');
+
+    // Label Summary pill + verdict bar.
+    await page.waitForFunction(() => !document.getElementById('fb-pill').hidden, null, { timeout: 3000 });
+    ok((await page.textContent('#fb-pill')).includes('🔍×1'), 'the Feedback pill shows a per-document Label Summary');
+    ok(await page.isVisible('#verdict-bar'), 'the verdict bar is shown at the end of the document');
+    await page.click('#verdict-bar [data-verdict="approved-with-notes"]');
+    ok(await page.isVisible('#verdict-bar .vb-note'), '"可以但…" opens a note box');
+    await page.fill('#verdict-bar .vb-note textarea', '这一段要补一个来源');
+    await page.click('#verdict-bar .vb-note button[type="submit"]');
+    await page.waitForFunction(() => { const s = document.getElementById('vb-status'); return s && !s.hidden; }, null, { timeout: 3000 });
+    const verdictRow = ctx.sb.tables.mdshare_feedback.find((f) => f.kind === 'verdict');
+    ok(verdictRow && verdictRow.verdict === 'approved-with-notes' && verdictRow.note === '这一段要补一个来源', 'the verdict is stored with its note');
+    ok((await page.textContent('#verdict-bar .vb-status')).includes('这一段要补一个来源'), 'the verdict bar shows the current verdict and note');
+    ok(await page.$eval('#verdict-bar [data-verdict="approved-with-notes"]', (b) => b.classList.contains('picked')), 'the picked verdict button is marked');
+
+    // Reload: the verdict is remembered.
+    await gotoResilient(page, `${ctx.serverUrl}/v/${d.id}`, { waitUntil: 'load' });
+    await waitRendered(page);
+    await page.waitForFunction(() => { const s = document.getElementById('vb-status'); return s && !s.hidden; }, null, { timeout: 3000 });
+    ok(await page.$eval('#verdict-bar [data-verdict="approved-with-notes"]', (b) => b.classList.contains('picked')), 'the verdict is remembered after a reload');
+  }, { viewport: { width: 1280, height: 860 } });
+
+  // ---------- Phone (390): touch targets, no sideways scroll, below-selection placement ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${d.id}`);
+    await waitRendered(page);
+    await dragSelect(page, '工程师每天人工读', 10);
+    await page.waitForTimeout(300);
+    ok(await barOnScreen(page), '390: the chip row stays fully on screen on a phone');
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(overflow <= 0, `390: no sideways scroll (${overflow}px)`);
+    const picks = await page.$$eval('#fb-bar > button', (bs) => bs.map((b) => (b.dataset.label ? `[data-label="${b.dataset.label}"]` : '[data-act="note"]')));
+    ok(picks.length === 13, `390: all 12 chips + the note chip are present (${picks.length})`);
+    for (const sel of [picks[0], picks[5], picks[picks.length - 1]]) {
+      const box = await tapBox(page, `#fb-bar ${sel}`);
+      ok(box.width >= 44 && box.height >= 44, `390: ${sel} reaches >=44x44 hit area on a coarse pointer (${box.width}x${box.height})`);
+    }
+    await page.click('#fb-bar [data-label="unclear"]');
+    await page.waitForTimeout(300);
+    const fb2 = ctx.sb.tables.mdshare_feedback.find((f) => f.label === 'unclear');
+    ok(fb2 && fb2.agent_host == null && fb2.agent_session == null, 'a page-sourced label on a document with no origin has no agent_host/agent_session');
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-phone.png') });
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  // ---------- Light vs dark contrast: the design tokens the chips/marks/verdict bar reuse ----------
+  for (const [label, colorScheme] of [['light', 'light'], ['dark', 'dark']]) {
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${d.id}`);
+      await waitRendered(page);
+      const c = await themeContrast(page);
+      ok(c.worst.r >= 4.5, `${label}: every design-token text colour the chips reuse on hover/picked passes WCAG AA (worst ${c.worst.pair} ${c.worst.r}:1)`);
+      const inkOnSoft = await page.evaluate(() => {
+        const cs = getComputedStyle(document.documentElement), v = (n) => cs.getPropertyValue('--' + n).trim();
+        const g = document.createElement('canvas').getContext('2d');
+        const lum = (col) => { g.fillStyle = '#000'; g.fillStyle = col; g.fillRect(0, 0, 1, 1); const px = g.getImageData(0, 0, 1, 1).data; const f = (u) => { u /= 255; return u <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(px[0]) + 0.7152 * f(px[1]) + 0.0722 * f(px[2]); };
+        const ratio = (a, b) => { const x = lum(a), y = lum(b); return Math.round((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) * 100) / 100; };
+        return ['ok', 'warn', 'bad', 'info', 'accent'].map((k) => ({ pair: `ink on ${k}-soft`, r: ratio(v('ink'), v(`${k}-soft`)) }));
+      });
+      const worstMark = inkOnSoft.reduce((a, b) => (b.r < a.r ? b : a));
+      ok(worstMark.r >= 4.5, `${label}: the highlighted-quote background (document text on every *-soft token mark.fb-mark uses) stays readable (worst ${worstMark.pair} ${worstMark.r}:1)`);
+    }, { viewport: { width: 1280, height: 860 }, colorScheme });
+  }
 }
 
 async function runVersions(ctx, ok) {
@@ -4982,10 +5087,14 @@ async function runTapTargets(ctx, ok) {
     const quote = await dragSelect(page, 'LOOPMARK', 15);
     await page.waitForTimeout(300);
     ok(quote && quote.startsWith('LOOPMARK') && (await barOnScreen(page)), 'selecting text shows the feedback bar, fully on screen');
-    const kinds = await page.$$eval('#fb-bar > button[data-kind]', (bs) => bs.map((b) => b.getAttribute('data-kind')));
-    for (const kind of kinds) {
-      const box = await tapBox(page, `#fb-bar [data-kind="${kind}"]`);
-      ok(box.width >= 44 && box.height >= 44, `feedback bar: "${kind}" button reaches >=44x44 hit area on a coarse pointer (${box.width}x${box.height})`);
+    // R1 (2026-12-03): the bar's buttons are now quick-label chips (data-label, one of
+    // api/_lib/labels.js's 12 ids) plus one note chip (data-act="note") -- see loop.js. Same
+    // touch-target property as before, just selected by the new attributes.
+    const picks = await page.$$eval('#fb-bar > button', (bs) => bs.map((b) => (b.dataset.label ? `[data-label="${b.dataset.label}"]` : '[data-act="note"]')));
+    ok(picks.length === 13, `the bar has 12 quick-label chips + the note chip (${picks.length})`);
+    for (const sel of picks) {
+      const box = await tapBox(page, `#fb-bar ${sel}`);
+      ok(box.width >= 44 && box.height >= 44, `feedback bar: ${sel} button reaches >=44x44 hit area on a coarse pointer (${box.width}x${box.height})`);
     }
     await page.screenshot({ path: ctx.proofPath });
   }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
@@ -5448,6 +5557,7 @@ const RUNNERS = {
   'publish-checks': runPublishChecks,
   'read-receipts': runReadReceipts,
   'feedback-loop': runFeedbackLoop,
+  'quick-labels': runQuickLabels,
   'versions': runVersions,
   'preview-tool': runPreviewTool,
   'inline-diagrams': runInlineDiagrams,
