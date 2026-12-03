@@ -3589,9 +3589,16 @@ async function runQuickLabels(ctx, ok) {
   // ---------- 3a: the verdict bar stays fully tappable at the bottom of the page -- no fixed
   // floating control (Feedback pill, Restyle pill, reading-modes pill, to-top) may sit on top of
   // it once it's scrolled into view, at 360/390/1280 (screenshot review, 2026-12-03). ----------
+  // A FRESH, unanswered document (not `d`, which by now carries two highlights + an
+  // approved-with-notes verdict + its note line): the verdict bar's own height is at its
+  // SHORTEST here (just the label + 3 buttons, no .vb-status/.vb-note), which is exactly the
+  // "first time scrolling down" shape that puts its buttons closest to the other bottom-corner
+  // pills -- a taller, already-answered bar's extra status line pushes its buttons further up
+  // and away from them, which is why this check must NOT reuse an already-annotated document.
+  const { json: fresh } = await createAs(ctx, { markdown: fixture('loop-doc.md') }, { cookie: ctx.ownerCookie });
   for (const width of [360, 390, 1280]) {
     await withContext(ctx, async (context) => {
-      const page = await openOwner(ctx, context, `/v/${d.id}`);
+      const page = await openOwner(ctx, context, `/v/${fresh.id}`);
       await waitRendered(page);
       await page.evaluate(() => document.getElementById('verdict-bar').scrollIntoView({ block: 'end' }));
       await page.waitForFunction(() => document.body.classList.contains('vb-in-view'), null, { timeout: 3000 });
