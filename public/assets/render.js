@@ -31,10 +31,19 @@
   // window.MDShareContract.variantAxes has no entry for them.
   function escapeRegex(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
   function frontKeyRegex(key) {
+    // Adversarial review L1 (2026-12-02): a frontmatter key named after an Object.prototype
+    // member (constructor/toString/hasOwnProperty/valueOf/isPrototypeOf/__proto__) must never
+    // resolve to the inherited member instead of "this key isn't in the map" -- a bare `obj[key]`
+    // lookup can't tell those apart. hasOwnProperty.call() on both FRONT_KEYS (the caller already
+    // guards this in splitFrontmatter, repeated here so this helper is safe to call on its own)
+    // and on the parsed window.MDShareContract.variantAxes (an attacker can't control that JSON,
+    // but defence in depth costs nothing) closes both paths; see the vmfm.cjs repro in
+    // contract/adversarial-c1-tools/.
+    var has = Object.prototype.hasOwnProperty;
     var c = window.MDShareContract;
-    var axis = c && c.variantAxes && c.variantAxes[key];
+    var axis = (c && c.variantAxes && has.call(c.variantAxes, key)) ? c.variantAxes[key] : null;
     var values = axis && Array.isArray(axis.values) && axis.values.length ? axis.values : null;
-    if (!values) return FRONT_KEYS[key];
+    if (!values) return has.call(FRONT_KEYS, key) ? FRONT_KEYS[key] : null;
     return new RegExp('^(' + values.map(escapeRegex).join('|') + ')$');
   }
 
@@ -53,8 +62,15 @@
     for (var i = 0; i < lines.length; i++) {
       // [a-zA-Z]: titleVariant/summaryVariant (2026-12-02) are the first camelCase keys; every
       // existing key is still plain lowercase, so this widening changes nothing for them.
+      // Adversarial review L1 (2026-12-02): `FRONT_KEYS[kv[1]]` used to look up the key by bare
+      // bracket access, so a frontmatter key named e.g. `constructor`/`toString`/`hasOwnProperty`
+      // resolved to the INHERITED Object.prototype member (always truthy, never a RegExp) instead
+      // of "not a known key" -- the whole block then blanked #content with a thrown TypeError
+      // instead of simply being ignored, on every build this far back (reproduced against ef69534
+      // too, in contract/adversarial-c1-tools/vmfm.cjs). hasOwnProperty.call() can only ever be
+      // true for one of this object's own seven literal keys.
       var kv = /^\s*([a-zA-Z]+)\s*:\s*([\w-]+)\s*$/.exec(lines[i]);
-      if (!kv || !FRONT_KEYS[kv[1]] || !frontKeyRegex(kv[1]).test(kv[2])) return { meta: {}, body: md };
+      if (!kv || !Object.prototype.hasOwnProperty.call(FRONT_KEYS, kv[1]) || !frontKeyRegex(kv[1]).test(kv[2])) return { meta: {}, body: md };
       meta[kv[1]] = kv[2];
     }
     return { meta: meta, body: md.slice(m[0].length) };

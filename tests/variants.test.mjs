@@ -83,3 +83,45 @@ test('camelCase key support: widening the per-line key regex from lowercase-only
   assert.equal(Object.keys(meta).length, 0, 'an unrecognised key (camelCase or not) still drops the whole block — FRONT_KEYS, not the key-shape regex, is the allowlist');
   assert.match(body, /^---\n/);
 });
+
+// Adversarial review L1 (2026-12-02): a frontmatter key spelled like an Object.prototype member
+// (constructor/toString/hasOwnProperty/valueOf/isPrototypeOf) used to resolve `FRONT_KEYS[kv[1]]`
+// to the INHERITED prototype member via bare bracket access instead of "not a key in this map",
+// which is always truthy and never a RegExp, so `.test()` on it threw and blanked the whole page
+// (reproduced against production ef69534 too — this is not new in C1b, see
+// contract/adversarial-c1-tools/vmfm.cjs and ADVERSARIAL-REVIEW-C1.md's L1). Fixed with an
+// Object.prototype.hasOwnProperty.call() guard in both splitFrontmatter's own lookup and
+// frontKeyRegex's internal FRONT_KEYS/variantAxes lookups.
+test('L1: a frontmatter key named after an Object.prototype member is treated as simply unknown, never thrown, and drops the whole block like any other bad key', () => {
+  for (const name of ['constructor', 'toString', 'hasOwnProperty', 'valueOf', 'isPrototypeOf']) {
+    const md = `---\n${name}: x\n---\n# Doc\n\nvisible text\n`;
+    let result;
+    assert.doesNotThrow(() => { result = fm(md); }, `frontmatter key "${name}" must not throw`);
+    assert.equal(Object.keys(result.meta).length, 0, `"${name}" is not a recognised key — no partial meta`);
+    assert.equal(result.body, md, 'the whole block (and the rest of the document) is left as plain body text, same as any other unknown key — #content is never blanked');
+  }
+});
+
+// Mutation proof (ship-with-checks rule 4): the test above only proves the CURRENT file is safe.
+// This proves the test itself would have caught the bug — patch the live source back to the bare
+// `FRONT_KEYS[kv[1]]` lookup this fix replaced, reload it in a fresh vm context, and confirm it
+// throws on the exact same input the test above exercises.
+test('L1 mutation proof: reverting the hasOwnProperty guard makes the "constructor" case throw again', () => {
+  const broken = SRC.replace(
+    "if (!kv || !Object.prototype.hasOwnProperty.call(FRONT_KEYS, kv[1]) || !frontKeyRegex(kv[1]).test(kv[2])) return { meta: {}, body: md };",
+    'if (!kv || !FRONT_KEYS[kv[1]] || !frontKeyRegex(kv[1]).test(kv[2])) return { meta: {}, body: md };',
+  );
+  assert.notEqual(broken, SRC, 'the string this mutation targets must actually exist in the current source');
+  const sandbox = { window: { addEventListener() {} }, document: { addEventListener() {} } };
+  vm.createContext(sandbox);
+  vm.runInContext(broken, sandbox);
+  const brokenR = sandbox.window.MDShareRender;
+  // The thrown error comes from a SEPARATE vm realm, so it is not `instanceof` this file's own
+  // TypeError (a different constructor object with the same name) -- match by name/message
+  // instead of the class identity assert.throws()'s second argument would otherwise check.
+  assert.throws(
+    () => brokenR.splitFrontmatter('---\nconstructor: x\n---\n# Doc\n\nvisible text\n'),
+    (err) => err && err.constructor && err.constructor.name === 'TypeError',
+    'reverting the hasOwnProperty guard at the splitFrontmatter call site alone reopens the bug: FRONT_KEYS.constructor is truthy (the inherited Object constructor), so the short-circuit never reaches frontKeyRegex -- which, with the OTHER half of this fix still in place, now returns null instead of the inherited member, and `.test()` on null throws just as surely as the original `.test is not a function` did',
+  );
+});
