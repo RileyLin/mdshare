@@ -15,9 +15,9 @@
 // tests/contract.test.mjs already has even though nothing here ever touches a database. A human
 // or CI running this bare still works: set a harmless fallback before the import if neither is
 // already set (this script never reads or writes anything DB-shaped).
-import { writeFileSync } from 'node:fs';
+import { writeFileSync, realpathSync } from 'node:fs';
 import { join, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const OUTPUT_PATH = join(ROOT, 'public', 'assets', 'contract.generated.js');
@@ -53,12 +53,27 @@ window.MDShareContract = ${JSON.stringify(data, null, 2)};
 `;
 }
 
+// Adversarial review L3 (2026-12-02): the original check compared import.meta.url (always a
+// percent-encoded file: URL, e.g. a space becomes %20) against a RAW `process.argv[1]` path
+// string via naive template-literal concatenation -- so a tree checked out under a path
+// containing a space (or opened through a symlink, where argv[1] is the symlink path but
+// import.meta.url resolves to the REAL path once Node follows it) never matched, isMain stayed
+// false, and the script exited 0 having silently done nothing: no write, no --stdout output, no
+// error. `pathToFileURL` builds the same kind of URL import.meta.url already is (handles the
+// percent-encoding itself), and `realpathSync` resolves argv[1] through any symlink first, so the
+// two sides are finally the same kind of thing. See contract/adversarial-c1-tools's space-path
+// and symlink repro.
 const isMain = (() => {
-  try { return import.meta.url === `file://${process.argv[1]}`; } catch { return false; }
+  try { return import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href; } catch { return false; }
 })();
 
 if (isMain) {
   const asset = await renderAsset();
+  // Belt-and-suspenders against ANY other silent-no-op path (not just the one above): a script
+  // that reaches this point but produced empty output is a bug, never a legitimate state (the
+  // generated asset is never empty), so it must fail loudly instead of exiting 0 with nothing
+  // written/printed.
+  if (!asset) { console.error('build-contract-assets.mjs: renderAsset() produced no output; refusing to write/print an empty asset.'); process.exit(1); }
   if (process.argv.includes('--stdout')) {
     process.stdout.write(asset);
   } else {
