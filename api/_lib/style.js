@@ -27,8 +27,8 @@
 // non-null key).
 import { validateStyleMeta } from './contract.js';
 import { canEditMeta } from './collections.js';
-import { getSkin } from './skins.js';
-import { ownerOf, uidOf, patchStyleMetaAtomic } from './tenant.js';
+import { getSkin, BASES } from './skins.js';
+import { ownerOf, uidOf, patchStyleMetaAtomic, rowOwner } from './tenant.js';
 
 // A document's style_meta, re-validated on the way OUT of storage too — not just on the way in —
 // same "sanitize on read too" posture api/_lib/skins.js's sanitizeStoredCss() already has for
@@ -134,4 +134,33 @@ export async function patchStyle(id, req, res, agentAuth, rawPatch, { builtInBas
   const merged = await patchStyleMetaAtomic(uidOf(me), id, value, clears);
   const sanitized = sanitizeStyleMeta(merged);
   return { ok: true, id: e.row.id, style: sanitized };
+}
+
+// C2b -- render-time wiring: a content row's style_meta, resolved into exactly what a page
+// bootstrap may embed for the client's renderer to apply, for ANY visible viewer (owner or a
+// public reader, including signed out -- this never reads a cookie/token, only the ROW). Two
+// pieces, same precedence contract/PLAN.md Section 2 describes:
+//   - `style`: sanitizeStyleMeta(row.style_meta) -- re-validated on the way OUT exactly like
+//     getStyle() above (the same "sanitize on read too" posture, the same single validator).
+//   - `skin`: null UNLESS style.skin names a SAVED skin (not a built-in base, which the client
+//     already knows how to apply by name alone) -- then the one resolved skin object a signed-out
+//     reader has no other way to reach: skins.js's own getSkin() (the one allowed reader of
+//     mdshare_skins), scoped to the DOCUMENT's owner (rowOwner(row), never the viewer -- the same
+//     "whose skin, not who's asking" scoping structure.js's getStructure() already uses for
+//     reading modes) -- never a list, never any OTHER skin, and never the viewer's own saved
+//     skins. A skin id that no longer resolves (deleted after being set, a transient DB error)
+//     drops just that one key -- `style` keeps every other still-valid axis, the same per-key
+//     independence sanitizeStyleMeta()'s own loop already has for a value the contract later
+//     stops allowing.
+export async function resolveDocStyleForRender(row) {
+  const style = sanitizeStyleMeta(row && row.style_meta);
+  if (!style.skin || BASES.includes(style.skin)) return { style, skin: null };
+  const owner = rowOwner(row);
+  const saved = owner ? await getSkin(owner, style.skin).catch(() => null) : null;
+  if (!saved) {
+    const rest = { ...style };
+    delete rest.skin;
+    return { style: rest, skin: null };
+  }
+  return { style, skin: { id: saved.id, base: saved.base, backdrop: saved.backdrop, css: saved.css } };
 }

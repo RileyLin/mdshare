@@ -16,6 +16,7 @@ import { renderDiagram } from './_lib/diagram-page.js';
 import { renderCollection } from './_lib/collection-page.js';
 import { versionInfo } from './_lib/activity.js';
 import { structureForPage } from './_lib/structure.js';
+import { resolveDocStyleForRender } from './_lib/style.js';
 import { withErrors } from './_lib/events.js';
 import { wantsMarkdown, sendRawMarkdown, refusalHint } from './_lib/raw.js';
 
@@ -48,7 +49,7 @@ function langSwitchHtml({ owner, version }) {
   return `<nav class="lang-switch" id="lang-switch" aria-label="${version.lang === 'zh' ? '语言' : 'Language'}">${items}</nav>`;
 }
 
-function docPage({ id, title, markdown, owner, row, version, structure }) {
+function docPage({ id, title, markdown, owner, row, version, structure, docStyle }) {
   const crumbs = owner
     ? `<a href="/dashboard">Library</a><span class="sep">›</span><b id="crumb-title">${esc(title)}</b>`
     : `<b id="crumb-title">${esc(title)}</b>`;
@@ -73,6 +74,17 @@ function docPage({ id, title, markdown, owner, row, version, structure }) {
     // reader" flag that hides every other owner-only control) so the client never renders a
     // generate affordance a non-owner viewer could not actually use.
     structure: structure || null, canGenerateModes: owner,
+    // C2b (contract/PLAN.md Section 2): per-document style metadata, re-validated on the way out
+    // (api/_lib/style.js's resolveDocStyleForRender(), which itself calls sanitizeStyleMeta() --
+    // the only validator) for ANY visible viewer, owner or a public reader including signed out --
+    // this never depends on who is asking, only on the row. `style` carries only titleVariant/
+    // summaryVariant/skin keys that are still valid; a `skin` naming a built-in base is applied by
+    // the client's own existing skin-name lookup (public/assets/app.js resolveSkin()), exactly like
+    // a frontmatter `skin:` key always has. `styleSkin` is non-null ONLY when `style.skin` names a
+    // SAVED skin (not a built-in base) -- the one resolved {id, base, backdrop, css} object a
+    // signed-out reader has no other way to reach, loaded through skins.js's own getSkin() scoped
+    // to the DOCUMENT's owner, never the viewer, never a list, never any other skin.
+    style: docStyle ? docStyle.style : {}, styleSkin: docStyle ? docStyle.skin : null,
   };
   // Only reached after isVisible(): the viewer may read /raw/:id, so advertising it leaks nothing.
   return `${head({ title: `${title} — mdshare`, alternate: `/raw/${encodeURIComponent(id)}` })}
@@ -107,7 +119,7 @@ async function handler(req, res) {
 
   setPrivacyHeaders(res);
   res.setHeader('Vary', 'Accept, Authorization, Cookie');
-  const { row, dbError } = await readForView('mdshare_pastes', id, 'content,expires_at,is_public,pinned,created_at,parent_id,root_id,version_no,lang,translation_of');
+  const { row, dbError } = await readForView('mdshare_pastes', id, 'content,expires_at,is_public,pinned,created_at,parent_id,root_id,version_no,lang,translation_of,style_meta');
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
 
   if (dbError) return res.status(503).send(unavailablePage());
@@ -134,7 +146,11 @@ async function handler(req, res) {
   // F2 (adversarial review 2026-12-02): reading modes are an extra. A missing table/column or a
   // transient DB error renders the page without them; it must never turn a document into a 500.
   const structure = await structureForPage(row, id, { owner }).catch(() => null);
-  return res.status(200).send(docPage({ id, title, markdown, owner, row, version, structure }));
+  // C2b: style_meta is also an extra -- a missing column (H1 posture, same as above), a stale
+  // skin id, or a transient DB error renders the page unstyled by style_meta (frontmatter/the
+  // skin's own default still apply), never a 500.
+  const docStyle = await resolveDocStyleForRender(row).catch(() => ({ style: {}, skin: null }));
+  return res.status(200).send(docPage({ id, title, markdown, owner, row, version, structure, docStyle }));
 }
 
 export default withErrors('render', handler);

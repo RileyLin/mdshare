@@ -195,6 +195,11 @@
       var c = extra || customSkinCache();
       if (c) return { skin: c.base || 'warm', tokens: c.css, backdrop: c.backdrop || 'none', id: c.id || null };
     }
+    // C2b: a reader who hasn't made their own Aa choice ('auto', the default) sees the owner's
+    // style_meta-selected SAVED skin, exactly as if they had picked "custom" themselves -- same
+    // resolved shape, same applyTokens() call below, no new skin-application code path. An
+    // explicit reader choice (any OTHER value) always wins and never reaches this branch.
+    if (v === 'auto' && docStyleSkin) return { skin: docStyleSkin.base || 'warm', tokens: docStyleSkin.css, backdrop: docStyleSkin.backdrop || 'none', id: docStyleSkin.id || null };
     return { skin: v === 'auto' ? (docMeta.skin || 'warm') : v, tokens: null, backdrop: 'none', id: null };
   }
   function applySkinResolved(r) {
@@ -404,6 +409,27 @@
 
   // ---------- Document rendering, TOC, progress ----------
   var docMeta = {};
+  // C2b (contract/PLAN.md Section 2, precedence: built-in default < frontmatter < style_meta <
+  // the reader's own Aa choice): D.style is this document's style_meta, already re-validated
+  // SERVER-SIDE (api/_lib/style.js's resolveDocStyleForRender -> sanitizeStyleMeta, the only
+  // validator) before it ever reached this page's data block -- this merge only ever overlays
+  // already-trusted keys onto the frontmatter meta render.js's own parser already produced; it
+  // is not a second validator. `docStyleSkin` (non-null only when style.skin names a SAVED skin,
+  // not a built-in base) carries the exact {id, base, backdrop, css} shape resolveSkin('custom')
+  // already knows how to apply -- the SAME engine as a Restyle-saved custom skin, reused here
+  // instead of duplicated, per Riley's rule.
+  var docStyleSkin = null;
+  function applyDocStyle(meta) {
+    var s = D.style;
+    docStyleSkin = (D.styleSkin && typeof D.styleSkin === 'object' && D.styleSkin.css && typeof D.styleSkin.css === 'object') ? D.styleSkin : null;
+    if (!s || typeof s !== 'object') return meta;
+    var out = Object.assign({}, meta);
+    var has = Object.prototype.hasOwnProperty;
+    if (has.call(s, 'titleVariant') && typeof s.titleVariant === 'string') out.titleVariant = s.titleVariant;
+    if (has.call(s, 'summaryVariant') && typeof s.summaryVariant === 'string') out.summaryVariant = s.summaryVariant;
+    if (has.call(s, 'skin') && typeof s.skin === 'string') out.skin = s.skin;
+    return out;
+  }
   function renderOpts(extra) {
     return Object.assign({ gloss: pref('gloss') === 'on', motion: true }, extra || {});
   }
@@ -418,13 +444,13 @@
     var c = $('content'); if (!c || D.content == null) return;
     stashChrome(c);
     var y = window.scrollY;
-    docMeta = MDShareRender.render(D.content, c, renderOpts({ motion: false })) || {};
+    docMeta = applyDocStyle(MDShareRender.render(D.content, c, renderOpts({ motion: false })) || {});
     afterRender(c); window.scrollTo(0, y);
   }
   function renderDoc() {
     var c = $('content'); if (!c || D.content == null || !window.MDShareRender) return;
     stashChrome(c);
-    docMeta = MDShareRender.render(D.content, c, renderOpts()) || {};
+    docMeta = applyDocStyle(MDShareRender.render(D.content, c, renderOpts()) || {});
     afterRender(c);
   }
   // Round 2 (2026-12-02, design pass): keep a quoted phrase in a titleVariant headline on ONE
