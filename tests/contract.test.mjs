@@ -32,7 +32,7 @@ const {
   CONTRACT_VERSION, SKIN_BASE_INFO, SKIN_AXES, VARIANT_AXES, NEVER_TOUCH,
   isValidVariantValue, selfCheckContract, validateStyleMeta, buildContract, buildStaticContract,
 } = await import('../api/_lib/contract.js');
-const { BASES } = await import('../api/_lib/skins.js');
+const { BASES, FONT_STACKS, CJK_HEAD_STACKS } = await import('../api/_lib/skins.js');
 
 // validateStyleMeta()'s output is deliberately a null-prototype object (defense in depth against
 // prototype pollution, proven below); assert.deepEqual compares prototypes too, so tests that
@@ -281,6 +281,25 @@ test("drift guard: render.js accepts no titleVariant/summaryVariant value outsid
     const { meta } = fm(`---\nsummaryVariant: ${v}\n---\nbody text\n`);
     const inRender = meta.summaryVariant === v;
     assert.equal(inRender, inContract, `summaryVariant candidate "${v}": contract says ${inContract}, render.js says ${inRender}`);
+  }
+});
+
+// ---------- SKIN_AXES.headFont/bodyFont/cjkHead carry a `stacks` map (C1b) ----------
+// public/assets/skins.js's SAFE_FONT_STACKS/SAFE_CJK_HEAD_STACKS read these at runtime; proven
+// here that the contract's copy is the exact same object skins.js exports (not a re-derived
+// duplicate that could drift), the same identity-equality style the rest of this suite uses for
+// SKIN_AXES/VARIANT_AXES/NEVER_TOUCH.
+test('SKIN_AXES.headFont/bodyFont.stacks is exactly skins.js\'s FONT_STACKS; cjkHead.stacks is CJK_HEAD_STACKS', () => {
+  assert.equal(SKIN_AXES.headFont.stacks, FONT_STACKS);
+  assert.equal(SKIN_AXES.bodyFont.stacks, FONT_STACKS);
+  assert.equal(SKIN_AXES.cjkHead.stacks, CJK_HEAD_STACKS);
+  // every HEAD_FONTS/BODY_FONTS name has a stack entry (self-check: a font added to one list
+  // without a FONT_STACKS entry would leave a custom skin's font silently ignored on the client).
+  for (const name of SKIN_AXES.headFont.values) assert.equal(typeof FONT_STACKS[name], 'string', `FONT_STACKS missing an entry for head font "${name}"`);
+  for (const name of SKIN_AXES.bodyFont.values) assert.equal(typeof FONT_STACKS[name], 'string', `FONT_STACKS missing an entry for body font "${name}"`);
+  for (const key of SKIN_AXES.cjkHead.values) {
+    if (key === 'auto' || key === 'none') continue; // the two non-stack sentinels
+    assert.equal(typeof CJK_HEAD_STACKS[key], 'string', `CJK_HEAD_STACKS missing an entry for "${key}"`);
   }
 });
 

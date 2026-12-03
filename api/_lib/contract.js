@@ -12,6 +12,7 @@
 // with (tests/contract.test.mjs's render.js drift-guard case).
 import {
   BASES, BACKDROPS, HEAD_FONTS, BODY_FONTS, CJK_HEAD_FONTS, MOTIFS, COLOR_FIELDS, CARD_SHAPES,
+  FONT_STACKS, CJK_HEAD_STACKS,
 } from './skins.js';
 
 // Bump by hand whenever an axis or its values change — the one thing a caller (MCP, a future
@@ -34,15 +35,22 @@ export const SKIN_BASE_INFO = {
 
 // Skin-level axes, described from skins.js's own enums — no re-declaration of the lists
 // themselves, so a future base/font/backdrop added there is automatically described here too.
+// `headFont`/`bodyFont`/`cjkHead` carry a `stacks` map (name/key -> the exact CSS font-family
+// stack string skins.js's FONT_STACKS/CJK_HEAD_STACKS hold) alongside their `values` list — added
+// in C1b so the client's public/assets/skins.js can read its SAFE_FONT_STACKS/SAFE_CJK_HEAD_STACKS
+// allow-lists (the literal stack strings a resolved custom skin's css.sans/css.serif/css['cjk-head']
+// can ever equal) from this one contract instead of a second hand-maintained copy (contract/PLAN.md
+// §1.3). `values` alone (just the font/cjk NAMEs) isn't enough for that allow-list — it has to be
+// the stacks themselves.
 export const SKIN_AXES = {
   base: { values: BASES, default: 'warm' },
-  cjkHead: { values: CJK_HEAD_FONTS, default: 'auto' },
+  cjkHead: { values: CJK_HEAD_FONTS, default: 'auto', stacks: CJK_HEAD_STACKS },
   motif: { values: MOTIFS, default: 'auto' },
   colorField: { values: COLOR_FIELDS, default: 'auto' },
   cardShape: { values: CARD_SHAPES, default: 'auto' },
   backdrop: { values: ['none', ...BACKDROPS.filter((b) => b !== 'none')], default: 'none' },
-  headFont: { values: HEAD_FONTS, default: 'Fraunces' },
-  bodyFont: { values: BODY_FONTS, default: 'DM Sans' },
+  headFont: { values: HEAD_FONTS, default: 'Fraunces', stacks: FONT_STACKS },
+  bodyFont: { values: BODY_FONTS, default: 'DM Sans', stacks: FONT_STACKS },
 };
 
 // Layer-2 component variants — the single source FRONT_KEYS (render.js), the `style` action
