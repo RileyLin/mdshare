@@ -455,3 +455,49 @@ When you (the owner) read a document, mdshare notes that you opened it and how f
 Select any text in a document and a row of emoji quick-label chips appears — 🙋 用问的, 🧭 先说结论, 📊 要有来源, 🔬 举个例子, 🔍 核实一下, ❓ 没看懂, ❌ 这里不对, ➕ 展开讲, 📏 太长了, 🎯 跑题了, ⚖️ 说清取舍, 👍 这个好 (digit keys 1-9, 0 pick the first ten on a keyboard) — plus "…" for a free-text note. Tap one and the passage you selected is highlighted in that label's colour (it stays highlighted after you reload the page) and your choice goes to the agent that wrote the document, along with a short instruction for what to do about it. At the end of the document, a verdict bar lets you say 可以 / 可以但… / 不行 for the whole thing. The **Feedback** button at the bottom left lists everything you sent (with a quick emoji tally, e.g. 🙋×2 📊×1) and links each item to the version that fixed it.
 
 Setting up an agent to publish here, read this feedback back and revise? See [/agents](/agents).
+
+## Question cards
+
+An agent can embed a question for you to answer in place, instead of asking in chat. Write a
+`:::question` block (`:::question-multi` lets you pick more than one; `:::question-text` is free
+text — also what you get from any block with no choices at all):
+
+```markdown
+:::question
+Which cache should we add?
+
+Both keep hot pages off the database. Redis needs its own process; SQLite is one file.
+
+- [ ] Redis — fast, battle-tested
+  Pros: proven at scale
+  Cons: another service to run
+- [ ] SQLite — simplest, in-process
+  Pros: zero ops
+  Cons: weaker under heavy writes
+
+Recommended: SQLite — simplest
+:::
+```
+
+:::question
+Which cache should we add?
+
+Both keep hot pages off the database. Redis needs its own process; SQLite is one file.
+
+- [ ] Redis — fast, battle-tested
+  Pros: proven at scale
+  Cons: another service to run
+- [ ] SQLite — simplest, in-process
+  Pros: zero ops
+  Cons: weaker under heavy writes
+
+Recommended: SQLite — simplest
+:::
+
+Tap a choice to answer (only you, the document's owner, can — a reader or a signed-out visitor
+sees the same card with no tap controls and no answer). The header counts how many of the
+document's questions you've answered; Pros/Cons tucks under a **Trade-offs** disclosure. The
+grammar is a compatible subset of [Plannotator](https://github.com/backnotprop/plannotator)'s
+`:::question` syntax (same choices, same `Recommended:` line, the same stable question key), so a
+document an agent wrote for Plannotator's own Inbox already renders as cards here too. A block
+that doesn't parse (no question line at all) just shows as an ordinary callout — nothing breaks.

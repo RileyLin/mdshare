@@ -446,7 +446,7 @@
   // the SAME engine as a Restyle-saved custom skin, reused here instead of duplicated.
   var docStyleSkin = (D.styleSkin && typeof D.styleSkin === 'object' && D.styleSkin.css && typeof D.styleSkin.css === 'object') ? D.styleSkin : null;
   function renderOpts(extra) {
-    return Object.assign({ gloss: pref('gloss') === 'on', motion: true, styleMeta: D.style }, extra || {});
+    return Object.assign({ gloss: pref('gloss') === 'on', motion: true, styleMeta: D.style, owner: !!D.authed }, extra || {});
   }
   // The date line and the phone contents sit right under the title, inside #content. Lift them
   // out before re-rendering so innerHTML doesn't destroy them.
@@ -882,7 +882,7 @@
   function enterEdit() {
     var ta = $('md-editor'); if (!ta) return;
     ta.value = D.content || '';
-    MDShareRender.render(ta.value, $('preview-content'), { motion: false, anchors: false, idPrefix: 'pv-' });
+    MDShareRender.render(ta.value, $('preview-content'), { motion: false, anchors: false, idPrefix: 'pv-', owner: true });
     document.body.classList.add('editing');
     ta.focus(); ta.setSelectionRange(0, 0); ta.scrollTop = 0;
   }
@@ -907,7 +907,7 @@
     var ta = $('md-editor'); if (!ta) return;
     ta.addEventListener('input', function () {
       clearTimeout(previewTimer);
-      previewTimer = setTimeout(function () { MDShareRender.render(ta.value, $('preview-content'), { motion: false, anchors: false, idPrefix: 'pv-' }); }, 160);
+      previewTimer = setTimeout(function () { MDShareRender.render(ta.value, $('preview-content'), { motion: false, anchors: false, idPrefix: 'pv-', owner: true }); }, 160);
     });
     ta.addEventListener('keydown', function (e) {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveEdit(); }

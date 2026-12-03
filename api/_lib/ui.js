@@ -131,6 +131,10 @@ export function scripts(list) {
     // page/view below that loads 'render' or 'skins' lists 'contract' first.
     contract: `/assets/contract.generated.js?v=${ASSET_V}`,
     render: `/assets/render.js?v=${ASSET_V}`,
+    // Pure parser for :::question/:::question-multi/:::question-text (Plannotator-compatible
+    // subset; docs/third-party/plannotator.md). Loaded before 'render' for every viewer (owner
+    // and reader alike): render.js's enhance() builds the static read-only card from it.
+    qblocks: `/assets/question-blocks.js?v=${ASSET_V}`,
     app: `/assets/app.js?v=${ASSET_V}`,
     skins: `/assets/skins.js?v=${ASSET_V}`,
     restyle: `/assets/restyle.js?v=${ASSET_V}`,
@@ -141,6 +145,9 @@ export function scripts(list) {
     // 'contract' above. Owner-only, loaded right before 'loop' (loop-owner-only below).
     labels: `/assets/labels.generated.js?v=${ASSET_V}`,
     loop: `/assets/loop.js?v=${ASSET_V}`,
+    // Owner-only tap-to-answer behaviour (same load gate as 'loop': api/render.js only lists it
+    // for the owner).
+    qcards: `/assets/question-cards.js?v=${ASSET_V}`,
     inbox: `/assets/inbox.js?v=${ASSET_V}`,
     modes: `/assets/reading-modes.js?v=${ASSET_V}`,
   };

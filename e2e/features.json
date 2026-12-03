@@ -730,6 +730,27 @@
     ]
   },
   {
+    "id": "question-cards",
+    "name": "Question cards (:::question, Plannotator-compatible subset): render, tap-to-answer, storage contract, read-only for non-owners",
+    "path": "/v/:id -> POST /api/doc?action=feedback (stubbed: kind='answer')",
+    "steps": [
+      "owner opens a document with :::question / :::question-multi / :::question-text + one malformed block",
+      "taps the recommended single choice, two multi choices, types a free-text answer",
+      "reloads the page",
+      "a signed-out reader opens the same (now public) document",
+      "390px light and dark, plus a dedicated XSS-probe document"
+    ],
+    "assertions": [
+      "3 parseable blocks render as numbered cards (Q1-Q3); the malformed 4th falls back to an ordinary callout and the page still renders after it",
+      "pick-one is a radiogroup, pick-any a group, free-text a textarea; Recommended is tagged; Pros:/Cons: show a collapsible Trade-offs; every choice row is >=44px",
+      "a tap selects (pop + navigator.vibrate(10)), updates the N/M answered pill, and POSTs the exact {id, kind:'answer', question_key, answer, quote} contract body for single/multi/text",
+      "the answered state (picks + free text + pill) survives a reload",
+      "a signed-out reader sees the same 3 cards with zero inputs, no textarea, no pill, an 'only the owner can answer' notice, and question-cards.js never loads",
+      "no sideways scroll at 390px; prompt-vs-card contrast is >=4.5:1 in both light and dark",
+      "a script/onerror-shaped prompt and choice label are neutralised (no execution) and still show as literal escaped text"
+    ]
+  },
+  {
     "id": "versions",
     "name": "Versions: newer-version banner and what changed",
     "path": "/v/:id (parent)",

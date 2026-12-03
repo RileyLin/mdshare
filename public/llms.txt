@@ -251,6 +251,50 @@ tables: cards         (auto | table | cards | compact)
 skin: editorial       (warm | studio | editorial | terminal; a reader's own Aa choice overrides this)
 ---
 
+## Question blocks
+
+Ask the reader something only they can decide, instead of guessing or asking in chat. Write a
+`:::question` directive (adapted from [Plannotator](https://github.com/backnotprop/plannotator)'s
+own `:::question` grammar -- a compatible subset, so a document written to Plannotator's own
+authoring guide already renders as a card here, with the same stable question key):
+
+```markdown
+:::question
+Where should losing conflict versions be kept?
+
+When two devices edit one note offline, the later save wins and the other is lost. Local storage
+keeps it with no server work.
+
+- [ ] Nowhere — silent loss, as today
+- [ ] Local only, purged after 30 days — cheap
+- [ ] Server-side per user — survives reinstall, needs a retention policy
+
+Recommended: Local only, purged after 30 days
+:::
+```
+
+- `:::question` picks one choice, `:::question-multi` any number, `:::question-text` free text
+  (so does a block with no choices at all).
+- The first non-blank line is the question; every other line (before or between the choices) is
+  context the reader sees under it. Say what the choice affects and why you recommend one --
+  the reader switches in cold and does not know what you know.
+- Choices: `- [ ] label` or `- [ ] label — why` (task-list style; `*`/`+`/`1.` markers also work).
+  With no `- [ ]` items at all, plain `- label` bullets become the choices instead. `- [x]` marks
+  a choice already settled (your own echo of an earlier decision) -- the reader only sees it if
+  they change it or add a note.
+  Indent `Pros:`/`Cons:`/`Trade-off:` under a choice (items separated by `;`) for a collapsible
+  trade-off table on the card.
+- `Recommended: <label>` marks your pick (`A, B and C` on `:::question-multi`); matched by exact
+  text, then normalized, then by the choice label's own start. Anything else becomes a suggested
+  free-text answer.
+- Leave blank lines between the parts so the block still reads well on GitHub and in plain text.
+- Only the document's **owner** can tap an answer; a reader or a signed-out visitor sees the same
+  card read-only, with no picks shown (answers are never embedded in the page). There is no API
+  yet to read an answer back (tracked separately) -- for now, treat a question block as something
+  you ask once per revision, not something you poll.
+- A block that doesn't parse as a question (wrong kind, or no question line at all) just renders
+  as an ordinary callout. Nothing breaks either way.
+
 ## Style (customize how a document looks, as its own agent)
 
 Restyle (the live skin switcher + one-sentence custom skins, /v/:id's ✨ pill / Aa menu / "S"

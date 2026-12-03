@@ -965,6 +965,77 @@ body.editing .view-actions { display: none; }
 .mermaid.mermaid-failed::before { content: 'Diagram could not be drawn. Source:'; display: block; margin-bottom: 8px; font: 600 11px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--warn); }
 
 /* ===========================================================================
+   QUESTION CARDS (:::question / :::question-multi / :::question-text, Plannotator-compatible
+   subset — public/assets/question-blocks.js, public/assets/render.js, docs/third-party/
+   plannotator.md). Tokens only, no per-skin rules: every skin already redefines --card/--line/
+   --accent*/--ok*/--shadow-* globally, the same ones .md-callout/.md-stat/ol.md-steps use, so
+   this looks right in light/dark and all 9 skins for free. Tap targets are >=44px for the touch
+   hit area (row min-height + padding), per the house phone-first rule.
+   =========================================================================== */
+.md-question-raw { display: none; }
+.md-question {
+  position: relative; margin: 1.3em 0; padding: 16px 18px 14px; border-radius: 16px;
+  background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow-1);
+  transition: box-shadow .2s, border-color .2s;
+}
+.md-question:hover { box-shadow: var(--shadow-2); }
+.mq-eyebrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.mq-num { font: 700 11.5px var(--sans); letter-spacing: .06em; color: var(--accent-ink); background: var(--accent-soft); border-radius: 7px; padding: 2px 8px; }
+.mq-kind-tag { font: 500 11px var(--sans); letter-spacing: .03em; color: var(--ink-3); }
+.mq-kind-tag.mq-readonly { margin-left: auto; color: var(--ink-4); font-style: italic; }
+.mq-prompt { margin: 0 0 .3em; font: 600 15.5px/1.45 var(--sans); color: var(--ink); }
+.mq-context { margin: 0 0 .7em; font-size: 13.5px; line-height: 1.6; color: var(--ink-2); }
+.mq-context p { margin: 0 0 .5em; }
+.mq-context p:last-child { margin-bottom: 0; }
+.mq-choices { display: grid; gap: 7px; margin-top: 4px; }
+.mq-choice {
+  display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 9px 12px;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--card-2);
+  cursor: pointer; -webkit-tap-highlight-color: transparent; user-select: none;
+  transition: border-color .15s, background .15s, transform .1s;
+}
+.md-question[data-question-kind='text'] ~ .mq-choices, .mq-choice:active { transform: scale(.994); }
+.mq-choice:hover { border-color: var(--accent-line); }
+.mq-choice.mq-recommended { border-color: var(--accent-line); }
+.mq-input { position: relative; top: 2px; width: 18px; height: 18px; min-width: 18px; accent-color: var(--accent); cursor: pointer; }
+.mq-dot { width: 7px; height: 7px; min-width: 7px; margin-top: 8px; border-radius: 50%; background: var(--line-2); }
+.mq-choice-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.mq-choice-label { font: 500 14px/1.4 var(--sans); color: var(--ink); word-break: break-word; }
+.mq-choice-desc { font-size: 12.5px; line-height: 1.45; color: var(--ink-3); word-break: break-word; }
+.mq-tag { align-self: flex-start; flex-shrink: 0; font: 600 10.5px var(--sans); letter-spacing: .04em; text-transform: uppercase; border-radius: 999px; padding: 3px 8px; white-space: nowrap; }
+.mq-tag-rec { color: var(--ok); background: var(--ok-soft); border: 1px solid var(--ok-line); }
+.mq-tag-settled { color: var(--ink-3); background: var(--paper-2); border: 1px solid var(--line); }
+/* Owner picked state (toggled by question-cards.js) + the tap "pop". */
+.mq-choice.mq-picked { border-color: var(--accent); background: var(--accent-soft); }
+.mq-choice.mq-pop { animation: mq-pop .22s var(--ease); }
+@keyframes mq-pop { 0% { transform: scale(1); } 45% { transform: scale(1.03); } 100% { transform: scale(1); } }
+.md-question.mq-answered { border-color: var(--ok-line); }
+.mq-tradeoffs { margin-top: 10px; }
+.mq-tradeoffs > summary { cursor: pointer; font: 600 12px var(--sans); color: var(--ink-3); list-style: none; display: inline-flex; align-items: center; gap: 4px; min-height: 28px; }
+.mq-tradeoffs > summary::-webkit-details-marker { display: none; }
+.mq-tradeoffs > summary::before { content: '\25b8'; transition: transform .15s; }
+.mq-tradeoffs[open] > summary::before { transform: rotate(90deg); }
+.mq-tradeoffs-table { display: grid; gap: 8px; margin-top: 6px; }
+.mq-tradeoffs-row { display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; background: var(--paper-2); font-size: 12.5px; }
+.mq-tt-label { font-weight: 600; color: var(--ink); }
+.mq-tt-pros, .mq-tt-cons { display: flex; gap: 6px; color: var(--ink-2); }
+.mq-tt-pros b, .mq-tt-cons b { flex-shrink: 0; color: var(--ink-3); font-weight: 600; }
+@media (min-width: 560px) { .mq-tradeoffs-row { grid-template-columns: minmax(0,.9fr) minmax(0,1fr) minmax(0,1fr); align-items: start; } }
+.mq-freetext { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card-2); color: var(--ink); font: 13.5px/1.5 var(--sans); resize: vertical; }
+.mq-freetext-hint { margin: 6px 0 0; font: 500 12.5px var(--sans); color: var(--ink-4); font-style: italic; }
+/* The document-level "N/M answered" pill (question-cards.js, owner only). */
+.qc-pill {
+  position: fixed; right: 16px; bottom: 18px; z-index: 59; height: 32px; padding: 0 13px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink-2);
+  font: 500 12.5px var(--sans); box-shadow: var(--shadow-1); cursor: default;
+}
+.qc-pill.qc-all-done { color: var(--ok); border-color: var(--ok-line); }
+@media (max-width: 600px) {
+  .md-question { padding: 14px 14px 12px; border-radius: 14px; }
+  .qc-pill { right: 12px; bottom: 14px; }
+}
+
+/* ===========================================================================
    RESTYLE — the live skin switcher (public/assets/restyle.js). Entry: a floating pill bottom-right
    on reader pages, opening a bottom-sheet (phone) / floating panel (desktop). Visuals follow the
    house popover/seg/pill vocabulary (var(--radius), var(--shadow-2), var(--ease)) so it feels like

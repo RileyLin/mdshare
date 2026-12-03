@@ -3482,6 +3482,23 @@ async function runFeedbackLoop(ctx, ok) {
   ok(anonPost.status === 401 && ctx.sb.tables.mdshare_feedback.length === 2, 'anonymous feedback is refused and nothing is stored');
 }
 
+// Simple WCAG relative-luminance contrast ratio, computed from the page's own getComputedStyle
+// colors (no fixture-only hardcoded palette): white text on white would read ~1, black on white ~21.
+function contrastRatioOf(fg, bg) {
+  const parse = (s) => {
+    const m = /rgba?\(([^)]+)\)/.exec(s);
+    if (!m) return [0, 0, 0];
+    return m[1].split(',').slice(0, 3).map((x) => parseFloat(x));
+  };
+  const lum = ([r, g, b]) => {
+    const f = (c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  const l1 = lum(parse(fg)) + 0.05;
+  const l2 = lum(parse(bg)) + 0.05;
+  return l1 > l2 ? l1 / l2 : l2 / l1;
+}
+
 // R1 of "corrections become rules" (2026-12-03): the quick-label chip row (api/_lib/labels.js's
 // 12-label catalog) and the whole-document verdict bar, evolving the SAME feedback-loop action
 // runFeedbackLoop above exercises. tapBox()/themeContrast() are defined further down this file as
@@ -3583,6 +3600,154 @@ async function runQuickLabels(ctx, ok) {
     }, { viewport: { width, height: width === 390 ? 844 : 860 }, colorScheme, ...(width === 390 ? { isMobile: true, hasTouch: true } : {}) });
     }
   }
+}
+
+// Question cards (:::question / :::question-multi / :::question-text), Plannotator-compatible
+// subset (public/assets/question-blocks.js, render.js, question-cards.js). Covers: static card
+// rendering for every viewer, owner tap-to-answer posting the storage contract's exact body
+// (stubbed locally -- today's server has no 'answer' kind yet, see REPORT.md), reload
+// persistence, the non-owner read-only view, the malformed-block callout fallback, XSS safety,
+// overflow and contrast in both themes.
+async function runQuestionCards(ctx, ok) {
+  const { id } = await seedPaste(ctx.serverUrl, fixture('question-cards.md'), { cookie: ctx.ownerCookie });
+
+  // ---- Owner: static render, tap-to-answer, the storage-contract POST body, reload persistence.
+  await withContext(ctx, async (context) => {
+    const posted = [];
+    await context.route('**/api/doc?action=feedback*', async (route) => {
+      const req = route.request();
+      if (req.method() === 'POST') {
+        const body = JSON.parse(req.postData() || '{}');
+        posted.push(body);
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, feedback: { id: 'fb_stub' } }) });
+      } else {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: posted.filter((a) => a.kind === 'answer') }) });
+      }
+    });
+    await context.addInitScript(() => { window.__vibrate = []; Object.defineProperty(navigator, 'vibrate', { value: (p) => { window.__vibrate.push(p); return true; }, configurable: true }); });
+    const page = await openOwner(ctx, context, `/v/${id}`);
+    await waitRendered(page);
+    const cardCount = await page.locator('.md-question').count();
+    ok(cardCount === 3, `3 parseable question blocks render as cards, not counting the malformed one (got ${cardCount})`);
+    ok((await page.textContent('.md-question[data-question-kind=single] .mq-num')).includes('Q1'), 'cards are numbered Q1, Q2, Q3 in document order');
+    ok(await page.locator('.md-question[data-question-kind=single] [role=radiogroup]').count() === 1, ':::question is a radiogroup (pick one)');
+    ok(await page.locator('.md-question[data-question-kind=multi] .mq-choices[role=group]').count() === 1, ':::question-multi is a plain group (pick any)');
+    ok(await page.locator('.md-question[data-question-kind=text] textarea.mq-freetext').count() === 1, ':::question-text gets a free-text field');
+    ok((await page.textContent('.md-question[data-question-kind=single] .mq-tag-rec')) === 'Recommended', 'the Recommended: choice is tagged');
+    const targets = await page.locator('.md-question .mq-choice').evaluateAll((els) => els.map((e) => { const r = e.getBoundingClientRect(); return Math.min(r.width, r.height); }));
+    ok(targets.every((m) => m >= 44), `every choice tap target is >=44px on its short side (got ${JSON.stringify(targets)})`);
+    ok(await page.locator('.md-question[data-question-kind=multi] .mq-tradeoffs').count() === 1, 'Pros:/Cons: lines show a collapsible Trade-offs disclosure');
+    await page.click('.md-question[data-question-kind=multi] .mq-tradeoffs > summary');
+    ok(await page.isVisible('.md-question[data-question-kind=multi] .mq-tradeoffs-table'), 'Trade-offs opens on tap, showing Pros/Cons');
+
+    // Malformed block falls back to a plain callout and never breaks the rest of the page.
+    ok(await page.locator('.md-question-raw').count() === 0, 'the raw placeholder is always replaced (card or callout), never left in the DOM');
+    const fallback = await page.locator('.md-callout.note').last();
+    ok((await fallback.textContent()).toLowerCase().includes('question'), 'the malformed :::question block (no prompt) falls back to an ordinary callout');
+    ok((await page.textContent('#content')).includes('这行之后的内容应该照常显示'), 'content after the malformed block still renders');
+
+    // Tap the recommended choice (Q1, pick one): selects, pops, vibrates, persists, posts the
+    // exact contract body.
+    await page.click('.md-question[data-question-kind=single] .mq-choice.mq-recommended');
+    await page.waitForFunction(() => document.querySelector('.md-question[data-question-kind=single]').classList.contains('mq-answered'), null, { timeout: 3000 });
+    ok(await page.evaluate(() => document.querySelector('.md-question[data-question-kind=single] .mq-choice.mq-recommended').classList.contains('mq-picked')), 'a tap selects the choice (mq-picked)');
+    ok((await page.evaluate(() => window.__vibrate.length)) > 0 && (await page.evaluate(() => window.__vibrate[0])) === 10, 'the tap calls navigator.vibrate(10)');
+    const pill1 = await page.textContent('#qc-pill');
+    ok(/1\s*\/\s*3/.test(pill1), `the "N/M answered" pill updates to 1/3 (got "${pill1}")`);
+    await page.waitForTimeout(150);
+    const p1 = posted.find((p) => p.kind === 'answer' && p.answer && p.answer.choice === 'Local only, purged after 30 days');
+    ok(!!p1 && p1.id === id && /^q-[0-9a-f]{8}/.test(p1.question_key) && typeof p1.quote === 'string' && p1.quote.length > 0, `the single-choice POST matches the storage contract (got ${JSON.stringify(p1)})`);
+
+    // Pick any (Q2, multi): two checkboxes.
+    await page.click('.md-question[data-question-kind=multi] .mq-choice:has-text("Pagefind")');
+    await page.click('.md-question[data-question-kind=multi] .mq-choice:has-text("Algolia")');
+    await page.waitForTimeout(150);
+    const p2 = posted.filter((p) => p.kind === 'answer' && p.answer && Array.isArray(p.answer.choices)).pop();
+    ok(!!p2 && p2.answer.choices.length === 2 && p2.answer.choices.includes('Pagefind') && p2.answer.choices.includes('Algolia'), `the multi-choice POST carries both picks (got ${JSON.stringify(p2 && p2.answer)})`);
+
+    // Free text (Q3): debounced.
+    await page.fill('.md-question[data-question-kind=text] textarea.mq-freetext', 'Unlimited public documents.');
+    await page.waitForTimeout(700);
+    const p3 = posted.filter((p) => p.kind === 'answer' && p.answer && typeof p.answer.text === 'string').pop();
+    ok(!!p3 && p3.answer.text === 'Unlimited public documents.', `the free-text POST carries the typed answer (got ${JSON.stringify(p3 && p3.answer)})`);
+    const pill3 = await page.textContent('#qc-pill');
+    ok(/3\s*\/\s*3/.test(pill3) && (await page.getAttribute('#qc-pill', 'class')).includes('qc-all-done'), `the pill reaches 3/3 and marks all-done (got "${pill3}")`);
+
+    // Reload: the owner's answered state persists (localStorage; the server stub has no GET
+    // support for 'answer' rows today, matching the real server until agent/labels-r1 lands).
+    await page.reload({ waitUntil: 'load' });
+    await waitRendered(page);
+    await page.waitForFunction(() => !!document.getElementById('qc-pill'), null, { timeout: 3000 });
+    const pillAfterReload = await page.textContent('#qc-pill');
+    ok(/3\s*\/\s*3/.test(pillAfterReload), `the answered state survives reload (pill reads "${pillAfterReload}")`);
+    ok(await page.evaluate(() => document.querySelector('.md-question[data-question-kind=single] .mq-choice.mq-recommended input').checked), 'the single-choice pick is still checked after reload');
+    ok((await page.inputValue('.md-question[data-question-kind=text] textarea.mq-freetext')) === 'Unlimited public documents.', 'the free-text answer is still filled after reload');
+  }, { viewport: { width: 1280, height: 1000 } });
+
+  // ---- Non-owner: read-only, no answer controls, no answers, even though the owner already
+  // answered above (nothing is ever embedded in the page for a reader to see).
+  await ownerApi(ctx, 'PATCH', '/api/pin', { id, kind: 'paste', is_public: true });
+  await withContext(ctx, async (context) => {
+    const page = await openAnon(ctx, context, `/v/${id}`);
+    await waitRendered(page);
+    ok(await page.locator('.md-question').count() === 3, 'a signed-out reader still sees the 3 question cards (read-only)');
+    ok(await page.locator('.mq-input').count() === 0, 'a signed-out reader gets no radio/checkbox controls at all');
+    ok(await page.locator('.md-question textarea.mq-freetext').count() === 0, 'a signed-out reader gets no free-text field');
+    ok(await page.locator('#qc-pill').count() === 0, 'a signed-out reader gets no "N/M answered" pill');
+    ok((await page.locator('.md-question[data-question-kind=single]').textContent()).includes('Only the document owner can answer'), 'the read-only card says only the owner can answer');
+    ok(!(await page.evaluate(() => !!window.MDShareQuestionCards)), 'question-cards.js never loads for a signed-out reader');
+    ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, 'no sideways scroll on desktop width either');
+  });
+
+  // ---- Phone width: no overflow, tap targets still >=44px, contrast holds in light and dark.
+  for (const colorScheme of ['light', 'dark']) {
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${id}?as=reader`);
+      await page.emulateMedia({ colorScheme });
+      await page.evaluate((t) => document.documentElement.setAttribute('data-theme', t), colorScheme);
+      await waitRendered(page);
+      await page.waitForTimeout(150);
+      ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, `no sideways scroll on a phone (${colorScheme})`);
+      const colors = await page.evaluate(() => {
+        const card = document.querySelector('.md-question');
+        const label = card.querySelector('.mq-prompt');
+        const cs = getComputedStyle(label);
+        return { fg: cs.color, bg: getComputedStyle(card).backgroundColor };
+      });
+      const ratio = contrastRatioOf(colors.fg, colors.bg);
+      ok(ratio >= 4.5, `question prompt text keeps >=4.5:1 contrast against the card background in ${colorScheme} mode (got ${ratio.toFixed(2)}:1, ${JSON.stringify(colors)})`);
+      if (colorScheme === 'light') await page.screenshot({ path: ctx.proofPath, fullPage: true });
+      else await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-dark.png'), fullPage: true });
+    }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme });
+  }
+
+  // ---- XSS: a prompt/choice/context carrying script-like text is neutralised; the page still works.
+  const xssMd = [
+    '# XSS probe',
+    '',
+    ':::question',
+    'Ship <img src=x onerror=window.__xss=1> now?',
+    '',
+    '- [ ] <script>window.__xss=2</script> Yes',
+    '- [ ] No',
+    ':::',
+    '',
+    'TEXT-AFTER-PROBE',
+  ].join('\n');
+  const { id: xssId } = await seedPaste(ctx.serverUrl, xssMd, { cookie: ctx.ownerCookie });
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${xssId}`);
+    await page.waitForFunction(() => document.getElementById('content')?.textContent.includes('TEXT-AFTER-PROBE'), null, { timeout: 5000 });
+    await page.waitForTimeout(300);
+    const r = await page.evaluate(() => ({
+      xss: window.__xss,
+      onerror: document.querySelectorAll('#content [onerror], #content [onload]').length,
+      scripts: document.querySelectorAll('#content script, #content iframe').length,
+      promptText: document.querySelector('.mq-prompt') ? document.querySelector('.mq-prompt').textContent : null,
+    }));
+    ok(r.xss === undefined && r.onerror === 0 && r.scripts === 0, `a script/onerror-shaped prompt and choice are neutralised (${JSON.stringify(r)})`);
+    ok(r.promptText != null && r.promptText.includes('<img src=x onerror=window.__xss=1>'), 'the hostile text still shows literally (escaped), never silently dropped');
+  });
 }
 
 async function runVersions(ctx, ok) {
@@ -5564,6 +5729,7 @@ const RUNNERS = {
   'read-receipts': runReadReceipts,
   'feedback-loop': runFeedbackLoop,
   'quick-labels': runQuickLabels,
+  'question-cards': runQuestionCards,
   'versions': runVersions,
   'preview-tool': runPreviewTool,
   'inline-diagrams': runInlineDiagrams,

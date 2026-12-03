@@ -10,6 +10,13 @@
   'use strict';
   var CJK = '\u3400-\u9fff\uf900-\ufaff';
   var DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tabs', 'note', 'tip', 'warning', 'important', 'caution', 'table'];
+  // :::question / :::question-multi / :::question-text (Plannotator-compatible subset, see
+  // public/assets/question-blocks.js and docs/third-party/plannotator.md): kept out of DIRECTIVES
+  // itself since its renderer branch below needs the RAW body text, never the HTML-rendered
+  // `inner` every other directive gets -- the question parser reads markdown syntax
+  // (`- [ ]`, `Recommended:`) that marked's own block tokenizer would otherwise already have
+  // turned into <ul>/<li> before this renderer ever saw it.
+  var QUESTION_DIRECTIVES = (window.MDShareQuestionBlocks && window.MDShareQuestionBlocks.KINDS) || ['question', 'question-multi', 'question-text'];
   var CALLOUT_LABELS = { note: 'Note', tip: 'Tip', warning: 'Warning', important: 'Important', caution: 'Caution' };
   // titleVariant/summaryVariant (component variants, 2026-12-02): which already-written layout a
   // semantic block uses, independent of the active skin. 'auto' (the default when the key is
@@ -135,11 +142,18 @@
       name: 'mdContainer', level: 'block',
       start: function (src) { var m = /(^|\n):::[a-z]/.exec(src); return m ? m.index + m[1].length : undefined; },
       tokenizer: function (src) {
-        var m = /^:::([a-z]+)(?:[ \t]+([^\n]*))?\n([\s\S]*?)\n:::[ \t]*(?:\n+|$)/.exec(src);
-        if (!m || DIRECTIVES.indexOf(m[1]) === -1) return undefined;
+        var m = /^:::([a-z][a-z-]*)(?:[ \t]+([^\n]*))?\n([\s\S]*?)\n:::[ \t]*(?:\n+|$)/.exec(src);
+        if (!m || (DIRECTIVES.indexOf(m[1]) === -1 && QUESTION_DIRECTIVES.indexOf(m[1]) === -1)) return undefined;
         return { type: 'mdContainer', raw: m[0], name: m[1], arg: (m[2] || '').trim(), body: m[3], tokens: this.lexer.blockTokens(m[3], []) };
       },
       renderer: function (t) {
+        // Question blocks need the RAW body (markdown syntax, not marked's own HTML-rendered
+        // tokens) and must never break the page on anything unparseable: render.js's own
+        // enhance() pass (buildQuestionCards()) parses it client-side from this placeholder and
+        // replaces it with either the card or an ordinary callout fallback.
+        if (QUESTION_DIRECTIVES.indexOf(t.name) !== -1) {
+          return '<div class="md-question-raw" data-q-kind="' + esc(t.name) + '" hidden>' + esc(t.body) + '</div>\n';
+        }
         var inner = this.parser.parse(t.tokens);
         if (CALLOUT_LABELS[t.name]) {
           return '<div class="md-callout ' + t.name + '"><div class="md-label">' + esc(t.arg || CALLOUT_LABELS[t.name]) + '</div>' + inner + '</div>\n';
@@ -275,6 +289,118 @@
         box.replaceWith(wrap);
       }
     });
+  }
+
+  // ---------- Question cards (:::question / :::question-multi / :::question-text) ----------
+  // Ported subset of Plannotator's grammar (public/assets/question-blocks.js); see
+  // docs/third-party/plannotator.md. Everything here is read-only/static: the tap-to-answer
+  // behaviour, persistence and the storage-contract POST live in the owner-only
+  // public/assets/question-cards.js (loaded the same way loop.js is). A card never shows any
+  // PAST answer (none is ever embedded in the page) -- a non-owner/signed-out reader seeing "no
+  // answers" falls straight out of that, with no separate check needed here.
+  var QUESTION_T = {
+    zh: { pickOne: '单选一项', pickAny: '可多选', freeText: '简答', recommended: '推荐', settled: '已确定', pros: '优点', cons: '缺点', tradeoffs: '权衡', answered: '已回答', ownerOnly: '仅文档所有者可以回答' },
+    en: { pickOne: 'Pick one', pickAny: 'Pick any', freeText: 'Free text', recommended: 'Recommended', settled: 'Settled', pros: 'Pros', cons: 'Cons', tradeoffs: 'Trade-offs', answered: 'answered', ownerOnly: 'Only the document owner can answer' },
+  };
+  function questionCalloutFallback(kind, raw) {
+    var box = el('div', 'md-callout note');
+    box.appendChild(el('div', 'md-label', kind));
+    var body = raw.length > 2000 ? raw.slice(0, 2000) + '\u2026' : raw;
+    body.split(/\n{2,}/).forEach(function (para) { if (para.trim()) box.appendChild(el('p', null, para.trim())); });
+    if (!box.querySelector('p')) box.appendChild(el('p', null, '\u2014'));
+    return box;
+  }
+  function questionChoiceRow(choice, idx, name, kind, owner, T) {
+    var row = el('label', 'mq-choice' + (choice.recommended ? ' mq-recommended' : '') + (choice.settled ? ' mq-settled' : ''));
+    row.setAttribute('data-choice-index', String(idx));
+    if (owner) {
+      var input = document.createElement('input');
+      input.type = kind === 'multi' ? 'checkbox' : 'radio';
+      input.name = name; input.value = choice.label; input.className = 'mq-input';
+      row.appendChild(input);
+    } else {
+      row.appendChild(el('span', 'mq-dot', ''));
+    }
+    var main = el('span', 'mq-choice-main');
+    main.appendChild(el('span', 'mq-choice-label', choice.label));
+    if (choice.description) main.appendChild(el('span', 'mq-choice-desc', choice.description));
+    row.appendChild(main);
+    if (choice.recommended) row.appendChild(el('span', 'mq-tag mq-tag-rec', T.recommended));
+    else if (choice.settled) row.appendChild(el('span', 'mq-tag mq-tag-settled', T.settled));
+    return row;
+  }
+  function questionTradeoffs(choices, T) {
+    if (!choices.some(function (c) { return c.pros || c.cons; })) return null;
+    var det = el('details', 'mq-tradeoffs');
+    det.appendChild(el('summary', null, T.tradeoffs));
+    var table = el('div', 'mq-tradeoffs-table');
+    choices.forEach(function (c) {
+      if (!c.pros && !c.cons) return;
+      var row = el('div', 'mq-tradeoffs-row');
+      row.appendChild(el('div', 'mq-tt-label', c.label));
+      var pros = el('div', 'mq-tt-pros'); pros.appendChild(el('b', null, T.pros)); pros.appendChild(el('span', null, (c.pros || []).join('; ') || '\u2013'));
+      var cons = el('div', 'mq-tt-cons'); cons.appendChild(el('b', null, T.cons)); cons.appendChild(el('span', null, (c.cons || []).join('; ') || '\u2013'));
+      row.appendChild(pros); row.appendChild(cons);
+      table.appendChild(row);
+    });
+    det.appendChild(table);
+    return det;
+  }
+  function questionCardEl(q, number, total, owner, zh, idPrefix) {
+    var T = zh ? QUESTION_T.zh : QUESTION_T.en;
+    var card = el('div', 'md-question');
+    card.setAttribute('data-question-key', q.key);
+    card.setAttribute('data-question-kind', q.kind);
+    card.id = (idPrefix || '') + 'mdq-' + q.key;
+    var eyebrow = el('div', 'mq-eyebrow');
+    eyebrow.appendChild(el('span', 'mq-num', 'Q' + number + (total > 1 ? ' / ' + total : '')));
+    eyebrow.appendChild(el('span', 'mq-kind-tag', q.kind === 'text' ? T.freeText : (q.kind === 'multi' ? T.pickAny : T.pickOne)));
+    if (!owner) eyebrow.appendChild(el('span', 'mq-kind-tag mq-readonly', T.ownerOnly));
+    card.appendChild(eyebrow);
+    card.appendChild(el('p', 'mq-prompt', q.prompt));
+    if (q.context && q.context.trim()) {
+      var ctx = el('div', 'mq-context');
+      q.context.split(/\n{2,}/).forEach(function (para) { if (para.trim()) ctx.appendChild(el('p', null, para.trim())); });
+      card.appendChild(ctx);
+    }
+    if (q.kind !== 'text' && q.choices.length) {
+      var list = el('div', 'mq-choices');
+      list.setAttribute('role', q.kind === 'multi' ? 'group' : 'radiogroup');
+      q.choices.forEach(function (c, idx) { list.appendChild(questionChoiceRow(c, idx, card.id, q.kind, owner, T)); });
+      card.appendChild(list);
+      var tt = questionTradeoffs(q.choices, T);
+      if (tt) card.appendChild(tt);
+    } else if (q.kind === 'text') {
+      var hint = el('p', 'mq-freetext-hint', owner ? '' : T.ownerOnly);
+      if (owner) {
+        var ta = document.createElement('textarea');
+        ta.className = 'mq-freetext'; ta.rows = 2; ta.placeholder = zh ? '写下你的答案…' : 'Write your answer\u2026';
+        card.appendChild(ta);
+      } else card.appendChild(hint);
+    }
+    return card;
+  }
+  function buildQuestionCards(root, zh, owner, idPrefix) {
+    var boxes = root.querySelectorAll('.md-question-raw');
+    if (!boxes.length) return;
+    var parsed = [];
+    boxes.forEach(function (box) {
+      var kind = box.getAttribute('data-q-kind');
+      var raw = box.textContent;
+      var q = window.MDShareQuestionBlocks ? window.MDShareQuestionBlocks.parseQuestionBlock(kind, raw) : null;
+      parsed.push({ box: box, kind: kind, raw: raw, q: q });
+    });
+    var total = parsed.filter(function (p) { return p.q; }).length;
+    var seenKeys = {}; var n = 0;
+    parsed.forEach(function (p) {
+      if (!p.q) { p.box.replaceWith(questionCalloutFallback(p.kind, p.raw)); return; }
+      n++;
+      var key = p.q.key;
+      seenKeys[key] = (seenKeys[key] || 0) + 1;
+      if (seenKeys[key] > 1) { p.q = Object.assign({}, p.q, { key: key + '-' + seenKeys[key] }); }
+      p.box.replaceWith(questionCardEl(p.q, n, total, owner, zh, idPrefix));
+    });
+    if (total > 0) root.setAttribute('data-question-total', String(total));
   }
 
   var ALERT = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/i;
@@ -1408,6 +1534,7 @@
     var zh = isCjk(root);
     if (zh) root.classList.add('cjk');
     stepReveal(root, zh, opts.idPrefix);
+    buildQuestionCards(root, zh, !!opts.owner, opts.idPrefix);
     mermaidRun(root);
     if (opts.motion) motion(root);
   }

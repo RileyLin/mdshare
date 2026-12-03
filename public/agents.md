@@ -195,6 +195,37 @@ flowchart LR
 6. A 403 names the exact scope you're missing (`style:read` or `style:write`) in its error; a
    400/401/404/429 are unrelated to scope and say so plainly.
 
+## Asking the reviewer questions
+
+When only the human can decide something, write a `:::question` block into the Markdown you
+publish instead of guessing or asking in chat -- same idea as `AskUserQuestion`, but it stays in
+the document and the human answers it by tapping, on their own time:
+
+```markdown
+:::question
+Which cache should we add?
+
+Both keep hot pages off the database.
+
+- [ ] Redis -- fast, battle-tested
+- [ ] SQLite -- simplest, in-process
+
+Recommended: SQLite -- simplest
+:::
+```
+
+`:::question` picks one, `:::question-multi` picks any, `:::question-text` is free text (also
+what a block with no choices becomes). `- [x]` marks a choice already settled. `Recommended:`
+marks your pick. The full syntax (context lines, `Pros:`/`Cons:`, matching rules) is in
+[`/llms.txt`](/llms.txt)'s "Question blocks" section -- it's a compatible subset of
+[Plannotator](https://github.com/backnotprop/plannotator)'s own `:::question` grammar, credited
+there and in `docs/third-party/plannotator.md` of this repo.
+
+Only the document's owner can answer (tap controls never show to anyone else), and there is no
+tool here yet to read an answer back -- ask once per revision, in the document itself, not in a
+loop expecting a quick reply. A malformed block just shows as plain text; it never breaks the
+page.
+
 ## Privacy and secrets
 
 - Documents are **private by default**. Only publish a document public when the user explicitly
