@@ -1268,6 +1268,32 @@ const checks = [
     },
   },
   {
+    id: 'labels-generated-in-sync',
+    why: '"Corrections become rules" R1 (2026-12-03): public/assets/labels.generated.js is a generated-and-committed client asset (api/_lib/labels.js\'s LABELS/VERDICTS/LEGACY_LABEL_IDS), the same scripts/build-contract-assets.mjs pattern contract.generated.js uses -- a stale committed copy would silently desync the quick-label chips/verdict bar the browser shows from the catalog api/_lib/activity.js validates against.',
+    run() {
+      const assetPath = 'public/assets/labels.generated.js';
+      const genScript = 'scripts/build-labels-assets.mjs';
+      // Same posture as contract-generated-in-sync just above: skip only on a genuine partial
+      // checkout that never had public/ at all (render.js's presence is the canary), never on a
+      // missing source/generator/asset once public/ is actually checked out.
+      if (!exists('public/assets/render.js')) return [];
+      if (!exists('api/_lib/labels.js')) return [`api/_lib/labels.js is missing; ${assetPath} can't be verified against its source.`];
+      if (!exists(genScript)) return [`${genScript} is missing; ${assetPath} can't be regenerated or verified.`];
+      if (!exists(assetPath)) return [`${assetPath} is missing: run \`node ${genScript}\` and commit the result.`];
+      let expected;
+      try {
+        expected = execFileSync(process.execPath, [join(ROOT, genScript), '--stdout'], { cwd: ROOT, encoding: 'utf8' });
+      } catch (e) {
+        return [`${genScript} --stdout failed to run: ${e.message}`];
+      }
+      if (!expected) return [`${genScript} --stdout produced no output; the generator silently did nothing.`];
+      const actual = read(assetPath);
+      return actual === expected
+        ? []
+        : [`${assetPath} is stale: run \`node ${genScript}\` and commit the result.`];
+    },
+  },
+  {
     id: 'no-secrets',
     why: 'The GitHub repo is public.',
     run() {
