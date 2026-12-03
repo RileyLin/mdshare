@@ -204,7 +204,7 @@ export const TOOLS = [
   {
     name: "list_feedback",
     description:
-      "List the reader's paragraph feedback on documents (quote + note + which paragraph, kind: example | unclear | wrong | expand | note). Part of the read → publish → check feedback → revise loop: call this to see what the owner asked for before you republish with share_markdown's `parent`. Requires the activity:read scope (or the owner session). Omit `id` to see feedback across every document; omit `status` to default to open feedback only.",
+      "List the reader's feedback on documents: paragraph notes (quote + note + which paragraph, kind: example | unclear | wrong | expand | note), quick labels (kind: label, with `label` id, `label_tip` -- the instruction to follow, filled server-side -- and the quoted passage), the whole-document verdict (kind: verdict, `verdict`: approved | approved-with-notes | denied, plus any note), and :::question-card answers (kind: answer, `question_key` identifying the question block, `answer`: {choice?, choices?, text?, other?, note?, skipped?}). Part of the read → publish → check feedback → revise loop: call this to see what the owner asked for (or answered) before you republish with share_markdown's `parent`. Requires the activity:read scope (or the owner session). Omit `id` to see feedback across every document; omit `status` to default to open feedback only.",
     inputSchema: {
       type: "object",
       properties: {

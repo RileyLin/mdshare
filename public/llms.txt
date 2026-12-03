@@ -117,7 +117,15 @@ GET  /api/doc?action=feedback&status=open   open feedback: {id, doc_id, doc_titl
          approved | approved-with-notes | denied (可以 / 可以但… / 不行); `note` carries the "but"
          when present.
        - answer: a reply to a `:::question` card. `question_key` names the question; `answer` is
-         {choice?, choices?, text?}.
+         {choice?, choices?, text?, other?, note?, skipped?} -- `choice` (single)/`choices`
+         (multi) name a listed option's own label text (not an index); `text` is a free-text
+         answer (`:::question-text`, or a suggested answer with no matching choice); `other` is
+         free text for the card's own "Other…" choice (used INSTEAD OF `choice`/`choices` when
+         the reader picked it); `note` is a free-text aside the reader can attach to ANY card
+         regardless of its pick; `skipped: true` means the reader pressed Skip. Any mix may be
+         present (e.g. a pick plus a note); at least one of choice/choices/text/other/note/skipped
+         is required. `quote` is NOT read back for this kind (the question's own prompt already
+         lives in the document; a client may still send one, harmlessly ignored).
      `source` is one of page | chat | import | agent (where the correction came from); `client`
      defaults to "mdshare"; `agent_host`/`agent_session` are filled from the document's own
      `origin` field when it has one -- never from the request.
@@ -125,7 +133,8 @@ POST /api/doc?action=feedback {"id", "label": "<one of the 12 ids above>", "quot
      "context"?} a quick label (owner session only, same as every POST on this action); {"id",
      "verdict": "approved"|"approved-with-notes"|"denied", "note"?} the verdict bar; {"id", "kind":
      "example"|"unclear"|"wrong"|"expand"|"note", "quote"?, "note"?, "context"?} the original shape,
-     unchanged and still accepted.
+     unchanged and still accepted; {"id", "kind": "answer", "question_key", "answer": {"choice"?,
+     "choices"?, "text"?, "other"?, "note"?, "skipped"?}} a :::question-card reply (see above).
 POST /api/doc?action=resolve {"ids": ["fb_..."], "status": "resolved", "resolved_in": "<new id>"}
      after you publish the fix as a new version (activity:write).
 GET  /api/doc?action=versions&id=<id>        the version chain, oldest first (documents:read).
@@ -289,11 +298,12 @@ Recommended: Local only, purged after 30 days
   free-text answer.
 - Leave blank lines between the parts so the block still reads well on GitHub and in plain text.
 - Only the document's **owner** can tap an answer; a reader or a signed-out visitor sees the same
-  card read-only, with no picks shown (answers are never embedded in the page). There is no API
-  yet to read an answer back (tracked separately) -- for now, treat a question block as something
-  you ask once per revision, not something you poll.
+  card read-only, with no picks shown (answers are never embedded in the page). Every card also
+  gets an "Other…" choice (free text, instead of picking a listed one), an "add a note" field, and
+  a Skip action — the reader's answer may carry any mix of these; see the Reading loop section
+  above for the exact `answer` shape and how to read it back with `GET ?action=feedback`.
 - A block that doesn't parse as a question (wrong kind, or no question line at all) just renders
-  as an ordinary callout. Nothing breaks either way.
+  as a plain note (the block's own content, no title). Nothing breaks either way.
 
 ## Style (customize how a document looks, as its own agent)
 

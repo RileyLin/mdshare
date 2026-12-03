@@ -119,7 +119,7 @@ the server doesn't actually have):
 | `search_documents` | search/list the library (`documents:read`) |
 | `read_document` | read a document's raw content back by id + kind |
 | `publish_document` | flip a document public/private (`documents:publish`, own rows only) |
-| `list_feedback` | the reader's paragraph feedback, open by default (`activity:read`) |
+| `list_feedback` | the reader's feedback: paragraph notes, quick labels (+ label_tip), the document verdict, and :::question-card answers; open by default (`activity:read`) |
 | `resolve_feedback` | mark feedback resolved/dismissed, optionally linking the revision (`activity:write`) |
 | `get_style_contract` | the customization contract: built-in skins, your saved skins, every variant axis + allowed values + when to use each (`style:read`) |
 | `get_document_style` | a document's current style metadata (`style:read`) |
@@ -221,10 +221,12 @@ marks your pick. The full syntax (context lines, `Pros:`/`Cons:`, matching rules
 [Plannotator](https://github.com/backnotprop/plannotator)'s own `:::question` grammar, credited
 there and in `docs/third-party/plannotator.md` of this repo.
 
-Only the document's owner can answer (tap controls never show to anyone else), and there is no
-tool here yet to read an answer back -- ask once per revision, in the document itself, not in a
-loop expecting a quick reply. A malformed block just shows as plain text; it never breaks the
-page.
+Only the document's owner can answer (tap controls never show to anyone else); every card also
+offers "Other…" (free text instead of a listed choice), a free-text note, and Skip. Read answers
+back with the `list_feedback` tool above (or `GET /api/doc?action=feedback`): each row with
+`kind: "answer"` carries `question_key` and `answer: {choice?, choices?, text?, other?, note?,
+skipped?}` -- see `/llms.txt`'s "Reading loop" section for the exact shape. A malformed block
+just shows as a plain note (its own content, no title); it never breaks the page.
 
 ## Privacy and secrets
 

@@ -174,3 +174,49 @@ test('MCP end-to-end: a token with no style scopes is refused with the scope nam
     process.env.MDSHARE_AGENT_TOKEN = prevToken;
   }
 });
+
+// agent/loop-r12 integration (task step 4): list_feedback/resolve_feedback (mcp/src/tools.ts)
+// are thin passthroughs over GET/POST /api/doc?action=feedback|resolve -- this proves THROUGH
+// THE REAL MCP TOOL FUNCTIONS, a real HTTP round trip and the real server (api/_lib/activity.js)
+// that a quick label, a verdict and a :::question-card answer all come back with every field an
+// agent needs (label/label_tip, verdict, question_key/answer), not just the original five plain
+// kinds the tool's own description used to mention.
+test('MCP end-to-end: list_feedback / resolve_feedback surface label, label_tip, verdict, question_key and answer', async () => {
+  // Feedback POST is owner-cookie only (api/doc.js: auth: { POST: 'owner', ... }) -- seed through
+  // the owner's real cookie against the real server, the same way a browser would, never through
+  // an agent token (no scope lets a token write feedback on its own behalf).
+  const postFeedback = (body) => fetch(`${server.url}/api/doc?action=feedback`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', cookie: COOKIE }, body: JSON.stringify(body),
+  }).then((r) => r.json());
+  const label = await postFeedback({ id: DOC_ID, label: 'verify', quote: 'Some body text.' });
+  const verdict = await postFeedback({ id: DOC_ID, verdict: 'approved-with-notes', note: 'needs a source' });
+  const answer = await postFeedback({ id: DOC_ID, kind: 'answer', question_key: 'q-mcpe2e01', answer: { choice: 'A' } });
+  assert.equal(label.ok, true, JSON.stringify(label));
+  assert.equal(verdict.ok, true, JSON.stringify(verdict));
+  assert.equal(answer.ok, true, JSON.stringify(answer));
+
+  const activityToken = await createToken(await asUser(1), { name: 'mcp-e2e-activity', expiresInDays: 1, scopes: ['activity:read', 'activity:write'] });
+  const prevToken = process.env.MDSHARE_AGENT_TOKEN;
+  process.env.MDSHARE_AGENT_TOKEN = activityToken.token;
+  try {
+    const listed = parse(await mcp.callTool('list_feedback', { id: DOC_ID }));
+    const items = listed.items || [];
+    const labelItem = items.find((i) => i.label === 'verify');
+    assert.ok(labelItem && typeof labelItem.label_tip === 'string' && labelItem.label_tip.length > 5, `list_feedback returns label_tip, filled server-side (got ${JSON.stringify(labelItem)})`);
+    const verdictItem = items.find((i) => i.kind === 'verdict');
+    assert.equal(verdictItem.verdict, 'approved-with-notes');
+    assert.equal(verdictItem.note, 'needs a source');
+    const answerItem = items.find((i) => i.kind === 'answer');
+    assert.equal(answerItem.question_key, 'q-mcpe2e01');
+    assert.deepEqual(answerItem.answer, { choice: 'A' });
+
+    // resolve_feedback: the label can be marked resolved through the SAME token/tool, proving
+    // activity:write on the generic label kind too (not just the original five).
+    const resolved = parse(await mcp.callTool('resolve_feedback', { ids: [labelItem.id], status: 'resolved' }));
+    assert.deepEqual(resolved.updated, [labelItem.id]);
+    const relisted = parse(await mcp.callTool('list_feedback', { id: DOC_ID, status: 'resolved' }));
+    assert.ok((relisted.items || []).some((i) => i.id === labelItem.id), 'the resolved label now shows up under status=resolved');
+  } finally {
+    process.env.MDSHARE_AGENT_TOKEN = prevToken;
+  }
+});
