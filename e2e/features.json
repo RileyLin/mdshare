@@ -289,7 +289,8 @@
       "plain/cover/boot combine correctly with every one of the 9 skins, and each variant's own title/meta text colour passes WCAG AA against its own background on every skin (semantic tokens only, no hard-coded colour)",
       "the cover title variant survives opening the concept-graph reading-mode panel",
       "a quoted phrase in the headline never breaks across two lines, even at a width/skin combination that forces the headline itself to wrap (round 2, 2026-12-02)",
-      "a Chinese WORD never breaks across two lines either (round 3, 2026-12-02 bug fix): BudouX (public/vendor/budoux-0.10.5/) segments the headline into real phrases, each wrapped in its own `white-space: nowrap` span, so a line break only ever falls BETWEEN two phrases, never inside one, at 390 and 1280 on 3 skins -- and the title's readable text stays byte-identical to the source"
+      "a Chinese WORD never breaks across two lines either (round 3, 2026-12-02 bug fix): BudouX (public/vendor/budoux-0.10.5/) segments the headline into real phrases, each wrapped in its own `white-space: nowrap` span, so a line break only ever falls BETWEEN two phrases, never inside one, at 390 and 1280 on 3 skins -- and the title's readable text stays byte-identical to the source",
+      "round 4 (2026-12-02, real-document bug fix): the cover variant's small accent rule above the headline renders centered on the title's own center (within 2px) at both 390 and 1280, and keeps its short fixed 30px width rather than stretching full-line -- it used to be a flex sibling of the 3 kicker text spans, so its own auto-margin centering only accounted for the leftover space after them, landing well off-center"
     ]
   },
   {
@@ -297,7 +298,7 @@
     "name": "Component variants (layer 2): summary/TL;DR box/chips/quote, decoupled from skin",
     "path": "/v/:id",
     "steps": [
-      "seed the same :::summary body with no summaryVariant, box, chips (a 3-item list, a single 3-sentence paragraph, and a paragraph mixing a link with text), quote, an unknown summaryVariant: metrics, and an explicit chips request on a summary with only ONE real item (a single one-sentence paragraph, no list, no further sentence split)",
+      "seed the same :::summary body with no summaryVariant, box, chips (a 3-item list, a single 3-sentence paragraph, a paragraph mixing a link with text, and a single 3-sentence paragraph that ALSO mixes **bold** and a link into the running text -- the real-document shape), quote, an unknown summaryVariant: metrics, and an explicit chips request on a summary with only ONE real item (a single one-sentence paragraph, no list, no further sentence split)",
       "render each at 390 and 1280; also render chips/quote combined with all 9 skins, and chips with a reading-mode panel open"
     ],
     "assertions": [
@@ -305,6 +306,7 @@
       "no horizontal overflow at 390 or 1280, for any variant or skin combination",
       "readable text is identical across auto/box/chips/quote (a variant only rearranges or restyles, never edits, the summary text)",
       "chips rearranges nodes the markdown already produced: a 3-item list becomes 3 chips, a single multi-sentence paragraph splits into its own sentences, and a paragraph mixing a link with text stays ONE chip with the link's href intact (never risks splitting inside a tag)",
+      "round 3 (2026-12-02, real-document bug fix): a single paragraph with 3 sentences that ALSO mixes **bold** and a link into the running text still splits into 3 chips -- the sentence split now happens inside the paragraph's own plain text nodes only, never inside an inline element, so the bold run stays a <strong>, the link's href and own text survive exactly, and the concatenated chip text is byte-identical to the source paragraph with only its markdown syntax removed",
       "an explicit chips request on a summary with only one real item (can't split into 2+) falls back to the box look instead of rendering a single wide pill weaker than auto (round 2, 2026-12-02)",
       "an unknown summaryVariant value falls back to plain text, same as an unknown skin/accent today",
       "chips/quote combine correctly with every one of the 9 skins, and each variant's own text colour passes WCAG AA against its own background on every skin (semantic tokens only, no hard-coded colour)",

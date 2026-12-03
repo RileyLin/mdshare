@@ -909,6 +909,38 @@ async function runTitleVariants(ctx, ok) {
   }
   ok(texts.auto && texts.auto === texts['auto-explicit'] && texts.auto === texts.plain && texts.plain === texts.cover && texts.cover === texts.boot, `readable text is identical across auto/auto-explicit/plain/cover/boot (${texts.auto ? texts.auto.length : 0} characters)`);
 
+  // Bug fix (2026-12-02, real document): the cover titleVariant's small accent rule
+  // (.doc-meta::after) used to be a flex sibling of the 3 kicker text spans, so its own
+  // `margin: ... auto ...` only centered it within the leftover space AFTER those spans — landing
+  // well right of the title's true center (measured ~88px off at 1280px with a throwaway
+  // Playwright script before the fix). Pin the actual visible property: the rule's own rendered
+  // center must be within 2px of the h1's own rendered center, at both 390 and 1280.
+  for (const width of [390, 1280]) {
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${cover.id}`);
+      await waitRendered(page);
+      const r = await page.evaluate(() => {
+        const meta = document.querySelector('.doc-cover .doc-meta');
+        const h1 = document.querySelector('.doc-cover h1');
+        const metaRect = meta.getBoundingClientRect();
+        const h1Rect = h1.getBoundingClientRect();
+        const afterCS = getComputedStyle(meta, '::after');
+        const leftPx = parseFloat(afterCS.left);
+        const afterWidth = parseFloat(afterCS.width);
+        const m = /matrix\(([^)]+)\)/.exec(afterCS.transform);
+        const tx = m ? parseFloat(m[1].split(',')[4]) : 0;
+        const afterLeftEdge = metaRect.left + leftPx + tx;
+        return {
+          afterCenter: afterLeftEdge + afterWidth / 2,
+          afterWidth,
+          h1Center: (h1Rect.left + h1Rect.right) / 2,
+        };
+      });
+      ok(Math.abs(r.afterCenter - r.h1Center) <= 2, `cover accent rule center within 2px of the title's center at ${width}px (rule center ${r.afterCenter.toFixed(2)}, title center ${r.h1Center.toFixed(2)}, diff ${Math.abs(r.afterCenter - r.h1Center).toFixed(2)})`);
+      ok(Math.abs(r.afterWidth - 30) < 0.5, `cover accent rule keeps its short 30px width, not stretched full-line (${width}px: ${r.afterWidth}px)`);
+    }, { viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: 'reduce' });
+  }
+
   await withContext(ctx, async (context) => {
     const page = await openOwner(ctx, context, `/v/${unknown.id}`);
     await waitRendered(page);
@@ -1109,6 +1141,14 @@ const SUMMARY_LIST_LINK_BODY = '- 查看 [示例文档](https://example.com/doc)
 // than the `box` look it replaced (found on en-research.md's real one-sentence TL;DR, not invented
 // for this test).
 const SUMMARY_ONE_SENTENCE_BODY = 'Benchmark gains come mostly from distillation and better data curation, not from new architectures.';
+// Bug fix (2026-12-02, real document): the SHAPE that actually broke on Riley's real document —
+// a single paragraph with 3 real sentences that ALSO mixes **bold** and a [link](url) into the
+// running text (invented wording here, the real shape). onlyTextChild() used to require the
+// paragraph to have NO child elements at all, so this exact shape never split and silently fell
+// back to `box`. Each sentence below both opens and closes with plain text around the inline
+// element, so the fix must keep the <strong>/<a> whole inside the chip it starts in while still
+// finding the sentence boundary in the surrounding plain text.
+const SUMMARY_MIXED_INLINE_BODY = '这是**第一句**，内容很简单。第二句带有一个[链接](https://example.com)，说明细节。**第三句**用来收尾，保持简洁。';
 function summaryVariantDoc(variant, body) {
   const fm = variant ? `---\nsummaryVariant: ${variant}\n---\n` : '';
   return `${fm}# 摘要变体测试\n\n:::summary 一句话结论\n${body}\n:::\n\n## 正文第一节\n\n${ZH_P}\n\n${ZH_P}\n\n## 正文第二节\n\n${ZH_P}\n`;
@@ -1122,6 +1162,7 @@ async function runSummaryVariants(ctx, ok) {
   const chipsLink = await seedVariant(ctx, summaryVariantDoc('chips', SUMMARY_LINK_BODY));
   const chipsListLink = await seedVariant(ctx, summaryVariantDoc('chips', SUMMARY_LIST_LINK_BODY));
   const chipsOneSentence = await seedVariant(ctx, summaryVariantDoc('chips', SUMMARY_ONE_SENTENCE_BODY));
+  const chipsMixedInline = await seedVariant(ctx, summaryVariantDoc('chips', SUMMARY_MIXED_INLINE_BODY));
   const quote = await seedVariant(ctx, summaryVariantDoc('quote', SUMMARY_SPLIT_BODY));
   const quoteAuto = await seedVariant(ctx, summaryVariantDoc(null, SUMMARY_SPLIT_BODY));
   const unknown = await seedVariant(ctx, summaryVariantDoc('metrics', SUMMARY_LIST_BODY));
@@ -1168,6 +1209,37 @@ async function runSummaryVariants(ctx, ok) {
     const r = await page.evaluate(() => ({ n: document.querySelectorAll('.summary-chip').length, text: [...document.querySelectorAll('.summary-chip')].map((c) => c.textContent).join('') }));
     ok(r.n === 3, `chips (single 3-sentence paragraph): splits at its own sentence punctuation into 3 chips (got ${r.n})`);
     ok(r.text === '外观和干活分开。外观全是文件。再配一份给 agent 看的说明书。', `chips (single paragraph split): every chip's text concatenated is byte-identical to the original sentence (got ${JSON.stringify(r.text)})`);
+  });
+  // Bug fix (2026-12-02, real document): the shape that actually broke — a single paragraph with
+  // 3 sentences that ALSO mixes **bold** and a [link](url) into the running text. Before the fix,
+  // onlyTextChild() required zero child elements, so this fell back to `box` just like Riley's
+  // real summary did. Proves: still 3 chips (bold/link don't block sentence splitting), the
+  // concatenated text is byte-identical to the source sentence (markdown stripped, nothing
+  // invented/dropped), the link's href survives, and the bold run is still a <strong> (not
+  // flattened to plain text) — each inside the ONE chip its own sentence landed in.
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${chipsMixedInline.id}`);
+    await waitRendered(page);
+    const r = await page.evaluate(() => {
+      const chips = [...document.querySelectorAll('.summary-chip')];
+      return {
+        n: chips.length,
+        text: chips.map((c) => c.textContent).join(''),
+        href: document.querySelector('.summary-chip a')?.getAttribute('href'),
+        linkText: document.querySelector('.summary-chip a')?.textContent,
+        boldTexts: [...document.querySelectorAll('.summary-chip strong')].map((s) => s.textContent),
+        linkInChip2: chips[1] ? !!chips[1].querySelector('a') : false,
+        boldInChip0: chips[0] ? !!chips[0].querySelector('strong') : false,
+        boldInChip2: chips[2] ? !!chips[2].querySelector('strong') : false,
+      };
+    });
+    ok(r.n === 3, `chips (mixed inline, 3 sentences with bold+link): 3 chips (got ${r.n})`);
+    ok(r.text === '这是第一句，内容很简单。第二句带有一个链接，说明细节。第三句用来收尾，保持简洁。', `chips (mixed inline): every chip's text concatenated is byte-identical to the original sentence, markdown syntax stripped like any other rendered text (got ${JSON.stringify(r.text)})`);
+    ok(r.href === 'https://example.com', `chips (mixed inline): the link's href survives inside its own chip (got ${JSON.stringify(r.href)})`);
+    ok(r.linkText === '链接', `chips (mixed inline): the link's own text survives exactly (got ${JSON.stringify(r.linkText)})`);
+    ok(r.linkInChip2, 'chips (mixed inline): the link stays inside the 2nd chip (the sentence it started in), never split out');
+    ok(JSON.stringify(r.boldTexts) === JSON.stringify(['第一句', '第三句']), `chips (mixed inline): both bold runs survive as <strong>, in reading order (got ${JSON.stringify(r.boldTexts)})`);
+    ok(r.boldInChip0 && r.boldInChip2, 'chips (mixed inline): each bold run stays inside the chip for the sentence it opens (1st and 3rd), never flattened to plain text');
   });
   // Round 2 (2026-12-02): a SINGLE paragraph mixing a link with text is only ONE real item — the
   // same "not enough structure for pills" case as a one-sentence summary — so this now falls back
