@@ -127,7 +127,84 @@ ${fill(16)}
   })),
 };
 
-export const FIXTURES = [FLAT, WIDE, DEEP];
+// FLATSTAR (2026-12-02, flat-layout bug fix): reproduces the real production shape Riley hit
+// (doc NR3YjbN19O) -- 7 concepts, ALL top-level (parent=null), none with children: the document
+// root plus 7 leaves in one column. Labels/lengths match his real ones (4-7 CJK characters,
+// several sharing an anchor heading) but every string here is invented placeholder text, never
+// his production content. FLAT above only ever had 3 childless top concepts -- never enough to
+// hit either the breadth-axis compression (layoutGraph's SIB_GAP shrink) or the depth-column
+// squeeze (maxDepth===1, no real depth-2 column at all) this shape triggers.
+const FLATSTAR_HEADINGS = ['流程一', '流程二', '流程三', '流程四', '流程五', '流程六', '流程七'];
+export const FLATSTAR = {
+  name: 'flatstar',
+  body: `# 内部工具的七个待办事项
+
+${FLATSTAR_HEADINGS.map((h) => `## ${h}
+
+这一节讨论${h}相关的具体安排，内容足够长，用来确认这个小节能被正确识别为一段真实的中文正文内容。`).join('\n\n')}
+
+${fill(16)}
+`,
+  concepts: [
+    { label: '准备阶段', summary: '确认范围和时间表', relation: '', anchor: '流程一', parent: null },
+    { label: '清单整理', summary: '列出要覆盖的每一项', relation: '', anchor: '流程二', parent: null },
+    { label: '权限调整', summary: '谁能看、谁能改', relation: '', anchor: '流程三', parent: null },
+    { label: '实施步骤', summary: '按顺序推进每一步', relation: '', anchor: '流程四', parent: null },
+    { label: '存储方式说明', summary: '放在哪里、怎么备份', relation: '', anchor: '流程五', parent: null },
+    { label: '建议的管理办法', summary: '后续怎么维护更省心', relation: '', anchor: '流程六', parent: null },
+    { label: '版本记录方式', summary: '每次改动留痕可追溯', relation: '', anchor: '流程七', parent: null },
+  ],
+  events: [],
+};
+
+// MANYFLAT (2026-12-02): stress beyond FLATSTAR's 7 -- 11 flat, childless top-level concepts, no
+// events. Same bug class, more leaves than the panel's own height can show without either
+// wrapping into more than one column or scrolling.
+const MANYFLAT_HEADINGS = Array.from({ length: 11 }, (_, i) => `条目${i + 1}`);
+export const MANYFLAT = {
+  name: 'manyflat',
+  body: `# 十一条独立的检查项
+
+${MANYFLAT_HEADINGS.map((h) => `## ${h}
+
+这一节讨论${h}相关的检查内容，内容足够长，用来确认这个小节能被正确识别为一段真实的中文正文内容。`).join('\n\n')}
+
+${fill(16)}
+`,
+  concepts: MANYFLAT_HEADINGS.map((h, i) => ({ label: `检查项${i + 1}`, summary: `第${i + 1}条独立检查内容`, relation: '', anchor: h, parent: null })),
+  events: [],
+};
+
+// MIXED (2026-12-02): 3 parents with 0, 1 and 5 children respectively -- an uneven tree, to
+// confirm the fix for the flat/no-depth-2 case does not regress the general parent/child tidy
+// tree the existing WIDE/DEEP fixtures already cover, and that a lopsided child count (0 vs 1 vs
+// 5) still centres each parent over its own children without crowding its childless sibling.
+const MIXED_HEADINGS = ['独立项', '单子项', '多子项'];
+export const MIXED = {
+  name: 'mixed',
+  body: `# 一份结构不均匀的清单
+
+${MIXED_HEADINGS.map((h) => `## ${h}
+
+这一节讨论${h}相关的安排，内容足够长，用来确认这个小节能被正确识别为一段真实的中文正文内容。`).join('\n\n')}
+
+${fill(16)}
+`,
+  concepts: [
+    { label: '独立项', summary: '没有下级条目', relation: '', anchor: '独立项', parent: null },
+    { label: '单子项', summary: '只有一条下级', relation: '', anchor: '单子项', parent: null },
+    { label: '多子项', summary: '下面有五条细项', relation: '', anchor: '多子项', parent: null },
+    { label: '唯一细项', summary: '单子项下的那一条', relation: '属于', anchor: '单子项', parent: '单子项' },
+    { label: '细项一', summary: '多子项的第一条', relation: '属于', anchor: '多子项', parent: '多子项' },
+    { label: '细项二', summary: '多子项的第二条', relation: '属于', anchor: '多子项', parent: '多子项' },
+    { label: '细项三', summary: '多子项的第三条', relation: '属于', anchor: '多子项', parent: '多子项' },
+    { label: '细项四', summary: '多子项的第四条', relation: '属于', anchor: '多子项', parent: '多子项' },
+    { label: '细项五', summary: '多子项的第五条', relation: '属于', anchor: '多子项', parent: '多子项' },
+  ],
+  events: [],
+};
+
+export const FIXTURES = [FLAT, WIDE, DEEP, FLATSTAR, MANYFLAT, MIXED];
 
 // Shared helper: turn a fixture's flat `concepts` list (parent referenced by label) into the
 // `{id, label, summary, relation, quote, anchor, parent}` rows api/_lib/structure.js's schema v2
