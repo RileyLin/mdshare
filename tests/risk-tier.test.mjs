@@ -62,3 +62,36 @@ test('removing or rewriting test lines needs the owner, even in a UI change', ()
   assert.deepEqual(r.reasons, ['e2e/run.mjs: removes or rewrites 1 line(s) of tests']);
   assert.equal(classify([f('tests/visibility.test.mjs', 0, 5)]).tier, 'owner');
 });
+
+// C2c (contract/PLAN.md §5/§8): mcp/ is now a write-capable, auth-bearing agent surface (the
+// style:write tools can restyle a document) -- any change under mcp/src/ needs the owner, the
+// same way a new api/ server file or agent-tokens.js does.
+test('mcp/src/ is sensitive -- a write-capable agent surface, not just read-only sharing', () => {
+  for (const p of ['mcp/src/tools.ts', 'mcp/src/index.ts', 'mcp/src/new-helper.ts']) {
+    const r = classify([f(p)]);
+    assert.equal(r.tier, 'owner', p);
+    assert.match(r.reasons[0], /mcp server/);
+  }
+  // Outside mcp/src/ (the built dist/, bin/, README) is unaffected -- those aren't in this list
+  // on purpose (dist/ is gitignored/generated; bin/ and README.md carry no new capability here).
+  assert.equal(classify([f('mcp/README.md')]).tier, 'auto');
+  assert.equal(classify([f('mcp/bin/mdshare-cli.mjs')]).tier, 'auto');
+});
+
+test('mcp/src/ mutation proof: without the SENSITIVE entry, the same files are wrongly auto tier', async () => {
+  const { mkdtempSync, writeFileSync, readFileSync, rmSync } = await import('node:fs');
+  // Off /tmp on purpose (ship-with-checks rule 4: keep temp copies under /home/node, /tmp is a
+  // small shared tmpfs other agents' leftovers can fill).
+  const d = mkdtempSync('/home/node/tier-mcp-mutant-');
+  try {
+    const src = readFileSync(new URL('../scripts/risk-tier.mjs', import.meta.url), 'utf8');
+    const mutated = src.replace("  [/^mcp\\/src\\//, 'mcp server: write-capable agent surface (style:write tools can restyle a document)'],\n", '');
+    assert.notEqual(mutated, src, 'mutation did not remove the mcp/src/ SENSITIVE entry -- update this test to match the real source line');
+    const mutantPath = `${d}/risk-tier-mutant.mjs`;
+    writeFileSync(mutantPath, mutated);
+    const { classify: mutantClassify } = await import(mutantPath);
+    assert.equal(mutantClassify([f('mcp/src/tools.ts')]).tier, 'auto', 'mutant (no mcp/src/ rule) should wrongly call this auto -- proving the real rule is what catches it');
+  } finally {
+    rmSync(d, { recursive: true, force: true });
+  }
+});

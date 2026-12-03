@@ -28,6 +28,7 @@ export const SENSITIVE = [
   [/^api\/pin\.js$/, 'public/private and keep'],
   [/^api\/health\.js$/, 'monitoring endpoint'],
   [/^api\/archify-(html|render)\.js$/, 'archify sandbox'],
+  [/^mcp\/src\//, 'mcp server: write-capable agent surface (style:write tools can restyle a document)'],
 ];
 const TEST_PATH = /^(tests\/|e2e\/(?!proof\/))/;
 
