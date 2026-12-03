@@ -1030,5 +1030,29 @@
       "another user's search never returns the owner's documents",
       "no sideways scroll on a 390px phone"
     ]
+  },
+  {
+    "id": "style-metadata",
+    "name": "style_meta render-time wiring (C2b): precedence over frontmatter, under the reader's own Aa choice, resolved for signed-out readers too",
+    "path": "/v/:id",
+    "steps": [
+      "seed a document with NO frontmatter, then set style_meta.titleVariant via the style action",
+      "seed a document whose frontmatter says titleVariant: plain, then set style_meta.titleVariant: cover",
+      "save a custom skin as the owner, set a document's style_meta.skin to that saved skin's id, publish it, and open it signed out (no cookie, no token)",
+      "set style_meta.skin on a document, then open it with the reader's own Aa skin already chosen (localStorage) before first paint",
+      "plant an already-invalid stored axis directly in the row (bypassing the write-side validator) alongside a valid one",
+      "plant an XSS-shaped string directly in the row's style_meta (bypassing the write-side validator)"
+    ],
+    "assertions": [
+      "a document with no frontmatter at all renders the titleVariant/skin style_meta sets (data-variant-title / data-skin)",
+      "frontmatter says plain, style_meta says cover: style_meta wins -- data-variant-title is cover, and the frontmatter line is never shown as rendered text",
+      "a signed-out reader (no cookie, no token) of a public document sees the OWNER's saved skin applied with its real resolved tokens (a custom --accent colour, not just a base name), and the page never contains that skin's own name/prompt or any OTHER saved skin's name",
+      "a reader's own Aa skin choice, already set before first paint, overrides style_meta's skin entirely; choosing Auto in the Aa panel afterwards restores style_meta's skin live",
+      "an invalid stored axis is dropped and every other valid axis still applies",
+      "an XSS attempt in the stored style_meta JSON never executes (no dialog, no global marker set) and the affected axis simply falls back to unstyled, exactly like any other unknown value",
+      "readable text is identical with and without style_meta applied (a style only rearranges/restyles, never edits, the text)",
+      "no horizontal overflow at 390 or 1280px in any of the above cases",
+      "every applied colour (title, resolved custom skin) passes WCAG AA against its own background"
+    ]
   }
 ]

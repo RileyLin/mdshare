@@ -5049,6 +5049,172 @@ async function runShelfSearchFilters(ctx, ok) {
   ok(bSearch.results.length === 0, "another user's search never finds the owner's documents, content-only match or not");
 }
 
+// ===== style_meta render-time wiring (C2b, contract/PLAN.md Section 2/Section 8 row C2b) =====
+// Precedence proven here, lowest to highest: built-in default < frontmatter < style_meta <
+// the reader's own Aa choice (localStorage, this device). Reuses the exact engines C2a/P1/P2
+// already shipped -- the `style`/`skinsave` actions (api/doc.js), the Aa panel's own skin
+// segmented control, and render.js's splitFrontmatter() -- no second code path of any kind.
+const STYLE_META_BODY = '# \u98ce\u683c\u5143\u6570\u636e\u6d4b\u8bd5\u6587\u6863\n\n\u8fd9\u662f\u5bfc\u8bed\u6bb5\u843d\uff0c\u7528\u6765\u9a8c\u8bc1 style_meta \u7684\u6e32\u67d3\u65f6\u4f18\u5148\u7ea7\uff0c\u5e76\u4e14\u4e0d\u5e94\u8be5\u4ea7\u751f\u4efb\u4f55\u65b0\u7684\u6587\u5b57\u3002\n\n:::summary\n\u8fd9\u662f\u6458\u8981\u5185\u5bb9\uff0c\u7528\u4e8e\u9a8c\u8bc1 summaryVariant \u4e0d\u53d7\u5f71\u54cd\u3002\n:::\n\n## \u6b63\u6587\u7b2c\u4e00\u8282\n\n\u8fd9\u91cc\u662f\u6b63\u6587\u7b2c\u4e00\u6bb5\uff0c\u63cf\u8ff0\u95ee\u9898\u80cc\u666f\u548c\u52a8\u673a\u3002\n\n## \u6b63\u6587\u7b2c\u4e8c\u8282\n\n\u518d\u8865\u5145\u4e00\u6bb5\u6b63\u6587\u5185\u5bb9\uff0c\u4fbf\u4e8e\u622a\u5c4f\u65f6\u67e5\u770b\u6548\u679c\u3002\n';
+function styleMetaDoc(frontmatter) {
+  const fm = frontmatter ? `---\n${frontmatter}\n---\n` : '';
+  return `${fm}${STYLE_META_BODY}`;
+}
+
+async function runStyleMetadata(ctx, ok) {
+  // ---------- 1) No frontmatter at all, style_meta sets titleVariant ----------
+  const noFm = await seedVariant(ctx, styleMetaDoc(null));
+  await ownerApi(ctx, 'PATCH', '/api/pin', { id: noFm.id, kind: 'paste', is_public: true });
+  const setNoFm = await ownerApi(ctx, 'POST', '/api/doc?action=style', { id: noFm.id, style: { titleVariant: 'cover' } });
+  ok(setNoFm.status === 200 && setNoFm.json.style.titleVariant === 'cover', `style action accepted titleVariant: cover (${JSON.stringify(setNoFm.json)})`);
+
+  let styledText;
+  for (const width of [1280, 390]) {
+    await withContext(ctx, async (context) => {
+      const page = await openAnon(ctx, context, `/v/${noFm.id}`);
+      await waitRendered(page);
+      const r = await page.evaluate(() => ({
+        variant: document.documentElement.getAttribute('data-variant-title'),
+        overflow: document.documentElement.scrollWidth - innerWidth,
+      }));
+      ok(r.variant === 'cover', `no-frontmatter doc + style_meta.titleVariant=cover at ${width}px: data-variant-title is cover (got ${JSON.stringify(r.variant)})`);
+      ok(r.overflow <= 0, `no-frontmatter + style_meta at ${width}px: no horizontal overflow (${r.overflow}px)`);
+      if (width === 1280) {
+        styledText = await page.evaluate(() => { const c = document.getElementById('content').cloneNode(true); c.querySelectorAll('.doc-meta, .toc-mobile, .anchor').forEach((e) => e.remove()); return c.textContent.replace(/\s+/g, ''); });
+        await page.screenshot({ path: ctx.proofPath, fullPage: true });
+      }
+    }, { viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: 'reduce' });
+  }
+
+  // Readable-text equivalence: the SAME body with no style_meta at all renders identical text --
+  // a style only rearranges/restyles, never edits, the readable text (the same invariant
+  // title-variants/summary-variants already prove for frontmatter-driven variants).
+  const unstyled = await seedVariant(ctx, styleMetaDoc(null));
+  await ownerApi(ctx, 'PATCH', '/api/pin', { id: unstyled.id, kind: 'paste', is_public: true });
+  await withContext(ctx, async (context) => {
+    const page = await openAnon(ctx, context, `/v/${unstyled.id}`);
+    await waitRendered(page);
+    const text = await page.evaluate(() => { const c = document.getElementById('content').cloneNode(true); c.querySelectorAll('.doc-meta, .toc-mobile, .anchor').forEach((e) => e.remove()); return c.textContent.replace(/\s+/g, ''); });
+    ok(!!styledText && text === styledText, `readable text is identical with and without style_meta applied (${styledText ? styledText.length : 0} vs ${text.length} characters)`);
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- 2) Frontmatter says plain, style_meta says cover -- style_meta wins ----------
+  const fmVsStyle = await seedVariant(ctx, styleMetaDoc('titleVariant: plain'));
+  await ownerApi(ctx, 'PATCH', '/api/pin', { id: fmVsStyle.id, kind: 'paste', is_public: true });
+  await ownerApi(ctx, 'POST', '/api/doc?action=style', { id: fmVsStyle.id, style: { titleVariant: 'cover' } });
+  await withContext(ctx, async (context) => {
+    const page = await openAnon(ctx, context, `/v/${fmVsStyle.id}`);
+    await waitRendered(page);
+    const r = await page.evaluate(() => ({
+      variant: document.documentElement.getAttribute('data-variant-title'),
+      fmLeak: document.getElementById('content').textContent.includes('titleVariant: plain'),
+      overflow: document.documentElement.scrollWidth - innerWidth,
+    }));
+    ok(r.variant === 'cover', `frontmatter says plain, style_meta says cover: style_meta wins (got data-variant-title=${JSON.stringify(r.variant)})`);
+    ok(!r.fmLeak, 'the frontmatter line itself is never shown as rendered text');
+    ok(r.overflow <= 0, `frontmatter-vs-style_meta doc: no horizontal overflow (${r.overflow}px)`);
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- 3) A signed-out reader sees the OWNER's saved skin, with its real resolved tokens ----------
+  const savedSkin = await ownerApi(ctx, 'POST', '/api/doc?action=skinsave', { name: 'C2b e2e dusk', prompt: 'a secret owner-only prompt', tokens: { raw: { base: 'studio', accent: '#2244ee' } } });
+  ok(savedSkin.status === 200 && savedSkin.json.skin && savedSkin.json.skin.id, `skinsave created a skin (${JSON.stringify(savedSkin.json)})`);
+  const skin = savedSkin.json.skin;
+  const otherSkin = await ownerApi(ctx, 'POST', '/api/doc?action=skinsave', { name: 'A totally different never-referenced skin', tokens: { raw: { base: 'terminal' } } });
+  ok(otherSkin.status === 200, 'a second, unrelated skin exists to prove it never leaks');
+
+  const savedSkinDoc = await seedVariant(ctx, styleMetaDoc(null));
+  await ownerApi(ctx, 'PATCH', '/api/pin', { id: savedSkinDoc.id, kind: 'paste', is_public: true });
+  const setSkin = await ownerApi(ctx, 'POST', '/api/doc?action=style', { id: savedSkinDoc.id, style: { skin: skin.id } });
+  ok(setSkin.status === 200 && setSkin.json.style.skin === skin.id, `style action accepted the saved skin id (${JSON.stringify(setSkin.json)})`);
+
+  await withContext(ctx, async (context) => {
+    const page = await openAnon(ctx, context, `/v/${savedSkinDoc.id}`); // no cookie, no token: fully anonymous
+    await waitRendered(page);
+    const r = await page.evaluate((accent) => {
+      function lum(c) { var g = document.createElement('canvas').getContext('2d'); g.fillStyle = '#000'; g.fillStyle = c; g.fillRect(0, 0, 1, 1); var d = g.getImageData(0, 0, 1, 1).data; var f = function (u) { u /= 255; return u <= 0.04045 ? u / 12.92 : Math.pow((u + 0.055) / 1.055, 2.4); }; return 0.2126 * f(d[0]) + 0.7152 * f(d[1]) + 0.0722 * f(d[2]); }
+      function ratio(a, b) { var x = lum(a), y = lum(b); return Math.round((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) * 100) / 100; }
+      const accentVar = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim();
+      const ink = getComputedStyle(document.documentElement).getPropertyValue('--ink').trim();
+      const bg = getComputedStyle(document.body).backgroundColor;
+      return {
+        skin: document.documentElement.getAttribute('data-skin'),
+        accentVar,
+        accentMatches: accentVar.toLowerCase() === accent.toLowerCase(),
+        overflow: document.documentElement.scrollWidth - innerWidth,
+        inkRatio: ink ? ratio(ink, bg) : null,
+      };
+    }, skin.css.accent);
+    ok(r.skin === 'studio', `signed-out reader: data-skin is the resolved skin's own base (studio) (got ${JSON.stringify(r.skin)})`);
+    ok(r.accentMatches, `signed-out reader: the owner's EXACT saved --accent token is applied (${r.accentVar} vs ${skin.css.accent})`);
+    ok(r.overflow <= 0, `signed-out reader + saved skin: no horizontal overflow (${r.overflow}px)`);
+    ok(r.inkRatio !== null && r.inkRatio >= 4.5, `signed-out reader + saved skin: the body text colour passes WCAG AA against its background (${r.inkRatio}:1)`);
+  }, { viewport: { width: 1280, height: 900 } });
+  await withContext(ctx, async (context) => {
+    const page = await openAnon(ctx, context, `/v/${savedSkinDoc.id}`);
+    const r = await page.evaluate(() => ({ skin: document.documentElement.getAttribute('data-skin'), overflow: document.documentElement.scrollWidth - innerWidth }));
+    ok(r.skin === 'studio', `signed-out reader at 390px also gets the resolved saved skin (got ${JSON.stringify(r.skin)})`);
+    ok(r.overflow <= 0, `signed-out reader + saved skin at 390px: no horizontal overflow (${r.overflow}px)`);
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const anonHtml = await (await fetch(`${ctx.serverUrl}/v/${savedSkinDoc.id}`)).text();
+  ok(!anonHtml.includes('C2b e2e dusk') && !anonHtml.includes('a secret owner-only prompt'), "the resolved skin's own name/prompt never reach the page");
+  ok(!anonHtml.includes('A totally different never-referenced skin'), 'no OTHER saved skin is ever exposed, and never a list');
+
+  // ---------- 4) A reader's own Aa choice beats style_meta's skin ----------
+  await withContext(ctx, async (context) => {
+    await context.addInitScript(() => { if (location.protocol.startsWith('http')) localStorage.setItem('mdshare-skin', 'terminal'); });
+    const page = await openAnon(ctx, context, `/v/${savedSkinDoc.id}`);
+    const early = await page.evaluate(() => document.documentElement.getAttribute('data-skin'));
+    await waitRendered(page);
+    const after = await page.evaluate(() => document.documentElement.getAttribute('data-skin'));
+    ok(early === 'terminal' && after === 'terminal', `a reader's own Aa choice overrides style_meta's saved skin, before and after render (${early} / ${after})`);
+    await page.click('#btn-aa');
+    await page.click('#skin-seg [data-v="auto"]');
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-skin') === 'studio', null, { timeout: 3000 });
+    ok(true, "choosing Auto in the Aa panel restores style_meta's resolved saved skin live");
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- 5) An invalid stored axis is dropped, every other still-valid axis is kept ----------
+  const invalidDocId = `styl${Math.random().toString(36).slice(2, 10)}`;
+  ctx.sb.seed('mdshare_pastes', { id: invalidDocId, content: styleMetaDoc(null), owner_id: 1, is_public: true, expires_at: '2999-01-01T00:00:00Z', style_meta: { titleVariant: 'cover', summaryVariant: 'not-a-real-value-zzz' } });
+  await withContext(ctx, async (context) => {
+    const page = await openAnon(ctx, context, `/v/${invalidDocId}`);
+    await waitRendered(page);
+    const r = await page.evaluate(() => {
+      const summary = document.querySelector('.md-summary');
+      return {
+        titleVariant: document.documentElement.getAttribute('data-variant-title'),
+        summaryVariant: summary ? summary.getAttribute('data-variant') : null,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+      };
+    });
+    ok(r.titleVariant === 'cover', `an invalid stored axis is dropped while the OTHER valid axis (titleVariant: cover) still applies (got ${JSON.stringify(r.titleVariant)})`);
+    ok(r.summaryVariant !== 'not-a-real-value-zzz', `the invalid summaryVariant value itself was never applied (got ${JSON.stringify(r.summaryVariant)})`);
+    ok(r.overflow <= 0, `invalid-axis doc: no horizontal overflow (${r.overflow}px)`);
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- 6) An XSS attempt in the stored JSON is inert ----------
+  const xssDocId = `styl${Math.random().toString(36).slice(2, 10)}`;
+  ctx.sb.seed('mdshare_pastes', { id: xssDocId, content: styleMetaDoc(null), owner_id: 1, is_public: true, expires_at: '2999-01-01T00:00:00Z', style_meta: { titleVariant: '"><script>window.__c2bPwned=1</script>', skin: '<img src=x onerror="window.__c2bPwned=1">' } });
+  await withContext(ctx, async (context) => {
+    let dialogFired = false;
+    const page = await context.newPage();
+    page.on('dialog', (d) => { dialogFired = true; d.dismiss(); });
+    await gotoResilient(page, `${ctx.serverUrl}/v/${xssDocId}`, { waitUntil: 'load' });
+    await waitRendered(page);
+    const r = await page.evaluate(() => ({
+      pwned: window.__c2bPwned === 1,
+      variant: document.documentElement.getAttribute('data-variant-title'),
+      skin: document.documentElement.getAttribute('data-skin'),
+      overflow: document.documentElement.scrollWidth - innerWidth,
+    }));
+    ok(!r.pwned && !dialogFired, 'an XSS-shaped style_meta value never executes (no dialog, no global marker set)');
+    ok(r.variant === null, `the XSS-shaped titleVariant value falls back to unstyled, same as an unknown value (got ${JSON.stringify(r.variant)})`);
+    ok(r.skin === null, `the XSS-shaped skin value falls back to unstyled, same as an unknown value (got ${JSON.stringify(r.skin)})`);
+    ok(r.overflow <= 0, `XSS-attempt doc: no horizontal overflow (${r.overflow}px)`);
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const xssHtml = await (await fetch(`${ctx.serverUrl}/v/${xssDocId}`)).text();
+  ok(!xssHtml.includes('<script>window.__c2bPwned'), 'the raw XSS string never appears unescaped in the page source either');
+}
+
 const RUNNERS = {
   'home-page': runHomePage,
   'create-paste-ui': runCreatePasteUi,
@@ -5114,6 +5280,7 @@ const RUNNERS = {
   'shelf-home': runBookshelfHome,
   'topic-page': runTopicPage,
   'shelf-search-filters': runShelfSearchFilters,
+  'style-metadata': runStyleMetadata,
 };
 
 async function main() {
