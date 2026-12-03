@@ -58,6 +58,25 @@ for (const [p, marker, type] of [
   check(`page ${p}`, r.status === 200 && r.text.includes(marker) && r.type.includes(type), `status ${r.status}`);
 }
 
+// L5 (adversarial review, 2026-12-02): this asset check used to not exist at all -- a production
+// outage serving /assets/contract.generated.js (wrong content-type, 404, a stale CDN edge) would
+// silently fall through to render.js/skins.js's own literal fallback lists on every reader's
+// page, and nothing here or in monitor.yml would ever notice. Checked both for a 200 with the
+// right shape AND that its CONTRACT_VERSION actually matches the live server's own
+// api/_lib/contract.js, so a half-deployed asset (new code, old generated file, or vice versa)
+// fails this the same way contract-generated-in-sync fails `npm run verify` locally.
+{
+  const r = await get('/assets/contract.generated.js').catch((e) => ({ status: 0, text: e.message, type: '' }));
+  check('page /assets/contract.generated.js', r.status === 200 && r.text.includes('window.MDShareContract') && r.type.includes('javascript'), `status ${r.status}`);
+  try {
+    process.env.MDSHARE_HMAC_SECRET ||= process.env.SUPABASE_SERVICE_KEY || 'release-check-dummy-secret';
+    const { CONTRACT_VERSION } = await import('../api/_lib/contract.js');
+    check('contract.generated.js: CONTRACT_VERSION matches the live server\'s api/_lib/contract.js', r.text.includes(`"version": "${CONTRACT_VERSION}"`), `expected version ${CONTRACT_VERSION} in the served asset`);
+  } catch (e) {
+    check('contract.generated.js: CONTRACT_VERSION matches the live server\'s api/_lib/contract.js', false, `could not load local contract.js to compare: ${e.message}`);
+  }
+}
+
 // Rollback rehearsal: shipping public/release-drill.txt containing "fail" makes this check fail on
 // purpose, so the automatic rollback can be exercised for real. Absent in normal releases.
 {
