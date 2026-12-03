@@ -96,6 +96,28 @@
     return { meta: meta, body: md.slice(m[0].length) };
   }
 
+  // C2b (contract/PLAN.md Section 2): style_meta (server-set, re-validated server-side through
+  // the SAME contract.js validateStyleMeta() this file's own FRONT_KEYS mirrors) sits ABOVE
+  // frontmatter in the precedence chain and must win over it for EVERY key enhance() consumes
+  // during this same render() call (today: summaryVariant, read by applySummaryVariant() below;
+  // titleVariant/skin are consumed later, by app.js's own afterRender()/resolveSkin(), so they
+  // would have worked without this, but merging once, here, before enhance() runs, is the single
+  // correct place for every current and future FRONT_KEYS-shaped axis -- not two merge points
+  // that could drift). Reuses the SAME key allow-list (FRONT_KEYS) and the SAME
+  // Object.prototype.hasOwnProperty guard splitFrontmatter() already uses (L1) -- no second
+  // "which keys are known" list, and a style_meta-shaped object can never widen what's accepted
+  // beyond what frontmatter itself could already set.
+  function mergeStyleMeta(meta, styleMeta) {
+    if (!styleMeta || typeof styleMeta !== 'object') return meta;
+    var has = Object.prototype.hasOwnProperty;
+    var out = {};
+    for (var k in meta) if (has.call(meta, k)) out[k] = meta[k];
+    for (var sk in styleMeta) {
+      if (has.call(styleMeta, sk) && has.call(FRONT_KEYS, sk) && typeof styleMeta[sk] === 'string') out[sk] = styleMeta[sk];
+    }
+    return out;
+  }
+
   var BADGE_COLORS = /^(green|red|amber|blue|accent|gray)$/;
   function autoBadgeColor(t) {
     if (/(done|live|shipped|ok|pass|ready|已上线|完成|已完成|通过|上线|✅)/i.test(t)) return 'green';
@@ -1394,11 +1416,12 @@
     opts = opts || {};
     if (revealIO && target === revealRoot) { revealIO.disconnect(); revealIO = null; }
     var out = toHtml(md);
+    var meta = mergeStyleMeta(out.meta, opts.styleMeta);
     if (termPop && target.contains(termPop.term)) closeTermPop(false);
     target.innerHTML = out.html;
-    if (opts.classic) return out.meta;
-    enhance(target, Object.assign({ meta: out.meta }, opts));
-    return out.meta;
+    if (opts.classic) return meta;
+    enhance(target, Object.assign({ meta: meta }, opts));
+    return meta;
   }
 
   window.MDShareRender = { render: render, toHtml: toHtml, enhance: enhance, splitFrontmatter: splitFrontmatter, rerunMermaid: mermaidRun };

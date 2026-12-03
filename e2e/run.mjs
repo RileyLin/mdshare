@@ -5054,7 +5054,24 @@ async function runShelfSearchFilters(ctx, ok) {
 // the reader's own Aa choice (localStorage, this device). Reuses the exact engines C2a/P1/P2
 // already shipped -- the `style`/`skinsave` actions (api/doc.js), the Aa panel's own skin
 // segmented control, and render.js's splitFrontmatter() -- no second code path of any kind.
-const STYLE_META_BODY = '# \u98ce\u683c\u5143\u6570\u636e\u6d4b\u8bd5\u6587\u6863\n\n\u8fd9\u662f\u5bfc\u8bed\u6bb5\u843d\uff0c\u7528\u6765\u9a8c\u8bc1 style_meta \u7684\u6e32\u67d3\u65f6\u4f18\u5148\u7ea7\uff0c\u5e76\u4e14\u4e0d\u5e94\u8be5\u4ea7\u751f\u4efb\u4f55\u65b0\u7684\u6587\u5b57\u3002\n\n:::summary\n\u8fd9\u662f\u6458\u8981\u5185\u5bb9\uff0c\u7528\u4e8e\u9a8c\u8bc1 summaryVariant \u4e0d\u53d7\u5f71\u54cd\u3002\n:::\n\n## \u6b63\u6587\u7b2c\u4e00\u8282\n\n\u8fd9\u91cc\u662f\u6b63\u6587\u7b2c\u4e00\u6bb5\uff0c\u63cf\u8ff0\u95ee\u9898\u80cc\u666f\u548c\u52a8\u673a\u3002\n\n## \u6b63\u6587\u7b2c\u4e8c\u8282\n\n\u518d\u8865\u5145\u4e00\u6bb5\u6b63\u6587\u5185\u5bb9\uff0c\u4fbf\u4e8e\u622a\u5c4f\u65f6\u67e5\u770b\u6548\u679c\u3002\n';
+const STYLE_META_BODY = `# 风格元数据测试文档
+
+这是导语段落，用来验证 style_meta 的渲染时优先级，并且不应该产生任何新的文字。
+
+:::summary
+- 付费转化率提升
+- 客服响应时间缩短
+- 新用户引导流程重构
+:::
+
+## 正文第一节
+
+这里是正文第一段，描述问题背景和动机。
+
+## 正文第二节
+
+再补充一段正文内容，便于截屏时查看效果。
+`;
 function styleMetaDoc(frontmatter) {
   const fm = frontmatter ? `---\n${frontmatter}\n---\n` : '';
   return `${fm}${STYLE_META_BODY}`;
@@ -5064,19 +5081,32 @@ async function runStyleMetadata(ctx, ok) {
   // ---------- 1) No frontmatter at all, style_meta sets titleVariant ----------
   const noFm = await seedVariant(ctx, styleMetaDoc(null));
   await ownerApi(ctx, 'PATCH', '/api/pin', { id: noFm.id, kind: 'paste', is_public: true });
-  const setNoFm = await ownerApi(ctx, 'POST', '/api/doc?action=style', { id: noFm.id, style: { titleVariant: 'cover' } });
-  ok(setNoFm.status === 200 && setNoFm.json.style.titleVariant === 'cover', `style action accepted titleVariant: cover (${JSON.stringify(setNoFm.json)})`);
+  const setNoFm = await ownerApi(ctx, 'POST', '/api/doc?action=style', { id: noFm.id, style: { titleVariant: 'cover', summaryVariant: 'chips' } });
+  ok(setNoFm.status === 200 && setNoFm.json.style.titleVariant === 'cover' && setNoFm.json.style.summaryVariant === 'chips', `style action accepted titleVariant: cover + summaryVariant: chips (${JSON.stringify(setNoFm.json)})`);
 
   let styledText;
   for (const width of [1280, 390]) {
     await withContext(ctx, async (context) => {
       const page = await openAnon(ctx, context, `/v/${noFm.id}`);
       await waitRendered(page);
-      const r = await page.evaluate(() => ({
-        variant: document.documentElement.getAttribute('data-variant-title'),
-        overflow: document.documentElement.scrollWidth - innerWidth,
-      }));
+      const r = await page.evaluate(() => {
+        const summary = document.querySelector('.md-summary');
+        return {
+          variant: document.documentElement.getAttribute('data-variant-title'),
+          summaryVariant: summary ? summary.getAttribute('data-variant') : null,
+          chips: summary ? summary.querySelectorAll('.summary-chip').length : 0,
+          overflow: document.documentElement.scrollWidth - innerWidth,
+        };
+      });
       ok(r.variant === 'cover', `no-frontmatter doc + style_meta.titleVariant=cover at ${width}px: data-variant-title is cover (got ${JSON.stringify(r.variant)})`);
+      // Regression pin: the merge used to happen AFTER render.js's own enhance() had already read
+      // the frontmatter-only meta to decide the summary card's layout, so style_meta's
+      // summaryVariant silently had NO effect (titleVariant/skin happened to still work only
+      // because they're applied later, by app.js's own afterRender()/resolveSkin()) -- caught by
+      // looking at a real rendered screenshot, not assumed from the server-side JSON alone. Fixed
+      // by merging style_meta into the SAME meta object enhance() itself reads, inside render.js's
+      // own render(), before enhance() runs (mergeStyleMeta()).
+      ok(r.summaryVariant === 'chips' && r.chips === 3, `no-frontmatter doc + style_meta.summaryVariant=chips at ${width}px: the summary card actually renders as 3 chips (got data-variant=${JSON.stringify(r.summaryVariant)}, chips=${r.chips})`);
       ok(r.overflow <= 0, `no-frontmatter + style_meta at ${width}px: no horizontal overflow (${r.overflow}px)`);
       if (width === 1280) {
         styledText = await page.evaluate(() => { const c = document.getElementById('content').cloneNode(true); c.querySelectorAll('.doc-meta, .toc-mobile, .anchor').forEach((e) => e.remove()); return c.textContent.replace(/\s+/g, ''); });

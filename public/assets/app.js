@@ -412,26 +412,18 @@
   // C2b (contract/PLAN.md Section 2, precedence: built-in default < frontmatter < style_meta <
   // the reader's own Aa choice): D.style is this document's style_meta, already re-validated
   // SERVER-SIDE (api/_lib/style.js's resolveDocStyleForRender -> sanitizeStyleMeta, the only
-  // validator) before it ever reached this page's data block -- this merge only ever overlays
-  // already-trusted keys onto the frontmatter meta render.js's own parser already produced; it
-  // is not a second validator. `docStyleSkin` (non-null only when style.skin names a SAVED skin,
-  // not a built-in base) carries the exact {id, base, backdrop, css} shape resolveSkin('custom')
-  // already knows how to apply -- the SAME engine as a Restyle-saved custom skin, reused here
-  // instead of duplicated, per Riley's rule.
-  var docStyleSkin = null;
-  function applyDocStyle(meta) {
-    var s = D.style;
-    docStyleSkin = (D.styleSkin && typeof D.styleSkin === 'object' && D.styleSkin.css && typeof D.styleSkin.css === 'object') ? D.styleSkin : null;
-    if (!s || typeof s !== 'object') return meta;
-    var out = Object.assign({}, meta);
-    var has = Object.prototype.hasOwnProperty;
-    if (has.call(s, 'titleVariant') && typeof s.titleVariant === 'string') out.titleVariant = s.titleVariant;
-    if (has.call(s, 'summaryVariant') && typeof s.summaryVariant === 'string') out.summaryVariant = s.summaryVariant;
-    if (has.call(s, 'skin') && typeof s.skin === 'string') out.skin = s.skin;
-    return out;
-  }
+  // validator) before it ever reached this page's data block. The actual titleVariant/
+  // summaryVariant/skin-name merge over frontmatter happens inside render.js's own render()
+  // (mergeStyleMeta(), called before enhance() -- the single correct place, since
+  // applySummaryVariant() consumes meta.summaryVariant DURING that same call; merging only
+  // AFTER render() returned would be too late for any key enhance() itself reads). This file
+  // only ever passes D.style straight into renderOpts() below, and separately resolves
+  // `docStyleSkin` (non-null only when style.skin names a SAVED skin, not a built-in base) --
+  // the exact {id, base, backdrop, css} shape resolveSkin('custom') already knows how to apply,
+  // the SAME engine as a Restyle-saved custom skin, reused here instead of duplicated.
+  var docStyleSkin = (D.styleSkin && typeof D.styleSkin === 'object' && D.styleSkin.css && typeof D.styleSkin.css === 'object') ? D.styleSkin : null;
   function renderOpts(extra) {
-    return Object.assign({ gloss: pref('gloss') === 'on', motion: true }, extra || {});
+    return Object.assign({ gloss: pref('gloss') === 'on', motion: true, styleMeta: D.style }, extra || {});
   }
   // The date line and the phone contents sit right under the title, inside #content. Lift them
   // out before re-rendering so innerHTML doesn't destroy them.
@@ -444,13 +436,13 @@
     var c = $('content'); if (!c || D.content == null) return;
     stashChrome(c);
     var y = window.scrollY;
-    docMeta = applyDocStyle(MDShareRender.render(D.content, c, renderOpts({ motion: false })) || {});
+    docMeta = MDShareRender.render(D.content, c, renderOpts({ motion: false })) || {};
     afterRender(c); window.scrollTo(0, y);
   }
   function renderDoc() {
     var c = $('content'); if (!c || D.content == null || !window.MDShareRender) return;
     stashChrome(c);
-    docMeta = applyDocStyle(MDShareRender.render(D.content, c, renderOpts()) || {});
+    docMeta = MDShareRender.render(D.content, c, renderOpts()) || {};
     afterRender(c);
   }
   // Round 2 (2026-12-02, design pass): keep a quoted phrase in a titleVariant headline on ONE
