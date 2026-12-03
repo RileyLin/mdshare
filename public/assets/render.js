@@ -311,17 +311,39 @@
   // that can't clear that bar quietly becomes `box` instead (applySummaryVariant below) — the
   // reader never sees a worse-than-auto card, the same "never degrade below auto" rule the rest of
   // this phase's contrast checks already hold title variants to.
-  function onlyTextChild(p) {
-    return p.childNodes.length > 0 && Array.prototype.every.call(p.childNodes, function (n) { return n.nodeType === 3; });
-  }
-  function splitSentences(text) {
-    var pieces = text.split(/([。！？.!?；;])/), out = [], buf = '';
-    for (var i = 0; i < pieces.length; i++) {
-      buf += pieces[i];
-      if (/[。！？.!?；;]/.test(pieces[i])) { out.push(buf.trim()); buf = ''; }
-    }
-    if (buf.trim()) out.push(buf.trim());
-    return out.filter(Boolean);
+  // Bug fix (2026-12-02, real document): the original version only tried this split when the
+  // paragraph had NO child elements at all (onlyTextChild) — but almost every real `:::summary`
+  // paragraph mixes `**bold**`/a link/`code` INTO its sentences, so that guard was false on nearly
+  // every real document and `chips` silently fell back to `box` every time (confirmed on Riley's
+  // own real doc, p1/examples/summaryVariant-chips.md). Fixed by splitting at sentence punctuation
+  // found ONLY inside the paragraph's own plain TEXT nodes, while every inline element (`strong`,
+  // `a`, `code`, `em`, ...) is moved whole into whichever chip-group is currently open — a split
+  // boundary is never produced inside an element's own markup, so a link's href and a bold run's
+  // emphasis both survive exactly, and concatenating every group's text reproduces the paragraph's
+  // own textContent exactly (nothing invented, nothing dropped, only trimmed at a group's own
+  // leading/trailing whitespace boundary, matching the plain-text-only behavior this replaces).
+  var SENTENCE_END_RE = /[。！？.!?；;]/;
+  function splitParagraphNodes(p) {
+    var groups = [], current = [];
+    Array.prototype.slice.call(p.childNodes).forEach(function (node) {
+      if (node.nodeType !== 3) { current.push(node); return; } // inline element: never split, move whole
+      var pieces = node.textContent.split(/([。！？.!?；;])/), buf = '';
+      for (var i = 0; i < pieces.length; i++) {
+        buf += pieces[i];
+        if (SENTENCE_END_RE.test(pieces[i])) {
+          var seg = (current.length === 0 ? buf.replace(/^\s+/, '') : buf).replace(/\s+$/, '');
+          if (seg) current.push(document.createTextNode(seg));
+          if (current.length) { groups.push(current); current = []; }
+          buf = '';
+        }
+      }
+      if (buf) {
+        var tail = current.length === 0 ? buf.replace(/^\s+/, '') : buf;
+        if (tail) current.push(document.createTextNode(tail));
+      }
+    });
+    if (current.length) groups.push(current);
+    return groups;
   }
   function buildChips(card, label) {
     var body = kids(card).filter(function (n) { return n !== label; });
@@ -330,15 +352,15 @@
       if (/^(UL|OL)$/.test(node.tagName)) kids(node).forEach(function (li) { pieces.push({ node: li }); });
       else pieces.push({ node: node });
     });
-    if (pieces.length === 1 && pieces[0].node.tagName === 'P' && onlyTextChild(pieces[0].node)) {
-      var parts = splitSentences(pieces[0].node.textContent);
-      if (parts.length > 1 && parts.length <= 5) pieces = parts.map(function (t) { return { text: t }; });
+    if (pieces.length === 1 && pieces[0].node.tagName === 'P') {
+      var groups = splitParagraphNodes(pieces[0].node);
+      if (groups.length > 1 && groups.length <= 5) pieces = groups.map(function (nodes) { return { nodes: nodes }; });
     }
     if (pieces.length < 2) return false; // one item: a pill row of one is not a real chips layout
     var wrap = el('div', 'summary-chips');
     pieces.forEach(function (piece) {
       var chip = el('div', 'summary-chip');
-      if (piece.text != null) chip.textContent = piece.text;
+      if (piece.nodes) piece.nodes.forEach(function (n) { chip.appendChild(n); });
       else while (piece.node.firstChild) chip.appendChild(piece.node.firstChild);
       wrap.appendChild(chip);
     });

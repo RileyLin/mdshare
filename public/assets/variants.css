@@ -99,12 +99,31 @@
 :root[data-variant-title="cover"] .doc-cover { text-align: center; padding: 8px 0 30px; border-bottom: 1px solid var(--line); }
 :root[data-variant-title="cover"] .doc-cover .doc-meta {
   order: 0; font: 650 11px var(--sans); letter-spacing: .18em; text-transform: uppercase;
-  color: var(--accent-ink); justify-content: center; margin: 0 0 16px;
+  color: var(--accent-ink); justify-content: center; margin: 0 0 16px; position: relative;
 }
 :root[data-variant-title="cover"] .doc-cover .doc-meta::after {
   /* the short rule between kicker and headline (cleared by the shared reset above for every
-     variant; re-added here only for cover, where it is part of the masthead's own structure). */
-  content: ''; display: block; width: 30px; height: 2px; margin: 16px auto 0; background: var(--accent-ink);
+     variant; re-added here only for cover, where it is part of the masthead's own structure).
+     Bug fix (2026-12-02, real document): `.doc-meta` is a flex ROW (mdshare.css) holding the 3
+     kicker spans (date / separator / read time). Putting this pseudo-element in that SAME flex
+     line (round 1) made `margin: ... auto ...` center it only within whatever free space was
+     left after the 3 spans' own width — which also stole the free space `justify-content: center`
+     needed for THOSE spans, flattening them to the line's start. Measured directly (temp
+     Playwright script, getBoundingClientRect, not a screenshot guess): the rule's own box center
+     sat ~88px right of the container/title's true center at 1280px, and visibly off-center at
+     390px. A later attempt (`flex-basis: 100%`, forcing the item onto its own wrapped line) fixed
+     the centering but also stretched the rule's rendered width to the FULL line width (flex-basis
+     overrides an explicit `width` for a flex item's main size) — it silently became a full-width
+     underline instead of the short accent mark, caught only by re-measuring `afterWidth` after
+     that attempt, not by eye. Fixed properly by taking the rule OUT of the flex layout entirely:
+     `position: absolute` inside `.doc-meta` (now `position: relative`, the positioning context) —
+     it no longer competes with the 3 kicker spans for flex space (which regain their own
+     `justify-content: center`, fixing that same second symptom too) and keeps its own fixed
+     30×2px size; `left: 50%; transform: translateX(-50%)` centers it against `.doc-meta`'s own
+     full (stretched) width, which is the same width as — and therefore the same center as — the
+     headline below it. */
+  content: ''; display: block; position: absolute; left: 50%; bottom: -16px; transform: translateX(-50%);
+  width: 30px; height: 2px; margin: 0; background: var(--accent-ink);
 }
 :root[data-variant-title="cover"] .doc-cover h1 {
   order: 1; font-family: var(--serif); font-weight: 650; letter-spacing: -.01em;
