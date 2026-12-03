@@ -40,10 +40,10 @@ function rand(n = 6) {
   return Math.random().toString(36).slice(2, 2 + n);
 }
 
-async function seedPaste(serverUrl, markdown, { cookie, keep } = {}) {
+async function seedPaste(serverUrl, markdown, { cookie, keep, forwardedFor } = {}) {
   const r = await fetch(`${serverUrl}/api/share`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}) },
+    headers: { 'Content-Type': 'application/json', ...(cookie ? { cookie } : {}), ...(forwardedFor ? { 'x-forwarded-for': forwardedFor } : {}) },
     body: JSON.stringify(keep === undefined ? { markdown } : { markdown, keep }),
   });
   if (!r.ok) throw new Error(`seedPaste failed: ${r.status} ${await r.text()}`);
@@ -3588,21 +3588,31 @@ async function runQuickLabels(ctx, ok) {
 
   // ---------- 3a: the verdict bar stays fully tappable at the bottom of the page -- no fixed
   // floating control (Feedback pill, Restyle pill, reading-modes pill, to-top) may sit on top of
-  // it once it's scrolled into view, at 360/390/1280 (screenshot review, 2026-12-03). ----------
+  // it once the reader has scrolled all the way down, at 360/390/1280 (screenshot review,
+  // 2026-12-03; the fix is `.verdict-bar`'s own reserved bottom margin, mdshare.css). ----------
   // A FRESH, unanswered document (not `d`, which by now carries two highlights + an
   // approved-with-notes verdict + its note line): the verdict bar's own height is at its
   // SHORTEST here (just the label + 3 buttons, no .vb-status/.vb-note), which is exactly the
   // "first time scrolling down" shape that puts its buttons closest to the other bottom-corner
   // pills -- a taller, already-answered bar's extra status line pushes its buttons further up
   // and away from them, which is why this check must NOT reuse an already-annotated document.
-  const { json: fresh } = await createAs(ctx, { markdown: fixture('loop-doc.md') }, { cookie: ctx.ownerCookie });
+  // Seeded from its own x-forwarded-for (the seedChrome()/createAsClient() precedent above):
+  // this is an ADDITIVE document the merged suite's shared create budget (api/share.js, 50/hour
+  // per IP) didn't have before -- 67 features now share that budget (65 baseline + quick-labels
+  // + question-cards), and a feature late in the run (cross-user) was observed to 429 once this
+  // one more create landed on the shared IP bucket. Isolating it costs nothing and fixes that.
+  const freshRes = await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '10.20.11.28', cookie: ctx.ownerCookie }, body: JSON.stringify({ markdown: fixture('loop-doc.md') }) });
+  const fresh = await freshRes.json();
   for (const width of [360, 390, 1280]) {
     await withContext(ctx, async (context) => {
       const page = await openOwner(ctx, context, `/v/${fresh.id}`);
       await waitRendered(page);
-      await page.evaluate(() => document.getElementById('verdict-bar').scrollIntoView({ block: 'end' }));
-      await page.waitForFunction(() => document.body.classList.contains('vb-in-view'), null, { timeout: 3000 });
-      await page.waitForTimeout(200); // let the fade/pointer-events transition settle
+      // "Scrolled to the end" = the true bottom of the page (the reserved margin below the
+      // verdict bar lives in the space BETWEEN it and the actual end -- scrollIntoView on the
+      // bar itself would ignore that reserved space entirely and re-create the narrow-miss this
+      // check is supposed to catch).
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForTimeout(150);
       const results = await page.evaluate(() => {
         const bar = document.getElementById('verdict-bar');
         return Array.from(bar.querySelectorAll('button[data-verdict]')).map((b) => {
@@ -4158,11 +4168,18 @@ async function runCrossUser(ctx, ok) {
   const aSecret = `a-private-${rand()}`;
   const aPubMarker = `a-public-${rand()}`;
   const bSecret = `b-private-${rand()}`;
-  const aPriv = await seedPaste(ctx.serverUrl, `# A private ${aSecret}\n\n${aSecret}`, { cookie: ctx.ownerCookie });
-  const aPub = await seedPaste(ctx.serverUrl, `# A public ${aPubMarker}\n\n${aPubMarker}`, { cookie: ctx.ownerCookie });
+  // Isolated x-forwarded-for (the seedChrome()/createAsClient() precedent above, now also used
+  // by quick-labels' own extra document): integrating agent/loop-r12 brought the suite from two
+  // separate 66-feature runs (R1, R2) to one 67-feature run sharing ONE create budget (api/
+  // share.js, 50/hour per IP) -- this feature, which runs late and needs only 3 creates, started
+  // 429ing once the two branches' feature sets combined, well before this feature's OWN logic
+  // had anything to do with it. Isolating it (not every earlier feature) is the minimal fix.
+  const XFF = '10.20.11.29';
+  const aPriv = await seedPaste(ctx.serverUrl, `# A private ${aSecret}\n\n${aSecret}`, { cookie: ctx.ownerCookie, forwardedFor: XFF });
+  const aPub = await seedPaste(ctx.serverUrl, `# A public ${aPubMarker}\n\n${aPubMarker}`, { cookie: ctx.ownerCookie, forwardedFor: XFF });
   const pub = await ownerApi(ctx, 'PATCH', '/api/pin', { id: aPub.id, kind: 'paste', is_public: true });
   ok(pub.status === 200, 'the owner publishes one document');
-  const bDoc = await seedPaste(ctx.serverUrl, `# B private ${bSecret}\n\n${bSecret}`, { cookie: bCookie });
+  const bDoc = await seedPaste(ctx.serverUrl, `# B private ${bSecret}\n\n${bSecret}`, { cookie: bCookie, forwardedFor: XFF });
   ok(ctx.sb.tables.mdshare_pastes.find((r) => r.id === bDoc.id)?.owner_id === 2, "B's create is owned by B");
   await withContext(ctx, async (context) => {
     const page = await ownerPage(context, ctx.serverUrl, bCookie);

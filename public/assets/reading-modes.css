@@ -40,13 +40,6 @@ body:has(.popover.open) .modes-pill, body:has(.popover.open) .modes-menu { point
  * again the instant the reader steps back out of full-screen. */
 body:has(.rm-panel.fullscreen) .modes-pill, body:has(.rm-panel.fullscreen) .modes-menu { display: none; }
 
-/* Floating-stack polish (owner screenshot review, 2026-12-03, mdshare.css's own matching rule for
- * fb-pill/qc-pill/restyle-pill): the "compass" pill shares a bottom corner with the verdict bar
- * at narrow widths; loop.js toggles `body.vb-in-view` the instant any part of #verdict-bar is on
- * screen, and `pointer-events: none` here is what makes a verdict button underneath hit-testable
- * again (elementFromPoint), not just visually un-overlapped. */
-body.vb-in-view .modes-pill, body.vb-in-view .modes-menu { opacity: 0 !important; pointer-events: none !important; }
-
 .modes-menu {
   position: fixed; right: 20px; bottom: 124px; z-index: 41; width: 220px;
   background: var(--card); border: 1px solid var(--chrome-line); border-radius: 14px;

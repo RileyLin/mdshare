@@ -613,7 +613,17 @@ mark.fb-mark[data-color="info"] { background: var(--info-soft); box-shadow: inse
 /* Verdict bar (R1, 2026-12-03): 可以 / 可以但… / 不行, at the end of the document (loop.js inserts
    it right after #content). Buttons are a plain 44px tall -- there is room here, unlike the
    compact header chrome the touch hit-slop rule below exists for, so no ::before trick is needed. */
-.verdict-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: var(--measure); margin: 32px auto 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+/* Floating-stack polish (owner screenshot review, 2026-12-03; revised after an e2e mutation
+   proof caught the first version of this fix disabling reading-modes/Restyle entirely on any
+   SHORT document, where the verdict bar is already on screen with nothing to scroll -- an
+   IntersectionObserver-driven `body.vb-in-view` hide was too blunt: it does not know "the reader
+   scrolled this far on purpose" from "this page is just short"). This bottom margin is sized to
+   clear the TALLEST bottom-corner floating control's resting extent from the viewport's own
+   bottom edge (reading-modes.css's #modes-pill: `bottom: 70px` + its own ~40px height, the
+   worst case among fb-pill/qc-pill/restyle-pill/to-top/modes-pill) with a safety margin, so once
+   the reader scrolls to the true end of the page the verdict bar's buttons are ALREADY clear of
+   every one of them -- no pill is ever hidden, nothing needs to react to scroll position at all. */
+.verdict-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: var(--measure); margin: 32px auto 150px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
 .verdict-bar .vb-label { font: 600 13.5px var(--sans); color: var(--ink-2); margin-right: 2px; }
 .verdict-bar button[data-verdict] { height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); font: 500 13.5px var(--sans); cursor: pointer; }
 .verdict-bar button[data-verdict]:hover { background: var(--paper-2); }
@@ -628,28 +638,6 @@ mark.fb-mark[data-color="info"] { background: var(--info-soft); box-shadow: inse
 .verdict-bar .vb-note button.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .verdict-bar .vb-status { flex: 1 0 100%; font: 500 12.5px var(--sans); color: var(--ink-3); }
 .verdict-bar .vb-status[hidden] { display: none; }
-/* Floating-stack polish (owner screenshot review, 2026-12-03): at narrow widths the verdict bar
-   spans close to the full column, so any bottom-corner floating pill in view when the reader
-   scrolls this far lands on top of its buttons/text. loop.js's IntersectionObserver toggles
-   `body.vb-in-view` the instant any part of #verdict-bar is on screen; every floating control
-   that shares a bottom corner with it fades out AND goes `pointer-events: none` here, which is
-   what actually makes `elementFromPoint` at a verdict button's centre see straight through to
-   the button -- "not covered" and "clickable" come from the same property, not two fixes. The
-   reading-modes "compass" pill/menu get the same treatment in reading-modes.css, next to that
-   file's own identical `body:has(...)` escape-hatch rules for the SAME two elements. */
-body.vb-in-view .fb-pill, body.vb-in-view .fb-panel, body.vb-in-view .qc-pill,
-body.vb-in-view .restyle-pill, body.vb-in-view .restyle-panel, body.vb-in-view .to-top {
-  opacity: 0 !important; pointer-events: none !important; transition: opacity .15s var(--ease);
-}
-/* `.restyle-pill::before` (the `(pointer: coarse)` touch hit-slop rule further down this file)
-   explicitly sets its OWN `pointer-events: auto`, which -- being an explicit value on the
-   pseudo-element itself, not an inherited one -- wins over the `pointer-events: none` the rule
-   above puts on `.restyle-pill` (found by this fix's own e2e mutation proof: the rule above
-   alone still let elementFromPoint hit the pill's 44px hit-slop zone at 390px on a coarse
-   pointer). Needs its own override for the same reason. */
-body.vb-in-view .restyle-pill::before {
-  pointer-events: none !important;
-}
 .fb-summary { padding: 2px 10px 8px; font: 500 12.5px var(--sans); color: var(--ink-2); border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 .fb-note { display: flex; flex-direction: column; gap: 6px; width: min(340px, calc(100vw - 32px)); padding: 4px; }
 .fb-note[hidden] { display: none; }
