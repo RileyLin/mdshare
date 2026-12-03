@@ -228,13 +228,30 @@
   // skinAxes.<axis>.values includes 'auto' (server-side "inherit the base layout's own default");
   // the client never receives an unresolved 'auto' inside a resolved token set, so it's filtered
   // out here the same way the literal FALLBACK_* lists above never had it.
+  //
+  // Adversarial review L6 (2026-12-02): same reasoning as public/assets/render.js's
+  // MDShareContractCaptured -- window.MDShareContract is a clobberable global property name, so
+  // it's read exactly ONCE here, at this script's own top level (before any document content
+  // this renderer produces is ever inserted into the page), and rejected unless it has
+  // Object.prototype as its OWN prototype (every DOM node/HTMLCollection has a different or null
+  // prototype) with a non-empty version string. These two helpers are already only ever called
+  // once each (at the SAFE_* var initializations right below), so the window read already
+  // happened before any clobbering content could exist -- this closes the same gap render.js's
+  // frontKeyRegex() had (which WAS re-read on every call) by construction, and keeps both files
+  // doing the exact same thing instead of one being "safe by accident of call timing."
+  var MDShareContractCaptured = (function () {
+    var c = window.MDShareContract;
+    if (!c || typeof c !== 'object' || Object.getPrototypeOf(c) !== Object.prototype) return null;
+    if (typeof c.version !== 'string' || !c.version) return null;
+    return c;
+  }());
   function contractSkinValues(axis) {
-    var c = window.MDShareContract, a = c && c.skinAxes && c.skinAxes[axis];
+    var c = MDShareContractCaptured, a = c && c.skinAxes && c.skinAxes[axis];
     var values = a && Array.isArray(a.values) ? a.values : null;
     return values ? values.filter(function (v) { return v !== 'auto'; }) : null;
   }
   function contractStacks(axis) {
-    var c = window.MDShareContract, a = c && c.skinAxes && c.skinAxes[axis];
+    var c = MDShareContractCaptured, a = c && c.skinAxes && c.skinAxes[axis];
     var stacks = a && a.stacks && typeof a.stacks === 'object' ? a.stacks : null;
     if (!stacks) return null;
     var out = [];

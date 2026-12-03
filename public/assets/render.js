@@ -20,6 +20,26 @@
     accent: /^(amber|terracotta|teal|indigo)$/, toc: /^(true|false)$/, layout: /^(wide|standard)$/, tables: /^(auto|table|cards|compact)$/, skin: /^(warm|studio|editorial|terminal|notion|digest|origin|linear|raft)$/,
     titleVariant: /^(auto|plain|cover|boot)$/, summaryVariant: /^(auto|box|chips|quote)$/,
   };
+  // Adversarial review L6 (2026-12-02): window.MDShareContract is a mutable global property
+  // NAME, and a rendered document's own content can create a same-named global through DOM
+  // clobbering (an element with id="MDShareContract" survives DOMPurify's id/name allow-list,
+  // and a named `<form>`/`<a>`/`<img>` shadows a same-named `window` property the instant it's
+  // inserted into the live document) -- so if contract.generated.js ever failed to load (CDN
+  // hiccup, a 404, a future page missing the script tag), a LATER read of
+  // window.MDShareContract, after that document's own content is in the DOM, could resolve to
+  // the clobbering DOM node/HTMLCollection instead of undefined. Captured exactly ONCE here, at
+  // this script's own top level -- which runs before ANY document content this renderer ever
+  // produces is inserted into the page -- into a closure constant every other reference in this
+  // file uses instead of ever reading the live `window.MDShareContract` again. Accepted only
+  // when it has `Object.prototype` as its OWN prototype (every DOM node/HTMLCollection has a
+  // different or null prototype, so this alone rejects all of them) and looks like the real
+  // shape (a non-empty version string) -- see contract/adversarial-c1-tools/clobber.mjs.
+  var MDShareContractCaptured = (function () {
+    var c = window.MDShareContract;
+    if (!c || typeof c !== 'object' || Object.getPrototypeOf(c) !== Object.prototype) return null;
+    if (typeof c.version !== 'string' || !c.version) return null;
+    return c;
+  }());
   // C1b: titleVariant/summaryVariant now read their allowed values from window.MDShareContract
   // (public/assets/contract.generated.js, a committed+generated asset — contract/PLAN.md §1.3)
   // when it has loaded, instead of trusting only the literal regexes above. The regexes above
@@ -28,7 +48,7 @@
   // tag): the renderer must never break, and an unrecognised value is always simply ignored (the
   // whole frontmatter block drops, same all-or-nothing rule as today). Every OTHER key
   // (accent/toc/layout/tables/skin) falls through to its literal regex unchanged, because
-  // window.MDShareContract.variantAxes has no entry for them.
+  // MDShareContractCaptured.variantAxes has no entry for them.
   function escapeRegex(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
   function frontKeyRegex(key) {
     // Adversarial review L1 (2026-12-02): a frontmatter key named after an Object.prototype
@@ -40,7 +60,7 @@
     // but defence in depth costs nothing) closes both paths; see the vmfm.cjs repro in
     // contract/adversarial-c1-tools/.
     var has = Object.prototype.hasOwnProperty;
-    var c = window.MDShareContract;
+    var c = MDShareContractCaptured;
     var axis = (c && c.variantAxes && has.call(c.variantAxes, key)) ? c.variantAxes[key] : null;
     var values = axis && Array.isArray(axis.values) && axis.values.length ? axis.values : null;
     if (!values) return has.call(FRONT_KEYS, key) ? FRONT_KEYS[key] : null;

@@ -24,6 +24,20 @@ function loadRender() {
 const R = loadRender();
 const fm = (body) => R.splitFrontmatter(body);
 
+// L6: loads render.js with `window.MDShareContract` pre-set by a snippet of source text run IN
+// THE SAME vm REALM before render.js's own code (never an object constructed in THIS file's own
+// Node realm and passed in -- a plain object literal from a different realm has a DIFFERENT
+// Object.prototype identity, which would make the real production case -- same-document,
+// same-realm -- untestable here). This mirrors exactly how contract.generated.js's own
+// `window.MDShareContract = {...}` assignment and render.js's own `<script>` tag both execute in
+// the one document realm in production.
+function loadRenderWithContract(contractSetupSrc) {
+  const sandbox = { window: { addEventListener() {} }, document: { addEventListener() {} } };
+  vm.createContext(sandbox);
+  vm.runInContext(`${contractSetupSrc}\n${SRC}`, sandbox);
+  return sandbox.window.MDShareRender;
+}
+
 test('FRONT_KEYS: titleVariant accepts auto/plain/cover/boot', () => {
   for (const v of ['auto', 'plain', 'cover', 'boot']) {
     const { meta, body } = fm(`---\ntitleVariant: ${v}\n---\n# Doc\n`);
@@ -124,4 +138,82 @@ test('L1 mutation proof: reverting the hasOwnProperty guard makes the "construct
     (err) => err && err.constructor && err.constructor.name === 'TypeError',
     'reverting the hasOwnProperty guard at the splitFrontmatter call site alone reopens the bug: FRONT_KEYS.constructor is truthy (the inherited Object constructor), so the short-circuit never reaches frontKeyRegex -- which, with the OTHER half of this fix still in place, now returns null instead of the inherited member, and `.test()` on null throws just as surely as the original `.test is not a function` did',
   );
+});
+
+// ---------- L6: DOM clobbering of window.MDShareContract must never reach frontKeyRegex ----------
+
+test('L6: a real, same-realm contract object is read correctly (sanity: the capture itself works, not just the rejection path)', () => {
+  const contractJson = JSON.stringify({ version: '2026-12-02.1', variantAxes: { titleVariant: { values: ['auto', 'onlyThis'] } } });
+  const Rc = loadRenderWithContract(`window.MDShareContract = ${contractJson};`);
+  const { meta: acceptOnlyThis } = Rc.splitFrontmatter('---\ntitleVariant: onlyThis\n---\n# T\n');
+  assert.equal(acceptOnlyThis.titleVariant, 'onlyThis', 'the captured contract\'s own value must be accepted');
+  const { meta: rejectPlain } = Rc.splitFrontmatter('---\ntitleVariant: plain\n---\n# T\n');
+  assert.equal(Object.keys(rejectPlain).length, 0, 'a value NOT in this contract (but in the literal fallback regex) must be rejected -- proves the contract, not the fallback, is actually driving this');
+});
+
+test('L6: a DOM-clobbering-shaped value (wrong prototype, even with a version string) at load time is rejected -- falls back to the literal regexes', () => {
+  // Object.create(FakeNode.prototype) has a DIFFERENT prototype than this vm realm's own
+  // Object.prototype, the same way a real HTMLFormElement/HTMLCollection does -- the exact shape
+  // DOM-clobbering produces (contract/adversarial-c1-tools/clobber.mjs).
+  const setup = `
+    function FakeNode() {}
+    window.MDShareContract = Object.create(FakeNode.prototype);
+    window.MDShareContract.version = '2026-12-02.1';
+    window.MDShareContract.variantAxes = { titleVariant: { values: ['auto', 'stolen'] } };
+  `;
+  const Rc = loadRenderWithContract(setup);
+  const { meta: rejectStolen } = Rc.splitFrontmatter('---\ntitleVariant: stolen\n---\n# T\n');
+  assert.equal(Object.keys(rejectStolen).length, 0, 'a value only the clobbering object would have allowed must be rejected');
+  const { meta: acceptFallback } = Rc.splitFrontmatter('---\ntitleVariant: boot\n---\n# T\n');
+  assert.equal(acceptFallback.titleVariant, 'boot', 'the literal FRONT_KEYS fallback must still work exactly as if there were no contract at all');
+});
+
+test('L6: a plain object missing the version field at load time is rejected the same way (not just "any plain object passes")', () => {
+  const Rc = loadRenderWithContract("window.MDShareContract = { variantAxes: { titleVariant: { values: ['auto', 'stolen'] } } };");
+  const { meta } = Rc.splitFrontmatter('---\ntitleVariant: stolen\n---\n# T\n');
+  assert.equal(Object.keys(meta).length, 0, 'no version string means "not the real contract", regardless of prototype');
+});
+
+test('L6: clobbering window.MDShareContract AFTER this script has already loaded has zero effect -- the capture happened once, at load time', () => {
+  const contractJson = JSON.stringify({ version: '2026-12-02.1', variantAxes: { titleVariant: { values: ['auto', 'onlyThis'] } } });
+  const sandbox = { window: { addEventListener() {} }, document: { addEventListener() {} } };
+  vm.createContext(sandbox);
+  vm.runInContext(`window.MDShareContract = ${contractJson};\n${SRC}`, sandbox);
+  const Rc = sandbox.window.MDShareRender;
+  // Simulate the document's own content being inserted into the DOM AFTER render.js has already
+  // run (the real sequence: this script's top-level code runs first; #content is populated
+  // later), clobbering the global the same way a <form id="MDShareContract"> would.
+  vm.runInContext("window.MDShareContract = { nodeName: 'FORM', length: 0 };", sandbox);
+  const { meta } = Rc.splitFrontmatter('---\ntitleVariant: onlyThis\n---\n# T\n');
+  assert.equal(meta.titleVariant, 'onlyThis', 'the LATER clobbering assignment must not un-capture what was already read at load time');
+});
+
+// Mutation proof (ship-with-checks rule 4): the tests above only prove the CURRENT file rejects a
+// clobbering shape. This proves they would have caught the original bug -- revert
+// MDShareContractCaptured's guard to a bare, always-trusting read and confirm the clobbering case
+// now DOES leak the stolen value through.
+test('L6 mutation proof: removing the prototype/version guard lets a clobbering-shaped object widen what render.js accepts', () => {
+  const GUARDED = `var MDShareContractCaptured = (function () {
+    var c = window.MDShareContract;
+    if (!c || typeof c !== 'object' || Object.getPrototypeOf(c) !== Object.prototype) return null;
+    if (typeof c.version !== 'string' || !c.version) return null;
+    return c;
+  }());`;
+  const UNGUARDED = 'var MDShareContractCaptured = window.MDShareContract;';
+  assert.ok(SRC.includes(GUARDED), 'the exact guarded capture must exist in the current source for this mutation to target it');
+  const broken = SRC.replace(GUARDED, UNGUARDED);
+  assert.notEqual(broken, SRC);
+
+  const setup = `
+    function FakeNode() {}
+    window.MDShareContract = Object.create(FakeNode.prototype);
+    window.MDShareContract.version = '2026-12-02.1';
+    window.MDShareContract.variantAxes = { titleVariant: { values: ['auto', 'stolen'] } };
+  `;
+  const sandbox = { window: { addEventListener() {} }, document: { addEventListener() {} } };
+  vm.createContext(sandbox);
+  vm.runInContext(`${setup}\n${broken}`, sandbox);
+  const brokenR = sandbox.window.MDShareRender;
+  const { meta } = brokenR.splitFrontmatter('---\ntitleVariant: stolen\n---\n# T\n');
+  assert.equal(meta.titleVariant, 'stolen', 'without the guard, the clobbering-shaped object\'s value leaks through -- proving this suite would have caught the original bug');
 });
