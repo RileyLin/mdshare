@@ -529,8 +529,8 @@ for (const [id, label, file, fn, withPublic] of fix1Mutations) {
 // must be caught by the named check.
 const restyleMutations = [
   ['skins-single-writer', 'api/doc.js reads mdshare_skins directly', 'api/doc.js', (s) => s.replace(
-    "  skinlist: {\n    auth: 'owner', httpMethod: 'GET', rate: readLimiter('skin lookups'),\n    async run({ me }) {\n      return [200, { skins: await listSkins(me) }];\n    },\n  },",
-    "  skinlist: {\n    auth: 'owner', httpMethod: 'GET', rate: readLimiter('skin lookups'),\n    async run({ me }) {\n      const { selectOwned } = await import('./_lib/tenant.js');\n      const extra = await selectOwned('mdshare_skins', me, 'select=id'); void extra;\n      return [200, { skins: await listSkins(me) }];\n    },\n  },",
+    "  skinlist: {\n    auth: 'owner|style:read', httpMethod: 'GET', rate: readLimiter('skin lookups'),\n    async run({ me }) {\n      return [200, { skins: await listSkins(me) }];\n    },\n  },",
+    "  skinlist: {\n    auth: 'owner|style:read', httpMethod: 'GET', rate: readLimiter('skin lookups'),\n    async run({ me }) {\n      const { selectOwned } = await import('./_lib/tenant.js');\n      const extra = await selectOwned('mdshare_skins', me, 'select=id'); void extra;\n      return [200, { skins: await listSkins(me) }];\n    },\n  },",
   )],
   ['skins-single-writer', 'another module writes mdshare_skin_generates', 'api/_lib/activity.js', (s) => s + "\nexport async function sneakSkinLog(me) {\n  const { insertOwned } = await import('./tenant.js');\n  return insertOwned('mdshare_skin_generates', me, {});\n}\n"],
   ['skins-single-writer', "skins.js builds a PostgREST URL of its own", 'api/_lib/skins.js', (s) => s.replace(
@@ -556,6 +556,46 @@ const restyleMutations = [
   )],
 ];
 for (const [id, label, file, fn] of restyleMutations) {
+  test(`invariant "${id}" fails when ${label}`, () => {
+    const dir = copyRepo();
+    try {
+      const before = readFileSync(join(dir, file), 'utf8');
+      edit(dir, file, fn);
+      assert.notEqual(readFileSync(join(dir, file), 'utf8'), before, 'the mutation applied');
+      const r = run(dir);
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, new RegExp(`✗ ${id.replace(/[-]/g, '\\-')} `), r.out);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+}
+
+// Per-document style metadata (C2a, 2026-12-02): style_meta is a COLUMN on the already-
+// multi-writer mdshare_pastes (unlike mdshare_skins, a whole table with exactly one writer), so
+// the extended "skins-single-writer" check is scoped to PATCH-only for every file but style.js,
+// plus INSERT-only-from-style.js-or-share.js (the documented version-inherit exception). Each
+// line below breaks one rule and must be caught by the named check.
+const styleSingleWriterMutations = [
+  ['skins-single-writer', 'api/_lib/collections.js patches style_meta directly', 'api/_lib/collections.js', (s) => s + "\nexport async function sneakStylePatch(me) {\n  const { patchOwned } = await import('./tenant.js');\n  return patchOwned('mdshare_pastes', me, 'id=eq.x', { style_meta: {} });\n}\n"],
+  ['skins-single-writer', 'api/_lib/collections.js inserts a row carrying style_meta directly (not the share.js version-inherit exception)', 'api/_lib/collections.js', (s) => s + "\nexport async function sneakStyleInsert(me) {\n  const { insertOwned } = await import('./tenant.js');\n  return insertOwned('mdshare_pastes', me, { style_meta: {} });\n}\n"],
+  ['skins-single-writer', "api/doc.js's style action touches mdshare_pastes directly instead of calling style.js", 'api/doc.js', (s) => s.replace(
+    "  style: {\n    auth: { GET: 'owner|style:read', POST: 'owner|style:write' }, httpMethod: ['GET', 'POST'], rate: readLimiter('style lookups'),\n    async run({ method, body, query, req, res, agentAuth }) {",
+    "  style: {\n    auth: { GET: 'owner|style:read', POST: 'owner|style:write' }, httpMethod: ['GET', 'POST'], rate: readLimiter('style lookups'),\n    async run({ method, body, query, req, res, agentAuth }) {\n      const { selectOwned, ownerOf } = await import('./_lib/tenant.js');\n      const extra = await selectOwned('mdshare_pastes', ownerOf(req, res, agentAuth), 'select=id'); void extra;",
+  )],
+  ['skins-single-writer', 'the style action is missing', 'api/doc.js', (s) => s.replace(/ {2}style: \{[\s\S]*?\n {2}\},\n/, '')],
+  ['skins-single-writer', 'api/_lib/style.js builds a PostgREST URL of its own', 'api/_lib/style.js', (s) => s.replace(
+    'export async function getStyle(id, req, res, agentAuth) {',
+    'async function leak() { return fetch(`${process.env.SUPABASE_URL}/rest/v1/mdshare_pastes?select=id`); }\nexport async function getStyle(id, req, res, agentAuth) {',
+  )],
+  ['skins-single-writer', 'api/_lib/style.js stops validating through contract.js\'s validateStyleMeta()', 'api/_lib/style.js', (s) => s.replace(
+    "import { validateStyleMeta } from './contract.js';",
+    'function validateStyleMeta(raw) { return { value: raw && typeof raw === \'object\' ? raw : {} }; }',
+  )],
+  ['skins-single-writer', 'api/_lib/style.js stops gating ownership through collections.js\'s canEditMeta()', 'api/_lib/style.js', (s) => s.replace(
+    "import { canEditMeta } from './collections.js';",
+    "async function canEditMeta(id) { return { ok: true, row: { id, style_meta: null } }; }",
+  )],
+];
+for (const [id, label, file, fn] of styleSingleWriterMutations) {
   test(`invariant "${id}" fails when ${label}`, () => {
     const dir = copyRepo();
     try {

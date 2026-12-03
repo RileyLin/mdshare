@@ -5,7 +5,9 @@
 //  - callOpenAI(): a stubbed fetch, no real network; gpt-5.5 -> gpt-4o fallback on a model error,
 //    no fallback on a timeout; offline when OPENAI_API_KEY is unset.
 //  - the 4 doc.js actions: auth matrix (anon 401, owner 200, another user's own empty/404, an
-//    agent token of any scope refused — no scope is wired to these actions by design), cross-user
+//    agent token WITHOUT style:read/style:write is refused regardless of its other scopes —
+//    documents:*/activity:* grant nothing here; style:read/style:write (C2a, contract/PLAN.md §4)
+//    are proven in tests/doc-style-action.test.mjs, not duplicated here), cross-user
 //    isolation (B can't list/delete A's skin), the 50-skins cap, the daily quota (owner 200,
 //    others 20) and its 429.
 import test from 'node:test';
@@ -290,11 +292,11 @@ test('skingenerate/skinlist/skinsave/skindelete: anonymous is 401 on all four', 
   assert.equal(del.statusCode, 401);
 });
 
-test('skingenerate/skinsave/skindelete/skinlist: an agent token (any scope) is refused — no scope grants Restyle by design', async () => {
+test('skingenerate/skinsave/skindelete/skinlist: an agent token without style:read/style:write is refused, regardless of its other scopes', async () => {
   const tok = await createToken(await asUser(1), { name: 't-skins', expiresInDays: 1, scopes: ['documents:read', 'documents:write', 'documents:publish', 'activity:read', 'activity:write'] });
   const bearer = { authorization: ['Bea', 'rer'].join('') + ' ' + tok.token };
   const list = await api('GET', 'skinlist', { headers: bearer });
-  assert.equal(list.statusCode, 403, `a token with every scope still can't skinlist (got ${list.statusCode})`);
+  assert.equal(list.statusCode, 403, `a token with every non-style scope still can't skinlist (got ${list.statusCode})`);
   await withOpenAI(() => Promise.resolve(fakeReply({})), async () => {
     const gen = await api('POST', 'skingenerate', { body: { prompt: 'x' }, headers: bearer });
     assert.equal(gen.statusCode, 403);
