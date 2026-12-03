@@ -55,11 +55,22 @@
 
   var QUESTION_KEY_RE = /^q-[0-9a-f]{8}(?:-\d{1,3})?$/;
   var MAX_QUESTION_PROMPT_CHARS = 400;
+  // L3 (review fix, 2026-12-03): must match MAX_CHOICE_LABEL_CHARS, api/_lib/activity.js. Before
+  // this fix, a choice label over 200 characters rendered in full here but was stored clipped to
+  // 200 server-side (validateAnswer's own clip()) -- on reload the server's clipped `choice`
+  // matched no rendered input, so the card showed NO pick while still marked "answered" (the
+  // answer round-tripped fine; only the UI's own label no longer matched it). Capping here too
+  // means the label a reader picks is ALWAYS exactly what gets stored and matched back.
+  var MAX_CHOICE_LABEL_CHARS = 200;
 
   // Code-point-safe cap (never cuts inside an emoji): simplified sliceText.
   function capPrompt(prompt) {
     var chars = Array.from(String(prompt == null ? '' : prompt));
     return chars.length > MAX_QUESTION_PROMPT_CHARS ? chars.slice(0, MAX_QUESTION_PROMPT_CHARS).join('') : chars.join('');
+  }
+  function capChoiceLabel(label) {
+    var chars = Array.from(String(label == null ? '' : label));
+    return chars.length > MAX_CHOICE_LABEL_CHARS ? chars.slice(0, MAX_CHOICE_LABEL_CHARS).join('') : chars.join('');
   }
 
   // ---------- Grammar ----------
@@ -342,6 +353,12 @@
     var context = contextLines.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '').replace(/\n+$/, '');
     result.context = context;
     result.key = questionKey(kind, prompt);
+    // L3: cap every choice label AFTER recommendation matching/marker-stripping above (which
+    // reads the full, uncapped label), so a long label still matches its own Recommended: line
+    // but never renders or stores longer than the server will ever accept it.
+    if (result.choices && result.choices.length) {
+      result.choices.forEach(function (c) { c.label = capChoiceLabel(c.label); });
+    }
     return result;
   }
 

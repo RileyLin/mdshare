@@ -32,9 +32,11 @@ const FEEDBACK_SELECT_LABELS = OPTIONAL_FEEDBACK_COLUMNS.join(',');
 // A POST body is one row (insertOwned, or insertOwnedOptional when `optionalCols` is given -- the
 // C2a H1 lesson above) or an array of rows (insertManyOwned, batch clean's bulk archive,
 // 2026-12-01) -- all three are tenant.js's own sanctioned insert paths, this just picks one.
-export async function activityWrite(table, me, method, query, body, optionalCols) {
+// `degrade` (H1 review fix, 2026-12-03): forwarded to insertOwnedOptional()'s own CHECK-violation
+// fallback (tenant.js) -- see degradeFeedbackKind() below for the one real caller.
+export async function activityWrite(table, me, method, query, body, optionalCols, degrade) {
   if (!ACTIVITY_TABLES.includes(table)) throw new Error(`activityWrite: ${table} is not an activity table`);
-  if (method === 'POST' && optionalCols?.length && !Array.isArray(body)) return insertOwnedOptional(table, me, body, optionalCols, { returning: true });
+  if (method === 'POST' && optionalCols?.length && !Array.isArray(body)) return insertOwnedOptional(table, me, body, optionalCols, { returning: true }, degrade);
   if (method === 'POST') return Array.isArray(body) ? insertManyOwned(table, me, body, { returning: true }) : insertOwned(table, me, body, { returning: true });
   if (method !== 'PATCH') throw new Error(`activityWrite: unsupported method ${method}`);
   const r = await patchOwned(table, me, query, body);
@@ -257,7 +259,17 @@ export async function listReads(me, { ids, unread, days }) {
 // `label_tip` NEVER comes from the client -- it is looked up from api/_lib/labels.js by id, here,
 // the one place a label turns into the instruction text an agent reads.
 const SOURCES = ['page', 'chat', 'import', 'agent'];
-const MAX_ANSWER_CHOICES = 10;
+// M3/L3 (review fixes, 2026-12-03): exported so the client-side cap (question-cards.js ticking,
+// question-blocks.js's choice-label parsing) can be pinned to the SAME number instead of each
+// guessing a matching literal -- tests/question-answer-caps.test.mjs's docs-drift-style check
+// reads both source files and fails if they ever disagree.
+export const MAX_ANSWER_CHOICES = 10;
+export const MAX_CHOICE_LABEL_CHARS = 200;
+// M5 (review fix, 2026-12-03): the question prompt stored with each answer is capped to the SAME
+// length question-blocks.js's own MAX_QUESTION_PROMPT_CHARS caps a prompt to client-side -- kept
+// as its own exported constant (not just `clip(b.quote, 400)` inline) so the docs-drift-style
+// test below can assert the two numbers never disagree.
+export const MAX_ANSWER_QUOTE_CHARS = 400;
 const QUESTION_KEY_RE = /^[A-Za-z0-9_-]{1,100}$/;
 const EMPTY_FEEDBACK_VALUE = { label: null, label_tip: null, verdict: null, question_key: null, answer: null };
 
@@ -293,15 +305,28 @@ function validateVerdict(b, extras) {
 function validateAnswer(b, extras) {
   if (!QUESTION_KEY_RE.test(String(b.question_key ?? ''))) return { error: 'question_key must be 1-100 letters, digits, _ or -' };
   const a = b.answer;
-  if (!a || typeof a !== 'object' || Array.isArray(a)) return { error: 'answer must be an object: {choice?, choices?, text?, other?, note?, skipped?}' };
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return { error: 'answer must be an object: {choice?, choices?, text?, other?, note?, skipped?, cleared?}' };
+  // M5 (review fix, 2026-12-03): keep the question's own prompt (capped, same bound
+  // question-blocks.js caps a prompt to -- MAX_QUESTION_PROMPT_CHARS) alongside the answer, so an
+  // agent reading list_feedback/GET ?action=feedback can match an answer to its block WITHOUT
+  // re-implementing questionKey's FNV-1a hashing+normalisation+dedup-suffix rule -- see llms.txt's
+  // "Question blocks" section for the documented key derivation this still doesn't replace.
+  const quote = clip(b.quote, MAX_ANSWER_QUOTE_CHARS);
+  // M2 (review fix, 2026-12-03): an explicit clear is itself a storable state -- Plannotator's
+  // own answer semantics (untick/delete text or note/un-skip = no answer, not "say nothing to the
+  // server"). question-cards.js's persist() now POSTs `{cleared:true}` instead of simply not
+  // posting when every other field is empty, so the clear overwrites the SAME (doc,question_key)
+  // row (upsertAnswerFeedback, api/_lib/activity.js) and a reload -- on this device or another --
+  // no longer resurrects the answer the owner just removed.
+  if (a.cleared === true) return { value: { doc_id: b.id, kind: 'answer', quote, note: null, context: {}, ...EMPTY_FEEDBACK_VALUE, question_key: b.question_key, answer: {}, ...extras } };
   if (a.choice !== undefined && a.choice !== null && typeof a.choice !== 'string') return { error: 'answer.choice must be a string' };
   if (a.choices !== undefined && a.choices !== null && (!Array.isArray(a.choices) || a.choices.length > MAX_ANSWER_CHOICES || a.choices.some((c) => typeof c !== 'string'))) return { error: `answer.choices must be an array of at most ${MAX_ANSWER_CHOICES} strings` };
   for (const field of ['text', 'other', 'note']) {
     if (a[field] !== undefined && a[field] !== null && typeof a[field] !== 'string') return { error: `answer.${field} must be a string` };
   }
   if (a.skipped !== undefined && a.skipped !== null && typeof a.skipped !== 'boolean') return { error: 'answer.skipped must be a boolean' };
-  const choice = clip(a.choice, 200);
-  const choices = Array.isArray(a.choices) ? a.choices.slice(0, MAX_ANSWER_CHOICES).map((c) => clip(c, 200)).filter(Boolean) : null;
+  const choice = clip(a.choice, MAX_CHOICE_LABEL_CHARS);
+  const choices = Array.isArray(a.choices) ? a.choices.slice(0, MAX_ANSWER_CHOICES).map((c) => clip(c, MAX_CHOICE_LABEL_CHARS)).filter(Boolean) : null;
   const text = clip(a.text, 2000);
   const other = clip(a.other, 2000);
   const note = clip(a.note, 2000);
@@ -318,7 +343,7 @@ function validateAnswer(b, extras) {
     ...(note && note.trim() ? { note } : {}),
     ...(skipped ? { skipped: true } : {}),
   };
-  return { value: { doc_id: b.id, kind: 'answer', quote: null, note: null, context: {}, ...EMPTY_FEEDBACK_VALUE, question_key: b.question_key, answer, ...extras } };
+  return { value: { doc_id: b.id, kind: 'answer', quote, note: null, context: {}, ...EMPTY_FEEDBACK_VALUE, question_key: b.question_key, answer, ...extras } };
 }
 
 export function validateFeedback(body) {
@@ -336,6 +361,16 @@ export function validateFeedback(body) {
   let label = b.label !== undefined ? b.label : (LEGACY_LABEL_IDS.includes(b.kind) ? b.kind : null);
   if (label !== null && !LABEL_IDS.includes(label)) return { error: `label must be one of ${LABEL_IDS.join(', ')}` };
   const kind = label ? (LEGACY_LABEL_IDS.includes(label) ? label : 'label') : b.kind;
+  // L5 (review fix, 2026-12-03): `label`/`verdict`/`answer` each need their OWN required field
+  // and go through their OWN branch above (validateVerdict needs `verdict`; the `kind==='answer'`
+  // dispatch above needs `question_key`+`answer`) -- reaching this generic branch with a BARE
+  // `kind: 'label'` (no label id resolved) or `kind: 'verdict'` (b.verdict was never sent at all,
+  // the only way to reach here with that kind) used to fall straight into the `FEEDBACK_KINDS`
+  // check below and store a contract-violating row: `{kind:'verdict', verdict:null}` blanks the
+  // owner's verdict bar the moment it is the newest verdict-kind row; `{kind:'label', label:null}`
+  // does the same to the Label Summary pill. Refused here instead, before any kind the client
+  // sent bare without a label id is defaulted.
+  if (!label && (b.kind === 'label' || b.kind === 'verdict')) return { error: b.kind === 'label' ? 'label is required' : 'verdict is required' };
   if (!FEEDBACK_KINDS.includes(kind)) return { error: `kind must be one of ${FEEDBACK_KINDS.join(', ')}` };
   const quote = clip(b.quote, 1000);
   const note = clip(b.note, 2000);
@@ -347,6 +382,80 @@ export function validateFeedback(body) {
   // (that key does not exist on the client at all; public/assets/labels.generated.js never ships
   // tip text, see scripts/build-labels-assets.mjs).
   return { value: { doc_id: b.id, kind, quote: quote || null, note: note || null, context, label, label_tip: label ? labelTip(label) : null, verdict: null, question_key: null, answer: null, ...ex.value } };
+}
+
+const FEEDBACK_LIST_LIMIT = 100;
+
+// Pre-025 fallback (H1 review fix, 2026-12-03): migration 009's OLD `kind` CHECK (example|
+// unclear|wrong|expand|note) rejects the three new generic kinds outright (Postgres 23514) even
+// once insertOwnedOptional() has already stripped every one of the ten optional columns -- the
+// column strip alone fixes the SELECT/INSERT-unknown-column half of the deploy-order problem,
+// but the row's `kind` value itself still violates the pre-025 schema. Rather than let that
+// propagate to a 500 (writing a `server_error` event per tap -- exactly H1's failure mode), fold
+// the label/verdict/answer into `note`'s own free text under the OLD kind 'note', so the tap is
+// never silently lost and the write stays inside the pre-025 schema. Deliberately lossy (no
+// `label`/`verdict`/`answer` column to read back until 025 actually lands) but visible: the note
+// text names what happened, and once 025 runs this is simply never reached again for these rows
+// (the plain insertOwned() call two lines up in insertOwnedOptional() already succeeds).
+function degradeFeedbackKind(row) {
+  if (!['label', 'verdict', 'answer'].includes(row.kind)) return null; // nothing this function knows how to remap
+  const bits = [];
+  if (row.kind === 'label') bits.push(`[quick label: ${row.label || 'unknown'}]`);
+  if (row.kind === 'verdict') bits.push(`[verdict: ${row.verdict || 'unknown'}]`);
+  if (row.kind === 'answer') bits.push(`[question answer ${row.question_key || '?'}: ${JSON.stringify(row.answer || {}).slice(0, 300)}]`);
+  const note = [...bits, row.note].filter(Boolean).join(' ').slice(0, 2000);
+  return { id: row.id, doc_id: row.doc_id, kind: 'note', quote: row.quote, note, context: row.context, status: row.status, created_at: row.created_at };
+}
+
+// Intent (M4 review fix, 2026-12-03): whether a feedback row is actionable ("please revise") or
+// purely informational -- derived here, from kind/label/verdict, the ONE place that decides it
+// for every consumer: buildInbox()'s 'revising' state below, and every item listFeedback()/
+// createFeedback() hand back through GET ?action=feedback, MCP list_feedback, the Inbox and the
+// owner's own Feedback panel. An approval, a thumbs-up label (👍 "这个好") and a reader's answer
+// are all real signals, but none of them mean "go fix this document" the way a correction, a
+// denial or an "approved, with notes" verdict does.
+const INFORM_LABELS = ['good'];
+const INFORM_VERDICTS = ['approved'];
+export function feedbackIntent(f) {
+  if (!f) return null;
+  if (f.kind === 'verdict') return INFORM_VERDICTS.includes(f.verdict) ? 'inform' : 'revise';
+  if (f.kind === 'label') return INFORM_LABELS.includes(f.label) ? 'inform' : 'revise';
+  if (f.kind === 'answer') return 'inform';
+  return 'revise'; // legacy kinds (example/unclear/wrong/expand) and note: unchanged, always actionable
+}
+// The specific tag an actionable row should show (the Inbox's "你说：…"): the label id for
+// `label`, the verdict id for `verdict`, the bare kind otherwise -- more specific than the kind
+// alone, which can't otherwise be told apart (every 'label'/'verdict' row looks the same by kind).
+export function feedbackTag(f) {
+  if (!f) return null;
+  if (f.kind === 'label') return f.label || f.kind;
+  if (f.kind === 'verdict') return f.verdict || f.kind;
+  return f.kind;
+}
+
+// M2/M3 (review fixes, 2026-12-03): one row per (doc_id, question_key) for answers, not one row
+// per tap/keystroke-pause -- finds this owner's existing answer row first (one extra SELECT,
+// scoped by owner like every other read in this module) and PATCHes it in place; only the FIRST
+// answer to a given question ever inserts a new row. This is also what lets M2's "clearing an
+// answer must reach the server" work: question-cards.js now POSTs a cleared answer as
+// `{choice:null,...}`-shaped emptiness (validateAnswer still requires SOME content OR an explicit
+// `cleared:true`; see its own comment) and the clear overwrites the SAME row rather than needing
+// a second kind of write. Falls through to createFeedback's normal insert path (with the SAME
+// degradeFeedbackKind fallback) when there is no existing row yet, or when the migration hasn't
+// landed and the row was never stored as kind:'answer' to begin with (degraded rows read back as
+// kind:'note', so this lookup simply finds nothing and inserts, same as any first answer).
+async function upsertAnswerFeedback(me, row) {
+  const existing = await selectOwned('mdshare_feedback', me, `doc_id=eq.${encodeURIComponent(row.doc_id)}&kind=eq.answer&question_key=eq.${encodeURIComponent(row.question_key)}&select=id&order=created_at.desc&limit=1`);
+  if (existing[0]) {
+    const patch = {
+      quote: row.quote, note: row.note, context: row.context, answer: row.answer, status: 'open', resolved_in: null, resolved_at: null,
+      source: row.source, client: row.client, task_type: row.task_type,
+    };
+    const rows = await activityWrite('mdshare_feedback', me, 'PATCH', `id=eq.${encodeURIComponent(existing[0].id)}`, patch);
+    return rows[0] || { id: existing[0].id, ...patch, doc_id: row.doc_id, kind: 'answer', question_key: row.question_key };
+  }
+  const rows = await activityWrite('mdshare_feedback', me, 'POST', '', row, OPTIONAL_FEEDBACK_COLUMNS, degradeFeedbackKind);
+  return rows[0];
 }
 
 export async function createFeedback(me, value, docRow) {
@@ -369,22 +478,40 @@ export async function createFeedback(me, value, docRow) {
     agent_session: origin.job ?? null,
     task_type: value.task_type ?? null,
   };
-  const rows = await activityWrite('mdshare_feedback', me, 'POST', '', row, OPTIONAL_FEEDBACK_COLUMNS);
-  return rows[0] || { id };
+  // M3 (review fix, 2026-12-03): an answer gets ONE row per (doc, question_key), not a fresh row
+  // per tap/keystroke-pause/clear -- see upsertAnswerFeedback() above.
+  const stored = row.kind === 'answer' ? await upsertAnswerFeedback(me, row) : (await activityWrite('mdshare_feedback', me, 'POST', '', row, OPTIONAL_FEEDBACK_COLUMNS, degradeFeedbackKind))[0];
+  const out = stored || { id };
+  return { ...out, intent: feedbackIntent(out) };
 }
 
 export async function listFeedback(me, { docId, status }) {
   const filters = [];
   if (docId) filters.unshift(`doc_id=eq.${encodeURIComponent(docId)}`);
   if (status) filters.unshift(`status=eq.${encodeURIComponent(status)}`);
-  const tail = ['order=created_at.desc', 'limit=100'];
-  const full = [...filters, `select=${FEEDBACK_SELECT_CORE},${FEEDBACK_SELECT_LABELS}`, ...tail].join('&');
-  const fallback = [...filters, `select=${FEEDBACK_SELECT_CORE}`, ...tail].join('&');
-  const items = await selectOwnedOptional('mdshare_feedback', me, full, fallback);
+  const withTail = (extra) => [...filters, ...extra, `select=${FEEDBACK_SELECT_CORE},${FEEDBACK_SELECT_LABELS}`, 'order=created_at.desc', `limit=${FEEDBACK_LIST_LIMIT}`].join('&');
+  const withTailFallback = (extra) => [...filters, ...extra, `select=${FEEDBACK_SELECT_CORE}`, 'order=created_at.desc', `limit=${FEEDBACK_LIST_LIMIT}`].join('&');
+  // M3 (review fix, 2026-12-03): labels/verdicts/legacy kinds and answers are fetched as two
+  // SEPARATE capped queries, not one combined `limit=100` -- a document with many `:::question`
+  // blocks (or, before this same fix's upsert-not-append change, a flood of answer edits) used
+  // to push that SAME document's own labels and verdict bar state out of every reader of this
+  // list (GET ?action=feedback, MCP list_feedback, the Feedback pill/panel, the verdict bar) once
+  // the combined row count passed 100. Each partition keeps its own cap; answers are additionally
+  // one row per question_key now (upsertAnswerFeedback below), so in practice a document rarely
+  // needs more than one page of either partition.
+  const [notAnswerItems, answerItems] = await Promise.all([
+    selectOwnedOptional('mdshare_feedback', me, withTail(['kind=neq.answer']), withTailFallback(['kind=neq.answer'])),
+    selectOwnedOptional('mdshare_feedback', me, withTail(['kind=eq.answer']), withTailFallback(['kind=eq.answer'])),
+  ]);
+  const items = [...notAnswerItems, ...answerItems].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
   const ids = [...new Set(items.map((f) => f.doc_id))].filter(isValidId);
   const docs = ids.length ? await selectOwned('mdshare_pastes', me, `id=in.${inList(ids)}&select=id,title,origin`) : [];
   const byId = new Map(docs.map((d) => [d.id, d]));
-  return items.map((f) => ({ ...f, doc_title: byId.get(f.doc_id)?.title || null, origin: byId.get(f.doc_id)?.origin || null }));
+  // `intent` (M4 review fix, 2026-12-03): 'revise' | 'inform', derived here for every consumer of
+  // this list (the Inbox's own query reads buildInbox() uses this same function below) -- an
+  // approval, a thumbs-up label and a reader's answer are real signals but none of them mean
+  // "go fix this document" the way a correction, a denial or a "needs changes" verdict does.
+  return items.map((f) => ({ ...f, doc_title: byId.get(f.doc_id)?.title || null, origin: byId.get(f.doc_id)?.origin || null, intent: feedbackIntent(f) }));
 }
 
 export async function resolveFeedback(me, { ids, status, resolvedIn }) {
@@ -486,11 +613,24 @@ export async function buildInbox(me) {
   const ids = headRows.map((h) => h.id);
   const [reads, feedback] = await Promise.all([
     selectOwned('mdshare_reads', me, `doc_id=in.${inList(ids)}&select=doc_id,open_count,max_scroll,archived_at`),
-    selectOwned('mdshare_feedback', me, `doc_id=in.${inList(ids)}&status=eq.open&select=doc_id,kind`),
+    // M4 (review fix, 2026-12-03): select label/verdict too (tolerant of a pre-025 database via
+    // selectOwnedOptional, the same C2a H1 lesson every other optional-column read in this module
+    // follows) so feedbackIntent()/feedbackTag() can tell an approval or a thumbs-up label apart
+    // from something that actually needs a revision -- an open row that ISN'T actionable (M4's
+    // `intent === 'inform'`) must never put a document in the 'revising' group at all. Ordered
+    // newest-first so the one tag kept per document (openFeedbackByDoc) is its most recent.
+    selectOwnedOptional(
+      'mdshare_feedback', me,
+      `doc_id=in.${inList(ids)}&status=eq.open&select=doc_id,kind,label,verdict&order=created_at.desc`,
+      `doc_id=in.${inList(ids)}&status=eq.open&select=doc_id,kind&order=created_at.desc`,
+    ),
   ]);
   const readByDoc = new Map(reads.map((r) => [r.doc_id, r]));
   const openFeedbackByDoc = new Map();
-  for (const f of feedback) if (!openFeedbackByDoc.has(f.doc_id)) openFeedbackByDoc.set(f.doc_id, f.kind);
+  for (const f of feedback) {
+    if (feedbackIntent(f) !== 'revise') continue; // M4: an approval/thumbs-up/answer never counts as "needs revision"
+    if (!openFeedbackByDoc.has(f.doc_id)) openFeedbackByDoc.set(f.doc_id, feedbackTag(f));
+  }
   const now = Date.now();
   const items = headRows.map((h) => {
     const read = readByDoc.get(h.id) || null;

@@ -1,13 +1,24 @@
-// Ship-safety for migration 025 (C2a H1 lesson, 2026-12-03): this branch may merge and deploy
-// before the migration actually runs against production (CLAUDE.md 10a describes "migrate
-// first, ship second", but a green branch merges automatically and nothing in verify/e2e used to
-// catch the wrong order -- see contract/c2a/ADVERSARIAL-REVIEW-C2A.md H1 for the exact PostgREST
-// error shapes this reproduces). Runs the WHOLE feedback path against a fake Supabase that
-// rejects every one of migration 025's ten new columns outright (e2e/fake-supabase.mjs's
-// `unknownColumns`), and proves every ordinary call still succeeds -- it just doesn't carry the
-// new columns until the migration lands. Mirrors the shape of the C2a precedent's own
-// "tests/style-missing-column.test.mjs" (same idea, applied to api/_lib/tenant.js's
-// selectOwnedOptional()/insertOwnedOptional() instead of byId()'s OPTIONAL_COLUMNS).
+// Ship-safety for migration 025 (C2a H1 lesson, 2026-12-03; H1 adversarial review fix,
+// 2026-12-03): this branch may merge and deploy before the migration actually runs against
+// production (CLAUDE.md 10a describes "migrate first, ship second", but a green branch merges
+// automatically and nothing in verify/e2e used to catch the wrong order -- see
+// contract/c2a/ADVERSARIAL-REVIEW-C2A.md H1 for the exact PostgREST error shapes this reproduces,
+// and memory-loop-2026-12-03/r12/ADVERSARIAL-REVIEW-R12.md H1 for why the FIRST version of this
+// file was itself wrong).
+//
+// Runs the WHOLE feedback path against a fake Supabase that mirrors BOTH of migration 009's
+// pre-025 realities, not just one of them (the H1 review's exact finding: the first version of
+// this file modelled only the unknown-column half):
+//   1. `unknownColumns`: migration 025's ten new columns don't exist yet (PostgREST 42703/
+//      PGRST204) -- api/_lib/tenant.js's insertOwnedOptional()/selectOwnedOptional() strip them.
+//   2. `checks`: migration 009's OWN `kind` CHECK (example|unclear|wrong|expand|note) is still in
+//      force -- real Postgres (and now this fake, via `checks`) rejects `kind: 'label'|'verdict'|
+//      'answer'` with 23514 even once the ten columns are stripped from the row. Before the H1
+//      fix, that 23514 propagated straight past insertOwnedOptional() (which only ever caught
+//      42703/PGRST204) to a 500 -- the review's exact finding: 12 of 15 feedback shapes 500 per
+//      tap, one `server_error` event each. The fix is api/_lib/activity.js's degradeFeedbackKind()
+//      (tenant.js's insertOwnedOptional() now takes a `degrade` callback): fold the label/verdict/
+//      answer into `note`'s own free text under the OLD kind 'note', so the row still writes.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, mkdtempSync, rmSync, cpSync } from 'node:fs';
@@ -22,7 +33,12 @@ process.env.MDSHARE_HMAC_SECRET = 'test-hmac-secret';
 process.env.SUPABASE_SERVICE_KEY = 'test-service-key';
 
 const UNKNOWN = ['label', 'label_tip', 'verdict', 'question_key', 'answer', 'source', 'client', 'agent_host', 'agent_session', 'task_type'];
-const db = await useFakeDb({ unknownColumns: { mdshare_feedback: UNKNOWN } });
+// Migration 009's real CHECK, verbatim (contract/c2a and this branch's own migrations/009_*.sql):
+// exactly the five original kinds. 025 widens this to add label/verdict/answer; until it runs,
+// Postgres rejects anything else, with or without the ten columns above also being unknown.
+const PRE_025_KIND_CHECK = ['example', 'unclear', 'wrong', 'expand', 'note'];
+const PRE_025_OPTS = { unknownColumns: { mdshare_feedback: UNKNOWN }, checks: { mdshare_feedback: { kind: PRE_025_KIND_CHECK } } };
+const db = await useFakeDb(PRE_025_OPTS);
 test.after(() => db.close());
 
 const { default: docHandler } = await import('../api/doc.js');
@@ -43,7 +59,7 @@ async function seedPaste(extra = {}) {
 const { signUserSession } = await import('../api/_lib/session.js');
 const OWNER_COOKIE = `mdshare_auth=${encodeURIComponent(signUserSession(1, Math.floor(Date.now() / 1000) + 3600))}`;
 
-test('pre-migration: a plain {kind} POST (the original five, no label) still succeeds with every unknown column stripped', async () => {
+test('pre-migration: a plain {kind} POST (the original five, no label) still succeeds unaffected -- its kind was never outside the OLD check to begin with', async () => {
   const id = await seedPaste();
   const r = await doc({ action: 'feedback' }, { method: 'POST', body: { id, kind: 'unclear', quote: 'Hello world' }, headers: { cookie: OWNER_COOKIE } });
   assert.equal(r.statusCode, 200, JSON.stringify(r.body));
@@ -52,27 +68,42 @@ test('pre-migration: a plain {kind} POST (the original five, no label) still suc
   for (const c of UNKNOWN) assert.equal(Object.prototype.hasOwnProperty.call(stored, c), false, `${c} was never sent to the un-migrated database`);
 });
 
-test('pre-migration: a quick-label POST (new fields) still succeeds — it just lands without them, never a 500', async () => {
+test('pre-migration: a quick-label POST never 500s -- it degrades to the OLD kind "note", with the label folded into note text (H1 fix)', async () => {
   const id = await seedPaste();
   const r = await doc({ action: 'feedback' }, { method: 'POST', body: { id, label: 'ask', quote: 'some claim' }, headers: { cookie: OWNER_COOKIE } });
   assert.equal(r.statusCode, 200, JSON.stringify(r.body));
   assert.notEqual(r.statusCode, 500);
   const stored = db.sb.tables.mdshare_feedback.find((f) => f.id === r.body.feedback.id);
-  assert.equal(stored.kind, 'label', 'a non-legacy label stores under the generic kind (unaffected by the optional-column strip)');
+  // The HONEST claim, proven against a fake that enforces 009's real CHECK: `kind: 'label'`
+  // itself violates it (23514), so the row is NOT stored as kind 'label' pre-025 -- it is stored
+  // as the OLD kind 'note', with the label id folded into the note's own free text so the tap is
+  // never silently lost.
+  assert.equal(stored.kind, 'note', 'kind:"label" violates 009\'s CHECK pre-025, so it degrades to the OLD kind "note"');
   assert.equal(stored.quote, 'some claim');
-  assert.equal(stored.label, undefined, 'label itself is simply absent until the migration lands');
+  assert.ok(stored.note && stored.note.includes('ask'), `the label id is folded into note text, not dropped (got ${JSON.stringify(stored.note)})`);
+  for (const c of UNKNOWN) assert.equal(Object.prototype.hasOwnProperty.call(stored, c), false, `${c} is still simply absent until 025 lands`);
 });
 
-test('pre-migration: the verdict bar POST degrades the same way — 200, no 500, verdict absent until the migration lands', async () => {
+test('pre-migration: the verdict bar POST degrades the same way -- 200, no 500, folded into a "note"-kind row', async () => {
   const id = await seedPaste();
   const r = await doc({ action: 'feedback' }, { method: 'POST', body: { id, verdict: 'approved' }, headers: { cookie: OWNER_COOKIE } });
   assert.equal(r.statusCode, 200, JSON.stringify(r.body));
   const stored = db.sb.tables.mdshare_feedback.find((f) => f.id === r.body.feedback.id);
-  assert.equal(stored.kind, 'verdict');
-  assert.equal(stored.verdict, undefined);
+  assert.equal(stored.kind, 'note', 'kind:"verdict" also violates 009\'s CHECK pre-025');
+  assert.ok(stored.note && stored.note.includes('approved'), `the verdict id is folded into note text (got ${JSON.stringify(stored.note)})`);
+  assert.equal(Object.prototype.hasOwnProperty.call(stored, 'verdict'), false);
 });
 
-test('pre-migration: GET ?action=feedback still 200s and returns the core fields, with the optional select= columns dropped', async () => {
+test('pre-migration: a :::question-card answer degrades the same way -- stored as a "note", never a 500', async () => {
+  const id = await seedPaste();
+  const r = await doc({ action: 'feedback' }, { method: 'POST', body: { id, kind: 'answer', question_key: 'q-deadbeef', answer: { choice: 'A' } }, headers: { cookie: OWNER_COOKIE } });
+  assert.equal(r.statusCode, 200, JSON.stringify(r.body));
+  const stored = db.sb.tables.mdshare_feedback.find((f) => f.id === r.body.feedback.id);
+  assert.equal(stored.kind, 'note');
+  assert.ok(stored.note && stored.note.includes('q-deadbeef') && stored.note.includes('"A"'), `the question_key and answer are folded into note text (got ${JSON.stringify(stored.note)})`);
+});
+
+test('pre-migration: GET ?action=feedback still 200s and returns the core fields, with every degraded row readable as its real (OLD) kind', async () => {
   const id = await seedPaste();
   await doc({ action: 'feedback' }, { method: 'POST', body: { id, kind: 'note', note: 'old-style note' }, headers: { cookie: OWNER_COOKIE } });
   await doc({ action: 'feedback' }, { method: 'POST', body: { id, label: 'good', quote: 'nice' }, headers: { cookie: OWNER_COOKIE } });
@@ -80,6 +111,7 @@ test('pre-migration: GET ?action=feedback still 200s and returns the core fields
   assert.equal(r.statusCode, 200, JSON.stringify(r.body));
   assert.equal(r.body.items.length, 2);
   assert.ok(r.body.items.some((f) => f.note === 'old-style note'));
+  assert.ok(r.body.items.every((f) => f.kind === 'note'), 'the degraded label row also reads back as kind "note", honestly reflecting what is actually stored');
   assert.ok(r.body.items.every((f) => f.label === undefined), 'the new columns are simply absent from every item, not a 503');
 });
 
@@ -107,6 +139,7 @@ test('once the migration lands (a fresh, non-strict fake DB nested inside this o
     const r = await doc({ action: 'feedback' }, { method: 'POST', body: { id: id2, label: 'lead', quote: 'claim' }, headers: { cookie: OWNER_COOKIE } });
     assert.equal(r.statusCode, 200, JSON.stringify(r.body));
     const stored = fresh.sb.tables.mdshare_feedback.find((f) => f.id === r.body.feedback.id);
+    assert.equal(stored.kind, 'label', 'once the migration has landed, a quick label stores under its real generic kind');
     assert.equal(stored.label, 'lead');
     assert.ok(stored.label_tip && stored.label_tip.length > 10);
     assert.equal(stored.client, 'mdshare');
@@ -116,10 +149,10 @@ test('once the migration lands (a fresh, non-strict fake DB nested inside this o
 });
 
 // ============================================================================
-// MUTATION PROOF: without the insertOwnedOptional() fallback, the exact same request 500s
-// against the exact same pre-migration database -- so the fix above is load-bearing, not
-// incidental. Same temp-copy-of-api/-plus-a-fresh-fake-Supabase shape as
-// tests/style-render.test.mjs's own mutation proofs (runMutant()).
+// MUTATION PROOFS: without EACH of the two independent fallbacks, the exact same request 500s
+// against the exact same pre-025 database -- so both fixes are load-bearing, not incidental.
+// Same temp-copy-of-api/-plus-a-fresh-fake-Supabase shape as tests/style-render.test.mjs's own
+// mutation proofs (runMutant()).
 // ============================================================================
 
 async function runMutant(mutate, run) {
@@ -127,7 +160,7 @@ async function runMutant(mutate, run) {
   cpSync(join(process.cwd(), 'api'), join(dir, 'api'), { recursive: true });
   try {
     mutate(dir);
-    const sb2 = await startFakeSupabase({ unknownColumns: { mdshare_feedback: UNKNOWN } });
+    const sb2 = await startFakeSupabase(PRE_025_OPTS);
     const prevFetch = global.fetch;
     const prevUrl = process.env.SUPABASE_URL;
     process.env.SUPABASE_URL = sb2.url;
@@ -156,13 +189,13 @@ async function runMutant(mutate, run) {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 
-test('mutation proof: without insertOwnedOptional(), a quick-label POST against the un-migrated database fails (never 200) instead of degrading gracefully', async () => {
+test('mutation proof: without insertOwnedOptional() (the column-strip fallback), a quick-label POST against the un-migrated database fails (never 200)', async () => {
   await runMutant(
     (dir) => {
       const file = join(dir, 'api/_lib/activity.js');
       const src = readFileSync(file, 'utf8');
       const mutated = src.replace(
-        "if (method === 'POST' && optionalCols?.length && !Array.isArray(body)) return insertOwnedOptional(table, me, body, optionalCols, { returning: true });\n  ",
+        "if (method === 'POST' && optionalCols?.length && !Array.isArray(body)) return insertOwnedOptional(table, me, body, optionalCols, { returning: true }, degrade);\n  ",
         '',
       );
       assert.notEqual(mutated, src, 'the fallback branch must exist to mutate');
@@ -173,9 +206,34 @@ test('mutation proof: without insertOwnedOptional(), a quick-label POST against 
       sb.seed('mdshare_pastes', { id, content: '# x\n\nhi', title: 'x', expires_at: '2999-01-01T00:00:00Z' });
       const res = responseRecorder();
       await handler({ method: 'POST', query: { action: 'feedback' }, body: { id, label: 'ask', quote: 'claim' }, headers: { host: 'localhost:3000', cookie: OWNER_COOKIE }, socket: { remoteAddress: '10.9.2.1' } }, res);
-      assert.notEqual(res.statusCode, 200, 'without the fallback, the plain insertOwned() call 500s on PostgREST\'s PGRST204 instead of degrading');
+      assert.notEqual(res.statusCode, 200, 'without the column-strip fallback, the plain insertOwned() call 500s on PostgREST\'s PGRST204 instead of degrading');
       assert.equal(res.statusCode, 500);
     },
   );
 });
 
+test('mutation proof (H1): without degradeFeedbackKind (the CHECK-violation fallback), the SAME quick-label POST still fails (never 200) even though the column-strip fallback is intact', async () => {
+  await runMutant(
+    (dir) => {
+      const file = join(dir, 'api/_lib/activity.js');
+      const src = readFileSync(file, 'utf8');
+      // Disable only the SECOND fallback -- degradeFeedbackKind() -- while leaving
+      // insertOwnedOptional()'s own column-strip retry untouched, to prove the CHECK-violation
+      // path really is a SEPARATE, independently-necessary fix, not the same one as above.
+      const mutated = src.replace(
+        "function degradeFeedbackKind(row) {\n  if (!['label', 'verdict', 'answer'].includes(row.kind)) return null; // nothing this function knows how to remap",
+        "function degradeFeedbackKind(row) {\n  return null; // MUTATED: the CHECK-violation fallback never fires\n  if (!['label', 'verdict', 'answer'].includes(row.kind)) return null; // nothing this function knows how to remap",
+      );
+      assert.notEqual(mutated, src, 'degradeFeedbackKind must exist to mutate');
+      writeFileSync(file, mutated);
+    },
+    async ({ sb, handler }) => {
+      const id = `pmut${Math.random().toString(36).slice(2, 9)}`;
+      sb.seed('mdshare_pastes', { id, content: '# x\n\nhi', title: 'x', expires_at: '2999-01-01T00:00:00Z' });
+      const res = responseRecorder();
+      await handler({ method: 'POST', query: { action: 'feedback' }, body: { id, label: 'ask', quote: 'claim' }, headers: { host: 'localhost:3000', cookie: OWNER_COOKIE }, socket: { remoteAddress: '10.9.2.2' } }, res);
+      assert.notEqual(res.statusCode, 200, 'without degradeFeedbackKind, the column-strip retry still leaves kind:"label", which 009\'s CHECK still rejects (23514) -- that must propagate, not degrade');
+      assert.equal(res.statusCode, 500);
+    },
+  );
+});

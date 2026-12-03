@@ -1,5 +1,11 @@
 # Question cards 测试文档
 
+<!-- The :::question block right below ("Where should losing conflict versions be kept?" and its
+     three choices) is copied verbatim from Plannotator's own QUESTION_AUTHORING_GUIDE worked
+     example (github.com/backnotprop/plannotator, commit 05d1429d02d119c921eac667fd1c47d9cf0c464a,
+     packages/core/question-block.ts), MIT OR Apache-2.0. See docs/third-party/plannotator.md
+     (L6 review fix, 2026-12-03) -- this file is listed there too. -->
+
 这是一篇用来测试问题卡片（question cards）的示例文档。下面是三种问题块。
 
 :::question

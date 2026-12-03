@@ -1034,11 +1034,17 @@ body.editing .view-actions { display: none; }
 .mq-tradeoffs > summary::before { content: '\25b8'; transition: transform .15s; }
 .mq-tradeoffs[open] > summary::before { transform: rotate(90deg); }
 .mq-tradeoffs-table { display: grid; gap: 8px; margin-top: 6px; }
-.mq-tradeoffs-row { display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; background: var(--paper-2); font-size: 12.5px; }
-.mq-tt-label { font-weight: 600; color: var(--ink); }
-.mq-tt-pros, .mq-tt-cons { display: flex; gap: 6px; color: var(--ink-2); }
+.mq-tradeoffs-row { display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; background: var(--paper-2); font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
+.mq-tt-label { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; min-width: 0; }
+.mq-tt-pros, .mq-tt-cons { display: flex; gap: 6px; color: var(--ink-2); min-width: 0; }
 .mq-tt-pros b, .mq-tt-cons b { flex-shrink: 0; color: var(--ink-3); font-weight: 600; }
+.mq-tt-pros span, .mq-tt-cons span { min-width: 0; overflow-wrap: anywhere; }
 @media (min-width: 560px) { .mq-tradeoffs-row { grid-template-columns: minmax(0,.9fr) minmax(0,1fr) minmax(0,1fr); align-items: start; } }
+.mq-suggested { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 2px 0 10px; padding: 7px 10px; border-radius: 10px; background: var(--ok-soft); font-size: 12.5px; }
+.mq-suggested-label { flex-shrink: 0; font-weight: 600; color: var(--ok); }
+.mq-suggested-text { color: var(--ink-2); overflow-wrap: anywhere; min-width: 0; }
+.mq-suggested-use { margin-left: auto; height: 26px; padding: 0 10px; border: 1px solid var(--ok-line); border-radius: 999px; background: var(--card); color: var(--ok); font: 600 11.5px var(--sans); cursor: pointer; }
+.mq-suggested-use:hover { background: var(--ok-soft); }
 .mq-freetext { width: 100%; min-height: 44px; margin-top: 6px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--card-2); color: var(--ink); font: 13.5px/1.5 var(--sans); resize: vertical; }
 .mq-freetext-hint { margin: 6px 0 0; font: 500 12.5px var(--sans); color: var(--ink-4); font-style: italic; }
 /* "Other…" (Plannotator-compatible answer shape) and "add a note"/"Skip" (question-cards.js). */

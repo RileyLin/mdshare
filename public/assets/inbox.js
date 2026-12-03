@@ -26,7 +26,19 @@
   if (!main) return;
   var toast = function (m, e, action) { if (window.MDShareToast) window.MDShareToast(m, e, action); };
   var STATES = ['waiting', 'revising', 'revised', 'archived'];
-  var FB_LABEL = { example: '举个例子', unclear: '没看懂', wrong: '错了', expand: '展开说说', note: '备注' };
+  // M4 review fix (2026-12-03): the Inbox's open-feedback tag is now the LABEL id for kind
+  // 'label' or the VERDICT id for kind 'verdict' (api/_lib/activity.js feedbackTag()), not the
+  // bare kind string -- showing the literal word "verdict" (the review's exact finding) is never
+  // useful. Only tags feedbackIntent() ever classifies 'revise' can appear here at all: 'good'
+  // (a label) and 'approved' (a verdict) are 'inform', so they never reach the Inbox as open
+  // feedback; 'answer' is 'inform' too. Any id not in this map still shows as its raw string
+  // rather than disappearing, so a new label added later is visible (if unstyled) immediately.
+  var FB_LABEL = {
+    example: '举个例子', unclear: '没看懂', wrong: '错了', expand: '展开说说', note: '备注',
+    ask: '用问的', lead: '先说结论', source: '要有来源', verify: '核实一下',
+    long: '太长了', offtopic: '跑题了', tradeoff: '说清取舍',
+    'approved-with-notes': '可以但…', denied: '不行',
+  };
   var KIND_LABEL = { brief: 'Brief', report: 'Report', study: 'Study', research: 'Research', answer: 'Answer' };
   var RULES = {
     older7: { days: 7, agent: null, label: function (n) { return '归档 ' + n + ' 篇 7 天前还等着看的文档？'; } },

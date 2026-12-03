@@ -43,8 +43,13 @@
     if (!content) return;
     var zh = ((D.content || '').match(/[\u3400-\u9fff]/g) || []).length > 30;
     var T = zh
-      ? { answered: '\u5df2\u56de\u7b54', pillDone: '\u5168\u90e8\u5df2\u56de\u7b54', skip: '\u8df3\u8fc7', unskip: '\u53d6\u6d88\u8df3\u8fc7' }
-      : { answered: 'answered', pillDone: 'All answered', skip: 'Skip', unskip: 'Unskip' };
+      ? { answered: '\u5df2\u56de\u7b54', pillDone: '\u5168\u90e8\u5df2\u56de\u7b54', skip: '\u8df3\u8fc7', unskip: '\u53d6\u6d88\u8df3\u8fc7', tooMany: '\u6700\u591a\u53ef\u9009 %d \u9879', postFail: '\u6ca1\u4fdd\u5b58\u5230\u670d\u52a1\u5668\uff08\u5df2\u5728\u672c\u673a\u4fdd\u5b58\uff09\uff1a', useRec: '\u7528\u8fd9\u4e2a' }
+      : { answered: 'answered', pillDone: 'All answered', skip: 'Skip', unskip: 'Unskip', tooMany: 'You can pick at most %d', postFail: 'Not saved to the server (kept on this device): ', useRec: 'Use this' };
+    // L3 (review fix, 2026-12-03): must match MAX_ANSWER_CHOICES, api/_lib/activity.js -- the
+    // server already refuses an 11th pick (400), which used to be silent (one console.warn) and
+    // left the extra pick stranded in localStorage until the next server-wins reload reverted it.
+    // Pinned equal by tests/question-answer-caps.test.mjs (reads both source files as text).
+    var MAX_ANSWER_CHOICES = 10;
 
     var STORE_KEY = 'mdshare:qanswer:' + D.id;
     function loadLocal() {
@@ -64,9 +69,13 @@
         method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
         body: JSON.stringify({ id: D.id, kind: 'answer', question_key: key, answer: answerBody, quote: prompt }),
       }).then(function (r) {
-        if (!r.ok && !postedWarned) {
-          postedWarned = true;
-          console.warn('mdshare: question-card answer POST failed (localStorage already has it): HTTP ' + r.status);
+        if (!r.ok) {
+          // L3 (review fix, 2026-12-03): surface a failed POST to the owner -- it used to be a
+          // single silent console.warn, so a refused write (e.g. an 11th multi-choice pick,
+          // before the client-side cap above existed) looked identical to a successful one until
+          // the next server-wins reload quietly reverted it.
+          if (window.MDShareToast) window.MDShareToast(T.postFail + 'HTTP ' + r.status, true);
+          if (!postedWarned) { postedWarned = true; console.warn('mdshare: question-card answer POST failed (localStorage already has it): HTTP ' + r.status); }
         }
       }).catch(function () { /* best effort; localStorage already has it */ });
     }
@@ -194,7 +203,14 @@
     // The single write path every mutation funnels through: recompute from the DOM, decide
     // whether there's anything worth keeping (a pick/Other/text, a note, or Skip -- Plannotator's
     // own isQuestionAnswerEmpty()), save it (or drop it), refresh the UI, and best-effort POST.
+    // M2 (review fix, 2026-12-03): clearing an answer (un-ticking a choice, deleting free text or
+    // a note, un-skipping) must reach the server too, not just this browser's localStorage --
+    // otherwise the server-wins reload (loadServerAnswers() below) resurrects the old answer on
+    // every OTHER device, undoing the owner's last action. `hadPrev` is true only when there was
+    // something to clear in the first place, so an already-empty question never posts a pointless
+    // tombstone row.
     function persist(card, key, prompt) {
+      var hadPrev = Object.prototype.hasOwnProperty.call(answers, key);
       var a = composeAnswer(card, key);
       var keep = hasAnswerContent(a) || !!a.note || !!a.skipped;
       if (keep) { a.answeredAt = new Date().toISOString(); answers[key] = a; } else { delete answers[key]; }
@@ -203,6 +219,7 @@
       saveLocal(answers);
       updatePill();
       if (keep) postAnswer(key, prompt, a);
+      else if (hadPrev) postAnswer(key, prompt, { cleared: true });
     }
 
     function pop(row) {
@@ -237,6 +254,31 @@
       if (!key) return;
       applyAnswer(card, key);
 
+      // L4 (review fix, 2026-12-03): the "Use this" button on a rendered Recommended: suggestion
+      // (render.js's questionSuggested()) -- fills the free-text answer (kind 'text') or picks
+      // Other... with the suggested text (choice kinds), then persists like any other edit. For
+      // choice kinds this sets the text FIRST, then ticks Other... through its own real 'change'
+      // event (the SAME path a manual tap takes, so syncOtherField()'s enable/focus and the
+      // MAX_ANSWER_CHOICES check above both still run) -- persisting directly only when Other...
+      // was already picked (ticking an already-checked box fires no change event to catch).
+      var suggestedUse = card.querySelector('.mq-suggested-use');
+      if (suggestedUse) {
+        suggestedUse.addEventListener('click', function () {
+          var text = suggestedUse.getAttribute('data-suggested-text') || '';
+          if (kind === 'text') {
+            var sta = card.querySelector('.mq-freetext');
+            if (sta) sta.value = text;
+            persist(card, key, prompt);
+            return;
+          }
+          var oInput = card.querySelector('.mq-other-input');
+          var oText = card.querySelector('.mq-other-text');
+          if (oText) { oText.disabled = false; oText.value = text; }
+          if (oInput && !oInput.checked) { oInput.checked = true; oInput.dispatchEvent(new Event('change', { bubbles: true })); }
+          else persist(card, key, prompt);
+        });
+      }
+
       if (kind === 'text') {
         var ta = card.querySelector('.mq-freetext');
         if (ta) ta.addEventListener('input', function () { debounced(key, function () { persist(card, key, prompt); }); });
@@ -249,6 +291,19 @@
           });
           choicesBox.addEventListener('change', function (e) {
             if (!e.target.classList || !e.target.classList.contains('mq-input')) return;
+            // L3 (review fix, 2026-12-03): cap ticking in the UI at the SAME MAX_ANSWER_CHOICES
+            // the server enforces -- an 11th pick used to be silently refused server-side (400,
+            // one console.warn) and then reverted on the next server-wins reload, with no signal
+            // to the owner in between.
+            if (kind === 'multi' && e.target.checked) {
+              var checkedCount = 0;
+              card.querySelectorAll('.mq-input').forEach(function (input) { if (input.checked) checkedCount++; });
+              if (checkedCount > MAX_ANSWER_CHOICES) {
+                e.target.checked = false;
+                if (window.MDShareToast) window.MDShareToast(T.tooMany.replace('%d', String(MAX_ANSWER_CHOICES)), true);
+                return;
+              }
+            }
             syncOtherField(card);
             card.querySelectorAll('.mq-choice').forEach(function (row) {
               var input = row.querySelector('.mq-input');

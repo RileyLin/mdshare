@@ -141,6 +141,45 @@ test('inbox: state derivation covers every edge case from the proposal', async (
   assert.ok(mainDigest.waiting >= 1 && mainDigest.revising >= 1 && mainDigest.revised >= 1, 'main has items across all three active states');
 });
 
+// ---------- M4 (adversarial review fix, 2026-12-03): an approval, a thumbs-up label and a
+// reader's answer must never make a document look like it "needs revision" -- only a
+// genuinely actionable row (a correction, a denial, an "approved, with notes" verdict) may put
+// a document in the 'revising' group. ----------
+test('inbox M4: approving a document, a thumbs-up label, or an answer never put it in "revising" -- only an actionable kind does', async () => {
+  const approved = await seedPaste({ origin: 'agent:main:main' });
+  db.sb.seed('mdshare_feedback', { id: `fb_${approved}a`, doc_id: approved, kind: 'verdict', verdict: 'approved', status: 'open' });
+
+  const goodLabel = await seedPaste({ origin: 'agent:main:main' });
+  db.sb.seed('mdshare_feedback', { id: `fb_${goodLabel}a`, doc_id: goodLabel, kind: 'label', label: 'good', status: 'open', quote: 'nice' });
+
+  const answered = await seedPaste({ origin: 'agent:main:main' });
+  db.sb.seed('mdshare_feedback', { id: `fb_${answered}a`, doc_id: answered, kind: 'answer', question_key: 'q-1', answer: { choice: 'A' }, status: 'open' });
+
+  const denied = await seedPaste({ origin: 'agent:main:main' });
+  db.sb.seed('mdshare_feedback', { id: `fb_${denied}a`, doc_id: denied, kind: 'verdict', verdict: 'denied', status: 'open' });
+
+  const approvedWithNotes = await seedPaste({ origin: 'agent:main:main' });
+  db.sb.seed('mdshare_feedback', { id: `fb_${approvedWithNotes}a`, doc_id: approvedWithNotes, kind: 'verdict', verdict: 'approved-with-notes', note: 'fix the title', status: 'open' });
+
+  const tradeoffLabel = await seedPaste({ origin: 'agent:main:main' });
+  db.sb.seed('mdshare_feedback', { id: `fb_${tradeoffLabel}a`, doc_id: tradeoffLabel, kind: 'label', label: 'tradeoff', status: 'open', quote: 'x' });
+
+  const r = await doc({ action: 'inbox' }, { headers: { cookie: COOKIE } });
+  assert.equal(r.statusCode, 200);
+  const byId = (id) => [...r.body.groups.waiting, ...r.body.groups.revising, ...r.body.groups.revised, ...r.body.groups.archived].find((x) => x.id === id);
+
+  assert.notEqual(byId(approved).state, 'revising', 'an approved verdict is informational, not a to-do');
+  assert.notEqual(byId(goodLabel).state, 'revising', 'a 👍 label is informational, not a to-do');
+  assert.notEqual(byId(answered).state, 'revising', 'a reader\'s answer is "input received", not a to-do');
+
+  assert.equal(byId(denied).state, 'revising', 'a denied verdict still means "please revise"');
+  assert.equal(byId(denied).openFeedbackKind, 'denied', 'the specific verdict, not the bare word "verdict" (the review\'s exact finding)');
+  assert.equal(byId(approvedWithNotes).state, 'revising', '"approved, with notes" still means "please revise"');
+  assert.equal(byId(approvedWithNotes).openFeedbackKind, 'approved-with-notes');
+  assert.equal(byId(tradeoffLabel).state, 'revising', 'any label other than "good" is still actionable');
+  assert.equal(byId(tradeoffLabel).openFeedbackKind, 'tradeoff', 'the specific label id, not the bare word "label"');
+});
+
 test('inbox: no reads/feedback at all is not an error (every head defaults to waiting)', async () => {
   const id = await seedPaste({ origin: 'agent:main:cron:morning-brief' });
   const r = await doc({ action: 'inbox' }, { headers: { cookie: COOKIE } });

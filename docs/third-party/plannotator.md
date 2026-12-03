@@ -20,8 +20,8 @@ license text.
 | `api/_lib/labels.js` (whole file; the `LABELS` catalog's shape: `id`/`emoji`/`zh`+`en`/`color`/`tip`) | `packages/ui/utils/quickLabels.ts` (`QuickLabel` interface, `DEFAULT_QUICK_LABELS`, `LABEL_COLOR_MAP`) | The quick-label catalog's data shape: one emoji, display text and an instruction ("tip") sent to the agent per label | A fixed knowledge-work label set (12 ids, no custom labels, no per-user reordering — Riley's product, not a configurable tool); `color` names one of mdshare's own 5 semantic design tokens (`accent`/`ok`/`warn`/`bad`/`info`) instead of a 10-entry hex `LABEL_COLOR_MAP`; bilingual `zh`/`en` text instead of English only; `tip` is read and filled **only** server-side (`api/_lib/activity.js`'s `validateFeedback()`), never shipped to or trusted from the client |
 | `api/_lib/labels.js`'s `labelShortcutDigit()` | `packages/ui/utils/quickLabels.ts`'s `quickLabelShortcutDigit()` | The "1".."9","0" desktop-shortcut-digit-for-list-position convention | Renamed; identical logic (position 0-8 → "1".."9", position 9 → "0", past that → no shortcut) |
 | `scripts/build-labels-assets.mjs` + `public/assets/labels.generated.js` (generated) | — (mdshare's own generated-client-asset convention, `scripts/build-contract-assets.mjs`) | Not forked from Plannotator; listed here only because the *data* it renders (the label catalog) is | — |
-| `public/assets/loop.js`'s `place()` touch-placement logic (the `COARSE` branch: place below the selection by default, flip above only when there's no room below) | `packages/ui/utils/touchToolbarPlacement.ts` + `packag…lbar.tsx` (the `touchSelectionToolbar` opt-in; see `docs/agent-guides/guides-and-shared-ui.md`, "Selection toolbar on a touch screen") | The reasoning that a touch selection toolbar should go below the selection (iOS/Android draw their own Copy/Look Up menu above a selection, which a page cannot turn off), flipping above only when there is no room below, inside the screen with a margin | mdshare's reader is touch-first by default: one `matchMedia('(pointer: coarse)')` check decides placement for every owner, with no separate host opt-in flag (Plannotator's `touchSelectionToolbar` config exists because some of its hosts, e.g. Workspaces, deliberately keep the old centered-above behavior; mdshare has one reader, so there is no second host to preserve). No `touchAnchorRect` multi-piece-selection handling, no `closeOnScrollOut`, no digit-key-while-hidden guard beyond mdshare's own `noting` class check — a deliberately smaller port of the same idea, not the full component |
-| `public/assets/mdshare.css`'s `.fb-bar > button` touch target sizing precedent | `packag…lbar.tsx`'s `data-pn-touch-target`/`data-pn-touch-target-icon` markers + `theme.css`'s `var(--pn-touch-target)` sizing | The idea that every selection-toolbar button needs an explicit, tested >=44px touch target | mdshare already had this exact property for the pre-existing 5-button feedback bar (the `::before` hit-slop rule in `mdshare.css`, "Touch tap targets" section, 2026-12-01, predates this feature) — R1 only extends the same existing CSS rule to the 12 new chips + the note chip by keeping them direct children of `.fb-bar`, rather than porting Plannotator's own marker-attribute mechanism |
+| `public/assets/loop.js`'s `place()` touch-placement logic (the `COARSE` branch: place below the selection by default, flip above only when there's no room below) | `packages/ui/utils/touchToolbarPlacement.ts` + `packages/ui/components/AnnotationToolbar.tsx` (the `touchSelectionToolbar` opt-in; see `docs/agent-guides/guides-and-shared-ui.md`, "Selection toolbar on a touch screen") | The reasoning that a touch selection toolbar should go below the selection (iOS/Android draw their own Copy/Look Up menu above a selection, which a page cannot turn off), flipping above only when there is no room below, inside the screen with a margin | mdshare's reader is touch-first by default: one `matchMedia('(pointer: coarse)')` check decides placement for every owner, with no separate host opt-in flag (Plannotator's `touchSelectionToolbar` config exists because some of its hosts, e.g. Workspaces, deliberately keep the old centered-above behavior; mdshare has one reader, so there is no second host to preserve). No `touchAnchorRect` multi-piece-selection handling, no `closeOnScrollOut`, no digit-key-while-hidden guard beyond mdshare's own `noting` class check — a deliberately smaller port of the same idea, not the full component |
+| `public/assets/mdshare.css`'s `.fb-bar > button` touch target sizing precedent | `packages/ui/components/AnnotationToolbar.tsx`'s `data-pn-touch-target`/`data-pn-touch-target-icon` markers + `theme.css`'s `var(--pn-touch-target)` sizing | The idea that every selection-toolbar button needs an explicit, tested >=44px touch target | mdshare already had this exact property for the pre-existing 5-button feedback bar (the `::before` hit-slop rule in `mdshare.css`, "Touch tap targets" section, 2026-12-01, predates this feature) — R1 only extends the same existing CSS rule to the 12 new chips + the note chip by keeping them direct children of `.fb-bar`, rather than porting Plannotator's own marker-attribute mechanism |
 
 ### What R1 deliberately did **not** fork
 
@@ -49,6 +49,21 @@ license text.
   `"license": "Apache-2.0"` in `packages/core/package.json` — permitted by the root's "MIT OR
   Apache-2.0" dual licence, which lets a downstream user pick either; we pick MIT for the whole
   repo root grant that covers the package.
+- **L6 (adversarial review fix, 2026-12-03):** `packages/core/` and `packages/ui/` -- the two
+  packages BOTH forks above actually copy from (`question-block.ts`, `quickLabels.ts`,
+  `touchToolbarPlacement.ts`, `AnnotationToolbar.tsx`) -- each ship their OWN package-level
+  `LICENSE` file, which is **Apache License 2.0 only** (not a dual MIT-or-Apache choice), plus
+  `"license": "Apache-2.0"` in their own `package.json`. Only the repo ROOT's package.json says
+  "MIT OR Apache-2.0"; a package's own LICENSE/package.json narrows that choice for code that
+  lives inside it. To stay correct under EITHER reading of how the root's dual grant interacts
+  with a package's own narrower one, this file complies with Apache-2.0 for everything forked
+  from these two packages, not just MIT: the full Apache-2.0 text is reproduced below (alongside
+  the MIT text, since the repo root's own LICENSE-MIT file is real and other parts of this file
+  still rely on it), every header comment at the forked code already names the upstream path,
+  version and licence and states what changed (Apache-2.0 §4's own requirement), and neither
+  `packages/core/` nor `packages/ui/` ships a separate `NOTICE` file at commit `05d1429` (checked:
+  `find packages/core packages/ui -iname 'NOTICE*'` finds nothing), so there is no NOTICE text to
+  carry forward.
 - **Our files ← upstream path:**
   | Our file | Upstream path | What changed |
   |---|---|---|
@@ -89,6 +104,215 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+## E2E fixture credit (L6 review fix, 2026-12-03)
+
+`e2e/fixtures/question-cards.md`'s first `:::question` block (the sync-conflict question --
+"Where should losing conflict versions be kept?" and its three choices) is copied verbatim from
+Plannotator's own `QUESTION_AUTHORING_GUIDE` worked example (`packages/core/question-block.ts`),
+the same upstream source `public/llms.txt`'s "Question blocks" section already credits. The
+fixture file itself had no header and was not listed here -- fixed with a one-line credit comment
+at the top of the fixture and this index entry. MIT OR Apache-2.0, per the root licence (the
+example text itself is documentation/comments, not code from `packages/core`'s own Apache-2.0-
+only grant, so the dual choice applies here).
+
+## Full Apache License 2.0 text (Plannotator, `packages/core/LICENSE` and `packages/ui/LICENSE`,
+## retrieved at commit `05d1429`; required for `packages/core/question-block.ts`,
+## `packages/ui/utils/quickLabels.ts`, `packages/ui/utils/touchToolbarPlacement.ts` and
+## `packages/ui/components/AnnotationToolbar.tsx` -- see the L6 note above)
+
+```
+                                 Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to the Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by the Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding any notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+
+   Copyright 2025 backnotprop
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
 ```
 
 <!-- NEXT ENTRY GOES HERE: if you are adding a forked piece from Plannotator or another project,

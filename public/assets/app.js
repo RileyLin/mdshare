@@ -455,6 +455,10 @@
     chrome.meta = chrome.meta || $('doc-meta'); chrome.mob = chrome.mob || $('toc-mobile');
     [chrome.mob, chrome.meta].forEach(function (n) { if (n && c.contains(n)) c.parentNode.insertBefore(n, c); });
   }
+  var hasRenderedOnce = false;
+  function notifyContentRerendered(c) {
+    document.dispatchEvent(new CustomEvent('mdshare:content-rerendered', { detail: { content: c } }));
+  }
   function rerender() {
     var c = $('content'); if (!c || D.content == null) return;
     stashChrome(c);
@@ -465,16 +469,28 @@
     // Feedback pill/panel, the verdict bar's picked state) and question-cards.js (card tap
     // bindings + the N/M answered pill) both listen for this -- rerender() just replaced
     // #content's innerHTML wholesale, which wipes any <mark>/input state either of them had
-    // placed inside it. Not dispatched from renderDoc() (the FIRST render): those two scripts are
-    // deferred to DOMContentLoaded and haven't registered their listeners yet at that point, and
-    // they already do their own first bind once they load, same as before this hook existed.
-    document.dispatchEvent(new CustomEvent('mdshare:content-rerendered', { detail: { content: c } }));
+    // placed inside it. renderDoc() (below) dispatches the SAME event on every call after the
+    // first (M1 fix, 2026-12-03), so Edit -> Save (which calls renderDoc(), not this function)
+    // rebinds too, not just a theme switch or the gloss toggle.
+    hasRenderedOnce = true;
+    notifyContentRerendered(c);
   }
   function renderDoc() {
     var c = $('content'); if (!c || D.content == null || !window.MDShareRender) return;
     stashChrome(c);
     docMeta = MDShareRender.render(D.content, c, renderOpts()) || {};
     afterRender(c);
+    // M1 (adversarial review, 2026-12-03): after the owner edits and saves, saveEdit() calls this
+    // function (renderDoc), NOT rerender() -- so before this fix, every question card went dead
+    // and every highlight disappeared, because the shared `mdshare:content-rerendered` event
+    // (loop.js re-applying highlights, question-cards.js rebinding every card) was dispatched
+    // only from rerender()'s own theme-switch/gloss-toggle path, never from here. Dispatched here
+    // too now, since renderDoc() is the one place BOTH the first page load and every later
+    // Edit -> Save repaint pass through -- guarded by hasRenderedOnce so only the FIRST call
+    // (page load, before loop.js/question-cards.js have registered their DOMContentLoaded-
+    // deferred listeners) stays silent; every later call (Edit -> Save) fires it.
+    if (hasRenderedOnce) notifyContentRerendered(c);
+    hasRenderedOnce = true;
   }
   // Round 2 (2026-12-02, design pass): keep a quoted phrase in a titleVariant headline on ONE
   // line. `word-break: keep-all`/`line-break: strict` (variants.css) turned out NOT to be enough
@@ -935,7 +951,15 @@
     var fill = rect ? (rect.getAttribute('fill') || '').toLowerCase() : '';
     if (/^(#f|#e|white|#fff)/.test(fill)) frame.classList.add('light-bg');
     var notes = $('content');
-    if (notes && D.content) MDShareRender.render(D.content, notes, renderOpts());
+    // L2 (adversarial review, 2026-12-03): a diagram's notes are rendered with `owner: false`
+    // here, always -- regardless of D.authed (the diagram's own owner controls above still use
+    // D.authed for everything else) -- because /d pages never load loop.js/question-cards.js
+    // (api/_lib/diagram-page.js's scripts() list), so any :::question block in a diagram's notes
+    // used to render FULL answer controls (radios, "Other…", note, Skip) with nothing wired to
+    // them: a tap toggled the radio locally, there was no POST, and it was gone on reload. Diagram
+    // ids aren't `mdshare_pastes` ids anyway, so a real POST would 404 even if the scripts were
+    // added -- read-only is the correct behaviour here, not a missing feature.
+    if (notes && D.content) MDShareRender.render(D.content, notes, renderOpts({ owner: false }));
   }
 
   function boot() {

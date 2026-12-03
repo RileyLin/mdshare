@@ -102,11 +102,21 @@ function writeRateLimited(limiter, req, res, agentAuth, me) {
   const rate = limiter.check(agentAuth.valid ? `token:${agentAuth.id}` : `user:${me.uid}`);
   if (rate.allowed) return null;
   res.setHeader('Retry-After', String(rate.retryAfter));
-  return [429, { error: `Too many ${limiter.what}: at most ${WRITE_RATE_LIMIT} a minute. Retry in ${rate.retryAfter}s.`, retry_after: rate.retryAfter }];
+  return [429, { error: `Too many ${limiter.what}: at most ${limiter.limit} a minute. Retry in ${rate.retryAfter}s.`, retry_after: rate.retryAfter }];
 }
 const skinSaveLimiter = writeLimiter('skin saves');
 const skinDeleteLimiter = writeLimiter('skin deletes');
 const styleLimiter = writeLimiter('style updates');
+// M3 (review fix, 2026-12-03): the feedback POST (quick labels, the verdict bar, question-card
+// answers) had NO rate limit at all -- proven with a real flood (300 label POSTs from one cookie
+// in 141ms, 0 refused). A POST only gets handler()'s automatic check for GET actions, so this
+// needs its own call, the same writeRateLimited() shape skinsave/skindelete/style already use.
+// A higher ceiling than those (ordinary quick-label/verdict/answer use is much chattier than a
+// skin save -- a dozen chips, Other…/note typing (debounced), many questions per document) but
+// still firmly caps a flood: the review's 300-in-141ms case gets the first
+// FEEDBACK_WRITE_RATE_LIMIT through and 429s the rest, instead of writing all 300.
+export const FEEDBACK_WRITE_RATE_LIMIT = 60;
+const feedbackLimiter = { what: 'feedback posts', ...rateLimiter({ limit: FEEDBACK_WRITE_RATE_LIMIT, windowMs: 60 * 1000 }) };
 
 // Bookshelf v0 (2026-12-01): narrows the search action's already-ranked results to the optional
 // topic/agent/date_from/date_to filters api/_lib/search.js's validateSearch() validated the shape
@@ -185,7 +195,7 @@ const ACTIONS = {
   },
   feedback: {
     auth: { POST: 'owner', GET: 'owner|activity:read' }, httpMethod: ['POST', 'GET'], rate: readLimiter('feedback lookups'),
-    async run({ method, body, query, me }) {
+    async run({ method, body, query, req, res, agentAuth, me }) {
       if (method === 'GET') {
         const docId = query.id ? String(query.id) : null;
         if (docId && !isValidId(docId)) return [400, { error: 'Invalid id' }];
@@ -193,6 +203,8 @@ const ACTIONS = {
         if (status && !FEEDBACK_STATUSES.includes(status)) return [400, { error: `status must be one of ${FEEDBACK_STATUSES.join(', ')}` }];
         return [200, { items: await listFeedback(me, { docId, status }) }];
       }
+      const limited = writeRateLimited(feedbackLimiter, req, res, agentAuth, me);
+      if (limited) return limited;
       const v = validateFeedback(body);
       if (v.error) return [400, { error: v.error }];
       const { row, dbError } = await readOwned('mdshare_pastes', me, v.value.doc_id, 'id,expires_at,origin');

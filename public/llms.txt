@@ -98,9 +98,15 @@ GET  /api/doc?action=reads&unread=1&days=7   documents the owner hasn't opened y
 GET  /api/doc?action=reads&ids=a,b          opens, last opened, max scroll %, active seconds
 GET  /api/doc?action=feedback&status=open   open feedback: {id, doc_id, doc_title, origin, kind,
      quote, note, context: {heading, before, after}, label, label_tip, verdict, question_key,
-     answer, source, client, agent_host, agent_session, task_type}. kind: example | unclear |
-     wrong | expand | note | label | verdict | answer (R1, 2026-12-03: quick labels + the
-     whole-document verdict bar -- "corrections become rules"). Reading a reader's intent:
+     answer, source, client, agent_host, agent_session, task_type, intent}. kind: example |
+     unclear | wrong | expand | note | label | verdict | answer (R1, 2026-12-03: quick labels +
+     the whole-document verdict bar -- "corrections become rules"). `intent` (M4 review fix,
+     2026-12-03) is "revise" or "inform", derived server-side -- never stored, never trust a
+     client-sent value: an approved verdict, a 👍 ("good") label and an `answer` are all "inform"
+     (a real signal, but not "go fix this document"); a denied or "approved, with notes" verdict,
+     any OTHER label, and the four legacy kinds are "revise". GET ?action=inbox only ever treats a
+     "revise"-intent row as open to-do work ("你提了意见、在改"); an "inform" row never puts a
+     document in that state. Reading a reader's intent:
        - example/unclear/wrong/expand/note: the original five -- the reader selected `quote` and
          asked for an example / said it's unclear / wrong / wants more / wrote a free-text `note`.
        - label: a quick-label chip with no legacy mapping (one of the 12 ids below); `label` names
@@ -124,8 +130,25 @@ GET  /api/doc?action=feedback&status=open   open feedback: {id, doc_id, doc_titl
          the reader picked it); `note` is a free-text aside the reader can attach to ANY card
          regardless of its pick; `skipped: true` means the reader pressed Skip. Any mix may be
          present (e.g. a pick plus a note); at least one of choice/choices/text/other/note/skipped
-         is required. `quote` is NOT read back for this kind (the question's own prompt already
-         lives in the document; a client may still send one, harmlessly ignored).
+         is required (an explicit `{"cleared": true}` -- M2 review fix, 2026-12-03 -- is ALSO
+         accepted on its own, and stores an empty answer: the reader's own "I cleared this" is a
+         storable state, not silence). `quote` IS stored for this kind (M5 review fix,
+         2026-12-03), capped to 400 characters: the question's PROMPT, so you can match an answer
+         back to its card without recomputing `question_key` yourself. One row exists per (doc,
+         question_key) -- answering the same question again updates that SAME row; it never
+         appends a new one.
+         `question_key` derivation (M5, for matching an answer you already have to the card you
+         rendered, or vice versa): `"q-" + fnv1a32_hex8(kind + "\n" + normalize(prompt))`, where
+         `kind` is "single"/"multi"/"text" (pick-one/pick-any/free-text), `normalize()` strips
+         `*`/`_`/`` ` ``, collapses whitespace, lowercases, and trims one trailing `.!?:;,` run,
+         and `fnv1a32_hex8` is the standard FNV-1a 32-bit hash as 8 lowercase hex digits
+         (public/assets/question-blocks.js's `hash8`/`normalizeQuestionText`/`questionKey`, ported
+         byte-identical from Plannotator's `question-block.ts` -- see
+         docs/third-party/plannotator.md). Two questions whose kind+normalized prompt collide get
+         `-2`, `-3`, ... appended to the SECOND and later one, in document order -- so a key alone
+         is not quite enough to re-derive from scratch without also knowing position; matching the
+         stored `quote` (the prompt) against the document's own `:::question*` blocks in order is
+         simpler and already correct for the common case of no collisions.
      `source` is one of page | chat | import | agent (where the correction came from); `client`
      defaults to "mdshare"; `agent_host`/`agent_session` are filled from the document's own
      `origin` field when it has one -- never from the request.
@@ -295,7 +318,9 @@ Recommended: Local only, purged after 30 days
   trade-off table on the card.
 - `Recommended: <label>` marks your pick (`A, B and C` on `:::question-multi`); matched by exact
   text, then normalized, then by the choice label's own start. Anything else becomes a suggested
-  free-text answer.
+  free-text answer: shown on the card (every viewer) as a tagged "Recommended: <text>" line, with
+  a one-tap "Use this" for the owner that pre-fills the free-text/Other… field (L4 review fix,
+  2026-12-03).
 - Leave blank lines between the parts so the block still reads well on GitHub and in plain text.
 - Only the document's **owner** can tap an answer; a reader or a signed-out visitor sees the same
   card read-only, with no picks shown (answers are never embedded in the page). Every card also

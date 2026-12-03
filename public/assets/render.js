@@ -299,8 +299,8 @@
   // PAST answer (none is ever embedded in the page) -- a non-owner/signed-out reader seeing "no
   // answers" falls straight out of that, with no separate check needed here.
   var QUESTION_T = {
-    zh: { pickOne: '单选', pickAny: '多选', freeText: '简答', recommended: '推荐', settled: '已确定', pros: '优点', cons: '缺点', tradeoffs: '权衡', answered: '已回答', ownerOnly: '仅文档所有者可以回答', other: '其他…', otherPh: '说说看…', addNote: '加备注', notePh: '补一句…', noteSave: '保存', noteCancel: '取消', skip: '跳过', skipped: '已跳过', unskip: '取消跳过' },
-    en: { pickOne: 'Pick one', pickAny: 'Pick any', freeText: 'Free text', recommended: 'Recommended', settled: 'Settled', pros: 'Pros', cons: 'Cons', tradeoffs: 'Trade-offs', answered: 'answered', ownerOnly: 'Only the document owner can answer', other: 'Other…', otherPh: 'Say more…', addNote: 'Add a note', notePh: 'Add a note…', noteSave: 'Save', noteCancel: 'Cancel', skip: 'Skip', skipped: 'Skipped', unskip: 'Unskip' },
+    zh: { pickOne: '单选', pickAny: '多选', freeText: '简答', recommended: '推荐', settled: '已确定', pros: '优点', cons: '缺点', tradeoffs: '权衡', answered: '已回答', ownerOnly: '仅文档所有者可以回答', other: '其他…', otherPh: '说说看…', addNote: '加备注', notePh: '补一句…', noteSave: '保存', noteCancel: '取消', skip: '跳过', skipped: '已跳过', unskip: '取消跳过', useRec: '用这个' },
+    en: { pickOne: 'Pick one', pickAny: 'Pick any', freeText: 'Free text', recommended: 'Recommended', settled: 'Settled', pros: 'Pros', cons: 'Cons', tradeoffs: 'Trade-offs', answered: 'answered', ownerOnly: 'Only the document owner can answer', other: 'Other…', otherPh: 'Say more…', addNote: 'Add a note', notePh: 'Add a note…', noteSave: 'Save', noteCancel: 'Cancel', skip: 'Skip', skipped: 'Skipped', unskip: 'Unskip', useRec: 'Use this' },
   };
   function questionCalloutFallback(kind, raw) {
     var box = el('div', 'md-callout note');
@@ -390,6 +390,18 @@
     det.appendChild(table);
     return det;
   }
+  function questionSuggested(text, owner, T) {
+    var box = el('div', 'mq-suggested');
+    box.appendChild(el('span', 'mq-suggested-label', T.recommended + '\uff1a'));
+    box.appendChild(el('span', 'mq-suggested-text', text));
+    if (owner) {
+      var btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'mq-suggested-use'; btn.textContent = T.useRec;
+      btn.setAttribute('data-suggested-text', text);
+      box.appendChild(btn);
+    }
+    return box;
+  }
   function questionCardEl(q, number, total, owner, zh, idPrefix) {
     var T = zh ? QUESTION_T.zh : QUESTION_T.en;
     var card = el('div', 'md-question');
@@ -407,6 +419,13 @@
       q.context.split(/\n{2,}/).forEach(function (para) { if (para.trim()) ctx.appendChild(el('p', null, para.trim())); });
       card.appendChild(ctx);
     }
+    // L4 (review fix, 2026-12-03): a `Recommended:` line that names no choice -- Plannotator's
+    // own authoring guide: "other text is one more answer, tagged Recommended" -- used to be
+    // silently dropped (the parser already computes suggestedText; nothing rendered it). Shown
+    // for every viewer (it is part of the question's own authored content, same as the prompt);
+    // the owner also gets a one-tap "Use this" that pre-fills the free-text/Other… field
+    // (question-cards.js).
+    if (q.suggestedText) card.appendChild(questionSuggested(q.suggestedText, owner, T));
     if (q.kind !== 'text' && q.choices.length) {
       var list = el('div', 'mq-choices');
       list.setAttribute('role', q.kind === 'multi' ? 'group' : 'radiogroup');

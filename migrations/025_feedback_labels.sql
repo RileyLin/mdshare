@@ -17,6 +17,17 @@
 -- ordinary feedback write or read still succeeds, it just doesn't carry the new columns until
 -- this file is applied. tests/feedback-ship-safety.test.mjs proves it against a strict fake
 -- Supabase that rejects the new columns outright.
+--
+-- H1 FOLLOW-UP (adversarial review fix, 2026-12-03): the column-strip tolerance above is NOT
+-- enough on its own. Even with every optional column stripped, a row with kind IN ('label',
+-- 'verdict', 'answer') still violates 009's OLD kind CHECK (only widened by THIS file, below)
+-- until this migration actually runs -- real Postgres (and the e2e fake, via its checks option)
+-- answers that with 23514, which used to propagate straight to a 500 per tap (one server_error
+-- event each). api/_lib/activity.js's degradeFeedbackKind() (a second fallback tenant.js's
+-- insertOwnedOptional() now also tries, on a CHECK violation specifically) folds the label/
+-- verdict/answer into the OLD kind 'note''s own free text instead, so the row still writes.
+-- tests/feedback-ship-safety.test.mjs's checks option models 009's real CHECK precisely and
+-- proves this with two separate mutation tests (one per fallback).
 
 ALTER TABLE mdshare_feedback ADD COLUMN IF NOT EXISTS label text;
 ALTER TABLE mdshare_feedback ADD COLUMN IF NOT EXISTS label_tip text;

@@ -224,9 +224,14 @@ there and in `docs/third-party/plannotator.md` of this repo.
 Only the document's owner can answer (tap controls never show to anyone else); every card also
 offers "Other…" (free text instead of a listed choice), a free-text note, and Skip. Read answers
 back with the `list_feedback` tool above (or `GET /api/doc?action=feedback`): each row with
-`kind: "answer"` carries `question_key` and `answer: {choice?, choices?, text?, other?, note?,
-skipped?}` -- see `/llms.txt`'s "Reading loop" section for the exact shape. A malformed block
-just shows as a plain note (its own content, no title); it never breaks the page.
+`kind: "answer"` carries `question_key`, the question's own prompt in `quote` (capped, M5 review
+fix 2026-12-03 -- the easiest way to match an answer to its block, no hashing required: compare
+`quote` against each `:::question*` block's first non-blank line), and
+`answer: {choice?, choices?, text?, other?, note?, skipped?}` -- see `/llms.txt`'s "Reading loop"
+section for the exact shape, `question_key`'s own FNV-1a derivation (only needed if you're
+matching WITHOUT `quote`, e.g. from stored data that predates this fix), and `intent`
+("revise"/"inform" -- an answer is always "inform", never a to-do). A malformed block just shows
+as a plain note (its own content, no title); it never breaks the page.
 
 ## Privacy and secrets
 

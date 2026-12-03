@@ -197,6 +197,10 @@ const assertNoOwner = (obj, fn) => { if (obj && Object.prototype.hasOwnProperty.
 const OPTIONAL_COLUMNS = ['style_meta'];
 const isUnknownColumnError = (status, bodyText) => status === 400 && /"code"\s*:\s*"42703"/.test(bodyText || '');
 const dropOptionalColumns = (select) => select.split(',').filter((c) => !OPTIONAL_COLUMNS.includes(c)).join(',');
+// A Postgres CHECK constraint violation (23514, e.g. migration 009's `kind` check before 025
+// widens it) -- distinct from the unknown-column errors above. insertOwned()'s own error message
+// embeds the PostgREST response body text, which carries the code the same way.
+const isCheckViolationError = (message) => /\b23514\b/.test(message || '');
 
 // { row } | { row: null } (missing, expired, invalid id, not yours) | { row: null, dbError: true }
 async function byId(table, scope, id, select) {
@@ -340,14 +344,37 @@ export async function insertOwned(table, owner, row, { returning = false } = {})
 // ordinary write still succeeds before the migration lands -- it just doesn't carry the new
 // columns until it does. Any other error still throws. Used by api/_lib/activity.js's
 // createFeedback() (api/_lib/labels.js's quick-label/verdict/answer columns, migration 025).
-export async function insertOwnedOptional(table, owner, row, optionalCols, opts) {
+//
+// `degrade(originalRow, error) -> row | null` (H1 review fix, 2026-12-03): a second, independent
+// failure mode the column-strip retry above does NOT cover -- a CHECK constraint (Postgres code
+// 23514), not an unknown column. Migration 009's `kind` CHECK predates 025's widened version, so
+// before 025 runs, a row whose `kind` is one of the three new generic values (label/verdict/
+// answer) still violates the OLD check even once every optional column is stripped from it --
+// the retry above would otherwise let that 23514 propagate straight to a 500 (the exact H1
+// failure: 12 of 15 feedback shapes 500 per tap, one `server_error` event each, until 025 lands).
+// `degrade` gets the ORIGINAL (unstripped) row -- it needs the fields optionalCols already
+// removed (label/verdict/answer's own values) to fold them into whatever the OLD schema accepts
+// -- and returns a safe replacement row to insert once more, or null to let the error through
+// unchanged (a caller with nothing sensible to degrade to). Checked after EITHER the first
+// attempt (no optionalCols matched, or none were given) or the stripped retry, so a check
+// violation is caught wherever it actually occurs.
+export async function insertOwnedOptional(table, owner, row, optionalCols, opts, degrade) {
+  const tryDegrade = async (e) => {
+    const safe = degrade && isCheckViolationError(e.message) ? degrade(row, e) : null;
+    if (!safe) throw e;
+    return insertOwned(table, owner, safe, opts);
+  };
   try {
     return await insertOwned(table, owner, row, opts);
   } catch (e) {
-    if (!optionalCols?.length || !/\b(42703|PGRST204)\b/.test(e.message)) throw e;
+    if (!optionalCols?.length || !/\b(42703|PGRST204)\b/.test(e.message)) return tryDegrade(e);
     const stripped = { ...row };
     for (const c of optionalCols) delete stripped[c];
-    return insertOwned(table, owner, stripped, opts);
+    try {
+      return await insertOwned(table, owner, stripped, opts);
+    } catch (e2) {
+      return tryDegrade(e2);
+    }
   }
 }
 

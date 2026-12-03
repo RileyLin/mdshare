@@ -229,3 +229,102 @@ test('cross-tenant: a label/verdict on user A\'s document is invisible to and un
 test('every old kind (example/unclear/wrong/expand/note) is still in FEEDBACK_KINDS, plus the three new ones', () => {
   assert.deepEqual(FEEDBACK_KINDS, ['example', 'unclear', 'wrong', 'expand', 'note', 'label', 'verdict', 'answer']);
 });
+
+// ---------- L5 (adversarial review fix, 2026-12-03): validateFeedback() must refuse a bare
+// `kind: 'label'`/`kind: 'verdict'` that never resolved its own required field, instead of
+// storing a contract-violating row that blanks the owner's verdict bar or Label Summary pill. ----------
+test('validateFeedback L5: a bare kind:"label" with no resolvable label, or kind:"verdict" with no verdict, is refused -- never stored with a null value', () => {
+  assert.match(validateFeedback({ id: 'p1234567890', kind: 'label', quote: 'x' }).error, /label is required/);
+  assert.match(validateFeedback({ id: 'p1234567890', kind: 'verdict', note: 'no verdict field at all' }).error, /verdict is required/);
+  // The legitimate paths that look similar are unaffected: an explicit (valid) label, or the
+  // verdict dispatch branch (b.verdict !== undefined), which validateVerdict() already guards.
+  assert.equal(validateFeedback({ id: 'p1234567890', kind: 'label', label: 'ask', quote: 'x' }).error, undefined);
+  assert.match(validateFeedback({ id: 'p1234567890', verdict: null }).error, /verdict must be one of/, 'an explicit (invalid) verdict still goes through validateVerdict, not this guard');
+});
+
+// ---------- M4: feedbackIntent()/feedbackTag() (exported for buildInbox() and listFeedback()) ----------
+test('feedbackIntent/feedbackTag: approved verdicts, "good" labels and answers are informational; everything else is actionable', async () => {
+  const { feedbackIntent, feedbackTag } = await import('../api/_lib/activity.js');
+  assert.equal(feedbackIntent({ kind: 'verdict', verdict: 'approved' }), 'inform');
+  assert.equal(feedbackIntent({ kind: 'verdict', verdict: 'denied' }), 'revise');
+  assert.equal(feedbackIntent({ kind: 'verdict', verdict: 'approved-with-notes' }), 'revise');
+  assert.equal(feedbackIntent({ kind: 'label', label: 'good' }), 'inform');
+  assert.equal(feedbackIntent({ kind: 'label', label: 'tradeoff' }), 'revise');
+  assert.equal(feedbackIntent({ kind: 'answer' }), 'inform');
+  assert.equal(feedbackIntent({ kind: 'wrong' }), 'revise', 'legacy kinds are unchanged: always actionable');
+  assert.equal(feedbackIntent({ kind: 'note' }), 'revise');
+  assert.equal(feedbackTag({ kind: 'label', label: 'tradeoff' }), 'tradeoff');
+  assert.equal(feedbackTag({ kind: 'verdict', verdict: 'denied' }), 'denied');
+  assert.equal(feedbackTag({ kind: 'wrong' }), 'wrong');
+});
+
+test('listFeedback: every item carries its derived intent, for GET ?action=feedback / MCP list_feedback', async () => {
+  const id = await seedPaste();
+  const me = await asUser(1);
+  await createFeedback(me, validateFeedback({ id, verdict: 'approved' }).value, { origin: null });
+  await createFeedback(me, validateFeedback({ id, label: 'good', quote: 'nice' }).value, { origin: null });
+  await createFeedback(me, validateFeedback({ id, label: 'wrong', quote: 'bad' }).value, { origin: null });
+  const items = await listFeedback(me, { docId: id });
+  assert.equal(items.find((f) => f.verdict === 'approved').intent, 'inform');
+  assert.equal(items.find((f) => f.label === 'good').intent, 'inform');
+  assert.equal(items.find((f) => f.label === 'wrong').intent, 'revise');
+});
+
+// ---------- M5: the question prompt (quote) is stored, capped, alongside every answer ----------
+test('validateAnswer M5: the question prompt is kept (capped at 400 chars), not discarded like llms.txt used to claim', () => {
+  const v = validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'q1', answer: { choice: 'A' }, quote: 'Where should losing conflict versions be kept?' });
+  assert.equal(v.value.quote, 'Where should losing conflict versions be kept?');
+  const capped = validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'q1', answer: { choice: 'A' }, quote: 'x'.repeat(5000) });
+  assert.equal(capped.value.quote.length, 400);
+});
+
+// ---------- M2: an explicit clear is a storable state ----------
+test('validateAnswer M2: {cleared:true} is accepted even with no choice/text/note/skipped -- an explicit "no answer" tombstone', () => {
+  const v = validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'q1', answer: { cleared: true } });
+  assert.equal(v.error, undefined);
+  assert.deepEqual(v.value.answer, {});
+  // Without `cleared: true`, the same empty-looking object is still refused exactly as before.
+  assert.match(validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'q1', answer: {} }).error, /needs a choice/);
+});
+
+// ---------- M3: one row per (doc, question_key) -- an answer is upserted, not appended ----------
+test('createFeedback M3: answering the SAME question twice updates the SAME row; a different question_key gets its own row', async () => {
+  const id = await seedPaste();
+  const me = await asUser(1);
+  const first = await createFeedback(me, validateFeedback({ id, kind: 'answer', question_key: 'q-aaa', answer: { choice: 'A' } }).value, { origin: null });
+  const second = await createFeedback(me, validateFeedback({ id, kind: 'answer', question_key: 'q-aaa', answer: { choice: 'B' } }).value, { origin: null });
+  assert.equal(second.id, first.id, 'the SAME row is updated, not a new one inserted');
+  const rowsForKey = db.sb.tables.mdshare_feedback.filter((f) => f.doc_id === id && f.kind === 'answer' && f.question_key === 'q-aaa');
+  assert.equal(rowsForKey.length, 1, 'exactly one row exists for this (doc, question_key), after two answers');
+  assert.equal(rowsForKey[0].answer.choice, 'B', 'the latest answer wins');
+
+  const third = await createFeedback(me, validateFeedback({ id, kind: 'answer', question_key: 'q-bbb', answer: { choice: 'C' } }).value, { origin: null });
+  assert.notEqual(third.id, first.id, 'a different question_key is its own row');
+  const totalAnswerRows = db.sb.tables.mdshare_feedback.filter((f) => f.doc_id === id && f.kind === 'answer').length;
+  assert.equal(totalAnswerRows, 2, 'two distinct questions, two rows -- not three (no append-only growth for a repeated answer)');
+
+  // M2, server side: clearing (an explicit {cleared:true}) overwrites the SAME row with an empty
+  // answer, rather than leaving the old answer as the newest row for any other device's reload.
+  const cleared = await createFeedback(me, validateFeedback({ id, kind: 'answer', question_key: 'q-aaa', answer: { cleared: true } }).value, { origin: null });
+  assert.equal(cleared.id, first.id);
+  const afterClear = db.sb.tables.mdshare_feedback.filter((f) => f.doc_id === id && f.kind === 'answer' && f.question_key === 'q-aaa');
+  assert.equal(afterClear.length, 1);
+  assert.deepEqual(afterClear[0].answer, {}, 'the clear overwrites the row with an empty answer, not a new tombstone row');
+});
+
+test('listFeedback M3: labels/verdicts are fetched in a SEPARATE partition from answers, so many questions never push a document\'s own label/verdict out of the list', async () => {
+  const id = await seedPaste();
+  const me = await asUser(1);
+  await createFeedback(me, validateFeedback({ id, verdict: 'denied' }).value, { origin: null });
+  await createFeedback(me, validateFeedback({ id, label: 'source', quote: 'a number' }).value, { origin: null });
+  // More answer rows than the single-partition limit used to allow room for (each a distinct
+  // question_key, so M3's upsert doesn't collapse them -- this models a document with many
+  // :::question blocks, not a flood of edits to one of them).
+  for (let i = 0; i < 120; i++) {
+    await createFeedback(me, validateFeedback({ id, kind: 'answer', question_key: `q-${i}`, answer: { choice: 'A' } }).value, { origin: null });
+  }
+  const items = await listFeedback(me, { docId: id });
+  assert.ok(items.some((f) => f.kind === 'verdict' && f.verdict === 'denied'), 'the verdict is still present despite 120 answer rows');
+  assert.ok(items.some((f) => f.kind === 'label' && f.label === 'source'), 'the label is still present despite 120 answer rows');
+});
+
