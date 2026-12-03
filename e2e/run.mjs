@@ -3413,7 +3413,7 @@ async function runFeedbackLoop(ctx, ok) {
     await page.screenshot({ path: ctx.proofPath });
     await page.click('#fb-bar [data-label="example"]');
     await page.waitForFunction(() => document.getElementById('toast').classList.contains('show'), null, { timeout: 3000 });
-    ok((await page.textContent('#toast')).includes('已记下'), 'sending shows a confirmation');
+    ok((await page.textContent('#toast')).includes('举个例子'), 'tapping a quick-label chip toasts the emoji + label text (R1: the note flow below still toasts the old "已记下" confirmation)');
     const fb = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === d.id);
     ok(fb && fb.kind === 'example' && fb.status === 'open' && fb.quote === quote.replace(/\s+/g, ' ').trim(), 'the feedback is stored with the exact quote');
     ok(fb && fb.label === 'example' && typeof fb.label_tip === 'string' && fb.label_tip.length > 0, `the legacy kind is backfilled a label and a server-filled tip (label="${fb && fb.label}")`);
@@ -3503,7 +3503,7 @@ async function runQuickLabels(ctx, ok) {
     await page.waitForFunction(() => document.getElementById('toast').classList.contains('show'), null, { timeout: 3000 });
     ok((await page.textContent('#toast')).includes('核实一下'), 'tapping a chip toasts the emoji + label text');
     const fb = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === d.id && f.label === 'verify');
-    ok(fb && fb.kind === 'verify' && typeof fb.label_tip === 'string' && fb.label_tip.length > 10, `stored with label "verify" and a server-filled tip, never the client's ("${fb && fb.label_tip}")`);
+    ok(fb && fb.kind === 'label' && typeof fb.label_tip === 'string' && fb.label_tip.length > 10, `stored under the generic "label" kind with a server-filled tip, never the client's ("${fb && fb.label_tip}")`);
     ok(fb && fb.client === 'mdshare' && fb.source === 'page', `provenance metadata filled server-side (client=${fb && fb.client}, source=${fb && fb.source})`);
     await page.waitForFunction(() => !!document.querySelector('mark.fb-mark[data-color="warn"]'), null, { timeout: 3000 });
     ok(await page.$eval('mark.fb-mark[data-color="warn"]', (m) => m.textContent.startsWith('LOOPMARK')), "the quoted text is highlighted in the label's colour");
@@ -3561,11 +3561,12 @@ async function runQuickLabels(ctx, ok) {
 
   // ---------- Light vs dark contrast: the design tokens the chips/marks/verdict bar reuse ----------
   for (const [label, colorScheme] of [['light', 'light'], ['dark', 'dark']]) {
+    for (const width of [1280, 390]) {
     await withContext(ctx, async (context) => {
       const page = await openOwner(ctx, context, `/v/${d.id}`);
       await waitRendered(page);
       const c = await themeContrast(page);
-      ok(c.worst.r >= 4.5, `${label}: every design-token text colour the chips reuse on hover/picked passes WCAG AA (worst ${c.worst.pair} ${c.worst.r}:1)`);
+      ok(c.worst.r >= 4.5, `${label} ${width}px: every design-token text colour the chips reuse on hover/picked passes WCAG AA (worst ${c.worst.pair} ${c.worst.r}:1)`);
       const inkOnSoft = await page.evaluate(() => {
         const cs = getComputedStyle(document.documentElement), v = (n) => cs.getPropertyValue('--' + n).trim();
         const g = document.createElement('canvas').getContext('2d');
@@ -3574,8 +3575,13 @@ async function runQuickLabels(ctx, ok) {
         return ['ok', 'warn', 'bad', 'info', 'accent'].map((k) => ({ pair: `ink on ${k}-soft`, r: ratio(v('ink'), v(`${k}-soft`)) }));
       });
       const worstMark = inkOnSoft.reduce((a, b) => (b.r < a.r ? b : a));
-      ok(worstMark.r >= 4.5, `${label}: the highlighted-quote background (document text on every *-soft token mark.fb-mark uses) stays readable (worst ${worstMark.pair} ${worstMark.r}:1)`);
-    }, { viewport: { width: 1280, height: 860 }, colorScheme });
+      ok(worstMark.r >= 4.5, `${label} ${width}px: the highlighted-quote background (document text on every *-soft token mark.fb-mark uses) stays readable (worst ${worstMark.pair} ${worstMark.r}:1)`);
+      // Documentary screenshot: by now `d` already carries the 'verify'/'unclear' highlights and
+      // the approved-with-notes verdict from the blocks above, so this single shot shows chips'
+      // persisted highlight colour, the Label Summary pill and the verdict bar together.
+      await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-${label}-${width}.png`) });
+    }, { viewport: { width, height: width === 390 ? 844 : 860 }, colorScheme, ...(width === 390 ? { isMobile: true, hasTouch: true } : {}) });
+    }
   }
 }
 
