@@ -717,34 +717,39 @@
       "opens the verdict bar and picks 可以但… with a note",
       "reloads again",
       "checks every chip's touch target on a phone",
+      "checks the verdict bar's hit-testability at 360/390/1280 when scrolled to the end",
       "checks light and dark contrast of the chip/mark colours"
     ],
     "assertions": [
       "the row is stored with {label, label_tip} (tip filled server-side, provenance client/source filled)",
       "the quoted text is highlighted in the label's colour and the highlight survives a reload",
+      "a second label from a different colour family (warm vs blue/teal) renders a visibly different highlight colour, in both light and dark",
       "the Feedback pill shows a Label Summary (emoji×count)",
       "the verdict is stored with its note and the bar shows it, including after a reload",
       "the chip row never causes sideways page scroll, at 390 or 1280",
       "every chip (and the note chip) reaches >=44x44 on a coarse pointer",
+      "every verdict button is hit-testable via elementFromPoint at its own centre (never covered by a fixed pill/toast/to-top) at 360, 390 and 1280 once scrolled into view",
       "light and dark both pass WCAG AA for every token the chips/marks/verdict bar reuse"
     ]
   },
   {
     "id": "question-cards",
-    "name": "Question cards (:::question, Plannotator-compatible subset): render, tap-to-answer, storage contract, read-only for non-owners",
-    "path": "/v/:id -> POST /api/doc?action=feedback (stubbed: kind='answer')",
+    "name": "Question cards (:::question, Plannotator-compatible subset): render, tap-to-answer against the real server, Other…/note/Skip, read-only for non-owners",
+    "path": "/v/:id -> POST/GET /api/doc?action=feedback (kind='answer', real server)",
     "steps": [
       "owner opens a document with :::question / :::question-multi / :::question-text + one malformed block",
       "taps the recommended single choice, two multi choices, types a free-text answer",
+      "picks \"Other…\" on Q1 (replacing its earlier choice), saves a note on Q2, taps Skip on Q3",
       "reloads the page",
       "a signed-out reader opens the same (now public) document",
       "390px light and dark, plus a dedicated XSS-probe document"
     ],
     "assertions": [
-      "3 parseable blocks render as numbered cards (Q1-Q3); the malformed 4th falls back to an ordinary callout and the page still renders after it",
+      "3 parseable blocks render as numbered cards (Q1-Q3); the malformed 4th falls back to a PLAIN note (no directive-kind title) and the page still renders after it",
       "pick-one is a radiogroup, pick-any a group, free-text a textarea; Recommended is tagged; Pros:/Cons: show a collapsible Trade-offs; every choice row is >=44px",
-      "a tap selects (pop + navigator.vibrate(10)), updates the N/M answered pill, and POSTs the exact {id, kind:'answer', question_key, answer, quote} contract body for single/multi/text",
-      "the answered state (picks + free text + pill) survives a reload",
+      "a tap selects (pop + navigator.vibrate(10)), updates the N/M answered pill, and the exact {id, kind:'answer', question_key, answer} contract body is stored on the REAL server (api/_lib/activity.js, migration 025) for single/multi/text",
+      "Other… (its own row in the choice list) stores answer.other and clears the earlier choice; a saved note stores answer.note alongside existing picks; Skip stores answer.skipped without changing the N/M answered pill",
+      "the answered state (picks/Other/free text/note/Skip + pill) survives a reload, SOURCED FROM THE SERVER (GET ?action=feedback), not just localStorage",
       "a signed-out reader sees the same 3 cards with zero inputs, no textarea, no pill, an 'only the owner can answer' notice, and question-cards.js never loads",
       "no sideways scroll at 390px; prompt-vs-card contrast is >=4.5:1 in both light and dark",
       "a script/onerror-shaped prompt and choice label are neutralised (no execution) and still show as literal escaped text"

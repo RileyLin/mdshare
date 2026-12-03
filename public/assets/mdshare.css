@@ -334,7 +334,15 @@ code.inline, .mono { font-family: var(--mono); font-size: .88em; }
 .prose blockquote p:last-child { margin-bottom: 0; }
 .prose :not(pre) > code { font: 500 .86em var(--mono); background: var(--paper-2); color: var(--accent-ink); border: 1px solid var(--line); padding: .08em .38em; border-radius: 6px; }
 .prose mark { background: color-mix(in oklab, #f2c94c 45%, transparent); color: inherit; padding: 0 .2em; border-radius: 3px; }
-:root[data-theme="dark"] .prose mark { background: color-mix(in oklab, #e3ae55 32%, transparent); }
+/* `.fb-mark` (the reading-loop's per-label quick-label highlight, R1 2026-12-03) excluded here:
+   it already carries its own dark-aware colour per label (mdshare.css's mark.fb-mark[data-color]
+   rules below, each keyed to a *-soft token that already has a correct dark value) -- without
+   this exclusion, THIS rule's higher specificity (:root[data-theme] + .prose + mark vs. mark +
+   .fb-mark + [data-color]) overrode every label back to the SAME fixed amber in dark mode, so
+   every quick-label highlight looked identical regardless of its own colour (found via the
+   quick-labels e2e's own cross-colour-family distinctness check, added integrating
+   agent/loop-r12, 2026-12-03). */
+:root[data-theme="dark"] .prose mark:not(.fb-mark) { background: color-mix(in oklab, #e3ae55 32%, transparent); }
 .prose sup, .prose sub { line-height: 0; }
 .prose kbd { font: 500 .8em var(--mono); padding: .1em .45em; border: 1px solid var(--line-2); border-bottom-width: 2px; border-radius: 5px; background: var(--card); }
 .prose details { margin: 1em 0; border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 0 16px; }

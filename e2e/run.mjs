@@ -3526,12 +3526,22 @@ async function runQuickLabels(ctx, ok) {
     ok(await page.$eval('mark.fb-mark[data-color="warn"]', (m) => m.textContent.startsWith('LOOPMARK')), "the quoted text is highlighted in the label's colour");
     await page.screenshot({ path: ctx.proofPath });
 
+    // A second quote, a different label from a different colour family (3b, screenshot review:
+    // "each label's highlight must visibly use its own colour, at least the warm ones vs the
+    // blue/teal ones") -- 'verify' above is 'warn' (warm); 'ask' is 'info' (blue/teal).
+    await dragSelect(page, '同一套标准', 15);
+    await page.waitForTimeout(300);
+    await page.click('#fb-bar [data-label="ask"]');
+    await page.waitForFunction(() => !!document.querySelector('mark.fb-mark[data-color="info"]'), null, { timeout: 3000 });
+    ok(await page.$eval('mark.fb-mark[data-color="info"]', (m) => m.textContent.includes('同一套标准')), "a second label from a different colour family highlights a second quote");
+
     // Reload: the highlight survives (loop.js re-locates the stored quote in the live DOM).
     await gotoResilient(page, `${ctx.serverUrl}/v/${d.id}`, { waitUntil: 'load' });
     await waitRendered(page);
     await page.waitForFunction(() => !!document.querySelector('mark.fb-mark[data-color="warn"]'), null, { timeout: 3000 });
     ok(await page.$eval('mark.fb-mark[data-color="warn"]', (m) => m.textContent.startsWith('LOOPMARK')), 'the highlight persists after a reload');
     ok((await page.evaluate(() => document.getElementById('content').textContent)).includes('LOOPMARK'), 'the underlying document text is unchanged (only wrapped, nothing inserted into its words)');
+    ok(await page.$eval('mark.fb-mark[data-color="info"]', (m) => m.textContent.includes('同一套标准')), 'the second (differently-coloured) highlight also persists after a reload');
 
     // Label Summary pill + verdict bar.
     await page.waitForFunction(() => !document.getElementById('fb-pill').hidden, null, { timeout: 3000 });
@@ -3576,6 +3586,28 @@ async function runQuickLabels(ctx, ok) {
     await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-phone.png') });
   }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
+  // ---------- 3a: the verdict bar stays fully tappable at the bottom of the page -- no fixed
+  // floating control (Feedback pill, Restyle pill, reading-modes pill, to-top) may sit on top of
+  // it once it's scrolled into view, at 360/390/1280 (screenshot review, 2026-12-03). ----------
+  for (const width of [360, 390, 1280]) {
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${d.id}`);
+      await waitRendered(page);
+      await page.evaluate(() => document.getElementById('verdict-bar').scrollIntoView({ block: 'end' }));
+      await page.waitForFunction(() => document.body.classList.contains('vb-in-view'), null, { timeout: 3000 });
+      await page.waitForTimeout(200); // let the fade/pointer-events transition settle
+      const results = await page.evaluate(() => {
+        const bar = document.getElementById('verdict-bar');
+        return Array.from(bar.querySelectorAll('button[data-verdict]')).map((b) => {
+          const r = b.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return { verdict: b.getAttribute('data-verdict'), hitIsButton: !!(hit && (hit === b || b.contains(hit))) };
+        });
+      });
+      ok(results.length === 3 && results.every((r) => r.hitIsButton), `${width}px: every verdict button is hit-testable via elementFromPoint at its own centre, not covered by any fixed element, when scrolled to the end (${JSON.stringify(results)})`);
+    }, { viewport: { width, height: width <= 390 ? 844 : 860 }, ...(width <= 390 ? { isMobile: true, hasTouch: true } : {}) });
+  }
+
   // ---------- Light vs dark contrast: the design tokens the chips/marks/verdict bar reuse ----------
   for (const [label, colorScheme] of [['light', 'light'], ['dark', 'dark']]) {
     for (const width of [1280, 390]) {
@@ -3593,6 +3625,15 @@ async function runQuickLabels(ctx, ok) {
       });
       const worstMark = inkOnSoft.reduce((a, b) => (b.r < a.r ? b : a));
       ok(worstMark.r >= 4.5, `${label} ${width}px: the highlighted-quote background (document text on every *-soft token mark.fb-mark uses) stays readable (worst ${worstMark.pair} ${worstMark.r}:1)`);
+      // 3b (screenshot review): a warm label (verify, 'warn') and a blue/teal label (ask, 'info')
+      // must render VISIBLY DIFFERENT highlight colours, not just each individually pass WCAG AA
+      // against the page -- the ratio check above proves readability, not distinctness.
+      const marks = await page.evaluate(() => {
+        const warn = document.querySelector('mark.fb-mark[data-color="warn"]');
+        const info = document.querySelector('mark.fb-mark[data-color="info"]');
+        return { warn: warn && getComputedStyle(warn).backgroundColor, info: info && getComputedStyle(info).backgroundColor };
+      });
+      ok(!!marks.warn && !!marks.info && marks.warn !== marks.info, `${label} ${width}px: the warm (warn) and blue/teal (info) highlight colours are visibly different (warn=${marks.warn}, info=${marks.info})`);
       // Documentary screenshot: by now `d` already carries the 'verify'/'unclear' highlights and
       // the approved-with-notes verdict from the blocks above, so this single shot shows chips'
       // persisted highlight colour, the Label Summary pill and the verdict bar together.
@@ -3605,25 +3646,18 @@ async function runQuickLabels(ctx, ok) {
 // Question cards (:::question / :::question-multi / :::question-text), Plannotator-compatible
 // subset (public/assets/question-blocks.js, render.js, question-cards.js). Covers: static card
 // rendering for every viewer, owner tap-to-answer posting the storage contract's exact body
-// (stubbed locally -- today's server has no 'answer' kind yet, see REPORT.md), reload
-// persistence, the non-owner read-only view, the malformed-block callout fallback, XSS safety,
-// overflow and contrast in both themes.
+// against the REAL server (agent/labels-r1's 'answer' kind + question_key/answer columns --
+// api/_lib/activity.js, migration 025 -- not stubbed, unlike R2's original version of this
+// feature before the two branches merged), Other.../note/Skip (agent/loop-r12), reload
+// persistence sourced from the SERVER (GET ?action=feedback, server wins over localStorage --
+// see question-cards.js's own header comment), the non-owner read-only view, the malformed-block
+// plain-note fallback, XSS safety, overflow and contrast in both themes.
 async function runQuestionCards(ctx, ok) {
   const { id } = await seedPaste(ctx.serverUrl, fixture('question-cards.md'), { cookie: ctx.ownerCookie });
 
-  // ---- Owner: static render, tap-to-answer, the storage-contract POST body, reload persistence.
+  // ---- Owner: static render, tap-to-answer, the storage-contract POST against the REAL server,
+  // reload persistence sourced from the server.
   await withContext(ctx, async (context) => {
-    const posted = [];
-    await context.route('**/api/doc?action=feedback*', async (route) => {
-      const req = route.request();
-      if (req.method() === 'POST') {
-        const body = JSON.parse(req.postData() || '{}');
-        posted.push(body);
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, feedback: { id: 'fb_stub' } }) });
-      } else {
-        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ items: posted.filter((a) => a.kind === 'answer') }) });
-      }
-    });
     await context.addInitScript(() => { window.__vibrate = []; Object.defineProperty(navigator, 'vibrate', { value: (p) => { window.__vibrate.push(p); return true; }, configurable: true }); });
     const page = await openOwner(ctx, context, `/v/${id}`);
     await waitRendered(page);
@@ -3643,7 +3677,7 @@ async function runQuestionCards(ctx, ok) {
     // Malformed block falls back to a plain callout and never breaks the rest of the page.
     ok(await page.locator('.md-question-raw').count() === 0, 'the raw placeholder is always replaced (card or callout), never left in the DOM');
     const fallback = await page.locator('.md-callout.note').last();
-    ok((await fallback.textContent()).toLowerCase().includes('question'), 'the malformed :::question block (no prompt) falls back to an ordinary callout');
+    ok((await fallback.locator('.md-label').count()) === 0, "the malformed :::question block (no prompt) falls back to a PLAIN note -- no 'question' (or any directive-kind) title, just the block's own content (3g, screenshot review)");
     ok((await page.textContent('#content')).includes('这行之后的内容应该照常显示'), 'content after the malformed block still renders');
 
     // Tap the recommended choice (Q1, pick one): selects, pops, vibrates, persists, posts the
@@ -3655,33 +3689,65 @@ async function runQuestionCards(ctx, ok) {
     const pill1 = await page.textContent('#qc-pill');
     ok(/1\s*\/\s*3/.test(pill1), `the "N/M answered" pill updates to 1/3 (got "${pill1}")`);
     await page.waitForTimeout(150);
-    const p1 = posted.find((p) => p.kind === 'answer' && p.answer && p.answer.choice === 'Local only, purged after 30 days');
-    ok(!!p1 && p1.id === id && /^q-[0-9a-f]{8}/.test(p1.question_key) && typeof p1.quote === 'string' && p1.quote.length > 0, `the single-choice POST matches the storage contract (got ${JSON.stringify(p1)})`);
+    const fb1 = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === id && f.kind === 'answer');
+    const row1 = fb1.find((f) => f.answer && f.answer.choice === 'Local only, purged after 30 days');
+    // The server's validateAnswer() (api/_lib/activity.js) always stores quote:null for an
+    // 'answer' row -- question_key is the row's real identity, and the prompt text is already in
+    // the document itself; the client still SENDS a quote (its best-effort mirror of the
+    // passage-feedback contract) but the server intentionally drops it for this kind.
+    ok(!!row1 && /^q-[0-9a-f]{8}/.test(row1.question_key) && row1.quote === null, `the single-choice answer is stored on the REAL server with the exact contract shape (got ${JSON.stringify(row1)})`);
 
     // Pick any (Q2, multi): two checkboxes.
     await page.click('.md-question[data-question-kind=multi] .mq-choice:has-text("Pagefind")');
     await page.click('.md-question[data-question-kind=multi] .mq-choice:has-text("Algolia")');
     await page.waitForTimeout(150);
-    const p2 = posted.filter((p) => p.kind === 'answer' && p.answer && Array.isArray(p.answer.choices)).pop();
-    ok(!!p2 && p2.answer.choices.length === 2 && p2.answer.choices.includes('Pagefind') && p2.answer.choices.includes('Algolia'), `the multi-choice POST carries both picks (got ${JSON.stringify(p2 && p2.answer)})`);
+    const row2 = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === id && f.kind === 'answer' && f.answer && Array.isArray(f.answer.choices)).pop();
+    ok(!!row2 && row2.answer.choices.length === 2 && row2.answer.choices.includes('Pagefind') && row2.answer.choices.includes('Algolia'), `the multi-choice answer carries both picks on the real server (got ${JSON.stringify(row2 && row2.answer)})`);
 
     // Free text (Q3): debounced.
     await page.fill('.md-question[data-question-kind=text] textarea.mq-freetext', 'Unlimited public documents.');
     await page.waitForTimeout(700);
-    const p3 = posted.filter((p) => p.kind === 'answer' && p.answer && typeof p.answer.text === 'string').pop();
-    ok(!!p3 && p3.answer.text === 'Unlimited public documents.', `the free-text POST carries the typed answer (got ${JSON.stringify(p3 && p3.answer)})`);
+    const row3 = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === id && f.kind === 'answer' && f.answer && typeof f.answer.text === 'string').pop();
+    ok(!!row3 && row3.answer.text === 'Unlimited public documents.', `the free-text answer is stored on the real server (got ${JSON.stringify(row3 && row3.answer)})`);
     const pill3 = await page.textContent('#qc-pill');
     ok(/3\s*\/\s*3/.test(pill3) && (await page.getAttribute('#qc-pill', 'class')).includes('qc-all-done'), `the pill reaches 3/3 and marks all-done (got "${pill3}")`);
 
-    // Reload: the owner's answered state persists (localStorage; the server stub has no GET
-    // support for 'answer' rows today, matching the real server until agent/labels-r1 lands).
+    // "Other…" (Q1's choice list, a 4th option every single/multi card gets) + a note + Skip on
+    // Q2 (agent/loop-r12: Plannotator-compatible answer.other/.note/.skipped).
+    await page.check('.md-question[data-question-kind=single] .mq-other-input');
+    await page.fill('.md-question[data-question-kind=single] .mq-other-text', 'A hybrid of the first two');
+    await page.waitForTimeout(650); // the Other… text field is debounced the same way free text is
+    const rowOther = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === id && f.kind === 'answer' && f.answer && typeof f.answer.other === 'string').pop();
+    ok(!!rowOther && rowOther.answer.other === 'A hybrid of the first two' && !rowOther.answer.choice, `"Other…" replaces the earlier choice and stores free text on the real server (got ${JSON.stringify(rowOther && rowOther.answer)})`);
+    ok(await page.evaluate(() => document.querySelector('.md-question[data-question-kind=single] .mq-other-text').disabled === false), 'the Other… text field enables the instant its own radio is picked');
+
+    await page.click('.md-question[data-question-kind=multi] .mq-note-btn');
+    await page.fill('.md-question[data-question-kind=multi] .mq-note-form textarea', 'Leaning Pagefind for cost');
+    await page.click('.md-question[data-question-kind=multi] .mq-note-form button[type=submit]');
+    await page.waitForTimeout(150);
+    const rowNote = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === id && f.kind === 'answer' && f.question_key && f.answer && f.answer.note).pop();
+    ok(!!rowNote && rowNote.answer.note === 'Leaning Pagefind for cost' && Array.isArray(rowNote.answer.choices) && rowNote.answer.choices.length === 2, `a saved note is stored ALONGSIDE the existing picks, not replacing them (got ${JSON.stringify(rowNote && rowNote.answer)})`);
+    ok(await page.evaluate(() => document.querySelector('.md-question[data-question-kind=multi] .mq-note-btn').classList.contains('mq-has-note')), 'the note button shows a filled state once a note is saved');
+
+    await page.click('.md-question[data-question-kind=text] .mq-skip-btn');
+    await page.waitForTimeout(150);
+    ok(await page.evaluate(() => document.querySelector('.md-question[data-question-kind=text]').classList.contains('mq-skipped')), 'Skip marks the card skipped');
+    const rowSkip = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === id && f.kind === 'answer' && f.answer && f.answer.skipped === true).pop();
+    ok(!!rowSkip, `Skip alone (no pick, no note) is still stored on the real server (got ${JSON.stringify(rowSkip && rowSkip.answer)})`);
+    ok(/3\s*\/\s*3/.test(await page.textContent('#qc-pill')), 'Skip does not change the "N/M answered" pill -- it is a separate state from answered, matching Plannotator\u2019s own isQuestionAnswered()');
+
+    // Reload: the owner's answered state comes from the SERVER (GET ?action=feedback), not just
+    // localStorage -- the real point of the agent/loop-r12 integration (task step 2).
     await page.reload({ waitUntil: 'load' });
     await waitRendered(page);
     await page.waitForFunction(() => !!document.getElementById('qc-pill'), null, { timeout: 3000 });
     const pillAfterReload = await page.textContent('#qc-pill');
     ok(/3\s*\/\s*3/.test(pillAfterReload), `the answered state survives reload (pill reads "${pillAfterReload}")`);
-    ok(await page.evaluate(() => document.querySelector('.md-question[data-question-kind=single] .mq-choice.mq-recommended input').checked), 'the single-choice pick is still checked after reload');
-    ok((await page.inputValue('.md-question[data-question-kind=text] textarea.mq-freetext')) === 'Unlimited public documents.', 'the free-text answer is still filled after reload');
+    ok(await page.evaluate(() => !document.querySelector('.md-question[data-question-kind=single] .mq-choice.mq-recommended input').checked), 'the ORIGINAL recommended choice is no longer checked (Other… replaced it) after reload');
+    ok(await page.evaluate(() => document.querySelector('.md-question[data-question-kind=single] .mq-other-input').checked), '"Other…" (which replaced the earlier choice) is still picked after reload, sourced from the server');
+    ok((await page.inputValue('.md-question[data-question-kind=single] .mq-other-text')) === 'A hybrid of the first two', 'the Other… text itself is restored from the server after reload');
+    ok(await page.evaluate(() => document.querySelector('.md-question[data-question-kind=multi] .mq-note-btn').classList.contains('mq-has-note')), 'the saved note on Q2 survives reload (server-sourced)');
+    ok(await page.evaluate(() => document.querySelector('.md-question[data-question-kind=text]').classList.contains('mq-skipped')), 'Q3\u2019s Skip survives reload (server-sourced)');
   }, { viewport: { width: 1280, height: 1000 } });
 
   // ---- Non-owner: read-only, no answer controls, no answers, even though the owner already
