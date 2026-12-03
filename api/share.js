@@ -14,6 +14,7 @@ import { wantsKeep, expiryFields, baseUrl, guideUrl, FORMAT_GUIDE_PATH, CREATES_
 import { withErrors } from './_lib/events.js';
 import { lintMarkdown } from './_lib/lint.js';
 import { canUseParent, canLinkTranslation, versionFields, translationFields, parseLang, detectLang } from './_lib/activity.js';
+import { sanitizeStyleMeta } from './_lib/style.js';
 import { parseCollection, SLUG_HINT } from './_lib/collections.js';
 import { creatorOf, ownerOf, sessionOwner, insertOwned, patchOwned, deleteOwned } from './_lib/tenant.js';
 import { clientIp } from './_lib/rate-limit.js';
@@ -76,7 +77,7 @@ async function supabaseSet(me, id, content, ttlSeconds, createdByToken, keep, li
     // lang/translation_of/collection (migration 012): translation_of only from translationFields()
     // of a row canLinkTranslation() allowed, or inherited from the gated parent ("translation-gated").
     // owner_id: insertOwned() sets it from `me` (creatorOf(req)), never from this row or the body.
-    { id, content, expires_at: expiresAt, pinned, title, is_public: false, created_by_token: createdByToken || null, parent_id: links.parentId || null, root_id: links.rootId || null, version_no: links.versionNo || null, origin: links.origin || null, lang: links.lang || null, translation_of: links.translationOf || null, collection: links.collection || null, doc_kind: links.docKind || null });
+    { id, content, expires_at: expiresAt, pinned, title, is_public: false, created_by_token: createdByToken || null, parent_id: links.parentId || null, root_id: links.rootId || null, version_no: links.versionNo || null, origin: links.origin || null, lang: links.lang || null, translation_of: links.translationOf || null, collection: links.collection || null, doc_kind: links.docKind || null, style_meta: links.styleMeta || null });
 }
 
 // Note: DELETE/PATCH here are auth-gated (owner-only) and already used encodeURIComponent for
@@ -170,7 +171,9 @@ async function handler(req, res) {
     // Versions: `parent` makes this document the next version of an existing one. Only the owner
     // or a token that can read the parent may do it (canUseParent); otherwise 404, never a silent
     // unlinked create, so an agent learns its revision did not link. A new version keeps the
-    // parent's language, translation link and collection unless the request sets them.
+    // parent's language, translation link, collection AND style_meta (C2a, contract/PLAN.md §2:
+    // a restyled document keeps its look across a content revision, the same way it keeps its
+    // lang/translation_of/collection) unless the request sets them.
     let parentId = null;
     let version = {};
     let inherited = {};
@@ -180,7 +183,8 @@ async function handler(req, res) {
       if (!p.ok) return res.status(404).json({ error: 'parent not found, expired, or not readable with this credential', guide: guideUrl(req) });
       parentId = p.row.id;
       version = versionFields(p.row);
-      inherited = { lang: p.row.lang || null, translationOf: p.row.translation_of || null, collection: p.row.collection || null };
+      const parentStyle = sanitizeStyleMeta(p.row.style_meta);
+      inherited = { lang: p.row.lang || null, translationOf: p.row.translation_of || null, collection: p.row.collection || null, styleMeta: Object.keys(parentStyle).length ? parentStyle : null };
     }
 
     // Languages (migration 012): `lang` zh|en, and `translation_of` links this document to the same
@@ -220,7 +224,7 @@ async function handler(req, res) {
     if (kindParsed === undefined) return res.status(400).json({ error: `kind must be one of ${DOC_KINDS.join(', ')}`, guide: guideUrl(req) });
     const docKind = trusted ? kindParsed : null;
 
-    await supabaseSet(creatorOf(req, res, agentAuth), id, markdown, ttl, agentAuth.valid ? agentAuth.id : null, keep, { parentId, rootId: version.root_id, versionNo: version.version_no, origin, lang: docLang, translationOf, collection, docKind });
+    await supabaseSet(creatorOf(req, res, agentAuth), id, markdown, ttl, agentAuth.valid ? agentAuth.id : null, keep, { parentId, rootId: version.root_id, versionNo: version.version_no, origin, lang: docLang, translationOf, collection, docKind, styleMeta: inherited.styleMeta ?? null });
 
     // Bookshelf v0 (migration 019, 2026-12-01): best-effort LLM tagging, after the row exists (a
     // tagging problem can never stop a publish — tagOnPublishBestEffort() never throws). Every

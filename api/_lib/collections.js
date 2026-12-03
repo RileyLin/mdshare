@@ -42,10 +42,15 @@ const COLS = 'id,title,created_at,expires_at,pinned,is_public,root_id,version_no
 // user (readOwned). The signed-in user: any of theirs. A token (the action's auth already required
 // documents:write or documents:publish): only documents it created. Anything else is the same 404
 // as a missing id.
+//
+// `style_meta` is selected here too (added 2026-12-02, C2a) so api/_lib/style.js's getStyle()/
+// patchStyle() can reuse this exact ownership check without a second query -- collection()/
+// translation() (the other two callers) simply ignore the extra field, same as every other field
+// they don't use from this select.
 export async function canEditMeta(id, req, res, agentAuth) {
   if (!isValidId(id)) return { ok: false, status: 400, error: 'Missing or invalid id' };
   const me = ownerOf(req, res, agentAuth || null);
-  const { row, dbError } = await readOwned('mdshare_pastes', me, id, 'id,created_by_token,expires_at,pinned,root_id,version_no,lang,translation_of,collection');
+  const { row, dbError } = await readOwned('mdshare_pastes', me, id, 'id,created_by_token,expires_at,pinned,root_id,version_no,lang,translation_of,collection,style_meta');
   if (dbError) return { ok: false, status: 503, error: 'Temporarily unavailable' };
   if (row && me.via === 'cookie') return { ok: true, row, owner: true };
   if (row && agentAuth && agentAuth.valid && row.created_by_token === agentAuth.id) return { ok: true, row, owner: false };

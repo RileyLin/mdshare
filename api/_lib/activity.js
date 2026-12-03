@@ -70,10 +70,14 @@ export function versionFields(parentRow) {
 // it created the parent). Anonymous creates never can: a stranger must not be able to attach a
 // "newer version" banner to someone's document (invariant "version-parent-gated"); another user's
 // document is the same "not found". Translations use the stricter canLinkTranslation().
+//
+// `style_meta` is selected here too (C2a): a new version inherits its parent's style_meta
+// unconditionally (api/share.js's version-create block), the same pattern lang/translation_of/
+// collection already use below.
 export async function canUseParent(parentId, req, res, agentAuth) {
   if (typeof parentId !== 'string' || !isValidId(parentId)) return { ok: false };
   const me = ownerOf(req, res, agentAuth || null);
-  const { row, dbError } = await readOwned('mdshare_pastes', me, parentId, 'id,created_by_token,expires_at,pinned,root_id,version_no,lang,translation_of,collection');
+  const { row, dbError } = await readOwned('mdshare_pastes', me, parentId, 'id,created_by_token,expires_at,pinned,root_id,version_no,lang,translation_of,collection,style_meta');
   if (dbError) return { ok: false, dbError: true };
   if (!row) return { ok: false };
   if (me.via === 'cookie') return { ok: true, row };
