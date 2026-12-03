@@ -9,16 +9,41 @@
 // need the sdk) is a thin wrapper around this file.
 import { readFileSync } from "fs";
 
-// Default: public hosted API. Set MDSHARE_API to use your own instance.
-const MDSHARE_API = process.env.MDSHARE_API || "https://mdshare-rileylins-projects.vercel.app/api/share";
-const MDSHARE_DIAGRAM_API = process.env.MDSHARE_DIAGRAM_API || "https://mdshare-rileylins-projects.vercel.app/api/diagram";
-const MDSHARE_ARCHIFY_API = process.env.MDSHARE_ARCHIFY_API || "https://mdshare-rileylins-projects.vercel.app/api/archify";
-const MDSHARE_PASTES_API = process.env.MDSHARE_PASTES_API || "https://mdshare-rileylins-projects.vercel.app/api/pastes";
-const MDSHARE_PIN_API = process.env.MDSHARE_PIN_API || "https://mdshare-rileylins-projects.vercel.app/api/pin";
-const MDSHARE_AUTH_API = process.env.MDSHARE_AUTH_API || "https://mdshare-rileylins-projects.vercel.app/api/auth";
+// Default: public hosted API. Set MDSHARE_BASE_URL (the same variable mdshare-cli already
+// uses) to self-host every tool at once, or MDSHARE_API (the README's Self-Host section) if you
+// only have that -- its origin is reused for every OTHER endpoint below too.
+//
+// M3 (adversarial review, 2026-12-02): before this, only share_markdown/share_diagram honoured
+// MDSHARE_API/MDSHARE_DIAGRAM_API/MDSHARE_ARCHIFY_API, each with its own independent hardcoded
+// production default -- auth_status, search_documents, publish_document, list_feedback,
+// resolve_feedback and all six C2c style tools ignored every one of those variables and sent
+// their bearer token straight to Riley's production host regardless, even for a self-hoster who
+// followed the README exactly. Every endpoint below now derives its DEFAULT from ONE resolved
+// origin (resolveBaseOrigin()); each per-endpoint variable (MDSHARE_DOC_API, MDSHARE_DIAGRAM_API,
+// ...) still works exactly as before as an explicit override for a caller who genuinely wants one
+// endpoint pointed somewhere different (e.g. a reverse proxy in front of a single route) --
+// "keep MDSHARE_DOC_API as an alias", not retire it.
+const PRODUCTION_ORIGIN = "https://mdshare-rileylins-projects.vercel.app";
+function resolveBaseOrigin(): string {
+  if (process.env.MDSHARE_BASE_URL) return process.env.MDSHARE_BASE_URL.replace(/\/+$/, "");
+  if (process.env.MDSHARE_API) {
+    try { return new URL(process.env.MDSHARE_API).origin; } catch { /* fall through to the hosted default below */ }
+  }
+  return PRODUCTION_ORIGIN;
+}
+const BASE_ORIGIN = resolveBaseOrigin();
+
+const MDSHARE_API = process.env.MDSHARE_API || `${BASE_ORIGIN}/api/share`;
+const MDSHARE_DIAGRAM_API = process.env.MDSHARE_DIAGRAM_API || `${BASE_ORIGIN}/api/diagram`;
+const MDSHARE_ARCHIFY_API = process.env.MDSHARE_ARCHIFY_API || `${BASE_ORIGIN}/api/archify`;
+const MDSHARE_PASTES_API = process.env.MDSHARE_PASTES_API || `${BASE_ORIGIN}/api/pastes`;
+const MDSHARE_PIN_API = process.env.MDSHARE_PIN_API || `${BASE_ORIGIN}/api/pin`;
+const MDSHARE_AUTH_API = process.env.MDSHARE_AUTH_API || `${BASE_ORIGIN}/api/auth`;
 // The reading loop (feedback/resolve/versions) all live behind one action-dispatch endpoint,
 // api/doc.js. Added 2026-12-01 (agent-install kit) alongside list_feedback/resolve_feedback below.
-const MDSHARE_DOC_API = process.env.MDSHARE_DOC_API || "https://mdshare-rileylins-projects.vercel.app/api/doc";
+// Also the base for the six C2c style tools (get_style_contract etc.) -- no new env var for them,
+// same convention list_feedback/resolve_feedback already used.
+const MDSHARE_DOC_API = process.env.MDSHARE_DOC_API || `${BASE_ORIGIN}/api/doc`;
 
 // READ_API maps a content kind to its raw-read/create endpoint.
 const READ_API: Record<string, string> = { paste: MDSHARE_API, diagram: MDSHARE_DIAGRAM_API, archify: MDSHARE_ARCHIFY_API };

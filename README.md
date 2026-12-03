@@ -280,7 +280,7 @@ mdshare is a zero-dependency Next.js app. Deploy your own instance in 60 seconds
 | `DEFAULT_TTL` | `86400` | Default document TTL in seconds |
 | `MAX_TTL` | `604800` | Maximum allowed TTL (7 days) |
 
-After deploying, update the `MDSHARE_API` in your MCP server config to point at your own instance:
+After deploying, update the `MDSHARE_API` in your MCP server config to point at your own instance. `MDSHARE_BASE_URL` (just the origin, no path -- the same variable `mdshare-cli` already uses) also works and is simpler: set it once and every tool in the package (not just publishing) points at your instance.
 
 ```json
 {
@@ -288,7 +288,7 @@ After deploying, update the `MDSHARE_API` in your MCP server config to point at 
     "mdshare": {
       "command": "mdshare-mcp",
       "env": {
-        "MDSHARE_API": "https://your-instance.vercel.app/api/share"
+        "MDSHARE_BASE_URL": "https://your-instance.vercel.app"
       }
     }
   }
