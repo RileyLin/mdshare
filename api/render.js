@@ -112,7 +112,7 @@ ${owner ? `<div class="editor" id="editor"><div class="editor-pane"><div class="
 <button class="btn icon to-top" id="to-top" type="button" aria-label="Back to top">↑</button>
 ${toast()}
 ${dataBlock(data)}
-${scripts(owner ? ['marked', 'purify', 'hljs', 'contract', 'render', 'app', 'skins', 'restyle', 'modes', 'loop'] : ['marked', 'purify', 'hljs', 'contract', 'render', 'app', 'skins', 'restyle', 'modes'])}
+${scripts(owner ? ['marked', 'purify', 'hljs', 'contract', 'render', 'app', 'skins', 'restyle', 'modes', 'labels', 'loop'] : ['marked', 'purify', 'hljs', 'contract', 'render', 'app', 'skins', 'restyle', 'modes'])}
 </body></html>`;
 }
 

@@ -136,6 +136,10 @@ export function scripts(list) {
     restyle: `/assets/restyle.js?v=${ASSET_V}`,
     library: `/assets/library.js?v=${ASSET_V}`,
     shelf: `/assets/shelf.js?v=${ASSET_V}`,
+    // The quick-label catalog's generated+committed client asset (R1, 2026-12-03): sets
+    // window.MDShareLabels before loop.js's own <script> tag reads it, same precedent as
+    // 'contract' above. Owner-only, loaded right before 'loop' (loop-owner-only below).
+    labels: `/assets/labels.generated.js?v=${ASSET_V}`,
     loop: `/assets/loop.js?v=${ASSET_V}`,
     inbox: `/assets/inbox.js?v=${ASSET_V}`,
     modes: `/assets/reading-modes.js?v=${ASSET_V}`,
