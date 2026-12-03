@@ -202,6 +202,116 @@ export const TOOLS = [
       required: ["ids"],
     },
   },
+  // Style (contract/PLAN.md §5, C2c, 2026-12-02): thin wrappers over the existing
+  // GET/POST /api/doc?action=contract|style|skingenerate|skinsave|skinlist HTTP actions (C2a,
+  // already live). Deliberately hold NO local copy of allowed axis/value lists -- that would be
+  // exactly the drift this whole contract exists to prevent (mcp/ is a separately-deployed,
+  // zero-dependency package with no shared filesystem with the API). The server is the only
+  // place an unknown value is ever rejected, with the allowed values named in the error message
+  // -- fetchJson() below forwards that message verbatim, so a 403 already names the scope the
+  // token needs without this file hardcoding it anywhere but the description string.
+  {
+    name: "get_style_contract",
+    description:
+      "Read mdshare's customization contract: every built-in skin, this token's own saved skins " +
+      "(empty if it lacks style:read), every variant axis (title/summary block style, etc.) with " +
+      "its allowed values and a one-line 'when to use', and the rules that never change (no raw " +
+      "CSS/JS from a prompt ever reaches the page, no external URLs, contrast is enforced not " +
+      "advisory). ALWAYS call this BEFORE get_document_style / set_document_style / " +
+      "generate_skin / save_skin -- it is the only source of truth for which values are " +
+      "currently allowed; a later mdshare release can add axes/values without this tool's shape " +
+      "changing, so don't guess a value from memory. Requires the style:read scope.",
+    inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "get_document_style",
+    description:
+      "Read a document's current style metadata: which variant/skin overrides are set on it " +
+      "right now, on top of its own frontmatter and the base skin's defaults. Call " +
+      "get_style_contract first so the keys/values in the result mean something to you. " +
+      "Requires the style:read scope, and only works on a document this exact token itself " +
+      "created (or the owner's own session) -- otherwise a 404, the same as a missing id.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string", description: "Document id" } },
+      required: ["id"],
+    },
+  },
+  {
+    name: "set_document_style",
+    description:
+      "Set this document's style metadata -- e.g. {titleVariant: cover, summaryVariant: chips} " +
+      "-- WITHOUT creating a new version or touching its stored Markdown: same id, same links, " +
+      "takes effect on next load. This is a MERGE patch: only the keys you send change, every " +
+      "key already set is left exactly as it was; send a key as the JSON value null to clear " +
+      "just that one axis back to its default. Call get_style_contract FIRST for the current " +
+      "allowed keys/values -- an unknown axis or an unknown value for a known axis is rejected " +
+      "with the exact allowed list named in the error, which is returned to you verbatim so " +
+      "you can self-correct. Requires the style:write scope, and only works on a document this " +
+      "exact token itself created.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Document id" },
+        style: {
+          type: "object",
+          description:
+            "axis: value pairs, e.g. {titleVariant: cover, skin: null}. See get_style_contract " +
+            "for the current keys and their allowed values; a value of null clears that one " +
+            "axis rather than setting it.",
+        },
+      },
+      required: ["id", "style"],
+    },
+  },
+  {
+    name: "generate_skin",
+    description:
+      "Ask mdshare's own one-sentence skin generator for a PREVIEW of colour/font tokens from a " +
+      "short description (e.g. 'warm editorial magazine feel'). This does NOT save or apply " +
+      "anything to any document -- it only returns the generated tokens so you (or the human) " +
+      "can look at them and decide; pass the ones you want to keep to save_skin to actually " +
+      "store them. Requires the style:write scope. Call get_style_contract first if you want to " +
+      "steer \`base\` toward a real built-in skin id instead of leaving it to the generator.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        prompt: { type: "string", description: "Short description of the look you want" },
+        base: { type: "string", description: "Optional built-in base id to start from -- see get_style_contract's skins.builtIn for valid ids" },
+        variation: { type: "number", description: "1-20, optional: ask for a different variation on a repeated call with the same prompt" },
+      },
+      required: ["prompt"],
+    },
+  },
+  {
+    name: "save_skin",
+    description:
+      "Save a custom skin -- typically the exact object a prior generate_skin call returned, or " +
+      "tokens your own model designed in that same shape -- as one of this account's reusable " +
+      "named skins. mdshare's server validates and derives the rest (contrast is enforced, not " +
+      "optional, so a chosen colour may be nudged to stay readable); nothing you send is trusted " +
+      "as-is. Requires the style:write scope. Capped at 50 saved skins per account.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Short name for this skin" },
+        prompt: { type: "string", description: "The vibe/description this skin was designed for (stored for your own reference)" },
+        tokens: {
+          type: "object",
+          description:
+            "base, dark, paper, card, ink, ink2, line, accent, accent2, headFont, bodyFont, " +
+            "radius, backdrop, why, cjkHead, motif, colorField, cardShape -- typically the exact " +
+            "object generate_skin just returned. See get_style_contract for allowed values per field.",
+        },
+      },
+      required: ["tokens"],
+    },
+  },
+  {
+    name: "list_skins",
+    description: "List this account's saved custom skins (id, name, prompt, base). Requires the style:read scope.",
+    inputSchema: { type: "object", properties: {} },
+  },
 ];
 
 async function fetchJson(url: string, init: RequestInit, errorPrefix: string): Promise<any> {
@@ -310,6 +420,67 @@ export async function callTool(toolName: string, args: Record<string, any>) {
       { method: "POST", headers: authHeaders(), body: JSON.stringify(body) },
       "mdshare resolve_feedback error. Requires the activity:write scope"
     );
+    return textContent(JSON.stringify(data, null, 2));
+  }
+
+  // Style (C2c): each of these is a thin forward to the matching api/doc.js action -- see this
+  // file's header comment for the "no local copy of allowed values, no local validation beyond
+  // argument shape" rule. The server's response body (including a 400's allowed-values list or
+  // a 403's scope name) is returned to the caller exactly as fetchJson() already does for every
+  // other tool above.
+  if (toolName === "get_style_contract") {
+    const data = await fetchJson(`${MDSHARE_DOC_API}?action=contract`, { headers: authHeaders() }, "mdshare get_style_contract error. Requires the style:read scope");
+    return textContent(JSON.stringify(data, null, 2));
+  }
+
+  if (toolName === "get_document_style") {
+    if (!args.id || typeof args.id !== "string") throw new Error("id is required and must be a string");
+    const params = new URLSearchParams({ action: "style", id: args.id });
+    const data = await fetchJson(`${MDSHARE_DOC_API}?${params.toString()}`, { headers: authHeaders() }, "mdshare get_document_style error. Requires the style:read scope");
+    return textContent(JSON.stringify(data, null, 2));
+  }
+
+  if (toolName === "set_document_style") {
+    if (!args.id || typeof args.id !== "string") throw new Error("id is required and must be a string");
+    if (!args.style || typeof args.style !== "object" || Array.isArray(args.style)) {
+      throw new Error("style is required and must be an object of axis:value pairs (a value of null clears that axis)");
+    }
+    const data = await fetchJson(
+      `${MDSHARE_DOC_API}?action=style`,
+      { method: "POST", headers: authHeaders(), body: JSON.stringify({ id: args.id, style: args.style }) },
+      "mdshare set_document_style error. Requires the style:write scope"
+    );
+    return textContent(JSON.stringify(data, null, 2));
+  }
+
+  if (toolName === "generate_skin") {
+    if (!args.prompt || typeof args.prompt !== "string") throw new Error("prompt is required and must be a string");
+    const body: Record<string, any> = { prompt: args.prompt };
+    if (args.base !== undefined) body.base = args.base;
+    if (args.variation !== undefined) body.variation = args.variation;
+    const data = await fetchJson(
+      `${MDSHARE_DOC_API}?action=skingenerate`,
+      { method: "POST", headers: authHeaders(), body: JSON.stringify(body) },
+      "mdshare generate_skin error. Requires the style:write scope"
+    );
+    return textContent(JSON.stringify(data, null, 2));
+  }
+
+  if (toolName === "save_skin") {
+    if (!args.tokens || typeof args.tokens !== "object" || Array.isArray(args.tokens)) throw new Error("tokens is required and must be an object");
+    const body: Record<string, any> = { tokens: args.tokens };
+    if (args.name !== undefined) body.name = args.name;
+    if (args.prompt !== undefined) body.prompt = args.prompt;
+    const data = await fetchJson(
+      `${MDSHARE_DOC_API}?action=skinsave`,
+      { method: "POST", headers: authHeaders(), body: JSON.stringify(body) },
+      "mdshare save_skin error. Requires the style:write scope"
+    );
+    return textContent(JSON.stringify(data, null, 2));
+  }
+
+  if (toolName === "list_skins") {
+    const data = await fetchJson(`${MDSHARE_DOC_API}?action=skinlist`, { headers: authHeaders() }, "mdshare list_skins error. Requires the style:read scope");
     return textContent(JSON.stringify(data, null, 2));
   }
 

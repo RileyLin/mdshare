@@ -16,7 +16,7 @@ export { TOOLS, callTool, resolveAgentToken } from "./tools.js";
 const server = new Server(
   {
     name: "mdshare",
-    version: "1.0.1",
+    version: "1.1.0",
   },
   {
     capabilities: {
