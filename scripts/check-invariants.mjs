@@ -28,24 +28,28 @@ function walk(dir, filter) {
   return out;
 }
 
-// Collapses every call `fnName(...)` in `src` (balanced parens, so a call split across several
-// lines collapses to one string) into { name, text, line }. A per-LINE regex scan can be dodged
-// by a multi-line call (adversarial review L4, 2026-12-02, mutant M1: a multi-line PATCH escaped
-// the old "style_meta and patchOwned( on the same line" check) — scanning the whole call's text
-// instead closes that gap for any check that cares about one call's full argument list.
-function collapseCalls(src, fnNames) {
-  const re = new RegExp(`\\b(${fnNames.join('|')})\\s*\\(`, 'g');
+// Extracts every top-level function body in `src` (`(export )?(async )?function NAME(...) { ... }`
+// ending at a line that is just `}` -- this codebase's consistent 0-indent style for every
+// top-level function) PLUS api/doc.js's own 2-space-indented ACTIONS entries (`name: { ... },`),
+// as one block each, so a check that cares whether two things happen "in the same function" (not
+// just "in the same call" or "on the same line") can test the whole block at once. Adversarial
+// review L4 (2026-12-02) mutant M1: a `patch` object built on one line, passed into patchOwned()
+// by name two lines later, inside the SAME function -- neither a per-line nor a per-call-argument
+// scan sees them together; this does.
+function topLevelFunctionBodies(src) {
   const out = [];
+  const fnRe = /^(?:export )?(?:async )?function (\w+)\([^)]*\)[^{\n]*\{\n/gm;
   let m;
-  while ((m = re.exec(src))) {
-    let depth = 1;
-    let i = m.index + m[0].length;
-    while (i < src.length && depth > 0) {
-      if (src[i] === '(') depth++;
-      else if (src[i] === ')') depth--;
-      i++;
-    }
-    out.push({ name: m[1], text: src.slice(m.index, i), line: src.slice(0, m.index).split('\n').length });
+  while ((m = fnRe.exec(src))) {
+    const end = src.indexOf('\n}', m.index);
+    if (end < 0) continue;
+    out.push({ name: m[1], text: src.slice(m.index, end + 2), line: src.slice(0, m.index).split('\n').length });
+  }
+  const actionRe = /\n {2}(\w+): \{\n/g;
+  while ((m = actionRe.exec(src))) {
+    const end = src.indexOf('\n  },', m.index);
+    if (end < 0) continue;
+    out.push({ name: m[1], text: src.slice(m.index, end + 5), line: src.slice(0, m.index).split('\n').length });
   }
   return out;
 }
@@ -1053,18 +1057,21 @@ const checks = [
       // the one atomic PATCH-equivalent patchStyleMetaAtomic) may mention style_meta only from
       // api/_lib/style.js; INSERT-shaped writes (insertOwned/insertManyOwned) may mention it only
       // from api/_lib/style.js or api/share.js's version-inherit path (the one documented
-      // exception above). Scanned per CALL, not per physical line (collapseCalls(): balanced
-      // parens, so a call split across lines can't dodge this — L4 mutant M1), and with a
-      // quote/concatenation-agnostic pattern so a computed key (`['style' + '_meta']`, mutant M2)
-      // is caught too, not just the literal token.
+      // exception above). Scanned per ENCLOSING FUNCTION, not per physical line and not even per
+      // call's own argument list: topLevelFunctionBodies() captures each top-level function (or
+      // api/doc.js ACTIONS entry) as one block, so a `patch` object BUILT on an earlier line and
+      // passed into patchOwned() by name two lines later (L4 mutant M1: a multi-line PATCH in
+      // pin.js) is still caught, and a computed key assembled on its own line
+      // (`const field = 'style' + '_meta'; ...; { [field]: … }`, mutant M2) is too — a
+      // quote/concatenation-agnostic pattern, not just the literal token.
       const STYLE_META_LOOSE = /style_meta|['"`]style['"`]\s*\+\s*['"`]_meta['"`]/;
       for (const f of apiFiles()) {
-        const callSrc = read(f);
-        for (const call of collapseCalls(callSrc, ['patchOwned', 'insertOwned', 'insertManyOwned', 'patchStyleMetaAtomic'])) {
-          if (!STYLE_META_LOOSE.test(call.text)) continue;
-          const patchLike = call.name === 'patchOwned' || call.name === 'patchStyleMetaAtomic';
-          if (patchLike && f !== 'api/_lib/style.js') errs.push(`${f}:${call.line}: style_meta is only ever PATCHed from api/_lib/style.js (found a ${call.name}(...) call mentioning it).`);
-          if (!patchLike && f !== 'api/_lib/style.js' && f !== 'api/share.js') errs.push(`${f}:${call.line}: style_meta is only ever inserted by api/share.js's version-inherit path or api/_lib/style.js (found a ${call.name}(...) call mentioning it).`);
+        if (f === 'api/_lib/style.js') continue;
+        const blockSrc = read(f);
+        for (const blk of topLevelFunctionBodies(blockSrc)) {
+          if (!STYLE_META_LOOSE.test(blk.text)) continue;
+          if (/\bpatchOwned\(|\bpatchStyleMetaAtomic\(/.test(blk.text)) errs.push(`${f}:${blk.line}: style_meta is only ever PATCHed from api/_lib/style.js (function/action "${blk.name}" mentions it alongside a patchOwned()/patchStyleMetaAtomic() call).`);
+          if (/\binsertOwned\(|\binsertManyOwned\(/.test(blk.text) && f !== 'api/share.js') errs.push(`${f}:${blk.line}: style_meta is only ever inserted by api/share.js's version-inherit path or api/_lib/style.js (function/action "${blk.name}" mentions it alongside an insertOwned()/insertManyOwned() call).`);
         }
       }
       // api/share.js's version-inherit path (L4 mutants M4/M7): the only ALLOWED shapes, pinned

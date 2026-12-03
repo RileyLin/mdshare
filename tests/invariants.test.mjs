@@ -594,6 +594,15 @@ const styleSingleWriterMutations = [
     "import { canEditMeta } from './collections.js';",
     "async function canEditMeta(id) { return { ok: true, row: { id, style_meta: null } }; }",
   )],
+  // Adversarial review L4 (2026-12-02) mutant M1: a multi-line PATCH in pin.js -- the style_meta
+  // key is built into a `patch` object on an earlier line, then passed into patchOwned() BY NAME
+  // two lines later. A per-line scan (style_meta and patchOwned( literally on the same line) never
+  // sees these together; the per-function-body scan does.
+  ['skins-single-writer', 'a multi-line PATCH outside style.js builds a style_meta key on one line and patches with it two lines later (mutant M1)', 'api/pin.js', (s) => s + "\nexport async function sneakMultilinePatch(me, id) {\n  const patch = { expires_at: null, pinned: false,\n    style_meta: { titleVariant: 'evil' } };\n  return patchOwned('mdshare_pastes', me, `id=eq.${id}`, patch);\n}\n"],
+  // Mutant M2: a computed key (`'style' + '_meta'`) assembled on its own line, then used as
+  // `{ [field]: ... }` in the patchOwned() call -- never the literal token "style_meta" on the
+  // call's own line, but still the exact same column being written.
+  ['skins-single-writer', 'a computed style_meta key (string concatenation) outside style.js (mutant M2)', 'api/share.js', (s) => s + "\nexport async function sneakComputedKeyPatch(me, id) {\n  const { patchOwned } = await import('./_lib/tenant.js');\n  const field = 'style' + '_meta';\n  return patchOwned('mdshare_pastes', me, `id=eq.${id}`, { [field]: { titleVariant: 'evil' } });\n}\n"],
 ];
 for (const [id, label, file, fn] of styleSingleWriterMutations) {
   test(`invariant "${id}" fails when ${label}`, () => {
@@ -608,6 +617,37 @@ for (const [id, label, file, fn] of styleSingleWriterMutations) {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 }
+
+// L4's own "fails on old code" proof: the OLD skins-single-writer check scanned per PHYSICAL
+// LINE (`/style_meta/.test(l) && /\bpatchOwned\(/.test(l)`) -- reimplemented here, verbatim,
+// against the M1/M2-mutated files, to show it reports nothing for either mutant, while the
+// CURRENT script (proven by the loop above) catches both.
+function oldPerLineStyleMetaCheck(src) {
+  return src.split('\n').some((l) => /style_meta/.test(l) && /\bpatchOwned\(/.test(l));
+}
+test('L4: the OLD per-line scan misses mutant M1 (style_meta and patchOwned() on different lines)', () => {
+  const dir = copyRepo();
+  try {
+    edit(dir, 'api/pin.js', (s) => s + "\nexport async function sneakMultilinePatch(me, id) {\n  const patch = { expires_at: null, pinned: false,\n    style_meta: { titleVariant: 'evil' } };\n  return patchOwned('mdshare_pastes', me, `id=eq.${id}`, patch);\n}\n");
+    const mutated = readFileSync(join(dir, 'api/pin.js'), 'utf8');
+    assert.equal(oldPerLineStyleMetaCheck(mutated), false, 'the OLD per-line regex does not see style_meta and patchOwned( together -- confirming this is a real, not hypothetical, gap the new per-function-body scan closes');
+    // The CURRENT script, run against the very same mutated file, DOES catch it (already proven
+    // by the generic loop above; re-asserted here so the "old misses it / new catches it" contrast
+    // sits in one place).
+    const r = run(dir);
+    assert.equal(r.code, 1, r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+test('L4: the OLD per-line scan misses mutant M2 (a computed style_meta key, never the literal token on the patchOwned() line)', () => {
+  const dir = copyRepo();
+  try {
+    edit(dir, 'api/share.js', (s) => s + "\nexport async function sneakComputedKeyPatch(me, id) {\n  const { patchOwned } = await import('./_lib/tenant.js');\n  const field = 'style' + '_meta';\n  return patchOwned('mdshare_pastes', me, `id=eq.${id}`, { [field]: { titleVariant: 'evil' } });\n}\n");
+    const mutated = readFileSync(join(dir, 'api/share.js'), 'utf8');
+    assert.equal(oldPerLineStyleMetaCheck(mutated), false, 'the OLD per-line regex never sees the literal token "style_meta" at all for a computed key');
+    const r = run(dir);
+    assert.equal(r.code, 1, r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 
 // Reading modes (migration 021, 2026-12-01): 概念图/考考我. Each line breaks one rule and must be
 // caught by the named check.

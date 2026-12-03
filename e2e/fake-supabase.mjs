@@ -495,6 +495,15 @@ export async function startFakeSupabase({ port = 0, unknownColumns = {} } = {}) 
     if (name === 'mdshare_patch_style_meta') {
       let args;
       try { args = JSON.parse((await readBody(req)) || '{}'); } catch { throw new UnsupportedQueryError('rpc body was not valid JSON'); }
+      // Mirrors reality: this function's SQL body references mdshare_pastes.style_meta directly,
+      // so if that column isn't in the schema yet (migration 023 not applied; `unknownColumns`
+      // simulating exactly that, adversarial review H1), calling it fails the same way a SELECT
+      // naming the column would -- 400 42703 -- not a silent success.
+      if ((unknownColumns.mdshare_pastes || []).includes('style_meta')) {
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify(unknownColumnSelectError('mdshare_pastes', 'style_meta')));
+        return;
+      }
       let result = null;
       if (Number.isInteger(args.p_owner) && typeof args.p_id === 'string' && args.p_id) {
         const row = tables.mdshare_pastes.find((r) => r.id === args.p_id && r.owner_id === args.p_owner);
