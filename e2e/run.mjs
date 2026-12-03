@@ -1463,8 +1463,12 @@ async function conceptMapFit(page) {
     const outOfReach = nodeBoxes.filter((r) => r.left < -EPS || r.right > naturalW + EPS || r.top < -EPS || r.bottom > naturalH + EPS);
     // Root centring: its own `top` (this narrow-but-tall panel is always a left-to-right tree --
     // see layoutGraph's own `topDown` comment) must lie within the span of its DIRECT children's
-    // own tops (top-level concepts only, not every descendant leaf).
-    const topLevel = Array.from(inner.querySelectorAll('.rm-node:not(.root):not(.child)'));
+    // own tops (top-level concepts only, not every descendant leaf). v3e follow-up (2026-12-02,
+    // flat-layout bug fix): a childless top-level concept now shares the SAME `.child` CSS class
+    // as an actual nested leaf (role-based styling, reading-modes.js), so `:not(.child)` can no
+    // longer tell "top-level" apart from "nested leaf" -- `data-toplevel="1"` (set on every
+    // concept node regardless of its leaf/branch CSS class) is the one thing that still can.
+    const topLevel = Array.from(inner.querySelectorAll('.rm-node[data-toplevel="1"]'));
     const rootTop = parseFloat(root.style.top || '0');
     const tops = topLevel.map((n) => parseFloat(n.style.top || '0')).filter((v) => !Number.isNaN(v));
     const minTop = tops.length ? Math.min(...tops) : rootTop;
@@ -1477,6 +1481,56 @@ async function conceptMapFit(page) {
       rootRect: { top: Math.round(rootRect.top), bottom: Math.round(rootRect.bottom) },
       rootTop, minTop, maxTop,
     };
+  });
+}
+
+// v3e follow-up (2026-12-02, flat-layout bug fix -- Riley's real doc NR3YjbN19O): turns the real
+// production complaint ("squeezed to the right side of the panel, first node overlaps the node
+// under it") into assertions that fail on the un-fixed code and pass on layoutFlatGrid/the
+// role-based leaf sizing, for every fixture at every desktop width this task asked swept, not
+// just the one viewport the original "wide"/"deep" fixtures happened to be reviewed at.
+//
+// (a) label-node overlap: every node's OWN `.label`/`.gist` box must only ever intersect its OWN
+// `.rm-node` -- never a DIFFERENT node's box. `conceptNodeOverlapCount` above already proves no
+// two `.rm-node` boxes intersect; a label could still, in principle, overflow its own node's box
+// (e.g. a future CSS change dropping the clamp) far enough to reach a neighbour even if the two
+// node containers themselves do not touch -- checked directly instead of assumed from the
+// node-box check alone.
+async function labelOverlapsOtherNode(page) {
+  return page.evaluate(() => {
+    const nodes = Array.from(document.querySelectorAll('#rm-stage .rm-node'));
+    const nodeBoxes = nodes.map((n) => n.getBoundingClientRect());
+    const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    let count = 0;
+    nodes.forEach((n, i) => {
+      const label = n.querySelector('.bub .label, .bub .gist');
+      if (!label) return;
+      const lr = label.getBoundingClientRect();
+      if (lr.width <= 0 || lr.height <= 0) return;
+      nodeBoxes.forEach((nb, j) => { if (j !== i && overlaps(lr, nb)) count++; });
+    });
+    return count;
+  });
+}
+
+// (b) the map's own bounding box (union of every `.rm-node` rect, root included) must use a real
+// share of the panel's width on desktop -- not be squeezed into a narrow slice down one side
+// while most of the panel sits empty (the owner's literal "squeezed to the right" finding).
+// (c) no rendered label font size collapses below a readable floor (no "shrink until it fits"
+// as a substitute for an actual layout that fits).
+// (d) no horizontal overflow at the document level (this layout must never scroll sideways).
+async function conceptMapGeometry(page) {
+  return page.evaluate(() => {
+    const body = document.getElementById('rm-panel-body');
+    const bodyRect = body.getBoundingClientRect();
+    const nodeBoxes = Array.from(document.querySelectorAll('#rm-stage .rm-node')).map((n) => n.getBoundingClientRect());
+    const minX = Math.min(...nodeBoxes.map((b) => b.left));
+    const maxX = Math.max(...nodeBoxes.map((b) => b.right));
+    const widthPct = bodyRect.width ? ((maxX - minX) / bodyRect.width) * 100 : 0;
+    const fontSizes = Array.from(document.querySelectorAll('#rm-stage .rm-node .bub .label')).map((el) => parseFloat(getComputedStyle(el).fontSize));
+    const minFontSize = fontSizes.length ? Math.min(...fontSizes) : null;
+    const hScroll = document.documentElement.scrollWidth - innerWidth;
+    return { widthPct, minFontSize, hScroll, nodeCount: nodeBoxes.length };
   });
 }
 
@@ -1827,6 +1881,11 @@ async function runReadingModes(ctx, ok) {
       const clipped = await clippedConceptTitles(page);
       ok(clipped.length === 0, `[${fx.name}] no concept-graph node title (<=12 CJK chars) is ellipsized/clipped in the 390px phone full-screen map (offending: ${JSON.stringify(clipped)})`);
       ok(!(await pillOverlapsAnyNode(page)), `[${fx.name}] the modes pill does not cover any node while the map is full-screen`);
+      const labelOverlapPhone = await labelOverlapsOtherNode(page);
+      ok(labelOverlapPhone === 0, `[${fx.name}] no node's own label/gist text overlaps a DIFFERENT node in the 390px phone full-screen map (${labelOverlapPhone} offenders)`);
+      const geomPhone = await conceptMapGeometry(page);
+      ok(geomPhone.hScroll <= 0, `[${fx.name}] the 390px phone full-screen map never causes horizontal page overflow (${geomPhone.hScroll}px)`);
+      ok(geomPhone.minFontSize !== null && geomPhone.minFontSize >= 9, `[${fx.name}] no concept-graph label font shrinks below 9px in the 390px phone full-screen map (got ${geomPhone.minFontSize}px)`);
     }, { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
 
     // v3c follow-up (2026-12-02, owner review of graph-wide-1280-v3b.png): the DESKTOP side
@@ -1839,7 +1898,7 @@ async function runReadingModes(ctx, ok) {
     // 900px-tall viewport every other desktop assertion in this file already uses, since the
     // fix's own reserved-space budget is a FIXED pixel amount and a shorter 800px viewport is
     // exactly where a fixed-size reservation is most likely to have been sized wrong).
-    for (const viewport of [{ width: 1280, height: 800 }, { width: 1440, height: 900 }]) {
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 1440, height: 900 }, { width: 1920, height: 1080 }]) {
       await withContext(ctx, async (context) => {
         const page = await openOwner(ctx, context, `/v/${fxDoc.id}`);
         await waitRendered(page);
@@ -1858,9 +1917,38 @@ async function runReadingModes(ctx, ok) {
         ok(!!fit && fit.outOfReachCount === 0, `[${fx.name}] at ${viewport.width}x${viewport.height}: every concept-graph node is reachable inside the stage's own scrollable extent (${fit && fit.outOfReachCount} offenders)`);
         ok(!!fit && fit.rootCentred, `[${fx.name}] at ${viewport.width}x${viewport.height}: the root's own centre lies within its direct children's centre span (root top ${fit && fit.rootTop}, span [${fit && fit.minTop}, ${fit && fit.maxTop}])`);
 
-        await pickMode(page, '时间线');
-        await page.waitForSelector(`${RM.timelinePanel} .rm-tl-event.in`, { timeout: 8000 });
-        ok(!(await anyPillOverlapsBox(page, '.rm-tl-event')), `[${fx.name}] at ${viewport.width}x${viewport.height}: neither desktop pill (阅读模式/✨换个读法) covers any timeline event`);
+        // v3e follow-up (2026-12-02, flat-layout bug fix -- Riley's real doc NR3YjbN19O, reproduced
+        // here by the FLATSTAR/MANYFLAT/MIXED fixtures in RM_FIXTURES): the owner's two literal
+        // findings -- "squeezed to the right side of the panel" and "the first node overlaps the
+        // node under it" -- as real geometry assertions, not a screenshot someone has to eyeball.
+        // Proven to fail on the un-fixed tree algorithm (layoutGraph's old depth-indexed EXTENT/
+        // HALF and single-column breadth placement) and pass on layoutFlatGrid + the role-based
+        // leaf sizing: see flat/REPORT.md's mutation-proof section.
+        const overlapCount = await conceptNodeOverlapCount(page);
+        ok(overlapCount === 0, `[${fx.name}] at ${viewport.width}x${viewport.height}: no two concept-graph nodes overlap (${overlapCount} overlapping pairs)`);
+        const labelOverlapCount = await labelOverlapsOtherNode(page);
+        ok(labelOverlapCount === 0, `[${fx.name}] at ${viewport.width}x${viewport.height}: no node's own label/gist text overlaps a DIFFERENT node (${labelOverlapCount} offenders)`);
+        const geom = await conceptMapGeometry(page);
+        const minWidthPct = (fx.name === 'flatstar' || fx.name === 'manyflat' || fx.name === 'mixed') ? 60 : 40;
+        // v3e follow-up: a genuine 2-3 level hierarchy (flat/wide/deep) already spans root to its
+        // deepest column and was never the owner's "squeezed to the right" finding -- 40% is a
+        // generic sanity floor for those (catches a DEGENERATE squeeze, not a tuned target).
+        // flatstar/manyflat (Riley's real bug shape: zero hierarchy) and mixed (a lopsided tree
+        // that still contains a pure-leaf top-level concept) are the fixtures that actually
+        // reproduced the bug, so they get the stricter 60% the task asked for.
+        ok(geom.widthPct >= minWidthPct, `[${fx.name}] at ${viewport.width}x${viewport.height}: the concept map's own bounding box uses at least ${minWidthPct}% of the panel's width, not squeezed down one side (got ${geom.widthPct.toFixed(1)}%)`);
+        ok(geom.minFontSize !== null && geom.minFontSize >= 9, `[${fx.name}] at ${viewport.width}x${viewport.height}: no concept-graph label font shrinks below 9px (got ${geom.minFontSize}px) -- a flat list of many concepts must be laid out wider/taller, not shrunk to fit`);
+        ok(geom.hScroll <= 0, `[${fx.name}] at ${viewport.width}x${viewport.height}: the concept map never causes horizontal page overflow (${geom.hScroll}px)`);
+
+        // v3e follow-up: a document with genuinely zero events (FLATSTAR -- matching Riley's real
+        // doc, which has no timeline structure at all) never offers the 时间线 menu item at all
+        // (timelineOffered(), reading-modes.js) -- by design, not a bug this pass should paper
+        // over with synthetic events just to keep this shared loop's own timeline checks running.
+        if ((fx.events || []).length) {
+          await pickMode(page, '时间线');
+          await page.waitForSelector(`${RM.timelinePanel} .rm-tl-event.in`, { timeout: 8000 });
+          ok(!(await anyPillOverlapsBox(page, '.rm-tl-event')), `[${fx.name}] at ${viewport.width}x${viewport.height}: neither desktop pill (阅读模式/✨换个读法) covers any timeline event`);
+        }
       }, { viewport, reducedMotion: 'reduce' });
     }
   }
