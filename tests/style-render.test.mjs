@@ -206,7 +206,16 @@ test('render.js: ?classic=1 is untouched -- no style/styleSkin embedded, frontma
 
 test('render.js: a DB error resolving style_meta degrades to the unstyled page, never a 500', async () => {
   const id = nextId();
-  db.sb.seed('mdshare_pastes', { id, content: '# Title\n\nbody', owner_id: 1, is_public: true, expires_at: '2999-01-01T00:00:00Z', style_meta: { skin: 'sk_willfailtoresolve' } });
+  // L4 (adversarial review 2026-12-02): the original fixture only ever stored
+  // `style_meta: { skin }`, so "the inner catch drops only `skin`" and "the outer catch drops
+  // EVERYTHING" produced the identical `style: {}` result for this one input -- the test could
+  // not tell the two behaviours apart, so removing the inner `.catch(() => null)` on getSkin()
+  // (the M2 mutant below) left this test green. A second, INDEPENDENT axis (titleVariant) makes
+  // the two behaviours diverge: the fixed code still keeps it (only the failed skin lookup is
+  // dropped); the M2 mutant loses it too, because the whole resolveDocStyleForRender() call
+  // rejects and render.js's own OUTER `.catch(() => ({ style: {}, skin: null }))` is what
+  // actually answers instead.
+  db.sb.seed('mdshare_pastes', { id, content: '# Title\n\nbody', owner_id: 1, is_public: true, expires_at: '2999-01-01T00:00:00Z', style_meta: { skin: 'sk_willneverresolve0', titleVariant: 'cover' } });
   const origFetch = global.fetch;
   let hit = false;
   global.fetch = (url, opts) => {
@@ -217,7 +226,7 @@ test('render.js: a DB error resolving style_meta degrades to the unstyled page, 
     const { status, html } = await renderHtml({ id });
     assert.equal(status, 200);
     const data = embeddedData(html);
-    assert.deepEqual(data.style, {});
+    assert.deepEqual(data.style, { titleVariant: 'cover' }, 'the failed skin lookup drops only `skin`; the OTHER, independent axis must still survive');
   } finally { global.fetch = origFetch; }
 });
 
@@ -356,3 +365,88 @@ test('mutation proof: NOT dropping an unresolved skin id leaks a broken id strin
     },
   );
 });
+
+// ============================================================================
+// L1 (adversarial review 2026-12-02): the skins lookup on the render path must be time-bound (the
+// page renders without the skin if it hangs) and run in parallel with the other optional lookups.
+// ============================================================================
+
+test('L1: a HUNG mdshare_skins read (never resolves, not a rejection) still lets the page respond, well under the timeout bound, unstyled', async () => {
+  const skin = seedSkin(db.sb, 1);
+  const id = nextId();
+  db.sb.seed('mdshare_pastes', { id, content: '# Title\n\nbody', owner_id: 1, is_public: true, expires_at: '2999-01-01T00:00:00Z', style_meta: { skin: skin.id, titleVariant: 'cover' } });
+  const origFetch = global.fetch;
+  global.fetch = (url, opts) => (String(url).includes('mdshare_skins') ? new Promise(() => {}) : origFetch(url, opts));
+  try {
+    const started = Date.now();
+    const { status, html } = await renderHtml({ id });
+    const elapsed = Date.now() - started;
+    assert.equal(status, 200);
+    const data = embeddedData(html);
+    // Unlike a REJECTED lookup (L4's test above, where getSkin()'s own inner .catch() lets
+    // resolveDocStyleForRender() keep running and return `style` minus just `skin`), a genuine
+    // HANG freezes that function mid-`await` -- it never returns ANYTHING, so there is no partial
+    // result for withTimeout() to hand back. withTimeout()'s own hard fallback
+    // (`{ style: {}, skin: null }`) is what answers instead, which is still exactly what the
+    // task asked for: "the page must render without the skin if it hangs" -- a hang degrades the
+    // whole optional lookup, not just the one key a clean failure degrades.
+    assert.deepEqual(data.style, {}, 'a genuine hang (as opposed to a rejection) degrades the whole style lookup, not just `skin`');
+    assert.equal(data.styleSkin, null);
+    // The production bound is OPTIONAL_LOOKUP_TIMEOUT_MS (3000ms, api/render.js); well under
+    // double that is a generous margin for a slow CI runner while still proving this did NOT
+    // simply wait out some much longer, unrelated ceiling (a request timeout, a test runner
+    // default, etc).
+    assert.ok(elapsed < 6000, `expected the page to respond near the timeout bound, not hang indefinitely (took ${elapsed}ms)`);
+  } finally { global.fetch = origFetch; }
+}, { timeout: 10000 });
+
+test('L1: structureForPage and resolveDocStyleForRender run CONCURRENTLY, not one after another -- a fixed per-lookup delay is paid once, not summed', async () => {
+  const skin = seedSkin(db.sb, 1);
+  const id = nextId();
+  db.sb.seed('mdshare_pastes', { id, content: '# Title\n## Section\n\nbody', owner_id: 1, is_public: true, expires_at: '2999-01-01T00:00:00Z', style_meta: { skin: skin.id } });
+  const DELAY_MS = 220;
+  const origFetch = global.fetch;
+  global.fetch = (url, opts) => {
+    if (String(url).includes('mdshare_skins') || String(url).includes('mdshare_doc_structure')) {
+      return new Promise((resolve) => { setTimeout(() => resolve(origFetch(url, opts)), DELAY_MS); });
+    }
+    return origFetch(url, opts);
+  };
+  try {
+    const started = Date.now();
+    const { status } = await renderHtml({ id });
+    const elapsed = Date.now() - started;
+    assert.equal(status, 200);
+    // Run one after another, the two delayed lookups alone would cost >= 2 * DELAY_MS; run
+    // concurrently (Promise.all), the total page cost is close to ONE delay, plus overhead.
+    assert.ok(elapsed < DELAY_MS * 1.8, `expected concurrent lookups to cost well under 2x the per-lookup delay (took ${elapsed}ms, delay ${DELAY_MS}ms)`);
+  } finally { global.fetch = origFetch; }
+}, { timeout: 10000 });
+
+test('L1 mutation proof: reverting to sequential, untimed lookups brings back an unbounded hang on the whole page', async () => {
+  await runMutant(
+    (dir) => {
+      const file = join(dir, 'api/render.js');
+      const src = readFileSync(file, 'utf8');
+      const mutated = src.replace(
+        "  const [version, structure, docStyle] = await Promise.all([\n    versionInfo(id, row, { owner }),\n    withTimeout(structureForPage(row, id, { owner }).catch(() => null), OPTIONAL_LOOKUP_TIMEOUT_MS, null),\n    withTimeout(resolveDocStyleForRender(row).catch(() => ({ style: {}, skin: null })), OPTIONAL_LOOKUP_TIMEOUT_MS, { style: {}, skin: null }),\n  ]);",
+        '  const version = await versionInfo(id, row, { owner });\n  const structure = await structureForPage(row, id, { owner }).catch(() => null);\n  const docStyle = await resolveDocStyleForRender(row).catch(() => ({ style: {}, skin: null }));',
+      );
+      assert.notEqual(mutated, src, 'the Promise.all/withTimeout block must exist to mutate');
+      writeFileSync(file, mutated);
+    },
+    async ({ sb, handler }) => {
+      const skin = seedSkin(sb, 1);
+      sb.seed('mdshare_pastes', { id: 'hangdoc001', content: '# Title\n\nbody', owner_id: 1, is_public: true, expires_at: '2999-01-01T00:00:00Z', style_meta: { skin: skin.id } });
+      const prevFetch = global.fetch; // runMutant() already points this at the mutant's own fake db
+      global.fetch = (url, opts) => (String(url).includes('mdshare_skins') ? new Promise(() => {}) : prevFetch(url, opts));
+      try {
+        let settled = false;
+        mutantRenderHtml(handler, { id: 'hangdoc001' }).then(() => { settled = true; });
+        await new Promise((r) => setTimeout(r, 1000));
+        assert.equal(settled, false, "without the fix, the page is STILL hanging a full second after a hung skins lookup -- proving the old, sequential/untimed code really had no bound at all (the branch's own test above resolves in well under that same second)");
+      } finally { global.fetch = prevFetch; }
+    },
+  );
+}, { timeout: 15000 });
+

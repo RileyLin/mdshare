@@ -5202,6 +5202,63 @@ async function runStyleMetadata(ctx, ok) {
     ok(true, "choosing Auto in the Aa panel restores style_meta's resolved saved skin live");
   }, { viewport: { width: 1280, height: 900 } });
 
+  // ---------- 4b (M1, adversarial review 2026-12-02): the reader's own DARK theme beats a saved
+  // style_meta skin whose colours were designed for LIGHT paper -- before the fix, an inline
+  // custom property always beat mdshare.css's own [data-theme="dark"] rule, so Dark-theme
+  // readers of this exact document saw the owner's light palette verbatim, failing contrast.
+  // Both ways a reader ends up in Dark are covered: the explicit Aa-menu choice, and the OS-level
+  // prefers-color-scheme: dark with NO explicit pick (System, the default theme pref). The saved
+  // skin under test (`savedSkinDoc`, created above with tokens: { base: 'studio', accent:
+  // '#2244ee' }) has `dark: false` -- a light skin -- so this is the exact mismatch M1 found. ----------
+  await withContext(ctx, async (context) => {
+    await context.addInitScript(() => { if (location.protocol.startsWith('http')) localStorage.setItem('mdshare-theme', 'dark'); });
+    const page = await openAnon(ctx, context, `/v/${savedSkinDoc.id}`);
+    await waitRendered(page);
+    const theme = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+    const c = await themeContrast(page);
+    ok(theme === 'dark', `Aa=dark on a saved-skin (light) document: data-theme is dark (got ${theme})`);
+    ok(c.worst.r >= 4.5, `Aa=dark + saved LIGHT skin: every text colour still passes WCAG AA (worst ${c.worst.pair} ${c.worst.r}:1) -- the owner's light palette must not override the reader's own explicit theme choice`);
+  }, { viewport: { width: 1280, height: 900 } });
+
+  await withContext(ctx, async (context) => {
+    // No explicit Aa choice at all (theme pref stays 'system', the default) -- the OS itself
+    // reports dark via prefers-color-scheme.
+    const page = await openAnon(ctx, context, `/v/${savedSkinDoc.id}`);
+    await waitRendered(page);
+    const theme = await page.evaluate(() => document.documentElement.getAttribute('data-theme'));
+    const c = await themeContrast(page);
+    ok(theme === 'dark', `system prefers-color-scheme: dark, no explicit Aa pick: data-theme follows it (got ${theme})`);
+    ok(c.worst.r >= 4.5, `system dark + saved LIGHT skin: every text colour still passes WCAG AA (worst ${c.worst.pair} ${c.worst.r}:1)`);
+  }, { viewport: { width: 1280, height: 900 }, colorScheme: 'dark' });
+
+  // ---------- L3 (adversarial review 2026-12-02): on a saved-skin document, the Restyle panel
+  // must show the document's ACTUAL current skin (not mislabel it as the plain built-in base it
+  // happens to share), and "Use this" with no change must not drop the owner's colours. ----------
+  await withContext(ctx, async (context) => {
+    const page = await openAnon(ctx, context, `/v/${savedSkinDoc.id}`);
+    await waitRendered(page);
+    await page.click('#btn-aa');
+    await page.click('#aa-restyle-link');
+    await page.waitForSelector('#restyle-panel.open', { timeout: 3000 });
+    const highlighted = await page.evaluate(() => {
+      const b = document.querySelector('#restyle-rail .rs-card[aria-selected="true"]');
+      return b ? b.querySelector('.rs-name').textContent : null;
+    });
+    ok(highlighted !== 'Editorial' && highlighted !== 'Studio', `the panel must not mislabel the document's saved skin as the plain built-in base it happens to share (got ${JSON.stringify(highlighted)})`);
+    const before = await page.evaluate(() => ({ accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(), paper: getComputedStyle(document.documentElement).getPropertyValue('--paper').trim(), skin: document.documentElement.getAttribute('data-skin') }));
+    await page.click('#restyle-use');
+    await page.waitForFunction(() => document.getElementById('restyle-panel')?.hidden, null, { timeout: 3000 });
+    const after = await page.evaluate(() => ({ accent: getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(), paper: getComputedStyle(document.documentElement).getPropertyValue('--paper').trim(), skin: document.documentElement.getAttribute('data-skin') }));
+    ok(after.accent === before.accent && after.paper === before.paper, `"Use this" with no change must not drop the owner's saved colours (before ${JSON.stringify(before)}, after ${JSON.stringify(after)})`);
+    ok(after.skin === 'studio', `the committed skin is still the resolved saved skin's own base, not a plain built-in (got ${after.skin})`);
+    // Committing stayed on 'auto', so a reload must still show the owner's saved skin, not have
+    // silently pinned the plain built-in base to this device.
+    await page.reload({ waitUntil: 'load' });
+    await waitRendered(page);
+    const reloaded = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
+    ok(reloaded === before.accent, `the committed choice survives a reload with the owner's colours intact (${reloaded} vs ${before.accent})`);
+  }, { viewport: { width: 1280, height: 900 } });
+
   // ---------- 5) An invalid stored axis is dropped, every other still-valid axis is kept ----------
   const invalidDocId = `styl${Math.random().toString(36).slice(2, 10)}`;
   ctx.sb.seed('mdshare_pastes', { id: invalidDocId, content: styleMetaDoc(null), owner_id: 1, is_public: true, expires_at: '2999-01-01T00:00:00Z', style_meta: { titleVariant: 'cover', summaryVariant: 'not-a-real-value-zzz' } });

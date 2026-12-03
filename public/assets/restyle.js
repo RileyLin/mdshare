@@ -10,6 +10,15 @@
   var $ = function (id) { return document.getElementById(id); };
   var D = window.MDShareState || {};
 
+  // L3 (adversarial review 2026-12-02): app.js's own already-validated shape check for "is a
+  // SAVED style_meta skin actually active on this document", read lazily (never cached at module
+  // load, since restyle.js's own doc comment only promises app.js loads FIRST, not that
+  // window.MDSharePrefs is ready at parse time) -- reusing app.js's check instead of restyle.js
+  // declaring a second copy of the same `D.styleSkin` shape guard.
+  function activeDocStyleSkin() {
+    return (window.MDSharePrefs && typeof window.MDSharePrefs.docStyleSkin === 'function') ? window.MDSharePrefs.docStyleSkin() : null;
+  }
+
   // Same convention app.js's offerResume() already uses: the UI chrome follows the document's own
   // language, not a separate site-wide setting.
   function zhPage() {
@@ -195,6 +204,23 @@
 
   function cardsList() {
     var list = BUILTINS.map(function (b) { return { ref: b.ref, extra: null, name: zhPage() ? b.name_zh : b.name_en, paper: b.paper, ink: b.ink, accent: b.accent, font: b.font }; });
+    // L3 (adversarial review 2026-12-02): when a SAVED style_meta skin is actually driving the
+    // page right now (Auto, the default -- no reader override), the rail needs a card that
+    // actually represents it: before this fix, Auto resolved to whichever BUILT-IN base happened
+    // to share the skin's `base` field (resolvedAutoRef() below reads data-skin, which the saved
+    // skin's structural base sets) and silently mislabeled the owner's exact custom colours as
+    // that plain built-in. This card sits at the very front, uses ref 'auto' (so sameRef() below
+    // matches it regardless of `extra`, and "Use this" on it commits 'auto' -- a true no-op that
+    // can never drop the owner's colours, unlike committing the built-in base it used to be
+    // mislabeled as).
+    var docSkin = activeDocStyleSkin();
+    if (docSkin && docSkin.css) {
+      list.unshift({
+        ref: 'auto', extra: null, auto: true,
+        name: zhPage() ? '自动（本文档的皮肤）' : 'Auto (this document’s skin)',
+        paper: docSkin.css.paper, ink: docSkin.css.ink, accent: docSkin.css.accent, font: docSkin.css.serif,
+      });
+    }
     // A pending (not-yet-kept) generated result rides at the FRONT of the custom group, for as
     // long as it exists — browsing other cards and coming back to it still works, exactly like a
     // saved skin, until 撤销/再来一个/保留 replaces or clears it (owner review, 2026-12-01: before
@@ -217,9 +243,10 @@
     return !!(a.extra && b.extra && a.extra.id != null && a.extra.id === b.extra.id); // across a re-fetch
   }
 
-  // Index of the first custom-group card (the 4 builtins never change count) — used to drop the
-  // "我的皮肤" separator only once there is at least one custom/draft card to introduce.
-  function customStart() { return BUILTINS.length; }
+  // Index of the first custom-group card (the 4 builtins never change count, but L3's "Auto (this
+  // document's skin)" card, when present, adds one more non-custom card ahead of them) — used to
+  // drop the "我的皮肤" separator only once there is at least one custom/draft card to introduce.
+  function customStart() { return BUILTINS.length + (activeDocStyleSkin() ? 1 : 0); }
 
   function renderRail() {
     while (rail.firstChild) rail.removeChild(rail.firstChild);
@@ -291,7 +318,11 @@
     if (isOpen()) return;
     build();
     beforeOpen = window.MDSharePrefs.currentSkin();
-    selected = { ref: beforeOpen.ref === 'auto' ? resolvedAutoRef() : beforeOpen.ref, extra: beforeOpen.extra };
+    // L3 (adversarial review 2026-12-02): Auto only resolves to a mislabeled built-in base
+    // (resolvedAutoRef()) when there is no ACTUAL saved-skin card to represent it instead -- see
+    // cardsList()'s "Auto (this document's skin)" card above, which this keeps `selected`
+    // pointing at.
+    selected = { ref: beforeOpen.ref === 'auto' ? (activeDocStyleSkin() ? 'auto' : resolvedAutoRef()) : beforeOpen.ref, extra: beforeOpen.extra };
     renderRail();
     panel.hidden = false;
     requestAnimationFrame(function () { panel.classList.add('open'); });

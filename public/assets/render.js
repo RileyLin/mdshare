@@ -1424,5 +1424,13 @@
     return meta;
   }
 
-  window.MDShareRender = { render: render, toHtml: toHtml, enhance: enhance, splitFrontmatter: splitFrontmatter, rerunMermaid: mermaidRun };
+  window.MDShareRender = {
+    render: render, toHtml: toHtml, enhance: enhance, splitFrontmatter: splitFrontmatter, rerunMermaid: mermaidRun,
+    // Exposed for tests/render-merge-style.test.mjs (L4/L5, adversarial review 2026-12-02): a
+    // pure, already-safe function (no DOM touches) — exposing it lets a vm-loaded unit test prove
+    // the FRONT_KEYS allow-list and the built-in-skin merge path directly, the same "small vm
+    // unit test" the review asked for, instead of only ever exercising it indirectly through a
+    // full render() + enhance() pass.
+    mergeStyleMeta: mergeStyleMeta,
+  };
 })();
