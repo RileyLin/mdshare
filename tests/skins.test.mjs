@@ -524,13 +524,13 @@ test('CJK_HEAD_STACKS: all four self-hosted display fonts are real, distinct, no
   assert.ok(!notoDisplay.startsWith("'Noto Serif SC'"), 'the PRIMARY family name is never the bare "Noto Serif SC" string — that exact collision made Digest silently download 0 bytes of its own font (found via a real byte-cost measurement, see public/fonts/cjk/README.md)');
 });
 
-test("CJK_HEAD_STACKS (server) and SAFE_CJK_HEAD_STACKS (client, public/assets/skins.js) must be byte-for-byte identical — a second real bug this pass found: the two had drifted on the 'notoserif' entry (server missing the 'Noto Serif SC' fallback the client had), which silently made a GENERATED skin's --cjk-head request for Noto Serif SC Display rejected client-side (applyTokens()'s allowlist check), even though the exact same choice worked fine on the built-in Digest skin (which sets --cjk-head directly in CSS, never through this allowlist) — caught by actually driving a generated skin through a real page, not just unit-testing validateTokens() in isolation", () => {
+test("CJK_HEAD_STACKS (server) and FALLBACK_CJK_HEAD_STACKS (client, public/assets/skins.js) must be byte-for-byte identical — a second real bug this pass found: the two had drifted on the 'notoserif' entry (server missing the 'Noto Serif SC' fallback the client had), which silently made a GENERATED skin's --cjk-head request for Noto Serif SC Display rejected client-side (applyTokens()'s allowlist check), even though the exact same choice worked fine on the built-in Digest skin (which sets --cjk-head directly in CSS, never through this allowlist) — caught by actually driving a generated skin through a real page, not just unit-testing validateTokens() in isolation. C1b (2026-12-02): the client's SAFE_CJK_HEAD_STACKS now reads window.MDShareContract.skinAxes.cjkHead.stacks (generated FROM this same server CJK_HEAD_STACKS object, so the two can never drift in that path) and falls back to this literal FALLBACK_CJK_HEAD_STACKS array only when the contract script hasn't loaded -- this test now guards exactly that fallback copy, the one place a hand-maintained duplicate can still drift.", () => {
   const clientSrc = readFileSync(join(ROOT, 'public', 'assets', 'skins.js'), 'utf8');
-  const m = /SAFE_CJK_HEAD_STACKS = \[([^\]]+)\]/.exec(clientSrc);
-  assert.ok(m, 'SAFE_CJK_HEAD_STACKS array found in the client source');
+  const m = /FALLBACK_CJK_HEAD_STACKS = \[([^\]]+)\]/.exec(clientSrc);
+  assert.ok(m, 'FALLBACK_CJK_HEAD_STACKS array found in the client source');
   const clientStacks = [...m[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((mm) => mm[1]);
   const serverStacks = Object.values(skins.CJK_HEAD_STACKS);
-  assert.deepEqual([...clientStacks].sort(), [...serverStacks].sort(), 'every server CJK_HEAD_STACKS value has a byte-identical entry in the client allowlist, and vice versa');
+  assert.deepEqual([...clientStacks].sort(), [...serverStacks].sort(), 'every server CJK_HEAD_STACKS value has a byte-identical entry in the client fallback allowlist, and vice versa');
 });
 
 

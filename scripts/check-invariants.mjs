@@ -1152,6 +1152,36 @@ const checks = [
     },
   },
   {
+    id: 'contract-generated-in-sync',
+    why: 'The customization contract (contract/PLAN.md §1.3): public/assets/contract.generated.js is a generated-and-committed client asset (api/_lib/contract.js\'s buildStaticContract()), not a runtime build step — render.js/skins.js read it instead of each keeping its own literal copy of the variant/skin-axis lists, so a stale committed copy would silently desync what the browser enforces from what api/_lib/contract.js actually says.',
+    run() {
+      const assetPath = 'public/assets/contract.generated.js';
+      const genScript = 'scripts/build-contract-assets.mjs';
+      // A partial checkout (tests/invariants.test.mjs's default copyRepo() doesn't include
+      // public/) has nothing to compare — same posture as the 'mermaid-vendored' check's
+      // `if (!exists('public/assets/render.js')) return [];`.
+      if (!exists(assetPath) || !exists(genScript) || !exists('api/_lib/contract.js')) return [];
+      let expected;
+      try {
+        expected = execFileSync(process.execPath, [join(ROOT, genScript), '--stdout'], {
+          cwd: ROOT,
+          encoding: 'utf8',
+          // contract.js imports skins.js -> tenant.js -> session.js, which throws at import time
+          // without one of these two set; a dummy value is fine here since this subprocess never
+          // touches a database. Only this subprocess's env gets the fallback, never this check's
+          // own process.env.
+          env: { ...process.env, MDSHARE_HMAC_SECRET: process.env.MDSHARE_HMAC_SECRET || process.env.SUPABASE_SERVICE_KEY || 'check-invariants-dummy-secret' },
+        });
+      } catch (e) {
+        return [`${genScript} --stdout failed to run: ${e.message}`];
+      }
+      const actual = read(assetPath);
+      return actual === expected
+        ? []
+        : [`${assetPath} is stale: run \`node ${genScript}\` and commit the result.`];
+    },
+  },
+  {
     id: 'no-secrets',
     why: 'The GitHub repo is public.',
     run() {

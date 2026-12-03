@@ -73,7 +73,7 @@ const mutations = {
   'activity-actions-auth': (d) => edit(d, 'api/doc.js', (s) => s.replace("auth: 'owner|activity:write', httpMethod: 'POST',", "httpMethod: 'POST',")),
   'activity-writes-allowlist': (d) => edit(d, 'api/_lib/activity.js', (s) => s.replace("export const ACTIVITY_TABLES = ['mdshare_reads', 'mdshare_feedback', 'mdshare_quiz_results'];", "export const ACTIVITY_TABLES = ['mdshare_reads', 'mdshare_feedback', 'mdshare_quiz_results', 'mdshare_pastes'];")),
   'version-parent-gated': (d) => edit(d, 'api/_lib/activity.js', (s) => s.replace("if (!row) return { ok: false };\n  if (me.via === 'cookie') return { ok: true, row };\n  if (agentAuth", "if (!row) return { ok: false };\n  if (row.is_public === true) return { ok: true, row };\n  if (me.via === 'cookie') return { ok: true, row };\n  if (agentAuth")),
-  'loop-owner-only': (d) => edit(d, 'api/_lib/diagram-page.js', (s) => s.replace("${scripts(['marked', 'purify', 'hljs', 'render', 'app'])}", "${scripts(['marked', 'purify', 'hljs', 'render', 'app', 'loop'])}")),
+  'loop-owner-only': (d) => edit(d, 'api/_lib/diagram-page.js', (s) => s.replace("${scripts(['marked', 'purify', 'hljs', 'contract', 'render', 'app'])}", "${scripts(['marked', 'purify', 'hljs', 'contract', 'render', 'app', 'loop'])}")),
   'publish-checks': (d) => edit(d, 'api/share.js', (s) => s.replace(', checks: lintMarkdown(markdown) }', ' }')),
   'version-reads-constant': (d) => edit(d, 'api/_lib/activity.js', (s) => s.replace("  const mine = versionNoOf(row);", "  const mine = versionNoOf(row);\n  for (let cur = row && row.parent_id, k = 0; cur && k < 20; k++) cur = (await selectOwned('mdshare_pastes', rowOwner(row), `id=eq.${encodeURIComponent(cur)}&select=parent_id`))[0]?.parent_id;")),
   // Search + agent access (2026-11-26).
@@ -323,6 +323,27 @@ test('invariant "mermaid-vendored" passes on the real public/ and fails when the
       mutate(dir);
       const r = run(dir);
       if (expectFail) { assert.equal(r.code, 1, `${label}\n${r.out}`); assert.match(r.out, /✗ mermaid-vendored /, r.out); }
+      else assert.equal(r.code, 0, `${label}\n${r.out}`);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
+// contract-generated-in-sync (C1b, contract/PLAN.md §1.3): public/assets/contract.generated.js
+// is a generated-and-committed asset; the check re-runs scripts/build-contract-assets.mjs
+// --stdout and diffs it against the committed file. Proof-of-life (ship-with-checks rule 4):
+// hand-edit the generated file in a temp copy and confirm the checker flags it; a baseline
+// (no edit) case proves the harness itself isn't the thing failing.
+test('invariant "contract-generated-in-sync" passes on the real generated file and fails when it drifts from api/_lib/contract.js', () => {
+  for (const [label, mutate, expectFail] of [
+    ['baseline (untouched committed file)', () => {}, false],
+    ['hand-edited drift (a stray appended line)', (d) => appendFileSync(join(d, 'public', 'assets', 'contract.generated.js'), '\nwindow.MDShareContract.version = "tampered";\n'), true],
+    ['hand-edited drift (a value silently changed in place)', (d) => edit(d, 'public/assets/contract.generated.js', (s) => s.replace('"default": "warm"', '"default": "studio"')), true],
+  ]) {
+    const dir = copyWithPublic();
+    try {
+      mutate(dir);
+      const r = run(dir);
+      if (expectFail) { assert.equal(r.code, 1, `${label}\n${r.out}`); assert.match(r.out, /✗ contract-generated-in-sync /, r.out); }
       else assert.equal(r.code, 0, `${label}\n${r.out}`);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
