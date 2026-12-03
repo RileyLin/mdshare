@@ -239,8 +239,23 @@ export function readOwned(table, me, id, select) {
 export async function selectOwned(table, me, query) {
   if (me === null) return [];
   const res = await request(table, `${ownerFilter(me)}${query ? `&${query}` : ''}`);
-  if (!res.ok) throw new Error(`Supabase select ${table} failed: ${res.status}`);
+  if (!res.ok) throw new Error(`Supabase select ${table} failed: ${res.status} ${await res.text().catch(() => '')}`);
   return rowsOf(res);
+}
+
+// Tolerant of a `select=` naming a column a migration hasn't added yet (same C2a H1 lesson as
+// OPTIONAL_COLUMNS/byId() above, generalized to selectOwned()'s generic activity-table reads):
+// on PostgREST's unknown-column error (42703), retry once with `fallbackQuery` (the caller's own
+// narrower query, built without the optional columns) instead of failing the whole read. Any
+// other error still throws. Used by api/_lib/activity.js's listFeedback() so an un-migrated
+// mdshare_feedback keeps answering with whichever columns actually exist.
+export async function selectOwnedOptional(table, me, query, fallbackQuery) {
+  try {
+    return await selectOwned(table, me, query);
+  } catch (e) {
+    if (!fallbackQuery || !/\b(42703|PGRST204)\b/.test(e.message)) throw e;
+    return selectOwned(table, me, fallbackQuery);
+  }
 }
 
 // Update `me`'s rows matching `filter`. { ok: true, rows } (rows = what changed) | { ok: false, status, error }.
@@ -317,6 +332,23 @@ export async function insertOwned(table, owner, row, { returning = false } = {})
   });
   if (!res.ok) throw new Error(`Supabase insert into ${table} failed: ${res.status} — ${await res.text()}`);
   return returning ? rowsOf(res) : [];
+}
+
+// Tolerant of a row naming columns a migration hasn't added yet (the same C2a H1 lesson
+// selectOwnedOptional() above applies to reads): on PostgREST's unknown-column error (PGRST204 on
+// an insert body key), retry once with every name in `optionalCols` stripped from the row, so an
+// ordinary write still succeeds before the migration lands -- it just doesn't carry the new
+// columns until it does. Any other error still throws. Used by api/_lib/activity.js's
+// createFeedback() (api/_lib/labels.js's quick-label/verdict/answer columns, migration 025).
+export async function insertOwnedOptional(table, owner, row, optionalCols, opts) {
+  try {
+    return await insertOwned(table, owner, row, opts);
+  } catch (e) {
+    if (!optionalCols?.length || !/\b(42703|PGRST204)\b/.test(e.message)) throw e;
+    const stripped = { ...row };
+    for (const c of optionalCols) delete stripped[c];
+    return insertOwned(table, owner, stripped, opts);
+  }
 }
 
 // Insert many rows in one request, each owned by `owner` (the same principal rule as

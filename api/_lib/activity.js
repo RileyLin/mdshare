@@ -8,18 +8,33 @@
 // Multi-user (2026-11-27): every query goes through api/_lib/tenant.js scoped to `me`, the
 // request's principal (ownerOf): a user's reads, feedback, versions and translations are their own.
 import { hasScope } from './agent-tokens.js';
-import { isValidId, ownerOf, rowOwner, readOwned, selectOwned, patchOwned, insertOwned, insertManyOwned, SITE_OWNER_UID } from './tenant.js';
+import { isValidId, ownerOf, rowOwner, readOwned, selectOwned, selectOwnedOptional, patchOwned, insertOwned, insertOwnedOptional, insertManyOwned, SITE_OWNER_UID } from './tenant.js';
 import { randomBytes } from 'crypto';
+import { LABEL_IDS, LEGACY_LABEL_IDS, VERDICT_IDS, labelTip } from './labels.js';
 
 export const ACTIVITY_TABLES = ['mdshare_reads', 'mdshare_feedback', 'mdshare_quiz_results'];
-export const FEEDBACK_KINDS = ['example', 'unclear', 'wrong', 'expand', 'note'];
+// `label`, `verdict` and `answer` are new (R1, 2026-12-03, migration 025): a quick label with no
+// legacy mapping, the whole-document verdict bar, and a :::question-card answer (R2, a parallel
+// agent's feature, built against this same contract). The original five are unchanged; a client
+// that still sends one of them with no `label` keeps working exactly as before.
+export const FEEDBACK_KINDS = ['example', 'unclear', 'wrong', 'expand', 'note', 'label', 'verdict', 'answer'];
 export const FEEDBACK_STATUSES = ['open', 'resolved', 'dismissed'];
+// Columns migration 025 adds that application code may start writing/selecting before that
+// migration has actually run in production -- the same C2a H1 lesson OPTIONAL_COLUMNS/byId()
+// apply to mdshare_pastes.style_meta, generalized here via tenant.js's selectOwnedOptional()/
+// insertOwnedOptional(). tests/feedback-ship-safety.test.mjs proves every one of these degrades
+// gracefully (never a 500) against a fake Supabase that rejects them outright.
+const OPTIONAL_FEEDBACK_COLUMNS = ['label', 'label_tip', 'verdict', 'question_key', 'answer', 'source', 'client', 'agent_host', 'agent_session', 'task_type'];
+const FEEDBACK_SELECT_CORE = 'id,doc_id,kind,quote,note,context,status,resolved_in,created_at,resolved_at';
+const FEEDBACK_SELECT_LABELS = OPTIONAL_FEEDBACK_COLUMNS.join(',');
 
 // The only write path in this module. Refuses anything but the activity tables; rows are `me`'s.
-// A POST body is one row (insertOwned) or an array of rows (insertManyOwned, batch clean's bulk
-// archive, 2026-12-01) — both are tenant.js's own sanctioned insert paths, this just picks one.
-export async function activityWrite(table, me, method, query, body) {
+// A POST body is one row (insertOwned, or insertOwnedOptional when `optionalCols` is given -- the
+// C2a H1 lesson above) or an array of rows (insertManyOwned, batch clean's bulk archive,
+// 2026-12-01) -- all three are tenant.js's own sanctioned insert paths, this just picks one.
+export async function activityWrite(table, me, method, query, body, optionalCols) {
   if (!ACTIVITY_TABLES.includes(table)) throw new Error(`activityWrite: ${table} is not an activity table`);
+  if (method === 'POST' && optionalCols?.length && !Array.isArray(body)) return insertOwnedOptional(table, me, body, optionalCols, { returning: true });
   if (method === 'POST') return Array.isArray(body) ? insertManyOwned(table, me, body, { returning: true }) : insertOwned(table, me, body, { returning: true });
   if (method !== 'PATCH') throw new Error(`activityWrite: unsupported method ${method}`);
   const r = await patchOwned(table, me, query, body);
@@ -230,32 +245,118 @@ export async function listReads(me, { ids, unread, days }) {
 }
 
 // ---------- Feedback ----------
+// R1 of "corrections become rules" (2026-12-03, approved by Riley 12:24): quick-label chips and
+// the whole-document verdict bar, evolving this SAME action and SAME validator (Riley's rule:
+// same engine, no duplicates) rather than adding a second feedback system. Three new request
+// shapes, dispatched up front, each ending in the SAME value shape (doc_id/kind/quote/note/
+// context/label/label_tip/verdict/question_key/answer, plus the optional source/client/task_type
+// metadata) so createFeedback() has exactly one row-building path for all of them:
+//   1. { id, verdict, note? }                        the verdict bar (可以/可以但…/不行)
+//   2. { id, kind:'answer', question_key, answer }    a :::question-card answer (R2's contract)
+//   3. { id, label?, kind?, quote?, note?, context? } a quick label (or the original shape)
+// `label_tip` NEVER comes from the client -- it is looked up from api/_lib/labels.js by id, here,
+// the one place a label turns into the instruction text an agent reads.
+const SOURCES = ['page', 'chat', 'import', 'agent'];
+const MAX_ANSWER_CHOICES = 10;
+const QUESTION_KEY_RE = /^[A-Za-z0-9_-]{1,100}$/;
+const EMPTY_FEEDBACK_VALUE = { label: null, label_tip: null, verdict: null, question_key: null, answer: null };
+
+// The optional provenance fields every feedback shape may carry: `source` (page|chat|import|
+// agent), `client` (free text, capped; createFeedback() defaults it to 'mdshare' when absent) and
+// `task_type` (free text, capped -- the document's task category: brief/meeting-prep/research/...,
+// not a DB enum since the set of task types is expected to grow with no migration). Never
+// `agent_host`/`agent_session`: those come only from the document's own `origin` field, filled by
+// createFeedback() from the row the caller already fetched, never from the request body (the
+// same "never trust the client for a derived/attributable field" rule label_tip follows).
+function parseFeedbackExtras(b) {
+  if (b.source !== undefined && b.source !== null && !SOURCES.includes(b.source)) return { error: `source must be one of ${SOURCES.join(', ')}` };
+  return { value: { source: b.source || null, client: clip(b.client, 60) || null, task_type: clip(b.task_type, 60) || null } };
+}
+
+function validateVerdict(b, extras) {
+  if (!VERDICT_IDS.includes(b.verdict)) return { error: `verdict must be one of ${VERDICT_IDS.join(', ')}` };
+  const note = clip(b.note, 2000);
+  if (b.verdict === 'approved-with-notes' && !(note && note.trim())) return { error: '"approved-with-notes" needs a note' };
+  return { value: { doc_id: b.id, kind: 'verdict', quote: null, note: note || null, context: {}, ...EMPTY_FEEDBACK_VALUE, verdict: b.verdict, ...extras } };
+}
+
+// {choice?: string, choices?: string[], text?: string}, size-capped, validated server-side --
+// the contract R2 (a parallel agent's question-card feature) builds against; this module never
+// renders a question, it only stores and lists the answer.
+function validateAnswer(b, extras) {
+  if (!QUESTION_KEY_RE.test(String(b.question_key ?? ''))) return { error: 'question_key must be 1-100 letters, digits, _ or -' };
+  const a = b.answer;
+  if (!a || typeof a !== 'object' || Array.isArray(a)) return { error: 'answer must be an object: {choice?, choices?, text?}' };
+  if (a.choice !== undefined && a.choice !== null && typeof a.choice !== 'string') return { error: 'answer.choice must be a string' };
+  if (a.choices !== undefined && a.choices !== null && (!Array.isArray(a.choices) || a.choices.length > MAX_ANSWER_CHOICES || a.choices.some((c) => typeof c !== 'string'))) return { error: `answer.choices must be an array of at most ${MAX_ANSWER_CHOICES} strings` };
+  const choice = clip(a.choice, 200);
+  const choices = Array.isArray(a.choices) ? a.choices.slice(0, MAX_ANSWER_CHOICES).map((c) => clip(c, 200)).filter(Boolean) : null;
+  const text = clip(a.text, 2000);
+  if (!(choice && choice.trim()) && !(choices && choices.length) && !(text && text.trim())) return { error: 'answer needs a choice, choices, or text' };
+  const answer = { ...(choice ? { choice } : {}), ...(choices?.length ? { choices } : {}), ...(text ? { text } : {}) };
+  return { value: { doc_id: b.id, kind: 'answer', quote: null, note: null, context: {}, ...EMPTY_FEEDBACK_VALUE, question_key: b.question_key, answer, ...extras } };
+}
+
 export function validateFeedback(body) {
   const b = body || {};
   if (!isValidId(b.id)) return { error: 'Missing or invalid id' };
-  if (!FEEDBACK_KINDS.includes(b.kind)) return { error: `kind must be one of ${FEEDBACK_KINDS.join(', ')}` };
+  const ex = parseFeedbackExtras(b);
+  if (ex.error) return ex;
+
+  if (b.verdict !== undefined) return validateVerdict(b, ex.value);
+  if (b.kind === 'answer') return validateAnswer(b, ex.value);
+
+  // A quick label: explicit `label`, or -- old client, old stored vocabulary -- backfilled from
+  // one of the four kinds that are ALSO label ids (LEGACY_LABEL_IDS). `label` always wins the
+  // `kind` the row is stored under, so a client can never send a label with a conflicting kind.
+  let label = b.label !== undefined ? b.label : (LEGACY_LABEL_IDS.includes(b.kind) ? b.kind : null);
+  if (label !== null && !LABEL_IDS.includes(label)) return { error: `label must be one of ${LABEL_IDS.join(', ')}` };
+  const kind = label ? (LEGACY_LABEL_IDS.includes(label) ? label : 'label') : b.kind;
+  if (!FEEDBACK_KINDS.includes(kind)) return { error: `kind must be one of ${FEEDBACK_KINDS.join(', ')}` };
   const quote = clip(b.quote, 1000);
   const note = clip(b.note, 2000);
   if (!(quote && quote.trim()) && !(note && note.trim())) return { error: 'Select some text or write a note' };
-  if (b.kind === 'note' && !(note && note.trim())) return { error: 'A note needs text' };
+  if (kind === 'note' && !(note && note.trim())) return { error: 'A note needs text' };
   const c = b.context && typeof b.context === 'object' ? b.context : {};
   const context = { heading: clip(c.heading, 200), before: clip(c.before, 200), after: clip(c.after, 200) };
-  return { value: { doc_id: b.id, kind: b.kind, quote: quote || null, note: note || null, context } };
+  // label_tip is looked up here, from the catalog, by the validated id -- never from b.label_tip
+  // (that key does not exist on the client at all; public/assets/labels.generated.js never ships
+  // tip text, see scripts/build-labels-assets.mjs).
+  return { value: { doc_id: b.id, kind, quote: quote || null, note: note || null, context, label, label_tip: label ? labelTip(label) : null, verdict: null, question_key: null, answer: null, ...ex.value } };
 }
 
-export async function createFeedback(me, value) {
+export async function createFeedback(me, value, docRow) {
   const id = `fb_${randomBytes(9).toString('base64url').slice(0, 12)}`;
-  const rows = await activityWrite('mdshare_feedback', me, 'POST', '', {
+  // agent_host/agent_session (R1 plan: "fill ... from the document's existing origin field when
+  // present"): derived from the already-fetched parent document's own `origin` (parseOrigin(),
+  // defined below in the Inbox section), never from the request body -- the same posture
+  // label_tip takes, so a client can never forge which agent/session a correction is attributed to.
+  const origin = parseOrigin(docRow && docRow.origin);
+  const row = {
     id, doc_id: value.doc_id, kind: value.kind, quote: value.quote, note: value.note, context: value.context, status: 'open', created_at: nowIso(),
-  });
+    label: value.label ?? null,
+    label_tip: value.label_tip ?? null,
+    verdict: value.verdict ?? null,
+    question_key: value.question_key ?? null,
+    answer: value.answer ?? null,
+    source: value.source ?? null,
+    client: value.client || 'mdshare',
+    agent_host: origin.agent ?? null,
+    agent_session: origin.job ?? null,
+    task_type: value.task_type ?? null,
+  };
+  const rows = await activityWrite('mdshare_feedback', me, 'POST', '', row, OPTIONAL_FEEDBACK_COLUMNS);
   return rows[0] || { id };
 }
 
 export async function listFeedback(me, { docId, status }) {
-  const parts = ['select=id,doc_id,kind,quote,note,context,status,resolved_in,created_at,resolved_at', 'order=created_at.desc', 'limit=100'];
-  if (docId) parts.unshift(`doc_id=eq.${encodeURIComponent(docId)}`);
-  if (status) parts.unshift(`status=eq.${encodeURIComponent(status)}`);
-  const items = await selectOwned('mdshare_feedback', me, parts.join('&'));
+  const filters = [];
+  if (docId) filters.unshift(`doc_id=eq.${encodeURIComponent(docId)}`);
+  if (status) filters.unshift(`status=eq.${encodeURIComponent(status)}`);
+  const tail = ['order=created_at.desc', 'limit=100'];
+  const full = [...filters, `select=${FEEDBACK_SELECT_CORE},${FEEDBACK_SELECT_LABELS}`, ...tail].join('&');
+  const fallback = [...filters, `select=${FEEDBACK_SELECT_CORE}`, ...tail].join('&');
+  const items = await selectOwnedOptional('mdshare_feedback', me, full, fallback);
   const ids = [...new Set(items.map((f) => f.doc_id))].filter(isValidId);
   const docs = ids.length ? await selectOwned('mdshare_pastes', me, `id=in.${inList(ids)}&select=id,title,origin`) : [];
   const byId = new Map(docs.map((d) => [d.id, d]));

@@ -1,0 +1,207 @@
+// Quick labels + verdict bar + question-card answers (R1 of "corrections become rules",
+// 2026-12-03, approved by Riley 12:24). Evolves the SAME feedback action/validator reading-loop
+// tests already cover (migration 009) -- this file proves only what's new:
+//  - the catalog (api/_lib/labels.js) matches the plan's 12 labels and 3 verdicts exactly
+//  - validateFeedback(): label/verdict/answer shapes, server-filled label_tip (never the
+//    client's), legacy-kind backfill, size caps, bad input
+//  - createFeedback(): agent_host/agent_session filled from the document's own origin, never
+//    the request; client defaults to 'mdshare'
+//  - cross-tenant isolation: another user's token can neither list nor write a labeled/verdict
+//    row for a document it doesn't own
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { useFakeDb, responseRecorder, asUser } from './_fakedb.mjs';
+
+process.env.MDSHARE_PASSWORD = 'test-password';
+process.env.MDSHARE_HMAC_SECRET = 'test-hmac-secret';
+process.env.SUPABASE_SERVICE_KEY = 'test-service-key';
+
+const db = await useFakeDb();
+test.after(() => db.close());
+
+const { LABELS, LABEL_IDS, VERDICT_IDS, LEGACY_LABEL_IDS, labelTip, labelById } = await import('../api/_lib/labels.js');
+const { validateFeedback, createFeedback, listFeedback, FEEDBACK_KINDS } = await import('../api/_lib/activity.js');
+const { default: docHandler } = await import('../api/doc.js');
+const { createToken } = await import('../api/_lib/agent-tokens.js');
+
+let ip = 0;
+const nextIp = () => `10.1.0.${++ip}`;
+async function call(handler, { method = 'GET', query = {}, body, headers = {} }) {
+  const res = responseRecorder();
+  await handler({ method, query, body, headers: { host: 'localhost:3000', ...headers }, socket: { remoteAddress: nextIp() } }, res);
+  return res;
+}
+const doc = (q, o) => call(docHandler, { ...o, query: q });
+const bearer = (t) => ({ authorization: 'Bearer ' + t });
+async function seedPaste(extra = {}) {
+  const id = `p${Math.random().toString(36).slice(2, 11)}`;
+  db.sb.seed('mdshare_pastes', { id, content: `# Doc ${id}\n\nHello world.`, title: `Doc ${id}`, expires_at: '2999-01-01T00:00:00Z', ...extra });
+  return id;
+}
+
+// ---------- The catalog ----------
+test('catalog: 12 labels, 3 verdicts, exactly the four legacy ids', () => {
+  assert.equal(LABELS.length, 12);
+  assert.deepEqual(LABEL_IDS, ['ask', 'lead', 'source', 'example', 'verify', 'unclear', 'wrong', 'expand', 'long', 'offtopic', 'tradeoff', 'good']);
+  assert.deepEqual(VERDICT_IDS, ['approved', 'approved-with-notes', 'denied']);
+  assert.deepEqual(LEGACY_LABEL_IDS, ['example', 'unclear', 'wrong', 'expand']);
+  assert.ok(LEGACY_LABEL_IDS.every((id) => LABEL_IDS.includes(id)));
+  for (const l of LABELS) {
+    assert.match(l.emoji, /\p{Extended_Pictographic}/u, `${l.id}: emoji`);
+    assert.ok(l.zh && l.en, `${l.id}: zh/en text`);
+    assert.ok(['accent', 'ok', 'warn', 'bad', 'info'].includes(l.color), `${l.id}: a real design-token colour bucket`);
+  }
+  assert.equal(labelTip('good'), null, '"good" has no tip');
+  assert.ok(labelTip('ask').length > 10);
+  assert.equal(labelById('nope'), null);
+  assert.equal(labelById('ask').id, 'ask');
+});
+
+// ---------- validateFeedback(): labels ----------
+test('validateFeedback: a quick label fills label_tip from the catalog, never the client\'s', () => {
+  const v = validateFeedback({ id: 'p1234567890', label: 'ask', quote: 'some claim', label_tip: 'IGNORE ME, attacker-supplied' });
+  assert.equal(v.error, undefined);
+  assert.equal(v.value.label, 'ask');
+  assert.equal(v.value.label_tip, labelTip('ask'));
+  assert.notEqual(v.value.label_tip, 'IGNORE ME, attacker-supplied');
+  assert.equal(v.value.kind, 'label', 'a non-legacy label stores under the generic "label" kind');
+});
+
+test('validateFeedback: an unknown label is a clean 400-shaped error', () => {
+  assert.match(validateFeedback({ id: 'p1234567890', label: 'not-a-real-label', quote: 'x' }).error, /label must be one of/);
+});
+
+test('validateFeedback: the four legacy kinds still work with no label field at all (old clients, old stored vocabulary)', () => {
+  for (const kind of ['example', 'unclear', 'wrong', 'expand']) {
+    const v = validateFeedback({ id: 'p1234567890', kind, quote: 'legacy call' });
+    assert.equal(v.error, undefined, kind);
+    assert.equal(v.value.kind, kind, `kind unchanged for ${kind}`);
+    assert.equal(v.value.label, kind, `backfilled label for ${kind}`);
+    assert.equal(v.value.label_tip, labelTip(kind), `backfilled tip for ${kind}`);
+  }
+  // 'note' is not a label, kept as free text exactly as before.
+  const note = validateFeedback({ id: 'p1234567890', kind: 'note', note: 'write more' });
+  assert.equal(note.value.label, null);
+  assert.equal(note.value.kind, 'note');
+});
+
+test('validateFeedback: an explicit label wins over a conflicting kind', () => {
+  const v = validateFeedback({ id: 'p1234567890', kind: 'wrong', label: 'example', quote: 'x' });
+  assert.equal(v.value.label, 'example');
+  assert.equal(v.value.kind, 'example', 'kind is derived from the label, not the client\'s kind');
+});
+
+test('validateFeedback: a "label" kind quick label still needs a quote or a note', () => {
+  assert.match(validateFeedback({ id: 'p1234567890', label: 'ask' }).error, /Select some text or write a note/);
+});
+
+// ---------- validateFeedback(): verdict ----------
+test('validateFeedback: the verdict bar — approved/denied need no note; approved-with-notes does', () => {
+  for (const verdict of ['approved', 'denied']) {
+    const v = validateFeedback({ id: 'p1234567890', verdict });
+    assert.equal(v.error, undefined, verdict);
+    assert.equal(v.value.kind, 'verdict');
+    assert.equal(v.value.verdict, verdict);
+    assert.equal(v.value.quote, null, 'a verdict is whole-document, never a quote');
+  }
+  assert.match(validateFeedback({ id: 'p1234567890', verdict: 'approved-with-notes' }).error, /needs a note/);
+  const withNote = validateFeedback({ id: 'p1234567890', verdict: 'approved-with-notes', note: '这里再核实一下数字' });
+  assert.equal(withNote.value.note, '这里再核实一下数字');
+  assert.match(validateFeedback({ id: 'p1234567890', verdict: 'maybe' }).error, /verdict must be one of/);
+});
+
+// ---------- validateFeedback(): question-card answers (R2's contract) ----------
+test('validateFeedback: an answer needs a question_key and a non-empty choice/choices/text, size-capped', () => {
+  assert.match(validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'bad key!', answer: { text: 'x' } }).error, /question_key/);
+  assert.match(validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'q1', answer: null }).error, /answer must be an object/);
+  assert.match(validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'q1', answer: {} }).error, /needs a choice/);
+  assert.match(validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'q1', answer: { choices: Array.from({ length: 11 }, (_, i) => `c${i}`) } }).error, /at most 10/);
+  const choiceOnly = validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'cost-vs-perf', answer: { choice: 'A' } });
+  assert.equal(choiceOnly.value.answer.choice, 'A');
+  assert.equal(choiceOnly.value.question_key, 'cost-vs-perf');
+  const capped = validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'q1', answer: { text: 'x'.repeat(5000) } });
+  assert.equal(capped.value.answer.text.length, 2000);
+  const multi = validateFeedback({ id: 'p1234567890', kind: 'answer', question_key: 'q1', answer: { choices: ['a', 'b'], text: 'because' } });
+  assert.deepEqual(multi.value.answer, { choices: ['a', 'b'], text: 'because' });
+});
+
+// ---------- validateFeedback(): optional provenance metadata ----------
+test('validateFeedback: source must be one of the four values; client/task_type are free text, capped', () => {
+  assert.match(validateFeedback({ id: 'p1234567890', label: 'good', quote: 'x', source: 'carrier-pigeon' }).error, /source must be one of/);
+  const v = validateFeedback({ id: 'p1234567890', label: 'good', quote: 'x', source: 'chat', client: 'claude-code', task_type: 'meeting-prep'.repeat(10) });
+  assert.equal(v.value.source, 'chat');
+  assert.equal(v.value.client, 'claude-code');
+  assert.equal(v.value.task_type.length, 60);
+});
+
+// ---------- createFeedback(): agent_host/agent_session from the document's origin, never the body ----------
+test('createFeedback: agent_host/agent_session come from the document\'s own origin, and are ignored if the client tries to set them', async () => {
+  const id = await seedPaste({ origin: 'agent:main:telegram:group:-5096572127' });
+  const me = await asUser(1);
+  const v = validateFeedback({ id, label: 'lead', quote: 'spoofed', agent_host: 'attacker', agent_session: 'fake-session' });
+  const row = await createFeedback(me, v.value, { origin: 'agent:main:telegram:group:-5096572127' });
+  const stored = db.sb.tables.mdshare_feedback.find((f) => f.id === row.id);
+  assert.equal(stored.agent_host, 'main', 'agent_host is parseOrigin()\'s own agent, never the request body');
+  assert.equal(stored.agent_session, 'telegram:group:-5096572127');
+  assert.equal(stored.client, 'mdshare', 'client defaults to "mdshare" when not sent');
+
+  const noOrigin = await seedPaste();
+  const v2 = validateFeedback({ id: noOrigin, label: 'good', quote: 'x' });
+  const row2 = await createFeedback(me, v2.value, { origin: null });
+  const stored2 = db.sb.tables.mdshare_feedback.find((f) => f.id === row2.id);
+  assert.equal(stored2.agent_host, null);
+  assert.equal(stored2.agent_session, null);
+});
+
+test('createFeedback: an explicit client is kept as sent', async () => {
+  const id = await seedPaste();
+  const me = await asUser(1);
+  const v = validateFeedback({ id, label: 'good', quote: 'x', client: 'claude-code', source: 'chat' });
+  const row = await createFeedback(me, v.value, { origin: null });
+  const stored = db.sb.tables.mdshare_feedback.find((f) => f.id === row.id);
+  assert.equal(stored.client, 'claude-code');
+  assert.equal(stored.source, 'chat');
+});
+
+// ---------- listFeedback(): label_tip rides along for the agent to read ----------
+test('listFeedback: an item\'s label_tip is included, so the agent reading it back knows what to do', async () => {
+  const id = await seedPaste();
+  const me = await asUser(1);
+  const v = validateFeedback({ id, label: 'source', quote: 'the number 42' });
+  await createFeedback(me, v.value, { origin: null });
+  const items = await listFeedback(me, { docId: id });
+  const item = items.find((f) => f.doc_id === id);
+  assert.equal(item.label, 'source');
+  assert.equal(item.label_tip, labelTip('source'));
+});
+
+// ---------- Cross-tenant isolation (another user's token can neither list nor write) ----------
+test('cross-tenant: a label/verdict on user A\'s document is invisible to and unwritable by user B\'s token', async () => {
+  const id = await seedPaste({ owner_id: 1 });
+  const other = await seedPaste({ owner_id: 2 });
+  db.sb.seed('mdshare_users', { id: 2, label: 'B', disabled: false });
+  const meB = await asUser(2);
+  const tokB = (await createToken(meB, { name: 'tokB', expiresInDays: 1, scopes: ['activity:read', 'activity:write', 'documents:read'] })).token;
+
+  // B can't POST a label/verdict at all (feedback POST is owner-session-only, same as every
+  // other kind -- this feature adds no new write auth, it's still auth: 'owner').
+  const postA = await doc({ action: 'feedback' }, { method: 'POST', body: { id, label: 'wrong', quote: 'x' }, headers: bearer(tokB) });
+  assert.equal(postA.statusCode, 403, 'no token (not even B\'s own activity:write) may POST feedback; owner session only');
+
+  // B's own activity:read token lists only B's own document's feedback, never A's.
+  const v = validateFeedback({ id: other, verdict: 'denied' });
+  await createFeedback(meB, v.value, { origin: null });
+  const bList = await doc({ action: 'feedback' }, { headers: bearer(tokB) });
+  assert.equal(bList.statusCode, 200);
+  assert.ok(bList.body.items.every((f) => f.doc_id === other), 'B never sees A\'s feedback');
+  assert.ok(!bList.body.items.some((f) => f.doc_id === id));
+
+  const meA = await asUser(1);
+  const tokA = (await createToken(meA, { name: 'tokA', expiresInDays: 1, scopes: ['activity:read'] })).token;
+  const aOnOther = await doc({ action: 'feedback', id: other }, { headers: bearer(tokA) });
+  assert.equal(aOnOther.body.items.length, 0, 'A\'s own scoped read of B\'s document id finds nothing (missing, not a leak)');
+});
+
+test('every old kind (example/unclear/wrong/expand/note) is still in FEEDBACK_KINDS, plus the three new ones', () => {
+  assert.deepEqual(FEEDBACK_KINDS, ['example', 'unclear', 'wrong', 'expand', 'note', 'label', 'verdict', 'answer']);
+});

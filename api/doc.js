@@ -1,7 +1,12 @@
 // /api/doc — the reading loop around a document (migration 009). Owner + agent surface:
 //   POST ?action=read      owner only. Read receipt beacon {id, scroll 0-100, seconds, open}. 204.
 //   GET  ?action=reads     owner | activity:read. ?ids=a,b,c  or  ?unread=1&days=7
-//   POST ?action=feedback  owner only. {id, kind, quote, note, context} -> {ok, feedback}
+//   POST ?action=feedback  owner only. {id, kind, quote, note, context} -> {ok, feedback}; R1
+//                          (2026-12-03) widens the same action: {id, label, quote?, note?,
+//                          context?} a quick label (api/_lib/labels.js catalog, server fills
+//                          label_tip); {id, verdict, note?} the whole-document verdict bar
+//                          (approved|approved-with-notes|denied); {id, kind:'answer',
+//                          question_key, answer} a :::question-card answer (R2's contract).
 //   GET  ?action=feedback  owner | activity:read. ?id=<doc>  and/or  ?status=open|resolved|dismissed
 //   POST ?action=resolve   owner | activity:write. {ids, status, resolved_in}
 //   GET  ?action=versions  owner | documents:read. ?id=<doc> -> oldest..newest chain
@@ -190,10 +195,10 @@ const ACTIONS = {
       }
       const v = validateFeedback(body);
       if (v.error) return [400, { error: v.error }];
-      const { row, dbError } = await readOwned('mdshare_pastes', me, v.value.doc_id, 'id,expires_at');
+      const { row, dbError } = await readOwned('mdshare_pastes', me, v.value.doc_id, 'id,expires_at,origin');
       if (dbError) return [503, { error: 'Temporarily unavailable' }];
       if (!row) return [404, { error: 'Not found or expired' }];
-      return [200, { ok: true, feedback: await createFeedback(me, v.value) }];
+      return [200, { ok: true, feedback: await createFeedback(me, v.value, row) }];
     },
   },
   resolve: {
