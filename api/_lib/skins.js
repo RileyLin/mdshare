@@ -68,7 +68,7 @@ export const CARD_SHAPES = ['auto', 'rounded', 'sharp', 'pill', 'bracket'];
 // concrete and the five new skins look exactly like their own hand-authored CSS (skins2.css) when
 // a generated skin just picks `base: 'origin'` and leaves the rest alone. The original four keep
 // 'none'/'rounded' (unchanged visuals) for every axis they never had an opinion on before.
-const BASE_DEFAULT_PARTS = {
+export const BASE_DEFAULT_PARTS = {
   warm: { cjkHead: 'none', motif: 'none', colorField: 'none', cardShape: 'rounded' },
   studio: { cjkHead: 'none', motif: 'none', colorField: 'none', cardShape: 'rounded' },
   editorial: { cjkHead: 'none', motif: 'numerals', colorField: 'none', cardShape: 'rounded' },
