@@ -64,6 +64,16 @@
      (quote marks included) one atomic, unbreakable unit regardless of available width. */
   white-space: nowrap;
 }
+:root[data-variant-title] .doc-cover h1 .h1-phrase {
+  /* Round 3 (2026-12-02, bug fix): app.js's wrapCjkPhrases() -- keep-all/strict stop a break
+     between CJK and Latin, never between two CJK ideographs (Chinese has no spaces, so UAX#14
+     allows one by default), which is how '...日语学 / 习节奏...' split 学习 even with the title's
+     own h1 rule above already set. Each BudouX phrase span gets the exact same single-unit
+     treatment wrapQuotedSpans already uses for a quoted run; the GAP between two sibling
+     h1-phrase spans is deliberately NOT nowrap, so the headline still wraps at a narrower width
+     -- just only ever between two whole words, never inside one. */
+  white-space: nowrap;
+}
 /* raft paints .doc-meta as a solid accent banner (background/padding/border/font-weight/gap) and
    origin centers it with a pulsing dot (cleared above); reset every property a skin's native
    .doc-meta rule touches, not just the ones the shared cover reset already shares with h1/ed-deck

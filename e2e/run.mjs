@@ -1036,6 +1036,64 @@ async function runTitleVariants(ctx, ok) {
   }
   const quotedBoot = await seedVariant(ctx, `---\ntitleVariant: boot\n---\n# ${QUOTED_TITLE}${QUOTED_TITLE_SECTIONS}`);
   await assertQuoteOnOneLine(ctx, ok, quotedBoot.id, 'boot (1280px, editorial)', { width: 1280, height: 900 }, 'editorial');
+
+  // Round 3 (2026-12-02, bug fix): the actual reported bug -- a Chinese word split across two
+  // lines inside a large titleVariant headline, e.g. '...日语学 / 习节奏...' splits 学习 -- is a
+  // DIFFERENT failure than the quoted-phrase check above: keep-all/line-break:strict/the quote
+  // span all stop a break between CJK and Latin, or inside a run this file already knew the
+  // boundaries of (an explicit quote), but UAX#14 still allows a break between any two CJK
+  // ideographs with no such marker -- which is every OTHER word in a Chinese title. Checked with
+  // the fix disabled first (app.js's wrapCjkPhrases/loadBudoux/BUDOUX_SRC commented out): this
+  // exact title reliably broke inside 学习 at 1280px on the default (warm) skin specifically --
+  // shots-round2/zh-warm-light-title-cover-1280.png, the screenshot that reported this bug -- so
+  // this is a check that can fail, not one tautologically green; the other 5 of these 6
+  // width/skin combinations did NOT reproduce it (a different word happened to take the break
+  // instead), which is exactly why the assertion below is general -- every phrase BudouX actually
+  // produced, not just 学习 -- rather than hard-coded to the one combination that happened to
+  // reproduce the reported screenshot.
+  async function assertPhrasesOnOneLine(ctx, ok, docId, label, viewport, skin, expectText) {
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${docId}`);
+      if (skin) { await page.evaluate((s) => localStorage.setItem('mdshare-skin', s), skin); await page.reload({ waitUntil: 'load' }); }
+      await waitRendered(page);
+      // wrapCjkPhrases() is async (the vendor script loads on demand); data-cjk-phrased is set
+      // once it has either wrapped the title or given up, same wait pattern as render.js's
+      // mermaid-drawn/mermaid-failed classes elsewhere in this file. Caught (not left to throw):
+      // the fix disabled entirely never sets the attribute, and a clean `ok(false, ...)` below is
+      // a more useful failure than an uncaught timeout that aborts the rest of this feature.
+      const ready = await page.waitForFunction(() => !!document.querySelector('#content > .doc-cover h1[data-cjk-phrased]'), null, { timeout: 8000 }).then(() => true, () => false);
+      if (!ready) {
+        ok(false, `${label}: h1[data-cjk-phrased] never appeared (BudouX's async wrap never ran or never finished -- this is exactly what the fix disabled looks like)`);
+        return;
+      }
+      const r = await page.evaluate(() => {
+        const h1 = document.querySelector('#content > .doc-cover h1');
+        const spans = Array.prototype.slice.call(h1.querySelectorAll('.h1-phrase'));
+        if (!spans.length) return { ok: false, reason: 'no .h1-phrase spans -- BudouX never ran (this is exactly what the fix disabled looks like)' };
+        const lines = spans.map((s) => {
+          const rg = document.createRange(); rg.selectNodeContents(s);
+          return new Set([...rg.getClientRects()].map((rect) => Math.round(rect.top))).size;
+        });
+        return {
+          ok: true,
+          spanCount: spans.length,
+          brokenPhrases: spans.filter((_, i) => lines[i] !== 1).map((s) => s.textContent),
+          text: h1.textContent,
+          overflow: document.documentElement.scrollWidth - innerWidth,
+        };
+      });
+      ok(r.ok, `${label}: BudouX actually segmented the title into real phrase spans (${r.reason || 'ok'})`);
+      ok(r.ok && r.spanCount >= 2, `${label}: at least 2 phrases found (got ${r.ok ? r.spanCount : '?'})`);
+      ok(r.ok && r.brokenPhrases.length === 0, `${label}: no line break falls inside a BudouX phrase (broken: ${r.ok ? JSON.stringify(r.brokenPhrases) : '?'})`);
+      ok(r.ok && r.text === expectText, `${label}: the title's readable text is still byte-identical to the source (BudouX only reports split points, never rewrites characters)`);
+      ok(r.ok && r.overflow <= 0, `${label}: no horizontal overflow (${r.ok ? r.overflow : '?'}px)`);
+    }, { viewport, isMobile: viewport.width < 600, hasTouch: viewport.width < 600, reducedMotion: 'reduce' });
+  }
+  for (const width of [390, 1280]) {
+    for (const skin of [null, 'editorial', 'terminal']) {
+      await assertPhrasesOnOneLine(ctx, ok, quotedCover.id, `cover (${width}px${skin ? `, ${skin}` : ''})`, { width, height: width < 600 ? 844 : 900 }, skin, QUOTED_TITLE);
+    }
+  }
 }
 
 const SUMMARY_LIST_BODY = '- 3 个可开放的层\n- 576 个官方 mod\n- 一半 mdshare 已有底子';

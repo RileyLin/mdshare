@@ -465,12 +465,79 @@
       node.parentNode.replaceChild(frag, node);
     });
   }
+  // Round 3 (2026-12-02, bug fix): word-break:keep-all/line-break:strict (variants.css, round 2's
+  // comment on .doc-cover h1) only stop a break between a CJK run and ADJACENT LATIN text -- the
+  // Unicode Line Breaking Algorithm (UAX#14) still allows a break between any two CJK ideographs
+  // by default, because Chinese has no spaces and the browser has no Chinese word dictionary to
+  // tell it otherwise. That is exactly how a large explicit titleVariant headline (cover's
+  // centred, scaled-up type is the width-constrained case this was found on, at 1280px on the
+  // default/warm skin -- shots-round2/zh-warm-light-title-cover-1280.png) can still break INSIDE
+  // a real word -- '...日语学 / 习节奏...' splits 学习 -- even with every property round 2 already
+  // set, and even though round 2's OWN fix (wrapQuotedSpans above) already proves the general
+  // technique works: it just only covers the one run (an explicitly quoted phrase) this codebase
+  // already knew the boundaries of. An un-quoted word has no such marker in the source Markdown,
+  // so there's no regex for it; the boundaries have to come from an actual Chinese phrase model.
+  // Fixed with BudouX (Google, Apache-2.0, public/vendor/budoux-0.10.5/, zh-hans phrase model),
+  // loaded lazily on demand -- same pattern as render.js's mermaidLoading -- only when an
+  // explicit titleVariant's own h1 text actually contains a CJK character, so a pure-English or
+  // mostly-Latin title ("English and mixed titles must still wrap normally") never starts the
+  // dynamic import and pays nothing for it (confirmed: CJK_RE.test() returns before loadBudoux()
+  // is ever called). parser.parse(text) returns the model's own phrase strings verbatim --
+  // proven byte-for-byte against the title's OWN text node, nothing invented or dropped -- each
+  // phrase wrapped in its own `white-space: nowrap` span (h1-phrase, variants.css): the browser
+  // can still break BETWEEN two such spans (that boundary is exactly where UAX#14 already allows
+  // one -- the whole point, so the headline keeps wrapping normally at a narrower width) but
+  // never WITHIN one. Runs AFTER wrapQuotedSpans (afterRender below) on purpose, so it only ever
+  // sees the plain text nodes LEFT OVER outside an already-wrapped quote span -- it can't see
+  // inside that span's own text node to re-split it. Async: the vendor script fetch can finish
+  // after the title is already painted, so afterRender() doesn't block on it; a later rerender()
+  // before it resolves is handled by the `h1.isConnected` guard (the stale h1 was thrown away
+  // with the old innerHTML) rather than wrapping a title the reader can no longer see.
+  var CJK_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
+  var BUDOUX_SRC = { parser: '/vendor/budoux-0.10.5/parser.js', model: '/vendor/budoux-0.10.5/data/models/zh-hans.js' };
+  var budouxLoading = null;
+  function loadBudoux() {
+    if (!budouxLoading) {
+      budouxLoading = Promise.all([import(BUDOUX_SRC.parser), import(BUDOUX_SRC.model)])
+        .then(function (mods) { return new mods[0].Parser(mods[1].model); });
+    }
+    return budouxLoading;
+  }
+  function wrapCjkPhrases(h1) {
+    if (!h1) return;
+    // No CJK, or inline markup (same guard as wrapQuotedSpans -- never risk splitting a tag): mark
+    // ready with nothing to do, so a caller waiting on the readiness attribute isn't left hanging.
+    if (!CJK_RE.test(h1.textContent) || h1.querySelector('a, code, strong, em, b, i')) { h1.setAttribute('data-cjk-phrased', '1'); return; }
+    loadBudoux().then(function (parser) {
+      if (h1.isConnected) {
+        Array.prototype.slice.call(h1.childNodes).forEach(function (node) {
+          if (node.nodeType !== 3 || !CJK_RE.test(node.nodeValue)) return; // text nodes only, and only ones with CJK left to segment (not wrapQuotedSpans' own quote span, not a plain-Latin run)
+          var phrases = parser.parse(node.nodeValue);
+          if (phrases.length < 2) return; // one phrase: nothing to keep apart
+          var frag = document.createDocumentFragment();
+          phrases.forEach(function (p) {
+            var span = document.createElement('span');
+            span.className = 'h1-phrase';
+            span.textContent = p; // the phrase text verbatim -- budoux only reports split points, never rewrites characters
+            frag.appendChild(span);
+          });
+          node.parentNode.replaceChild(frag, node);
+        });
+        h1.setAttribute('data-cjk-phrased', '1');
+      }
+    }, function () {
+      // Vendor script failed to load (offline, blocked, 404): leave the title as plain text --
+      // exactly like before this fix existed -- rather than leave the reader with a half-wrapped
+      // title or a thrown error.
+      if (h1.isConnected) h1.setAttribute('data-cjk-phrased', '1');
+    });
+  }
   function afterRender(c) {
     if (docMeta.accent && docMeta.accent !== 'terracotta') root.setAttribute('data-accent', docMeta.accent); else root.removeAttribute('data-accent');
     if (docMeta.titleVariant && docMeta.titleVariant !== 'auto') root.setAttribute('data-variant-title', docMeta.titleVariant); else root.removeAttribute('data-variant-title');
     if (docMeta.layout === 'wide' && !store.get('mdshare-width')) root.setAttribute('data-width', 'wide');
     var h1 = c.querySelector('h1');
-    if (docMeta.titleVariant && docMeta.titleVariant !== 'auto') wrapQuotedSpans(h1);
+    if (docMeta.titleVariant && docMeta.titleVariant !== 'auto') { wrapQuotedSpans(h1); wrapCjkPhrases(h1); }
     var crumb = $('crumb-title'); if (crumb && h1) crumb.textContent = h1.textContent;
     if (h1) D.title = h1.textContent.trim();
     tagMorphSummary(c);

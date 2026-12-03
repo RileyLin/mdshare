@@ -279,7 +279,7 @@
     "path": "/v/:id",
     "steps": [
       "seed the same body with no titleVariant, titleVariant: auto, plain, cover, boot, and an unknown titleVariant: magazine",
-      "render each at 390 and 1280; also render plain/cover/boot combined with all 9 skins, and with a reading-mode panel open; also seed a real-looking multi-section document whose headline contains a quoted phrase, under cover (390px, 3 skins) and boot (1280px, editorial)"
+      "render each at 390 and 1280; also render plain/cover/boot combined with all 9 skins, and with a reading-mode panel open; also seed a real-looking multi-section document whose headline contains a quoted phrase, under cover (390px, 3 skins) and boot (1280px, editorial); render that same quoted-headline document under cover at both 390 and 1280 on 3 skins (default/warm, editorial, terminal) to check BudouX's own phrase segmentation"
     ],
     "assertions": [
       "data-variant-title is set/absent correctly; frontmatter never leaks into the rendered text",
@@ -288,7 +288,8 @@
       "an unknown titleVariant value falls back to plain text, same as an unknown skin/accent today",
       "plain/cover/boot combine correctly with every one of the 9 skins, and each variant's own title/meta text colour passes WCAG AA against its own background on every skin (semantic tokens only, no hard-coded colour)",
       "the cover title variant survives opening the concept-graph reading-mode panel",
-      "a quoted phrase in the headline never breaks across two lines, even at a width/skin combination that forces the headline itself to wrap (round 2, 2026-12-02)"
+      "a quoted phrase in the headline never breaks across two lines, even at a width/skin combination that forces the headline itself to wrap (round 2, 2026-12-02)",
+      "a Chinese WORD never breaks across two lines either (round 3, 2026-12-02 bug fix): BudouX (public/vendor/budoux-0.10.5/) segments the headline into real phrases, each wrapped in its own `white-space: nowrap` span, so a line break only ever falls BETWEEN two phrases, never inside one, at 390 and 1280 on 3 skins -- and the title's readable text stays byte-identical to the source"
     ]
   },
   {

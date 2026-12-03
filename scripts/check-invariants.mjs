@@ -1122,6 +1122,29 @@ const checks = [
     },
   },
   {
+    id: 'budoux-vendored',
+    why: 'A Chinese titleVariant headline\'s word-phrase boundaries must come from one pinned library in production, e2e and the preview tool, never a remote CDN that could change or disappear underneath a render (same reasoning as mermaid-vendored, 2026-12-02 CJK-word-break fix).',
+    run() {
+      if (!exists('public/assets/app.js')) return [];
+      const errs = [];
+      const src = read('public/assets/app.js');
+      const m = /BUDOUX_SRC = \{ parser: '\/vendor\/(budoux-\d+\.\d+\.\d+)\/parser\.js', model: '\/vendor\/budoux-\d+\.\d+\.\d+\/data\/models\/zh-hans\.js' \}/.exec(src);
+      if (!m) errs.push("public/assets/app.js: load BudouX from a pinned vendored path: var BUDOUX_SRC = { parser: '/vendor/budoux-<x.y.z>/parser.js', model: '/vendor/budoux-<x.y.z>/data/models/zh-hans.js' }.");
+      else {
+        for (const rel of ['parser.js', 'data/html_spec.js', 'data/models/zh-hans.js']) {
+          if (!exists(`public/vendor/${m[1]}/${rel}`)) errs.push(`public/assets/app.js: /vendor/${m[1]}/${rel} does not exist in public/vendor/.`);
+        }
+      }
+      const files = [...walk('api', (p) => /\.(js|mjs|html)$/.test(p)), ...walk('public', (p) => /\.(js|html)$/.test(p) && !p.startsWith('public/vendor/'))];
+      for (const f of files) {
+        lines(f).forEach((l, i) => {
+          if (/https?:\/\/[^'"\s)]*budoux/i.test(l)) errs.push(`${f}:${i + 1}: BudouX must come from public/vendor, not a remote URL.`);
+        });
+      }
+      return errs;
+    },
+  },
+  {
     id: 'publish-checks',
     why: 'Agents rely on the create response telling them about a broken page before the reader sees it (2026-11-25).',
     run() {
