@@ -311,11 +311,14 @@ export const TOOLS = [
   {
     name: "save_skin",
     description:
-      "Save a custom skin -- typically the exact object a prior generate_skin call returned, or " +
-      "tokens your own model designed in that same shape -- as one of this account's reusable " +
-      "named skins. mdshare's server validates and derives the rest (contrast is enforced, not " +
-      "optional, so a chosen colour may be nudged to stay readable); nothing you send is trusted " +
-      "as-is. Requires the style:write scope. Capped at 50 saved skins per account.",
+      "Save a custom skin -- the exact object a prior generate_skin call returned (it nests the " +
+      "model-facing fields under its own .raw key; this tool reads that), or a flat object of " +
+      "those same fields (base, paper, ink, accent, ... -- call get_style_contract for the " +
+      "current field/value shape) -- as one of this account's reusable named skins. mdshare's " +
+      "server validates and derives the rest (contrast is enforced, not optional, so a chosen " +
+      "colour may be nudged to stay readable); nothing you send is trusted as-is, and a tokens " +
+      "object with no recognizable fields is rejected with a 400 rather than silently saving a " +
+      "default look. Requires the style:write scope. Capped at 50 saved skins per account.",
     inputSchema: {
       type: "object",
       properties: {
@@ -324,9 +327,8 @@ export const TOOLS = [
         tokens: {
           type: "object",
           description:
-            "base, dark, paper, card, ink, ink2, line, accent, accent2, headFont, bodyFont, " +
-            "radius, backdrop, why, cjkHead, motif, colorField, cardShape -- typically the exact " +
-            "object generate_skin just returned. See get_style_contract for allowed values per field.",
+            "Typically the exact object generate_skin just returned, unmodified. See " +
+            "get_style_contract for the current allowed values per field.",
         },
       },
       required: ["tokens"],

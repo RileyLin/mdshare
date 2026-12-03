@@ -487,9 +487,41 @@ export function validatePromptInput(body) {
   const variation = Number.isInteger(body?.variation) ? Math.min(20, Math.max(1, body.variation)) : undefined;
   return { value: { prompt, base, variation } };
 }
+// Top-level token field names validateTokens() above actually reads -- exported so a caller
+// (validateSaveInput below, or a future one) can check INPUT SHAPE without a second value
+// validator. Not a second list of allowed VALUES (validateTokens()'s own enums/hex checks stay
+// the one place a value is judged): this is only an allow-list of FIELD NAMES, used to catch a
+// save_skin call whose fields are missing/misplaced entirely (adversarial review M1, 2026-12-02).
+export const TOKEN_FIELDS = ['base', 'dark', 'paper', 'card', 'ink', 'ink2', 'line', 'accent', 'accent2', 'accentInk', 'headFont', 'bodyFont', 'radius', 'backdrop', 'cjkHead', 'motif', 'colorField', 'cardShape'];
 // `skin-save` body: { name?, prompt?, base?, tokens: {...} } — `tokens` is whatever a prior
 // skin-generate response contained (raw + css), re-validated by saveSkin() regardless.
+//
+// M1 (adversarial review, 2026-12-02): this used to read ONLY `body.tokens.raw`, silently
+// dropping every field when a caller sent them flat on `tokens` itself (exactly the shape
+// save_skin's own tool description, and llms.txt, told an agent to send) -- validateTokens({})
+// then filled in the warm default and the action still answered {ok: true}. Two fixes, same
+// validator:
+//  1. Accept EITHER shape: `tokens.raw` (generate_skin's full response) OR `tokens` itself (a
+//     flat object of the same field names) -- whichever actually has fields on it.
+//  2. Reject (400) rather than silently default when the resolved object has zero fields
+//     TOKEN_FIELDS recognizes, or has a field name TOKEN_FIELDS does NOT recognize (a
+//     misplaced/garbled shape, e.g. the derived `css` object where raw fields belong) --
+//     validateTokens() itself still never rejects a single bad VALUE (same "nudge, don't
+//     reject" spirit for anything shaped right); this only catches "nothing here looks like a
+//     skin token object at all".
 export function validateSaveInput(body) {
-  if (!body || typeof body !== 'object' || !body.tokens || typeof body.tokens !== 'object') return { error: 'tokens is required (the object a skin-generate response returned)' };
-  return { value: { name: typeof body.name === 'string' ? body.name : undefined, prompt: typeof body.prompt === 'string' ? body.prompt : '', tokens: { ...body.tokens.raw, name: body.name, why: body.tokens.why ?? body.tokens.raw?.why } } };
+  if (!body || typeof body !== 'object' || !body.tokens || typeof body.tokens !== 'object' || Array.isArray(body.tokens)) {
+    return { error: 'tokens is required (the object a skin-generate response returned, or its own .raw field)' };
+  }
+  const hasRaw = body.tokens.raw && typeof body.tokens.raw === 'object' && !Array.isArray(body.tokens.raw);
+  const raw = hasRaw ? body.tokens.raw : body.tokens;
+  const keys = Object.keys(raw).filter((k) => k !== 'name' && k !== 'why');
+  const unknown = keys.filter((k) => !TOKEN_FIELDS.includes(k));
+  if (unknown.length) {
+    return { error: `tokens has unrecognized field(s): ${unknown.join(', ')} (expected one of ${TOKEN_FIELDS.join(', ')} -- see get_style_contract)` };
+  }
+  if (keys.length === 0) {
+    return { error: `tokens has no recognizable fields (expected one of ${TOKEN_FIELDS.join(', ')} -- typically the object a prior generate_skin call returned, or its .raw field)` };
+  }
+  return { value: { name: typeof body.name === 'string' ? body.name : undefined, prompt: typeof body.prompt === 'string' ? body.prompt : '', tokens: { ...raw, name: body.name, why: body.tokens.why ?? raw.why } } };
 }

@@ -409,6 +409,43 @@ test('skinsave: refuses at 50 skins/user (document the chosen policy: refuse, no
   db.sb.tables.mdshare_skins = db.sb.tables.mdshare_skins.filter((r) => !r.id.startsWith('sk_seed_'));
 });
 
+// ---------- M1 (adversarial review, 2026-12-02): save_skin must read whatever shape the tool's
+// own description (and llms.txt) tells an agent to send, and must refuse a shape that doesn't
+// look like a skin token object at all, rather than silently persisting the 'warm' default. ----
+test('skinsave: a FLAT tokens object (no .raw wrapper -- the shape save_skin\'s own description documents) is read correctly, not silently defaulted to warm', async () => {
+  const flat = { base: 'terminal', dark: true, paper: '#101820', card: '#18222c', ink: '#f2f2f2', ink2: '#cccccc', line: '#334455', accent: '#ff3366', radius: 4, backdrop: 'grid', why: 'neon night' };
+  const save = await api('POST', 'skinsave', { body: { name: 'Neon night', tokens: flat }, headers: asCookie(OWNER_COOKIE) });
+  assert.equal(save.statusCode, 200, JSON.stringify(save.body));
+  assert.equal(save.body.skin.base, 'terminal', 'flat tokens must not silently fall back to the warm default');
+  assert.equal(save.body.skin.dark, true);
+  assert.equal(save.body.skin.backdrop, 'grid');
+  assert.equal(save.body.skin.css.paper, '#101820');
+  assert.equal(save.body.skin.css.accent, '#ff3366');
+  assert.equal(save.body.skin.raw.why, 'neon night');
+  // The SAME values nested under tokens.raw (generate_skin's own response shape) must produce
+  // the identical result -- both shapes are now accepted by the one validator.
+  const save2 = await api('POST', 'skinsave', { body: { name: 'Neon night (raw)', tokens: { raw: flat } }, headers: asCookie(OWNER_COOKIE) });
+  assert.equal(save2.statusCode, 200, JSON.stringify(save2.body));
+  assert.equal(save2.body.skin.base, 'terminal');
+  assert.equal(save2.body.skin.css.paper, '#101820');
+  await api('POST', 'skindelete', { body: { id: save.body.skin.id }, headers: asCookie(OWNER_COOKIE) });
+  await api('POST', 'skindelete', { body: { id: save2.body.skin.id }, headers: asCookie(OWNER_COOKIE) });
+});
+
+test('skinsave: a tokens object with no recognizable skin-token fields at all is a 400, not a silently-saved default', async () => {
+  const save = await api('POST', 'skinsave', { body: { name: 'nonsense', tokens: { wrapper: { base: 'terminal' } } }, headers: asCookie(OWNER_COOKIE) });
+  assert.equal(save.statusCode, 400, JSON.stringify(save.body));
+  assert.match(save.body.error, /no recognizable fields|unrecognized field/);
+  const save2 = await api('POST', 'skinsave', { body: { name: 'empty', tokens: {} }, headers: asCookie(OWNER_COOKIE) });
+  assert.equal(save2.statusCode, 400, JSON.stringify(save2.body));
+});
+
+test('skinsave: a misplaced field name (not one validateTokens() reads) is a 400 naming it, never silently ignored', async () => {
+  const save = await api('POST', 'skinsave', { body: { name: 'typo', tokens: { base: 'terminal', colour: '#ff0000' } }, headers: asCookie(OWNER_COOKIE) });
+  assert.equal(save.statusCode, 400, JSON.stringify(save.body));
+  assert.match(save.body.error, /colour/);
+});
+
 test('reserveGeneration: the owner gets 200/day, another user gets 20/day, and the 21st for that user is 429', async () => {
   const net = { 'x-forwarded-for': '10.6.0.9' };
   const suRes = responseRecorder();
