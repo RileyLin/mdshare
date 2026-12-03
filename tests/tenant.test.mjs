@@ -3,6 +3,8 @@
 // tests/cross-user.test.mjs; this file pins the building blocks.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { useFakeDb, responseRecorder, userCookie } from './_fakedb.mjs';
 
 process.env.MDSHARE_PASSWORD = 'test-password';
@@ -109,3 +111,52 @@ test('owner_id is never taken from a row or patch, and the owner filter comes fi
     assert.equal(tenant.owns(a, row), true);
   } finally { await db.close(); }
 });
+
+// ============================================================================
+// L1 (adversarial review 2026-12-02): withTimeout() -- the render path's bound on an optional
+// lookup (a saved skin's tokens, the reading-modes/structure row). Pure, no DB, so these run in
+// milliseconds, not the full production bound.
+// ============================================================================
+
+test('withTimeout: a promise that settles before the bound resolves to its OWN value, not the fallback', async () => {
+  const value = await tenant.withTimeout(Promise.resolve('real value'), 50, 'fallback');
+  assert.equal(value, 'real value');
+  const slowButInBound = await tenant.withTimeout(new Promise((resolve) => setTimeout(() => resolve('slow but made it'), 10)), 200, 'fallback');
+  assert.equal(slowButInBound, 'slow but made it');
+});
+
+test('withTimeout: a promise that never settles (a real hang, not a rejection) resolves to the fallback once the bound passes', async () => {
+  const started = Date.now();
+  const value = await tenant.withTimeout(new Promise(() => {}), 30, 'fallback-for-hang');
+  assert.equal(value, 'fallback-for-hang');
+  assert.ok(Date.now() - started < 300, 'the bound itself must not be padded into a much longer wait');
+});
+
+test('withTimeout: a REJECTED promise also resolves to the fallback (never lets the rejection propagate to the caller)', async () => {
+  const value = await tenant.withTimeout(Promise.reject(new Error('db exploded')), 50, 'fallback-for-rejection');
+  assert.equal(value, 'fallback-for-rejection');
+});
+
+test('withTimeout: a promise that settles AFTER the bound has already fired does not override the fallback the caller already received', async () => {
+  let resolveLate;
+  const late = new Promise((resolve) => { resolveLate = resolve; });
+  const value = await tenant.withTimeout(late, 20, 'fallback-wins');
+  assert.equal(value, 'fallback-wins');
+  resolveLate('too late'); // must not throw, and nothing is listening for this any more
+  await new Promise((r) => setTimeout(r, 10));
+});
+
+test('withTimeout mutation proof: removing the race (a bare pass-through await, no bound at all) brings back the hang', async () => {
+  const src = readFileSync(fileURLToPath(new URL('../api/_lib/tenant.js', import.meta.url)), 'utf8');
+  const GUARDED = "export function withTimeout(promise, ms, fallback) {\n  return new Promise((resolve) => {\n    const timer = setTimeout(() => resolve(fallback), ms);\n    if (typeof timer.unref === 'function') timer.unref();\n    Promise.resolve(promise).then(\n      (value) => { clearTimeout(timer); resolve(value); },\n      () => { clearTimeout(timer); resolve(fallback); },\n    );\n  });\n}";
+  assert.ok(src.includes(GUARDED), 'the exact withTimeout() implementation must exist in tenant.js for this mutation to target it (otherwise this proof targets a stale fixture, not the real function)');
+  // The bug L1 found on the render path, reproduced in miniature: a bare pass-through with no
+  // race at all (what resolveDocStyleForRender().catch(() => fallback) alone already was --
+  // .catch() only ever fires on a REJECTION, never on a promise that simply never settles).
+  async function unboundedPassThrough(promise) { return promise; }
+  let settled = false;
+  unboundedPassThrough(new Promise(() => {})).then(() => { settled = true; });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(settled, false, 'without a timeout race, a hung promise never resolves -- confirming the test above ("a promise that never settles... resolves to the fallback") actually depends on withTimeout()\'s own race, not on Node magically bounding a hang for free');
+});
+

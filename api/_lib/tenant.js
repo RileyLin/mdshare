@@ -445,6 +445,32 @@ export async function ownerlessTables() {
   return { ok: ownerless.length === 0, ownerless };
 }
 
+// L1 (adversarial review 2026-12-02): an OPTIONAL per-request lookup on the render path (a saved
+// skin's tokens, the reading-modes/structure row) has no timeout anywhere -- tenant.js's own
+// request() has no AbortSignal, and a slow/hung mdshare_skins or mdshare_doc_structure read used
+// to keep the WHOLE page from responding, even though every caller already has a perfectly good
+// fallback for "this lookup failed" (resolveDocStyleForRender()/structureForPage() both already
+// degrade a REJECTED promise to an unstyled/no-modes page, never a 500). A hang is not a
+// rejection, so neither caller's own .catch() ever ran. withTimeout() races the real lookup
+// against a bound; losing the race resolves to `fallback` (the SAME value each caller's own
+// .catch() already uses) WITHOUT cancelling the slow request -- it keeps running in the
+// background and its result is simply ignored, exactly like letting a slow fetch finish after its
+// caller has already given up elsewhere. `setTimeout`'s own timer is `.unref()`d (scripts/
+// check-invariants.mjs's "timers without .unref()" rule) so a still-pending race never keeps the
+// serverless function alive past its own response. Generic (never touches a user table itself --
+// its own callers are already owner-scoped or UNSCOPED), so it lives here, just before the
+// Accounts section, rather than inside it.
+export function withTimeout(promise, ms, fallback) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms);
+    if (typeof timer.unref === 'function') timer.unref();
+    Promise.resolve(promise).then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      () => { clearTimeout(timer); resolve(fallback); },
+    );
+  });
+}
+
 // ---------- Accounts (mdshare_users and the stats rpc; ACCOUNTS) ----------
 // Only these functions touch USERS / STATS_RPC, and they touch nothing else (invariant
 // "tenant-scoped"). The entry-link secret never reaches this file: only its sha256 hex (64 chars).

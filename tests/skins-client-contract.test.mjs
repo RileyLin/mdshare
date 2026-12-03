@@ -141,3 +141,92 @@ test('L6 mutation proof: removing the prototype/version guard lets a clobbering-
   vm.runInContext(`${setup}\n${broken}`, sandbox);
   assert.ok(sandbox.window.MDShareSkins.SAFE_MOTIFS.includes('stolen'), 'without the guard, the clobbering-shaped object\'s value leaks through -- proving this suite would have caught the original bug');
 });
+
+// ============================================================================
+// M1 (adversarial review C2b, 2026-12-02): applyTokens()'s `opts.skipColors` -- a saved skin's
+// colour tokens are applied only when its theme matches; otherwise the base's own fonts/radius/
+// motif/colour-field/card-shape still apply, but the custom colour properties are left alone so
+// mdshare.css's own [data-theme="dark"] rules can supply them instead. Needs access to the SAME
+// documentElement applyTokens() mutates, so this loader returns it alongside MDShareSkins
+// (loadSkins() above only returns the latter).
+// ============================================================================
+function loadSkinsWithDom() {
+  const docEl = makeDocEl();
+  const sandbox = {
+    window: { addEventListener() {}, MDShareState: null },
+    document: { addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; }, createElement: fakeEl, documentElement: docEl, title: '' },
+    addEventListener() {},
+    innerHeight: 800,
+    scrollY: 0,
+    requestAnimationFrame() {},
+  };
+  sandbox.window.document = sandbox.document;
+  vm.createContext(sandbox);
+  vm.runInContext(SRC, sandbox);
+  return { skins: sandbox.window.MDShareSkins, docEl };
+}
+const TOKENS = { paper: '#fbf7f2', ink: '#1d1a17', accent: '#9c2b4e', sans: "'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif", radius: '8px', motif: 'numerals' };
+
+test('M1: applyTokens(tokens, backdrop) with no third argument is byte-for-byte unchanged -- every colour AND every non-colour property applies (every existing caller passes no opts)', () => {
+  const { skins, docEl } = loadSkinsWithDom();
+  skins.applyTokens(TOKENS, 'none');
+  assert.equal(docEl.style.props['--paper'], '#fbf7f2');
+  assert.equal(docEl.style.props['--ink'], '#1d1a17');
+  assert.equal(docEl.style.props['--accent'], '#9c2b4e');
+  assert.equal(docEl.style.props['--sans'], "'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif");
+  assert.equal(docEl.style.props['--radius'], '8px');
+  assert.equal(docEl.getAttribute('data-motif'), 'numerals');
+});
+
+test('M1: applyTokens(tokens, backdrop, { skipColors: true }) applies fonts/radius/motif but none of the CUSTOM_COLOR_KEYS custom properties', () => {
+  const { skins, docEl } = loadSkinsWithDom();
+  skins.applyTokens(TOKENS, 'none', { skipColors: true });
+  assert.equal(docEl.style.props['--paper'], undefined, 'no --paper custom property at all -- mdshare.css\'s own theme rule must be free to supply it');
+  assert.equal(docEl.style.props['--ink'], undefined);
+  assert.equal(docEl.style.props['--accent'], undefined);
+  // Everything else from the SAME tokens object still applies -- a reader in the "wrong" theme
+  // for this skin still gets its fonts/radius/motif, just not a colour palette that would fight
+  // the theme they actually chose.
+  assert.equal(docEl.style.props['--sans'], "'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif");
+  assert.equal(docEl.style.props['--radius'], '8px');
+  assert.equal(docEl.getAttribute('data-motif'), 'numerals');
+});
+
+test('M1: applyTokens() always clears every custom colour property FIRST, even with skipColors -- no colour from a PREVIOUS call survives into this one', () => {
+  const { skins, docEl } = loadSkinsWithDom();
+  skins.applyTokens(TOKENS, 'none'); // first: full colours applied
+  assert.equal(docEl.style.props['--paper'], '#fbf7f2');
+  skins.applyTokens(TOKENS, 'none', { skipColors: true }); // switch to the same skin, now mismatched
+  assert.equal(docEl.style.props['--paper'], undefined, 'a colour set by an EARLIER call must not linger once skipColors is requested');
+});
+
+test('M1: applyTokens(null, ...) still clears every custom property regardless of skipColors (the existing "back to the active skin\'s own CSS" behaviour, unchanged)', () => {
+  const { skins, docEl } = loadSkinsWithDom();
+  skins.applyTokens(TOKENS, 'none');
+  skins.applyTokens(null, 'none', { skipColors: true });
+  assert.equal(docEl.style.props['--paper'], undefined);
+  assert.equal(docEl.style.props['--sans'], undefined);
+  assert.equal(docEl.getAttribute('data-motif'), null);
+});
+
+test('M1 mutation proof: removing the skipColors guard applies the colour tokens regardless of the flag', () => {
+  const OLD = "if (!skipColors) CUSTOM_COLOR_KEYS.forEach(function (k) { var v = tokens[k]; if (typeof v === 'string' && SAFE_HEX.test(v)) s.setProperty('--' + k, v.toLowerCase()); });";
+  const NEW = "CUSTOM_COLOR_KEYS.forEach(function (k) { var v = tokens[k]; if (typeof v === 'string' && SAFE_HEX.test(v)) s.setProperty('--' + k, v.toLowerCase()); });";
+  assert.equal(SRC.split(OLD).length - 1, 1, 'the exact skipColors guard line must exist once in the current source for this mutation to target it');
+  const mutated = SRC.replace(OLD, NEW);
+  assert.notEqual(mutated, SRC);
+  const docEl = makeDocEl();
+  const sandbox = {
+    window: { addEventListener() {}, MDShareState: null },
+    document: { addEventListener() {}, querySelector() { return null; }, querySelectorAll() { return []; }, createElement: fakeEl, documentElement: docEl, title: '' },
+    addEventListener() {},
+    innerHeight: 800,
+    scrollY: 0,
+    requestAnimationFrame() {},
+  };
+  sandbox.window.document = sandbox.document;
+  vm.createContext(sandbox);
+  vm.runInContext(mutated, sandbox);
+  sandbox.window.MDShareSkins.applyTokens(TOKENS, 'none', { skipColors: true });
+  assert.equal(docEl.style.props['--paper'], '#fbf7f2', 'without the guard, skipColors has no effect -- the exact M1 regression (a saved skin\'s colours always applied regardless of the reader\'s theme)');
+});

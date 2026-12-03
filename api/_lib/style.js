@@ -93,13 +93,34 @@ async function checkSkinOwnership(me, skin, builtInBases) {
   return found ? { ok: true } : { ok: false, error: 'skin must be a built-in base or a saved skin id of this document\'s owner' };
 }
 
+// Adversarial review L2 (2026-12-02): skindelete() never touched style_meta.skin on the documents
+// that referenced it, so getStyle()/patchStyle() kept reporting a deleted (or otherwise no-longer-
+// resolvable) skin id FOREVER, while every reader's own page already dropped it silently on the
+// very next view (resolveDocStyleForRender() below -- the same drop-on-miss rule). Of the two
+// fixes the review named (teach skindelete() a second, bulk, cross-document write; or make the
+// owner/agent-facing read agree with what a reader already sees), this is the simpler one: no new
+// RPC, no new migration, and it self-heals the FIRST time anyone reads or patches the style again
+// after the skin is gone -- there is no code path left that still believes a dead id is live.
+// Reuses the exact same check patchStyle()'s own write-time checkSkinOwnership() already makes (a
+// built-in base is always fine; a saved id must still exist and still belong to THIS row's
+// owner), so this is still "no second engine" for deciding whether a skin id is alive.
+async function dropDeadSkinRef(style, owner) {
+  if (!style.skin || BASES.includes(style.skin)) return style;
+  const found = owner ? await getSkin(owner, style.skin).catch(() => null) : null;
+  if (found) return style;
+  const rest = { ...style };
+  delete rest.skin;
+  return rest;
+}
+
 // GET: this document's current style, already sanitized, plus the id (so a 404 and a 200 can't
 // be told apart from the shape alone — same posture every other per-document action in
 // api/doc.js has). { ok: true, id, style } | { ok: false, status, error }.
 export async function getStyle(id, req, res, agentAuth) {
   const e = await canEditMeta(id, req, res, agentAuth);
   if (!e.ok) return { ok: false, status: e.status, error: e.error };
-  return { ok: true, id: e.row.id, style: sanitizeStyleMeta(e.row.style_meta) };
+  const style = await dropDeadSkinRef(sanitizeStyleMeta(e.row.style_meta), rowOwner(e.row));
+  return { ok: true, id: e.row.id, style };
 }
 
 // POST: merge `rawPatch` over the row's current style_meta (not clobber it) and persist the
@@ -132,7 +153,9 @@ export async function patchStyle(id, req, res, agentAuth, rawPatch, { builtInBas
     if (!skinCheck.ok) return { ok: false, status: 400, error: skinCheck.error };
   }
   const merged = await patchStyleMetaAtomic(uidOf(me), id, value, clears);
-  const sanitized = sanitizeStyleMeta(merged);
+  // L2 (2026-12-02): same drop-on-miss agreement getStyle() makes above — a POST that only
+  // touches a DIFFERENT axis must not keep echoing a skin id that has since stopped resolving.
+  const sanitized = await dropDeadSkinRef(sanitizeStyleMeta(merged), rowOwner(e.row));
   return { ok: true, id: e.row.id, style: sanitized };
 }
 
@@ -152,6 +175,17 @@ export async function patchStyle(id, req, res, agentAuth, rawPatch, { builtInBas
 //     drops just that one key -- `style` keeps every other still-valid axis, the same per-key
 //     independence sanitizeStyleMeta()'s own loop already has for a value the contract later
 //     stops allowing.
+//
+// Adversarial review M1 (2026-12-02): this used to drop `saved.dark` on the way out, so
+// public/assets/app.js's resolveSkin('auto') branch had no way to know whether the owner's saved
+// skin was designed for light or dark paper -- the inline colour tokens it applies always win
+// over mdshare.css's own [data-theme="dark"] rules (an inline style beats a stylesheet selector),
+// so a reader in Dark theme got the owner's LIGHT tokens verbatim, overriding the one precedence
+// rule contract/PLAN.md Section 2 does NOT allow a document to override (reader's own Aa choice
+// beats style_meta). Carrying `dark` lets the client apply the saved colour tokens only when they
+// match the reader's live theme, falling back to the base's own theme-aware CSS otherwise --
+// exactly what a frontmatter `skin: editorial` base already does for the same reader. Still only
+// 5 keys from `saved`, never the whole object (name/prompt/raw stay server-side).
 export async function resolveDocStyleForRender(row) {
   const style = sanitizeStyleMeta(row && row.style_meta);
   if (!style.skin || BASES.includes(style.skin)) return { style, skin: null };
@@ -162,5 +196,5 @@ export async function resolveDocStyleForRender(row) {
     delete rest.skin;
     return { style: rest, skin: null };
   }
-  return { style, skin: { id: saved.id, base: saved.base, backdrop: saved.backdrop, css: saved.css } };
+  return { style, skin: { id: saved.id, base: saved.base, backdrop: saved.backdrop, css: saved.css, dark: saved.dark === true } };
 }

@@ -199,7 +199,24 @@
     // style_meta-selected SAVED skin, exactly as if they had picked "custom" themselves -- same
     // resolved shape, same applyTokens() call below, no new skin-application code path. An
     // explicit reader choice (any OTHER value) always wins and never reaches this branch.
-    if (v === 'auto' && docStyleSkin) return { skin: docStyleSkin.base || 'warm', tokens: docStyleSkin.css, backdrop: docStyleSkin.backdrop || 'none', id: docStyleSkin.id || null };
+    //
+    // M1 (adversarial review 2026-12-02): the saved skin's OWN colour tokens are only safe to
+    // apply when they were designed for the theme the reader is actually in right now (`dark` on
+    // the resolved skin, carried from api/_lib/style.js since this fix) -- otherwise an inline
+    // custom property beats mdshare.css's [data-theme="dark"] rule, and the reader's own Aa
+    // theme choice (which contract/PLAN.md Section 2 says always wins) would silently lose to a
+    // document the reader never asked to override it. `root.getAttribute('data-theme')` is
+    // already set by applyTheme() (initPrefs(), called before any skin is ever applied) to
+    // 'light'/'paper'/'dark' -- 'paper' counts as light here, the same as mdshare.css's own
+    // `[data-theme="dark"]`-only override rule treats anything else. When it mismatches,
+    // `skipColors: true` tells applyTokens() (skins.js) to keep the skin's base/fonts/radius/
+    // motif but let the theme's own palette supply the colours -- the same answer a frontmatter
+    // `skin: editorial` base already gives for the same reader.
+    if (v === 'auto' && docStyleSkin) {
+      var themeNow = root.getAttribute('data-theme') === 'dark';
+      var skinIsDark = docStyleSkin.dark === true;
+      return { skin: docStyleSkin.base || 'warm', tokens: docStyleSkin.css, backdrop: docStyleSkin.backdrop || 'none', id: docStyleSkin.id || null, skipColors: skinIsDark !== themeNow };
+    }
     return { skin: v === 'auto' ? (docMeta.skin || 'warm') : v, tokens: null, backdrop: 'none', id: null };
   }
   function applySkinResolved(r) {
@@ -207,7 +224,7 @@
     var c = $('content');
     if (c && window.MDShareSkins) {
       window.MDShareSkins.build(c, r.skin);
-      window.MDShareSkins.applyTokens(r.tokens, r.backdrop);
+      window.MDShareSkins.applyTokens(r.tokens, r.backdrop, { skipColors: !!r.skipColors });
       window.MDShareSkins.reflowMermaid(c);
     }
   }
@@ -273,6 +290,12 @@
     // Restyle (public/assets/restyle.js): preview (no persistence) while browsing the panel,
     // commit (persists + applies) for "用这个", current() to know what to revert to on Esc/close.
     previewSkin: previewSkin, commitSkin: commitSkin, currentSkin: currentSkin,
+    // L3 (adversarial review 2026-12-02): restyle.js needs to know whether a SAVED style_meta
+    // skin is currently active to show the panel's real state (resolvedAutoRef() alone can only
+    // ever name a built-in base) -- a function, not the value, since `docStyleSkin` below is
+    // assigned after this object literal runs, and because exposing app.js's OWN already-
+    // validated shape check here means restyle.js never re-declares a second copy of it.
+    docStyleSkin: function () { return docStyleSkin; },
   };
   function initPrefs() {
     applyTheme();

@@ -271,8 +271,19 @@
     else document.documentElement.removeAttribute('data-skin-backdrop');
   }
   // tokens: the server's resolved css set ({paper, 'paper-2', ..., sans, serif, radius}) or null to
-  // clear back to the active (structural) skin's own stylesheet values.
-  function applyTokens(tokens, backdrop) {
+  // clear back to the active (structural) skin's own stylesheet values. `opts.skipColors` (M1,
+  // adversarial review 2026-12-02): applies everything EXCEPT the colour custom properties --
+  // used by app.js's resolveSkin('auto') branch when a document's own saved-skin colours were
+  // designed for the OTHER theme (light tokens while the reader is in Dark, or vice versa) --
+  // inline custom properties always beat mdshare.css's [data-theme="dark"] rules, so applying them
+  // unconditionally would silently override the one thing contract/PLAN.md Section 2 says a
+  // document may never override: the reader's own Aa choice. Skipping just the colours still lets
+  // the skin's fonts/radius/motif/colour-field/card-shape apply, and the base's OWN theme-aware
+  // CSS supplies the colours instead -- the same answer a frontmatter `skin: editorial` base
+  // already gives for the same reader. Every OTHER caller (an explicit reader-chosen skin,
+  // Restyle) passes no third argument and is byte-for-byte unchanged.
+  function applyTokens(tokens, backdrop, opts) {
+    var skipColors = !!(opts && opts.skipColors);
     var s = document.documentElement.style;
     var d = document.documentElement;
     CUSTOM_COLOR_KEYS.forEach(function (k) { s.removeProperty('--' + k); });
@@ -280,7 +291,7 @@
     ['data-motif', 'data-color-field', 'data-card-shape'].forEach(function (a) { d.removeAttribute(a); });
     updateBackdrop(null);
     if (!tokens) return;
-    CUSTOM_COLOR_KEYS.forEach(function (k) { var v = tokens[k]; if (typeof v === 'string' && SAFE_HEX.test(v)) s.setProperty('--' + k, v.toLowerCase()); });
+    if (!skipColors) CUSTOM_COLOR_KEYS.forEach(function (k) { var v = tokens[k]; if (typeof v === 'string' && SAFE_HEX.test(v)) s.setProperty('--' + k, v.toLowerCase()); });
     if (typeof tokens.sans === 'string' && SAFE_FONT_STACKS.indexOf(tokens.sans) > -1) s.setProperty('--sans', tokens.sans);
     if (typeof tokens.serif === 'string' && SAFE_FONT_STACKS.indexOf(tokens.serif) > -1) s.setProperty('--serif', tokens.serif);
     if (typeof tokens.radius === 'string' && SAFE_RADIUS.test(tokens.radius)) s.setProperty('--radius', tokens.radius);

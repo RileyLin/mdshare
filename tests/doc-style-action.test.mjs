@@ -17,6 +17,7 @@
 //    skinsave's new per-credential rate limit actually fires for a token.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { useFakeDb, responseRecorder, asUser } from './_fakedb.mjs';
 
 process.env.MDSHARE_PASSWORD = 'test-password';
@@ -349,4 +350,80 @@ test('skinsave: a per-credential rate limit now applies to a token (it could not
   }
   assert.equal(last.statusCode, 429, `expected a 429 within 21 calls (got ${last.statusCode})`);
   assert.match(last.headers['retry-after'] || String(last.body.retry_after), /\d/);
+});
+
+// ============================================================================
+// L2 (adversarial review 2026-12-02): deleting a skin must not leave a dangling style_meta.skin
+// reference that getStyle()/patchStyle() keep reporting forever, disagreeing with what a reader's
+// own page already drops silently (resolveDocStyleForRender(), tests/style-render.test.mjs).
+// Fixed inside api/_lib/style.js's existing getStyle()/patchStyle() (dropDeadSkinRef()) -- no new
+// RPC, no new migration, no second writer.
+// ============================================================================
+
+test('L2: a deleted skin is dropped from getStyle() and from a later patchStyle() response; the other axis survives', async () => {
+  const saved = await api('POST', 'skinsave', { body: { name: 'l2-skin', tokens: { raw: { base: 'warm' } } }, headers: OWNER });
+  assert.equal(saved.statusCode, 200);
+  const skinId = saved.body.skin.id;
+  const pub = await create({ markdown: '# l2 doc' }, OWNER);
+  const id = pub.body.id;
+  await stylePost({ id, style: { skin: skinId, titleVariant: 'cover' } }, OWNER);
+  const before = await styleGet(id, OWNER);
+  assert.equal(before.body.style.skin, skinId, 'the skin id round-trips while the skin still exists');
+
+  const del = await api('POST', 'skindelete', { body: { id: skinId }, headers: OWNER });
+  assert.equal(del.statusCode, 200);
+
+  const after = await styleGet(id, OWNER);
+  assert.deepEqual(plain(after.body.style), { titleVariant: 'cover' }, 'a GET after the skin is gone drops only the dead reference');
+
+  const patched = await stylePost({ id, style: { summaryVariant: 'chips' } }, OWNER);
+  assert.deepEqual(plain(patched.body.style), { titleVariant: 'cover', summaryVariant: 'chips' }, 'a POST on a DIFFERENT axis still reports the dead skin as gone, not dangling forever');
+});
+
+test('L2: a skin id belonging to a DIFFERENT owner is dropped from getStyle() the same way a deleted one is (defence in depth against a planted/bypassed reference)', async () => {
+  const bFull = await createToken(await asUser(2), { name: 'b-l2', expiresInDays: 1, scopes: ['style:write'] });
+  const bSkin = await api('POST', 'skinsave', { body: { name: 'b-skin', tokens: { raw: { base: 'warm' } } }, headers: bearer(bFull) });
+  assert.equal(bSkin.statusCode, 200);
+  const pub = await create({ markdown: '# l2 cross-owner doc' }, OWNER);
+  const id = pub.body.id;
+  // Planted directly, bypassing the write-time ownership check (checkSkinOwnership) the same way
+  // a future bug or a direct DB write could -- never reachable through the style action itself.
+  row(id).style_meta = { skin: bSkin.body.skin.id, titleVariant: 'boot' };
+  const g = await styleGet(id, OWNER);
+  assert.deepEqual(plain(g.body.style), { titleVariant: 'boot' }, 'a skin id that never belonged to this row\'s owner is dropped, same as a deleted one');
+});
+
+test('L2 mutation proof: removing dropDeadSkinRef() from getStyle()/patchStyle() leaves a deleted skin dangling forever', async () => {
+  const STYLE_JS_URL = new URL('../api/_lib/style.js', import.meta.url);
+  const styleSrc = readFileSync(STYLE_JS_URL, 'utf8');
+  const OLD_GET = "export async function getStyle(id, req, res, agentAuth) {\n  const e = await canEditMeta(id, req, res, agentAuth);\n  if (!e.ok) return { ok: false, status: e.status, error: e.error };\n  const style = await dropDeadSkinRef(sanitizeStyleMeta(e.row.style_meta), rowOwner(e.row));\n  return { ok: true, id: e.row.id, style };\n}";
+  const NEW_GET = "export async function getStyle(id, req, res, agentAuth) {\n  const e = await canEditMeta(id, req, res, agentAuth);\n  if (!e.ok) return { ok: false, status: e.status, error: e.error };\n  return { ok: true, id: e.row.id, style: sanitizeStyleMeta(e.row.style_meta) };\n}";
+  assert.equal(styleSrc.split(OLD_GET).length - 1, 1, 'the exact getStyle() body must exist once in the current source for this mutation to target it');
+  const mutated = styleSrc.replace(OLD_GET, NEW_GET);
+  assert.notEqual(mutated, styleSrc);
+
+  // Written as a SIBLING file in the SAME directory as the real style.js (never committed, removed
+  // in `finally`): its relative imports ('./contract.js', './collections.js', './skins.js',
+  // './tenant.js') resolve to the EXACT SAME already-loaded module instances this test file
+  // itself uses, so rowOwner()/FROM_DB (tenant.js) line up correctly -- the same reason
+  // tests/style-render.test.mjs's mutation proofs copy the whole api/ tree when they need a
+  // FRESH tenant.js, and the same reason this one does NOT need to: only getStyle() changes here.
+  const tmpPath = new URL(`./.l2-mutant-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}.mjs`, STYLE_JS_URL);
+  writeFileSync(tmpPath, mutated);
+  let mutGetStyle;
+  try {
+    ({ getStyle: mutGetStyle } = await import(`${tmpPath.href}?t=${Date.now()}`));
+  } finally {
+    rmSync(tmpPath, { force: true });
+  }
+
+  const saved = await api('POST', 'skinsave', { body: { name: 'l2-mut-skin', tokens: { raw: { base: 'warm' } } }, headers: OWNER });
+  const skinId = saved.body.skin.id;
+  const pub = await create({ markdown: '# l2 mutant doc' }, OWNER);
+  const id = pub.body.id;
+  await stylePost({ id, style: { skin: skinId, titleVariant: 'cover' } }, OWNER);
+  await api('POST', 'skindelete', { body: { id: skinId }, headers: OWNER });
+
+  const mutResult = await mutGetStyle(id, { headers: OWNER, socket: { remoteAddress: nextIp() } }, responseRecorder(), { present: false });
+  assert.equal(mutResult.style.skin, skinId, 'without dropDeadSkinRef(), the deleted skin id is reported forever -- proving this test would have caught the original bug');
 });

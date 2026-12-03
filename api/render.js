@@ -9,7 +9,7 @@
 // Agents: a request with Authorization: Bearer (or the owner asking for Accept: text/markdown)
 // gets the stored Markdown through api/_lib/raw.js, under exactly the /raw/:id rules.
 import { isVisible, viewerOwns, isKept, setPrivacyHeaders, notVisibleHtml } from './_lib/access.js';
-import { readForView } from './_lib/tenant.js';
+import { readForView, withTimeout } from './_lib/tenant.js';
 import { head, header, ownerControls, readerControls, toast, dataBlock, scripts, CSP_PAGE, unavailablePage, esc } from './_lib/ui.js';
 import { classicDocHtml } from './_lib/classic.js';
 import { renderDiagram } from './_lib/diagram-page.js';
@@ -21,6 +21,12 @@ import { withErrors } from './_lib/events.js';
 import { wantsMarkdown, sendRawMarkdown, refusalHint } from './_lib/raw.js';
 
 const CLASSIC_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' cdnjs.cloudflare.com fonts.googleapis.com; font-src fonts.gstatic.com; img-src * data:; connect-src 'self'";
+
+// L1 (adversarial review 2026-12-02): how long an OPTIONAL per-page-view lookup (reading modes,
+// a saved skin's tokens) may run before the page gives up on it and renders without it -- short
+// enough that a hung Supabase read never becomes a hung page (see tenant.js's withTimeout()),
+// long enough to be well clear of a normal round trip.
+const OPTIONAL_LOOKUP_TIMEOUT_MS = 3000;
 
 // Version line (owner: "v3 · Previous version · What changed") and the newer-version banner
 // (owner, or a reader when the newer version is public). Outside #content, so the rendered document
@@ -142,14 +148,22 @@ async function handler(req, res) {
   }
   res.setHeader('Content-Security-Policy', CSP_PAGE);
   const owner = authed && req.query.as !== 'reader';
-  const version = await versionInfo(id, row, { owner });
-  // F2 (adversarial review 2026-12-02): reading modes are an extra. A missing table/column or a
-  // transient DB error renders the page without them; it must never turn a document into a 500.
-  const structure = await structureForPage(row, id, { owner }).catch(() => null);
-  // C2b: style_meta is also an extra -- a missing column (H1 posture, same as above), a stale
-  // skin id, or a transient DB error renders the page unstyled by style_meta (frontmatter/the
-  // skin's own default still apply), never a 500.
-  const docStyle = await resolveDocStyleForRender(row).catch(() => ({ style: {}, skin: null }));
+  // L1 (adversarial review 2026-12-02): versionInfo/structureForPage/resolveDocStyleForRender all
+  // take only `row`/`id` -- nothing here depends on another's result -- but they used to run one
+  // after another, so a slow saved-skin lookup added its FULL latency on top of everything else,
+  // every time, even on the common case where structure/style turn out empty. Promise.all() runs
+  // all three concurrently instead; a page now costs the SLOWEST of the three, not their sum.
+  // structureForPage()/resolveDocStyleForRender() are also each OPTIONAL extras (F2, C2b) that
+  // already degrade a REJECTED promise to "no modes"/"no style" rather than a 500 -- withTimeout()
+  // (tenant.js) now bounds a HUNG one the same way, so a stalled mdshare_doc_structure or
+  // mdshare_skins read can no longer keep the page itself from responding (L1's own repro:
+  // "no response after 3000ms" with the fix applied). versionInfo() is NOT wrapped: it has no
+  // optional-degrade fallback today (a version-chain error is a real 500, unchanged by this fix).
+  const [version, structure, docStyle] = await Promise.all([
+    versionInfo(id, row, { owner }),
+    withTimeout(structureForPage(row, id, { owner }).catch(() => null), OPTIONAL_LOOKUP_TIMEOUT_MS, null),
+    withTimeout(resolveDocStyleForRender(row).catch(() => ({ style: {}, skin: null })), OPTIONAL_LOOKUP_TIMEOUT_MS, { style: {}, skin: null }),
+  ]);
   return res.status(200).send(docPage({ id, title, markdown, owner, row, version, structure, docStyle }));
 }
 

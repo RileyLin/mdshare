@@ -261,7 +261,7 @@ test('L2 mutation proof: reverting to a JS read-merge-write loses an axis under 
   const dir = copyApiTree();
   try {
     patch(dir, 'api/_lib/style.js', (s) => s.replace(
-      '  const merged = await patchStyleMetaAtomic(uidOf(me), id, value, clears);\n  const sanitized = sanitizeStyleMeta(merged);\n  return { ok: true, id: e.row.id, style: sanitized };',
+      '  const merged = await patchStyleMetaAtomic(uidOf(me), id, value, clears);\n  // L2 (2026-12-02): same drop-on-miss agreement getStyle() makes above — a POST that only\n  // touches a DIFFERENT axis must not keep echoing a skin id that has since stopped resolving.\n  const sanitized = await dropDeadSkinRef(sanitizeStyleMeta(merged), rowOwner(e.row));\n  return { ok: true, id: e.row.id, style: sanitized };',
       "  const { patchOwned } = await import('./tenant.js');\n  const merged = { ...sanitizeStyleMeta(e.row.style_meta), ...value };\n  for (const k of clears) delete merged[k];\n  const r = await patchOwned('mdshare_pastes', me, `id=eq.${encodeURIComponent(id)}`, { style_meta: merged });\n  if (!r.ok) return { ok: false, status: 503, error: 'Temporarily unavailable' };\n  return { ok: true, id: e.row.id, style: merged };",
     ));
     await withMutatedDb(async () => {
@@ -436,8 +436,15 @@ test('L7 mutation proof: without the ownership check, another user\'s skin id is
       const docA = await call(mutShareHandler, { method: 'POST', body: { markdown: '# a doc' }, headers: { cookie: mutCookie } });
       const r = await mutPatchStyle(docA.body.id, { headers: { cookie: mutCookie }, socket: { remoteAddress: nextIp() } }, responseRecorder(), NO_AGENT, { skin: bSkin.id }, { builtInBases: BASES });
       assert.equal(r.ok, true, `expected the OLD (no ownership check) code to accept B's skin id (got ${JSON.stringify(r)})`);
-      assert.equal(r.style.skin, bSkin.id);
-      void sb;
+      // L2 (2026-12-02) added a read-time drop-dead-skin-ref guard (dropDeadSkinRef(), scoped by
+      // rowOwner(row) the SAME way checkSkinOwnership() is) that ALSO happens to filter a
+      // cross-owner id out of what patchStyle() echoes back in its response -- even with THIS
+      // finding's own write-time check removed. Proving L7 now needs to look at what was
+      // actually PERSISTED to storage, not just what the response reports, because the response
+      // alone no longer distinguishes "never accepted" from "accepted, then correctly hidden by a
+      // later, unrelated read-time guard".
+      const storedRow = sb.tables.mdshare_pastes.find((p) => p.id === docA.body.id);
+      assert.equal(storedRow.style_meta.skin, bSkin.id, "expected the OLD (no ownership check) code to persist B's skin id into storage");
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
