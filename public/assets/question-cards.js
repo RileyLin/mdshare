@@ -103,6 +103,11 @@
 
     function cards() { return Array.prototype.slice.call(content.querySelectorAll('.md-question')); }
 
+    // R3 dock (2026-12-03): the one shared mount point loop.js builds (#mdock-mid) -- falls back
+    // to document.body if loop.js somehow hasn't run yet (defensive only; on every real owner
+    // page loop.js runs first, api/_lib/ui.js's own script order). Keeps this element's id/class
+    // (#qc-pill/.qc-pill) unchanged, only its parent moves.
+    function dockMid() { return (window.MDShareDock && window.MDShareDock.mid && window.MDShareDock.mid()) || document.body; }
     function updatePill() {
       var all = cards();
       if (!all.length) return;
@@ -111,12 +116,13 @@
       if (!pill) {
         pill = document.createElement('div');
         pill.id = 'qc-pill'; pill.className = 'qc-pill'; pill.setAttribute('role', 'status'); pill.setAttribute('aria-live', 'polite');
-        document.body.appendChild(pill);
+        dockMid().appendChild(pill);
       }
       pill.textContent = answeredCount + '/' + all.length + ' ' + T.answered;
       pill.classList.toggle('qc-all-done', answeredCount === all.length);
       pill.title = answeredCount === all.length ? T.pillDone : '';
       updateAcceptAllPill(all);
+      if (window.MDShareDock && window.MDShareDock.refresh) window.MDShareDock.refresh();
     }
 
     // "全部接受推荐 (N)" (Plannotator-grade polish, 2026-12-03): Riley answered 14 recommended
@@ -137,7 +143,7 @@
         pill = document.createElement('button');
         pill.id = 'qc-accept-all'; pill.type = 'button'; pill.className = 'qc-accept-all';
         pill.addEventListener('click', acceptAllRecommended);
-        document.body.appendChild(pill);
+        dockMid().appendChild(pill);
       }
       pill.hidden = false;
       pill.textContent = T.acceptAll.replace('%d', String(n));

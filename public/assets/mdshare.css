@@ -10,6 +10,10 @@
   --bad: #a8382f; --bad-soft: #f8e3e0; --bad-line: #ecc2bc;
   --info: #3d6b9a; --info-soft: #e5edf6; --info-line: #c4d6ea;
   --code-bg: #211c16; --code-ink: #ece3d4; --code-line: #352e25;
+  /* R3 dock (2026-12-03): the owner-page bottom dock's own measured height (0px when absent/
+   * hidden -- loop.js's syncDockHeight()); every other fixed element that must clear it (article
+   * bottom padding, the reading-modes/Restyle FAB stack, the toast) reads this ONE variable. */
+  --mdock-h: 0px;
   --shadow-1: 0 1px 0 rgba(60, 40, 20, .03), 0 1px 2px rgba(60, 40, 20, .05);
   --shadow-2: 0 18px 44px -22px rgba(60, 40, 20, .35), 0 2px 6px rgba(60, 40, 20, .05);
   --sans: 'DM Sans', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
@@ -227,6 +231,11 @@ code.inline, .mono { font-family: var(--mono); font-size: .88em; }
 .toast { position: fixed; left: 50%; bottom: 28px; z-index: 90; transform: translate(-50%, 16px); opacity: 0; pointer-events: none;
   background: var(--ink); color: var(--paper); padding: 10px 16px; border-radius: 11px; font-size: 13.5px; box-shadow: var(--shadow-2);
   transition: opacity .2s var(--ease), transform .25s var(--ease); max-width: calc(100vw - 32px); }
+/* R3 dock (2026-12-03): a toast must appear ABOVE the dock, never over it (the task's own
+   explicit requirement) -- its z-index already draws it on top of the dock, which is the wrong
+   fix here (that still visually covers the dock's own controls for the toast's duration); moving
+   its resting position above the dock's measured top edge is the real one. */
+body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.err { background: var(--bad); color: #fff; }
 .toast.has-action { pointer-events: auto; display: flex; align-items: center; gap: 8px; }
@@ -286,7 +295,14 @@ code.inline, .mono { font-family: var(--mono); font-size: .88em; }
 .resume-pill .ic { display: grid; place-items: center; width: 22px; height: 22px; margin-right: 9px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-ink); font-size: 13px; flex: none; }
 .resume-pill .t { flex: none; }
 .resume-pill .sec { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); font-weight: 400; }
-@media (max-width: 640px) { body:has(.fb-pill:not([hidden])) .resume-pill { bottom: calc(62px + env(safe-area-inset-bottom, 0px)); } .resume-pill { font-size: 13.5px; } }
+@media (max-width: 640px) {
+  /* R3 dock redesign (2026-12-03): the Feedback pill is now always a CHILD of #mdock (loop.js),
+     never its own standalone floating element, so "the Feedback pill is showing" and "the dock
+     is showing" are the same condition -- one dock-height-aware rule replaces the old fixed
+     62px offset (tuned for the pre-dock pill's own assumed height, which no longer applies). */
+  body:has(#mdock:not([hidden])) .resume-pill { bottom: calc(var(--mdock-h) + 14px + env(safe-area-inset-bottom, 0px)); }
+  .resume-pill { font-size: 13.5px; }
+}
 
 /* ---------- Prose (the rendered Markdown) ---------- */
 .prose { padding: 52px 0 0; font-size: calc(16.5px * var(--zoom)); line-height: calc(1.85 * var(--leading)); color: var(--ink-2); text-autospace: normal; overflow-wrap: break-word; }
@@ -624,13 +640,19 @@ mark.fb-mark[data-color="info"] { background: var(--info-soft); box-shadow: inse
    proof caught the first version of this fix disabling reading-modes/Restyle entirely on any
    SHORT document, where the verdict bar is already on screen with nothing to scroll -- an
    IntersectionObserver-driven `body.vb-in-view` hide was too blunt: it does not know "the reader
-   scrolled this far on purpose" from "this page is just short"). This bottom margin is sized to
-   clear the TALLEST bottom-corner floating control's resting extent from the viewport's own
-   bottom edge (reading-modes.css's #modes-pill: `bottom: 70px` + its own ~40px height, the
-   worst case among fb-pill/qc-pill/restyle-pill/to-top/modes-pill) with a safety margin, so once
-   the reader scrolls to the true end of the page the verdict bar's buttons are ALREADY clear of
-   every one of them -- no pill is ever hidden, nothing needs to react to scroll position at all. */
-.verdict-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: var(--measure); margin: 32px auto 150px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+   scrolled this far on purpose" from "this page is just short"). Originally a flat 150px bottom
+   margin tuned to clear the old scattered pill stack. R3 dock redesign (2026-12-03): that stack
+   is gone (ONE dock now); the real clearance need is simply "the article's content, including
+   this bar, must scroll fully above the dock", which the article's own dock-height-aware bottom
+   padding just below now provides directly -- this margin only needs to be a calm breathing gap
+   underneath the bar itself, not a hand-tuned pill-clearance budget. */
+.verdict-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: var(--measure); margin: 32px auto 32px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+/* The task's own explicit requirement: body content gets bottom padding equal to the dock
+   height, so the last paragraph and the verdict bar (its last sibling) can scroll fully above
+   it. Scoped to the owner's doc article column only (where the dock -- and the verdict bar --
+   actually exist); replaces the old, narrower "reserve space for the TOP submit bar" rule the
+   pre-dock code had here (that bar no longer floats over the top at all). */
+body:has(#mdock:not([hidden])) .doc-layout > article { padding-bottom: calc(var(--mdock-h) + 24px); }
 .verdict-bar .vb-label { font: 600 13.5px var(--sans); color: var(--ink-2); margin-right: 2px; }
 .verdict-bar button[data-verdict] { height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink); font: 500 13.5px var(--sans); cursor: pointer; }
 .verdict-bar button[data-verdict]:hover { background: var(--paper-2); }
@@ -646,31 +668,63 @@ mark.fb-mark[data-color="info"] { background: var(--info-soft); box-shadow: inse
 .verdict-bar .vb-status { flex: 1 0 100%; font: 500 12.5px var(--sans); color: var(--ink-3); }
 .verdict-bar .vb-status[hidden] { display: none; }
 .fb-summary { padding: 2px 10px 8px; font: 500 12.5px var(--sans); color: var(--ink-2); border-bottom: 1px solid var(--line); margin-bottom: 4px; }
-/* Submit bar (R3, 2026-12-03): the explicit "send" Riley asked for. Sticky at the TOP (below the
-   56px app header, Plannotator's own "Send Annotations" placement) rather than stacked onto the
-   bottom-corner floating pills, which avoids that whole collision budget entirely -- it never
-   needs to react to the verdict bar's reserved margin or any pill's resting position. Appears
-   only once there is >=1 draft; a calm, precise pill, not an alarm. */
-.submit-bar { position: fixed; top: 66px; left: 50%; transform: translateX(-50%); z-index: 92; display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 16px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--card); box-shadow: var(--shadow-2); max-width: calc(100vw - 24px); animation: fade-in .15s ease-out; }
-.submit-bar[hidden] { display: none; }
-.submit-bar .submit-count { font: 500 13px var(--sans); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.submit-bar .submit-btn { flex-shrink: 0; height: 34px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); font: 600 13px var(--sans); cursor: pointer; white-space: nowrap; transition: transform .1s var(--ease), opacity .15s; }
-.submit-bar .submit-btn:hover { opacity: .88; }
-.submit-bar .submit-btn:disabled { opacity: .55; cursor: default; }
-/* Design-critic finding (R3, 2026-12-03): on a fresh page load with an existing draft (scroll
-   position 0), the submit bar used to sit directly over the document's own title/first heading
-   -- a real collision, not just "a sticky bar passing over scrolling text" (which is normal and
-   expected, same as the app-header itself always does). Reserves just enough top space on the
-   article column, only while the bar is actually visible, so the title is never hidden the
-   instant the page paints. */
-body:has(#submit-bar:not([hidden])) .doc-layout > article { padding-top: 60px; }
-.submit-bar.submit-done { border-color: var(--ok-line); background: var(--ok-soft); }
-.submit-bar.submit-done .submit-count { color: var(--ok); font-weight: 600; }
-.submit-bar.submit-done .submit-btn { background: var(--ok); border-color: var(--ok); }
+/* ===========================================================================
+   R3 DOCK (2026-12-03 redesign): ONE calm bottom dock replacing six independently-floating
+   controls that used to pile into the same ~150px band on a phone (submit bar at the top,
+   feedback pill + qc-pill + qc-accept-all stacked bottom-left, modes/restyle pills bottom-right,
+   plus toasts -- see memory-loop-2026-12-03/r3/shots/submit-flow-390.png). loop.js builds
+   #mdock/#mdock-mid once; question-cards.js's own #qc-pill/#qc-accept-all mount inside
+   #mdock-mid. Every child below is the SAME element/id/class the pre-dock code already used
+   (#fb-pill, #submit-bar, #qc-pill, #qc-accept-all) -- only their parent and position change,
+   so their own click handlers/content logic are untouched.
+   =========================================================================== */
+.mdock {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 70;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+  padding: 10px clamp(12px, 3.2vw, 20px); padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--line-2);
+  background: color-mix(in oklab, var(--card) 94%, transparent);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 -10px 26px rgba(0, 0, 0, .08);
+  animation: fade-in .15s ease-out;
+}
+.mdock[hidden] { display: none; }
+/* Desktop >= 1100px with the Annotations panel open as a right-side column (this file's own
+   .fb-panel rule below): the dock spans the READING column, not the full viewport width -- it
+   must never run full width under/behind that column (the task's own explicit requirement). */
+@media (min-width: 1100px) {
+  body:has(#fb-panel:not([hidden])) .mdock { right: min(360px, 30vw); }
+}
+.mdock .fb-pill {
+  position: static; flex: 0 1 auto; min-width: 0; height: 38px; padding: 0 14px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--paper); color: var(--ink-2);
+  font: 500 13px var(--sans); box-shadow: none; cursor: pointer; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; max-width: 40vw; order: 1;
+}
+.mdock .fb-pill:hover { background: var(--paper-2); }
+.mdock .fb-pill[hidden] { display: none; }
+.mdock .fb-pill.has-open { color: var(--accent-ink); border-color: var(--accent-line); background: var(--accent-soft); }
+.mdock-mid {
+  order: 2; flex: 1 1 160px; min-width: 0; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: center; gap: 6px 8px;
+}
+.mdock-mid:empty { display: none; }
+.mdock .submit-bar {
+  order: 3; position: static; flex: 0 0 auto; margin-left: auto; display: flex; align-items: center;
+  gap: 8px; padding: 0; border: 0; background: none; box-shadow: none; max-width: 48vw; animation: none;
+}
+.mdock .submit-bar[hidden] { display: none; }
+.mdock .submit-bar .submit-count { font: 500 12px var(--sans); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 26vw; }
+.mdock .submit-bar .submit-btn { flex-shrink: 0; height: 36px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); font: 600 13px var(--sans); cursor: pointer; white-space: nowrap; transition: transform .1s var(--ease), opacity .15s; }
+.mdock .submit-bar .submit-btn:hover { opacity: .88; }
+.mdock .submit-bar .submit-btn:disabled { opacity: .55; cursor: default; }
+.mdock .submit-bar.submit-done .submit-count { color: var(--ok); font-weight: 600; }
+.mdock .submit-bar.submit-done .submit-btn { background: var(--ok); border-color: var(--ok); }
 @media (max-width: 480px) {
-  .submit-bar { top: 62px; padding: 6px 6px 6px 12px; gap: 8px; }
-  .submit-bar .submit-count { max-width: 44vw; }
-  .submit-bar .submit-btn { height: 32px; padding: 0 13px; font-size: 12.5px; }
+  .mdock { padding: 8px 12px; padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); gap: 6px 8px; }
+  .mdock .fb-pill { height: 34px; padding: 0 11px; font-size: 12.5px; max-width: 30vw; }
+  .mdock .submit-bar .submit-btn { height: 34px; padding: 0 13px; font-size: 12.5px; }
+  .mdock .submit-bar .submit-count { display: none; }
 }
 .fb-note { display: flex; flex-direction: column; gap: 6px; width: min(340px, calc(100vw - 32px)); padding: 4px; }
 .fb-note[hidden] { display: none; }
@@ -678,16 +732,15 @@ body:has(#submit-bar:not([hidden])) .doc-layout > article { padding-top: 60px; }
 .fb-note div { display: flex; justify-content: flex-end; gap: 6px; }
 .fb-note button { height: 28px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--ink); font: 500 12.5px var(--sans); cursor: pointer; }
 .fb-note button.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
-.fb-pill { position: fixed; left: 16px; bottom: 18px; z-index: 60; height: 32px; padding: 0 13px; border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink-2); font: 500 12.5px var(--sans); box-shadow: var(--shadow-1); cursor: pointer; }
-.fb-pill[hidden] { display: none; }
-.fb-pill.has-open { color: var(--accent-ink); border-color: var(--accent-line); background: var(--accent-soft); }
 /* Annotations panel (R3, 2026-12-03, Plannotator-grade polish): a fixed head (title + close) and
    a scrollable body, so the title and "N" count stay visible no matter how long the list gets.
    Default (tablet/narrow-desktop): the same small floating box R1 shipped, anchored above the
-   pill. The two media queries below turn it into Plannotator's own two real shapes: a full
-   right-side column on a wide desktop, a bottom sheet on a phone -- never just a resized version
-   of the same floating box, which is what made R1's dropdown feel "less cool" than the reference. */
-.fb-panel { position: fixed; left: 16px; bottom: 58px; z-index: 61; width: min(380px, calc(100vw - 32px)); max-height: min(60vh, 520px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line-2); border-radius: 13px; background: var(--card); box-shadow: var(--shadow-2); }
+   DOCK (R3 dock redesign: --mdock-h, not a hardcoded offset from the old standalone pill's own
+   position -- the dock's height varies with content/width). The two media queries below turn it
+   into Plannotator's own two real shapes: a full right-side column on a wide desktop, a bottom
+   sheet on a phone -- never just a resized version of the same floating box, which is what made
+   R1's dropdown feel "less cool" than the reference. */
+.fb-panel { position: fixed; left: 16px; bottom: calc(var(--mdock-h) + 14px); z-index: 61; width: min(380px, calc(100vw - 32px)); max-height: min(60vh, 520px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line-2); border-radius: 13px; background: var(--card); box-shadow: var(--shadow-2); }
 .fb-panel[hidden] { display: none; }
 .fb-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 6px 8px 12px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
 .fb-panel-title { font: 700 13.5px var(--sans); color: var(--ink); }
@@ -718,6 +771,12 @@ body:has(#submit-bar:not([hidden])) .doc-layout > article { padding-top: 60px; }
 @media (max-width: 639px) {
   .fb-panel { left: 0; right: 0; bottom: 0; top: auto; width: 100%; max-width: none; max-height: 74vh; border-radius: 16px 16px 0 0; border-left: none; border-right: none; border-bottom: none; box-shadow: var(--shadow-3); }
   .fb-panel-head { padding: 12px 8px 10px 16px; }
+  /* The sheet already reaches the screen's own bottom edge; the dock sitting at the same edge
+     (with a HIGHER z-index so it stays above ordinary page content) would otherwise draw on top
+     of the sheet's own bottom strip while it's open -- a real collision, not just "two things in
+     the same corner". The sheet has its own close (X) control to get back to the dock with, same
+     escape-hatch precedent reading-modes.css's mobile full-screen takeover already uses. */
+  body:has(#fb-panel:not([hidden])) .mdock { display: none; }
 }
 /* Desktop >= 1100px: a real right-side column, full viewport height -- Plannotator's own
    "Annotations" panel shape, not a resized dropdown. */
@@ -1149,34 +1208,31 @@ body.editing .view-actions { display: none; }
 .mq-note-form button.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .md-question.mq-skipped { opacity: .72; }
 .md-question.mq-skipped .mq-choices, .md-question.mq-skipped .mq-freetext { pointer-events: none; }
-/* The document-level "N/M answered" pill (question-cards.js, owner only). */
-/* R3 (2026-12-03): moved from the right corner (where it collided with the pre-existing
-   restyle-pill/modes-pill stack -- confirmed both by a design-critic pass and by hand: multiple
-   pills overlapping at the same right-edge column once reading-modes + Restyle + question cards
-   are all present on one page) to the LEFT corner, stacked above the Feedback pill -- the only
-   other thing that lives there, and the two are related (both reading-loop state for the owner). */
+/* The document-level "N/M answered" pill (question-cards.js, owner only). R3 dock redesign
+   (2026-12-03): mounted inside #mdock-mid (loop.js/mdock CSS above) instead of floating on its
+   own in a page corner -- same id/class, zero change to the update logic. */
 .qc-pill {
-  position: fixed; left: 16px; bottom: 62px; z-index: 59; height: 32px; padding: 0 13px;
-  border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink-2);
-  font: 500 12.5px var(--sans); box-shadow: var(--shadow-1); cursor: default;
+  position: static; height: 32px; padding: 0 12px; display: inline-flex; align-items: center;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--paper-2); color: var(--ink-2);
+  font: 500 12.5px var(--sans); white-space: nowrap; cursor: default;
 }
 .qc-pill.qc-all-done { color: var(--ok); border-color: var(--ok-line); }
-/* Accept-all pill (Plannotator-grade polish, 2026-12-03): sits just above the answered-count
-   pill, same left-edge column, only while there's something left to accept. Riley answered 14
-   recommended choices one by one in 60 seconds; this is the one-tap version -- it still only
+/* Accept-all pill (Plannotator-grade polish, 2026-12-03): the dock's secondary action, right
+   next to the answered-count pill, only while there's something left to accept. Riley answered
+   14 recommended choices one by one in 60 seconds; this is the one-tap version -- it still only
    ever drafts (question-cards.js's acceptAllRecommended() -> persist()), the final submit is
    never skipped. */
 .qc-accept-all {
-  position: fixed; left: 16px; bottom: 106px; z-index: 59; height: 32px; padding: 0 13px;
+  position: static; height: 32px; padding: 0 12px; white-space: nowrap;
   border: 1px solid var(--accent-line); border-radius: 999px; background: var(--accent-soft); color: var(--accent-ink);
-  font: 600 12.5px var(--sans); box-shadow: var(--shadow-1); cursor: pointer;
+  font: 600 12.5px var(--sans); cursor: pointer;
 }
 .qc-accept-all:hover { filter: brightness(0.97); }
 .qc-accept-all[hidden] { display: none; }
 @media (max-width: 600px) {
   .md-question { padding: 14px 14px 12px; border-radius: 14px; }
-  .qc-pill { left: 12px; bottom: 58px; }
-  .qc-accept-all { left: 12px; bottom: 100px; }
+  .qc-pill { font-size: 12px; padding: 0 10px; height: 30px; }
+  .qc-accept-all { font-size: 12px; padding: 0 10px; height: 30px; }
 }
 
 /* ===========================================================================
@@ -1199,6 +1255,34 @@ body.editing .view-actions { display: none; }
 /* The existing to-top button shares this corner; Restyle takes the resting spot, to-top (which
    only appears after scrolling) lifts above it — same pattern as resume-pill/fb-pill below. */
 body:has(.restyle-pill) .to-top { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+/* R3 dock (2026-12-03): when the owner's bottom dock is present, Restyle + reading-modes lift to
+   sit stacked ABOVE it with a guaranteed gap, instead of folding into the dock as a shared
+   overflow icon (ui-taste-pass's "pick the cleaner option and justify it": #restyle-pill and
+   #modes-pill are each entry points into a large existing feature -- the skin switcher, the
+   concept-map/quiz/timeline reading modes -- with ~15 pre-existing e2e assertions across
+   reading-modes/restyle that click/read those exact elements directly; folding them into a
+   shared overflow trigger would mean rewiring every one of those for a purely cosmetic gain.
+   Repositioning is a pure CSS offset change: zero behaviour change to either file, so all of
+   that coverage stays valid, while still fully clearing the dock's own band -- the actual defect
+   the task's screenshot named). restyle-pill is the LOWER of the two (closest to the dock),
+   matching which one already sat lower before the dock existed. The gap/stack offsets below are
+   plain constants (not measured, unlike --mdock-h) because these two pills' own heights are
+   fixed by this stylesheet, not by variable content. */
+body:has(#mdock:not([hidden])) .restyle-pill {
+  bottom: calc(var(--mdock-h) + 14px + env(safe-area-inset-bottom, 0px));
+}
+body:has(#mdock:not([hidden])) .to-top {
+  bottom: calc(var(--mdock-h) + 120px + env(safe-area-inset-bottom, 0px));
+}
+/* Desktop >= 1100px with the Annotations panel open as a right column: no corner pills at all
+   (the task's own explicit requirement) -- the panel already occupies this exact corner, and
+   restyle-pill/restyle-panel sitting underneath it was already an unaddressed pre-existing
+   collision (confirmed by inspecting the two rules' own geometry), not something this pass
+   introduces. */
+@media (min-width: 1100px) {
+  body:has(#fb-panel:not([hidden])) .restyle-pill,
+  body:has(#fb-panel:not([hidden])) .restyle-panel.open { display: none; }
+}
 
 .restyle-panel {
   position: fixed; z-index: 66; right: 22px; bottom: calc(74px + env(safe-area-inset-bottom, 0px));
@@ -1217,6 +1301,11 @@ body:has(.restyle-pill) .to-top { bottom: calc(76px + env(safe-area-inset-bottom
   overflow: hidden;
 }
 .restyle-panel.open { opacity: 1; transform: none; pointer-events: auto; visibility: visible; }
+/* R3 dock: the floating panel opens right above its own pill (this stylesheet's own
+   .restyle-pill rule, directly above) at every width down to 641px (640px and under switches it
+   to a bottom sheet instead, handled in its own media query below) -- once the pill lifts to
+   clear the dock, the panel lifts by the same relative gap. */
+body:has(#mdock:not([hidden])) .restyle-panel { bottom: calc(var(--mdock-h) + 66px + env(safe-area-inset-bottom, 0px)); }
 .rs-head { display: flex; align-items: center; gap: 10px; padding: 14px 14px 10px; flex: none; }
 .rs-head .rs-title { font: 600 14.5px var(--serif); color: var(--chrome-ink); flex: 1; }
 .rs-head .rs-sub { font-size: 12px; color: var(--chrome-ink-2); }
@@ -1318,6 +1407,14 @@ html.motion-ok .rs-gen-swatches::after {
   .restyle-panel.open { transform: none; }
   .restyle-pill { right: 14px; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
   body:has(.restyle-pill) .to-top { right: 14px; bottom: calc(66px + env(safe-area-inset-bottom, 0px)); }
+  /* R3 dock (2026-12-03): re-asserted here so it still wins at this narrow width -- the plain
+     rules just above are a later, equal-specificity match at this same width and would otherwise
+     override the dock-aware offset set earlier in the file. */
+  body:has(#mdock:not([hidden])) .restyle-pill { right: 14px; bottom: calc(var(--mdock-h) + 14px + env(safe-area-inset-bottom, 0px)); }
+  body:has(#mdock:not([hidden])) .to-top { right: 14px; bottom: calc(var(--mdock-h) + 120px + env(safe-area-inset-bottom, 0px)); }
+  /* The restyle sheet, like the Annotations sheet above, already reaches the screen's own bottom
+     edge while open -- same collision, same fix. */
+  body:has(.restyle-panel.open) .mdock { display: none; }
   .rs-head::before { content: ''; position: absolute; top: 7px; left: 50%; width: 36px; height: 4px; border-radius: 4px; background: var(--line-2); transform: translateX(-50%); }
   .rs-head { position: relative; padding-top: 18px; }
 }

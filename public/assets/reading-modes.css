@@ -23,6 +23,24 @@
 .modes-pill[data-active="graph"] .ic, .modes-pill[data-active="quiz"] .ic, .modes-pill[data-active="timeline"] .ic { color: var(--accent-ink); }
 @media (max-width: 720px) { .modes-pill { right: 14px; bottom: 70px; padding: 9px 12px; } .modes-pill .t { display: none; } }
 
+/* R3 dock (2026-12-03, mdshare.css's own fuller comment on .restyle-pill carries the "why not
+ * fold into the dock's overflow icon" rationale -- same reasoning applies here verbatim): when
+ * the owner's bottom dock exists, this pill lifts to sit ABOVE restyle-pill (mdshare.css), which
+ * itself sits above the dock -- a guaranteed gap from the dock's own band, not a shared overflow
+ * trigger. Re-asserted inside the narrow-width query too so it still wins there (an equal-
+ * specificity, later match at that width would otherwise override it). */
+body:has(#mdock:not([hidden])) .modes-pill { bottom: calc(var(--mdock-h) + 64px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 720px) {
+  body:has(#mdock:not([hidden])) .modes-pill { bottom: calc(var(--mdock-h) + 58px + env(safe-area-inset-bottom, 0px)); }
+}
+/* Desktop >= 1100px with the Annotations panel open as a right column: no corner pills at all
+ * (the task's own explicit requirement) -- the panel already occupies this exact corner, and
+ * this pill sitting underneath it was already an unaddressed pre-existing collision (confirmed
+ * directly against the two rules' own geometry), not something this pass introduces. */
+@media (min-width: 1100px) {
+  body:has(#fb-panel:not([hidden])) .modes-pill, body:has(#fb-panel:not([hidden])) .modes-menu { display: none; }
+}
+
 /* The Aa popover and every other share/status popover can be tall enough (many groups) to reach
  * down into the bottom-right corner these pills share; while one is open, the pills must never
  * win a click meant for popover content underneath them (observed: #gloss-toggle in the Aa panel
@@ -55,6 +73,13 @@ body:has(.rm-panel.fullscreen) .modes-pill, body:has(.rm-panel.fullscreen) .mode
 .modes-menu .ic { width: 20px; text-align: center; }
 .modes-menu .sep { height: 1px; background: var(--line); margin: 4px 2px; }
 @media (max-width: 720px) { .modes-menu { right: 14px; bottom: 116px; } }
+/* R3 dock: the dropdown opens right above its own pill -- once the pill lifts to clear the
+ * dock (above), the menu lifts by the same amount so it keeps the same relative gap to the pill
+ * it belongs to, rather than opening low and crowding the dock/pill underneath it. */
+body:has(#mdock:not([hidden])) .modes-menu { bottom: calc(var(--mdock-h) + 112px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 720px) {
+  body:has(#mdock:not([hidden])) .modes-menu { bottom: calc(var(--mdock-h) + 106px + env(safe-area-inset-bottom, 0px)); }
+}
 
 /* ---------- Current-section highlight on the article headings (every mode) ---------- */
 .rm-current-flash { animation: rmFlash 1.6s ease-out 1; }

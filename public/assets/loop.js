@@ -34,8 +34,8 @@
   var content = $('content');
   var zh = ((D.content || '').match(/[\u3400-\u9fff]/g) || []).length > 30;
   var T = zh
-    ? { note: '写一句…', sent: '已记下，Kit 会处理', fail: '没发出去：', notePh: '想让 Kit 怎么改？', send: '发送', cancel: '取消', fb: '反馈', none: '还没有反馈。选中文字就能反馈。', open: '待处理', draft: '草稿', resolved: '已处理', dismissed: '已忽略', inVer: '新版', diffTitle: '和上一版相比', same: '两版内容一样。', loading: '加载中…', close: '关闭', verdictLabel: '这篇文档：', verdictNotePh: '可以但…想说点什么？', verdictSaved: '已记下你的看法', verdictCurrent: '当前：', answerLabel: '回答', annotations: '标注', edit: '编辑', save: '保存', delete: '删除', deleted: '已删除', editSaved: '已保存', submitMarked: '已标 %n 处', submitAnswered: '已答 %a/%t', submitBtnDefault: '发送', submitBtnNamed: '发给 %s', submitDone: '已发给 %s ✓', submitDoneDefault: '已发送 ✓', submitFail: '没发出去，再试一次：', handled: '%s 已处理' }
-    : { note: 'Note…', sent: 'Sent to the author', fail: 'Not sent: ', notePh: 'What should change?', send: 'Send', cancel: 'Cancel', fb: 'Feedback', none: 'No feedback yet. Select text to leave some.', open: 'Open', draft: 'Draft', resolved: 'Resolved', dismissed: 'Dismissed', inVer: 'new version', diffTitle: 'Changes from the previous version', same: 'Both versions are identical.', loading: 'Loading…', close: 'Close', verdictLabel: 'This document:', verdictNotePh: 'Approved, but what should change?', verdictSaved: 'Your verdict is saved', verdictCurrent: 'Current:', answerLabel: 'Answer', annotations: 'Annotations', edit: 'Edit', save: 'Save', delete: 'Delete', deleted: 'Deleted', editSaved: 'Saved', submitMarked: '%n marked', submitAnswered: '%a/%t answered', submitBtnDefault: 'Send', submitBtnNamed: 'Send to %s', submitDone: 'Sent to %s ✓', submitDoneDefault: 'Sent ✓', submitFail: 'Not sent, try again: ', handled: '%s handled this' };
+    ? { note: '写一句…', sent: '已记下，Kit 会处理', fail: '没发出去：', notePh: '想让 Kit 怎么改？', send: '发送', cancel: '取消', fb: '反馈', none: '还没有反馈。选中文字就能反馈。', open: '待处理', draft: '草稿', resolved: '已处理', dismissed: '已忽略', inVer: '新版', diffTitle: '和上一版相比', same: '两版内容一样。', loading: '加载中…', close: '关闭', verdictLabel: '这篇文档：', verdictNotePh: '可以但…想说点什么？', verdictSaved: '已记下你的看法', verdictCurrent: '当前：', answerLabel: '回答', annotations: '标注', edit: '编辑', save: '保存', delete: '删除', deleted: '已删除', editSaved: '已保存', submitMarked: '已标 %n 处', submitAnswered: '已答 %a/%t', submitBtnDefault: '发送', submitBtnNamed: '发给 %s', submitDone: '已发给 %s ✓', submitDoneDefault: '已发送 ✓', submitFail: '没发出去，再试一次：', handled: '%s 已处理', dock: '文档操作栏' }
+    : { note: 'Note…', sent: 'Sent to the author', fail: 'Not sent: ', notePh: 'What should change?', send: 'Send', cancel: 'Cancel', fb: 'Feedback', none: 'No feedback yet. Select text to leave some.', open: 'Open', draft: 'Draft', resolved: 'Resolved', dismissed: 'Dismissed', inVer: 'new version', diffTitle: 'Changes from the previous version', same: 'Both versions are identical.', loading: 'Loading…', close: 'Close', verdictLabel: 'This document:', verdictNotePh: 'Approved, but what should change?', verdictSaved: 'Your verdict is saved', verdictCurrent: 'Current:', answerLabel: 'Answer', annotations: 'Annotations', edit: 'Edit', save: 'Save', delete: 'Delete', deleted: 'Deleted', editSaved: 'Saved', submitMarked: '%n marked', submitAnswered: '%a/%t answered', submitBtnDefault: 'Send', submitBtnNamed: 'Send to %s', submitDone: 'Sent to %s ✓', submitDoneDefault: 'Sent ✓', submitFail: 'Not sent, try again: ', handled: '%s handled this', dock: 'Document actions' };
   var fmt = function (s, repl) { return Object.keys(repl).reduce(function (acc, k) { return acc.split('%' + k).join(repl[k]); }, s); };
   // Legacy kinds whose buttons loop.js has always shown; 'label'/'verdict'/'answer' are new
   // storage kinds (api/_lib/activity.js FEEDBACK_KINDS), never rendered as their own button here.
@@ -363,7 +363,51 @@
     sendVerdict('approved-with-notes', v);
   });
 
-  // ---------- Submit bar (R3, 2026-12-03): drafts -> open, in one tap ----------
+  // ---------- R3 dock (2026-12-03 redesign): ONE bottom dock instead of six scattered floating
+  // controls (owner screenshot review of submit-flow-390.png: '全部接受推荐', '0/3 已回答', the
+  // feedback pill, a label toast, the reading-modes compass and Restyle piled into the same
+  // ~150px band and overlapped each other and the footer; the old top submit bar also covered
+  // '加备注' on scroll 0). Three zones, left to right: the Feedback entry ('反馈 N', this file),
+  // the question status + 'accept all recommended' (question-cards.js writes into #mdock-mid --
+  // same engine, no duplicate pill family), and the primary 'send' action (ex-submit-bar, kept
+  // under id #submit-bar/.submit-count/.submit-btn unchanged so every existing e2e assertion
+  // that reads those still holds -- only its PARENT and position move). Hidden entirely when
+  // there is nothing dockable (no question cards and no feedback items yet) -- see
+  // syncDockVisibility(). Reading modes (#modes-pill) and Restyle (#restyle-pill) are NOT folded
+  // into this dock (see mdshare.css's 'R3 dock' comment on .restyle-pill/.modes-pill for why) --
+  // they keep their own elements/ids/click handlers untouched (zero risk to their own, already
+  // large, e2e coverage) and are simply lifted to sit stacked just above this dock instead of in
+  // its way, via a dock-height-aware CSS offset (--mdock-h, set below).
+  var mdock = document.createElement('div');
+  mdock.className = 'mdock'; mdock.id = 'mdock'; mdock.hidden = true; mdock.setAttribute('role', 'toolbar'); mdock.setAttribute('aria-label', T.dock);
+  var mdockMid = document.createElement('div');
+  mdockMid.className = 'mdock-mid'; mdockMid.id = 'mdock-mid';
+  mdock.appendChild(mdockMid);
+  document.body.appendChild(mdock);
+  // Dynamic height reserve (same measured-not-assumed precedent reading-modes.js's own
+  // reserveBottomForPills() already set for the pill stack): the dock's rendered height varies
+  // with text wrap at narrow widths/zoom levels, so a fixed CSS constant would under- or
+  // over-reserve body padding and FAB clearance. Every consumer (article bottom padding, the
+  // reading-modes/Restyle FAB stack, the toast) reads the SAME --mdock-h custom property instead
+  // of guessing it independently.
+  function syncDockHeight() {
+    document.documentElement.style.setProperty('--mdock-h', mdock.hidden ? '0px' : Math.ceil(mdock.getBoundingClientRect().height) + 'px');
+  }
+  function syncDockVisibility() {
+    var midHasVisibleChild = Array.prototype.some.call(mdockMid.children, function (c) { return !c.hidden; });
+    mdock.hidden = pill.hidden && !midHasVisibleChild;
+    syncDockHeight();
+  }
+  addEventListener('resize', syncDockHeight, { passive: true });
+  // question-cards.js's own qc-pill/qc-accept-all append into #mdock-mid (falling back to
+  // document.body if this file somehow hasn't run yet) and call refresh() after every update --
+  // the one shared coordination point between the two files' independent update cycles.
+  window.MDShareDock = { refresh: syncDockVisibility, mid: function () { return mdockMid; } };
+
+  // ---------- Submit bar (R3, 2026-12-03): drafts -> open, in one tap. Now the dock's RIGHT
+  // zone (moved out of its own fixed-top floating pill, which used to cover '加备注' on a fresh
+  // load -- design-critic finding, submit-flow-light.png) -- same element id/classes/children
+  // (#submit-bar/.submit-count/.submit-btn), so this is a pure reposition, not a rebuild. ----------
   // Riley's own words after answering 14 question cards one by one: "我没有 submit button … 怎么
   // 感觉没有 plannotator 酷" (no submit button; feels less cool than Plannotator). Every quick
   // label/note/verdict/answer now saves as a DRAFT as it happens (nothing is ever lost); this
@@ -372,7 +416,7 @@
   var submitBar = document.createElement('div');
   submitBar.className = 'submit-bar'; submitBar.id = 'submit-bar'; submitBar.hidden = true; submitBar.setAttribute('role', 'status');
   submitBar.innerHTML = '<span class="submit-count"></span><button type="button" class="submit-btn"></button>';
-  document.body.appendChild(submitBar);
+  mdock.appendChild(submitBar);
   var submitBtn = submitBar.querySelector('.submit-btn');
   var submitCount = submitBar.querySelector('.submit-count');
   function questionCounts() {
@@ -381,13 +425,18 @@
     els.forEach(function (c) { if (c.classList.contains('mq-answered')) answered++; });
     return { total: total, answered: answered };
   }
-  function submitButtonLabel() {
-    return D.agentLabel ? fmt(T.submitBtnNamed, { s: D.agentLabel }) : T.submitBtnDefault;
+  // `n`: the total pending draft count -- the dock's own right-zone button reads '发给 Kit (N)'
+  // (the task's literal ask for the dock contract), not just a plain '发给 Kit', so the primary
+  // action itself always shows what's about to go out, not only the smaller .submit-count text
+  // beside it.
+  function submitButtonLabel(n) {
+    var base = D.agentLabel ? fmt(T.submitBtnNamed, { s: D.agentLabel }) : T.submitBtnDefault;
+    return n ? base + ' (' + n + ')' : base;
   }
   // `items`: the full feedback list loadFeedback() already fetched -- no second request.
   function renderSubmitBar(items) {
     var drafts = items.filter(function (f) { return f.status === 'draft'; });
-    if (!drafts.length) { submitBar.hidden = true; return; }
+    if (!drafts.length) { submitBar.hidden = true; syncDockVisibility(); return; }
     var marks = drafts.filter(function (f) { return f.kind !== 'answer'; }).length;
     var q = questionCounts();
     var parts = [];
@@ -396,8 +445,9 @@
     submitBar.hidden = false;
     submitBar.classList.remove('submit-done');
     submitCount.textContent = parts.join(' · ');
-    submitBtn.textContent = submitButtonLabel();
+    submitBtn.textContent = submitButtonLabel(drafts.length);
     submitBtn.disabled = false;
+    syncDockVisibility();
   }
   async function submitAll() {
     submitBtn.disabled = true;
@@ -405,6 +455,7 @@
       await post('feedback', { submit: true, doc: D.id });
       submitBar.classList.add('submit-done');
       submitCount.textContent = D.agentLabel ? fmt(T.submitDone, { s: D.agentLabel }) : T.submitDoneDefault;
+      submitBtn.textContent = submitButtonLabel(0);
       if (navigator.vibrate) { try { navigator.vibrate([10, 40, 10]); } catch (e) { /* unsupported */ } }
       // Leave the confirmation on screen for a moment before the next loadFeedback() (which now
       // sees zero drafts) hides the bar -- an instant hide would read as the tap doing nothing.
@@ -417,6 +468,9 @@
   submitBtn.addEventListener('click', submitAll);
 
   // ---------- Feedback pill + panel (lists quick labels, notes and the verdict) ----------
+  // The dock's LEFT zone (R3 dock redesign) -- same element id/class, just appended to #mdock
+  // instead of document.body. The panel itself stays a document.body-level floating/sheet
+  // surface (bottom sheet on phone, right column on wide desktop), unchanged.
   var pill = document.createElement('button');
   pill.type = 'button'; pill.className = 'fb-pill'; pill.id = 'fb-pill'; pill.hidden = true;
   var panel = document.createElement('div');
@@ -428,7 +482,7 @@
   panelBody.className = 'fb-panel-body';
   panel.appendChild(panelHead); panel.appendChild(panelBody);
   panelHead.querySelector('.fb-panel-close').addEventListener('click', function () { panel.hidden = true; });
-  document.body.appendChild(pill); document.body.appendChild(panel);
+  mdock.insertBefore(pill, mdock.firstChild); document.body.appendChild(panel);
   pill.addEventListener('click', function () { panel.hidden = !panel.hidden; });
   document.addEventListener('click', function (e) { if (!panel.hidden && !panel.contains(e.target) && e.target !== pill) panel.hidden = true; });
   function itemKindText(f) {
@@ -497,6 +551,7 @@
       pill.hidden = items.length === 0;
       pill.textContent = T.fb + (open ? ' · ' + open + ' ' + T.open : ' · ' + annotations.length) + (summary ? ' · ' + summary : '');
       pill.classList.toggle('has-open', open > 0);
+      syncDockVisibility();
       panelHead.querySelector('.fb-panel-title').textContent = T.annotations + ' ' + items.length;
       panelBody.innerHTML = (summary ? '<div class="fb-summary">' + esc(summary) + '</div>' : '') + (annotations.length ? annotations.map(function (f) {
         var isDraft = f.status === 'draft';
