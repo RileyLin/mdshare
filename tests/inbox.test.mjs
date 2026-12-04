@@ -180,6 +180,49 @@ test('inbox M4: approving a document, a thumbs-up label, or an answer never put 
   assert.equal(byId(tradeoffLabel).openFeedbackKind, 'tradeoff', 'the specific label id, not the bare word "label"');
 });
 
+// ---------- L4 (adversarial review fix, 2026-12-03): a DRAFT answer/label/verdict must never put
+// a document in "revising" -- the owner hasn't submitted it yet, so Kit hasn't seen it either.
+// buildInbox()'s own feedback query is scoped to `status=eq.open` specifically (not
+// `status=in.(open,draft)`), which already excludes drafts; this pins that so a future change
+// can't quietly widen it back (the review's own named mutant, `inbox-counts-drafts`, SURVIVED
+// verify/e2e with no test at all catching it). ----------
+test('inbox L4: a document with only a DRAFT note (not yet submitted) is "waiting", never "revising"', async () => {
+  const draftOnly = await seedPaste({ origin: 'agent:main:main' });
+  db.sb.seed('mdshare_feedback', { id: `fb_${draftOnly}a`, doc_id: draftOnly, kind: 'note', note: 'fix the title', status: 'draft' });
+
+  const r = await doc({ action: 'inbox' }, { headers: { cookie: COOKIE } });
+  assert.equal(r.statusCode, 200);
+  const byId = (id) => [...r.body.groups.waiting, ...r.body.groups.revising, ...r.body.groups.revised, ...r.body.groups.archived].find((x) => x.id === id);
+  assert.equal(byId(draftOnly).state, 'waiting', 'L4: a draft is not yet real feedback -- it must never move a document into "revising"');
+  assert.equal(byId(draftOnly).openFeedbackKind, null, 'no open/actionable feedback at all is reported for a draft-only document');
+});
+
+test('mutation proof (L4, inbox-counts-drafts): without the `status=eq.open` scope, a DRAFT note wrongly moves a document into "revising"', async () => {
+  const { readFileSync, writeFileSync, mkdtempSync, rmSync, cpSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'mdshare-l4-inbox-mut-'));
+  cpSync(join(process.cwd(), 'api'), join(dir, 'api'), { recursive: true });
+  try {
+    const file = join(dir, 'api/_lib/activity.js');
+    const src = readFileSync(file, 'utf8');
+    const needle = "`doc_id=in.${inList(ids)}&status=eq.open&select=doc_id,kind,label,verdict&order=created_at.desc`,\n      `doc_id=in.${inList(ids)}&status=eq.open&select=doc_id,kind&order=created_at.desc`,";
+    assert.ok(src.includes(needle), "buildInbox's own status=eq.open feedback query must exist, verbatim, to mutate");
+    const replacement = "`doc_id=in.${inList(ids)}&status=in.(open,draft)&select=doc_id,kind,label,verdict&order=created_at.desc`,\n      `doc_id=in.${inList(ids)}&status=in.(open,draft)&select=doc_id,kind&order=created_at.desc`, // MUTATED: L4 inbox-counts-drafts";
+    const mutated = src.replace(needle, replacement);
+    assert.notEqual(mutated, src);
+    writeFileSync(file, mutated);
+
+    const { default: mutHandler } = await import(`${join(dir, 'api/doc.js')}?c=${Date.now()}-${Math.random()}`);
+    const draftOnly = await seedPaste({ origin: 'agent:main:main' });
+    db.sb.seed('mdshare_feedback', { id: `fb_${draftOnly}amut`, doc_id: draftOnly, kind: 'note', note: 'fix the title', status: 'draft' });
+    const r = await call(mutHandler, { query: { action: 'inbox' }, headers: { cookie: COOKIE } });
+    assert.equal(r.statusCode, 200, JSON.stringify(r.body));
+    const byId = (id) => [...r.body.groups.waiting, ...r.body.groups.revising, ...r.body.groups.revised, ...r.body.groups.archived].find((x) => x.id === id);
+    assert.equal(byId(draftOnly).state, 'revising', 'mutation proof: WITHOUT the open-only scope, a draft the owner never submitted wrongly looks like a to-do -- exactly the named mutant');
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('inbox: no reads/feedback at all is not an error (every head defaults to waiting)', async () => {
   const id = await seedPaste({ origin: 'agent:main:cron:morning-brief' });
   const r = await doc({ action: 'inbox' }, { headers: { cookie: COOKIE } });

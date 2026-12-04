@@ -428,7 +428,18 @@ function degradeFeedbackRow(row, error, strippedCols) {
   const out = { ...row };
   let changed = false;
   if (out.status === 'draft') { out.status = 'open'; changed = true; }
-  if (['label', 'verdict', 'answer'].includes(out.kind)) {
+  // H1 (adversarial review fix, 2026-12-03): fold `kind` into 'note' ONLY when the row's optional
+  // columns (strippedCols) are ALSO known not to exist yet -- i.e. only in the true pre-025
+  // state. When strippedCols is EMPTY, 025's columns are real and its widened `kind` CHECK
+  // (label|verdict|answer, alongside the original five) is already in force, so `kind` was never
+  // the actual CHECK violation here -- only `status: 'draft'` was (025 applied, 026 not: exactly
+  // the shipping order this branch documents). Folding `kind` unconditionally in that state wrote
+  // the row as kind:'note' even though the real schema already accepted 'label'/'verdict'/
+  // 'answer', undoing R12's own M3 ('one row per question') and M4 (an approval reaching Kit as
+  // `inform`, not `revise`) fixes the moment 025 lands ahead of 026 -- see
+  // memory-loop-2026-12-03/r3/ADVERSARIAL-REVIEW-R3.md H1. `tests/feedback-draft-submit.test.mjs`
+  // pins this with a strict fake Supabase in exactly that state (025 applied, 026 not).
+  if (strippedCols?.length && ['label', 'verdict', 'answer'].includes(out.kind)) {
     const bits = [];
     if (out.kind === 'label') bits.push(`[quick label: ${out.label || 'unknown'}]`);
     if (out.kind === 'verdict') bits.push(`[verdict: ${out.verdict || 'unknown'}]`);
@@ -479,19 +490,62 @@ export function feedbackTag(f) {
 // degradeFeedbackRow fallback) when there is no existing row yet, or when the migration hasn't
 // landed and the row was never stored as kind:'answer' to begin with (degraded rows read back as
 // kind:'note', so this lookup simply finds nothing and inserts, same as any first answer).
-async function upsertAnswerFeedback(me, row) {
+async function upsertAnswerFeedback(me, row, depth) {
   const existing = await selectOwned('mdshare_feedback', me, `doc_id=eq.${encodeURIComponent(row.doc_id)}&kind=eq.answer&question_key=eq.${encodeURIComponent(row.question_key)}&select=id,status&order=created_at.desc&limit=1`);
   if (existing[0]) {
-    // R3 (2026-12-03): an edit of an answer that is STILL a draft stays a draft (it still needs
-    // the owner's submit); an edit of one that was already open/resolved/dismissed stays exactly
-    // that -- editing an already-sent answer does not silently re-open or re-hide it, it is
-    // visible immediately, same as before this feature existed.
-    const nextStatus = row.status === 'draft' && existing[0].status === 'draft' ? 'draft' : (row.status === 'draft' ? existing[0].status : 'open');
+    // M1 (adversarial review fix, 2026-12-03): a draft write (the owner's page, which drafts
+    // every tap) ALWAYS reopens this row as 'draft', regardless of what it was before -- not
+    // just when it was already a draft. Two bugs this fixes together:
+    //   - lost-change (a regression): the row used to keep status 'resolved'/'dismissed' with
+    //     resolved_at forced to null by the very next line (an inconsistent row) while silently
+    //     taking the owner's new answer; the watcher (--status open) never saw it again and
+    //     there was no draft to submit, so the correction was lost for good.
+    //   - contract violation: an edit of an already-open (not yet handled) answer used to stay
+    //     'open' and fire the watcher on every debounced keystroke with no submit at all,
+    //     contradicting llms.txt/agents.md's own "never a draft ... only once explicitly
+    //     submitted" and this very report's "drafts until submit".
+    // Either way the owner's change is now visible in the submit bar (a fresh draft) and reaches
+    // Kit again only once they actually submit it -- the SAME rule every other draft already
+    // follows, no special case for "was this already open/resolved/dismissed" needed.
+    // A caller that writes `status: 'open'` directly (never through the page's own draft:true
+    // opt-in -- today, no such caller exists for answers, but the contract stays simple either
+    // way) always lands the row on 'open', same as before this fix.
+    const nextStatus = row.status === 'draft' ? 'draft' : 'open';
     const patch = {
       quote: row.quote, note: row.note, context: row.context, answer: row.answer, status: nextStatus, resolved_in: null, resolved_at: null,
       source: row.source, client: row.client, task_type: row.task_type,
     };
-    const rows = await activityWrite('mdshare_feedback', me, 'PATCH', `id=eq.${encodeURIComponent(existing[0].id)}`, patch);
+    // L1 (adversarial review fix, 2026-12-03): repeat the OBSERVED status in the PATCH's own
+    // filter (not just `id=eq.`) -- without it, a submit (PATCH ...&status=eq.draft -> open)
+    // landing in the one round-trip between this SELECT and this PATCH silently loses: the
+    // submit already told its caller "1 flipped to open", then this write unconditionally
+    // overwrote that same row back to whatever status THIS request computed, with no PostgREST
+    // error either side could see. Zero rows back means the status moved under us (almost
+    // always a concurrent submit); re-read and re-decide from the NEW state rather than assume
+    // which way it moved. Capped at 3 retries -- a real, repeated concurrent writer is the
+    // owner's own two tabs/devices, not an infinite contention loop.
+    const patchFilter = `id=eq.${encodeURIComponent(existing[0].id)}&status=eq.${encodeURIComponent(existing[0].status)}`;
+    let rows;
+    try {
+      rows = await activityWrite('mdshare_feedback', me, 'PATCH', patchFilter, patch);
+    } catch (e) {
+      // Pre-026 fallback (H1/M1 interaction, 2026-12-03): M1 (above) means an EDIT of an
+      // existing answer can now try to write status:'draft' too, not just a brand-new one --
+      // the OLD status CHECK (open|resolved|dismissed; 026 not applied yet) rejects that the
+      // same way it always rejected it on a fresh INSERT before degradeFeedbackRow() existed,
+      // but activityWrite's PATCH branch has no degrade callback of its own. Mirror
+      // degradeFeedbackRow's own single-line fallback here instead of threading a whole degrade
+      // callback through patchOwned for the one column that can ever violate here: `tests/
+      // feedback-draft-submit.test.mjs`'s H1 test (two sequential answer edits, pre-026) is what
+      // caught this -- a fix for M1 silently reintroducing a 500 the project already promises
+      // not to have (026's own migration file comment).
+      if (!/\b23514\b/.test(e.message) || patch.status !== 'draft') throw e;
+      rows = await activityWrite('mdshare_feedback', me, 'PATCH', patchFilter, { ...patch, status: 'open' });
+    }
+    if (!rows.length) {
+      if ((depth || 0) >= 3) throw new Error('upsertAnswerFeedback: status kept changing under a concurrent write');
+      return upsertAnswerFeedback(me, row, (depth || 0) + 1);
+    }
     return rows[0] || { id: existing[0].id, ...patch, doc_id: row.doc_id, kind: 'answer', question_key: row.question_key };
   }
   const rows = await activityWrite('mdshare_feedback', me, 'POST', '', row, OPTIONAL_FEEDBACK_COLUMNS, degradeFeedbackRow);
@@ -598,12 +652,36 @@ export async function deleteDraftFeedback(me, ids) {
 // Edit one of this owner's DRAFT annotations' note text (the panel's inline edit) -- scoped to
 // status 'draft' the same way deleteDraftFeedback() is: an already-submitted item's note is a
 // historical record, not editable here.
+// L2 (adversarial review fix, 2026-12-03): for a `kind:'answer'` row this writes into the
+// answer's OWN `answer.note` field, not the row's top-level `note` column -- that column is
+// always null for an answer (validateAnswer()/upsertAnswerFeedback() above never touch it), so a
+// panel edit that wrote there used to vanish the instant the owner changed anything else on the
+// SAME card (upsertAnswerFeedback's own PATCH always sends `note: row.note`, which for an answer
+// write is always null, silently erasing the panel's edit). Writing into `answer.note` instead
+// means it survives the card's own next edit (composeAnswer() preserves `prev.note`) and the two
+// surfaces agree. doc.js's handler fires `mdshare:answer-row-synced` (loop.js) after a successful
+// edit/delete of an answer item so question-cards.js's own in-memory `answers`/localStorage
+// updates WITHOUT a reload -- see that file's listener.
 export async function editDraftFeedback(me, id, note) {
   if (typeof id !== 'string' || !/^fb_[A-Za-z0-9_-]{6,20}$/.test(id)) return { error: 'Missing feedback id' };
-  const existing = await selectOwned('mdshare_feedback', me, `id=eq.${encodeURIComponent(id)}&status=eq.draft&select=id`);
+  const existing = await selectOwned('mdshare_feedback', me, `id=eq.${encodeURIComponent(id)}&status=eq.draft&select=id,kind,answer`);
   if (!existing[0]) return { error: 'Not found, or not an editable draft' };
   const clipped = clip(note, 2000);
-  const rows = await activityWrite('mdshare_feedback', me, 'PATCH', `id=eq.${encodeURIComponent(id)}`, { note: clipped || null });
+  let patch;
+  if (existing[0].kind === 'answer') {
+    const nextAnswer = { ...(existing[0].answer || {}) };
+    if (clipped) nextAnswer.note = clipped; else delete nextAnswer.note;
+    patch = { answer: nextAnswer };
+  } else {
+    patch = { note: clipped || null };
+  }
+  // L1 (adversarial review fix, 2026-12-03): repeat `status=eq.draft` in the PATCH filter itself,
+  // not just the SELECT above -- without it, a submit landing in between flips the row to
+  // 'open' and this PATCH still silently rewrites its note/answer, so a "sent" item looks edited
+  // after the fact with no error either side could see (the review's race B). Zero rows back now
+  // means exactly that happened: refuse the same way a request that never found a draft does.
+  const rows = await activityWrite('mdshare_feedback', me, 'PATCH', `id=eq.${encodeURIComponent(id)}&status=eq.draft`, patch);
+  if (!rows.length) return { error: 'Not found, or not an editable draft' };
   return { feedback: rows[0] || { id } };
 }
 
