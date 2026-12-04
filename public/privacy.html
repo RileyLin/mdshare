@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Privacy — mdshare</title>
+<meta name="description" content="What mdshare stores, where it's stored, who can see it, what goes to AI model providers, and how to export or delete your data.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f1b16'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23e08a5a'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Noto+Serif+SC:wght@600&display=swap">
+<link rel="stylesheet" href="/assets/mdshare.css?v=20261204pr">
+<link rel="stylesheet" href="/assets/skins.css?v=20261204pr">
+<script src="/assets/errors.js?v=20261204pr"></script>
+<script>(function(){try{var d=document.documentElement,s=localStorage,m=function(q){return matchMedia(q).matches;};var t=s.getItem('mdshare-theme');if(t!=='light'&&t!=='dark'&&t!=='paper')t=m('(prefers-color-scheme: dark)')?'dark':'light';d.setAttribute('data-theme',t);var z=parseFloat(s.getItem('mdshare-zoom'));if(z>=0.85&&z<=1.6)d.style.setProperty('--zoom',z);var w=s.getItem('mdshare-width');if(w==='wide')d.setAttribute('data-width','wide');var f=s.getItem('mdshare-font');if(f==='serif')d.setAttribute('data-font','serif');var l=s.getItem('mdshare-leading');if(l==='compact'||l==='loose')d.setAttribute('data-leading',l);if(s.getItem('mdshare-motion')==='off')d.setAttribute('data-motion','off');else if(!m('(prefers-reduced-motion: reduce)')&&'IntersectionObserver' in window)d.classList.add('motion-ok');var sk=s.getItem('mdshare-skin');if(sk==='warm'||sk==='studio'||sk==='editorial')d.setAttribute('data-skin',sk);}catch(e){}})();</script>
+</head>
+<body>
+<div class="progress" aria-hidden="true"><i id="progress"></i></div>
+<header class="app-header">
+  <a class="wordmark" href="/" aria-label="mdshare home"><i></i>mdshare</a>
+  <nav class="crumb" aria-label="Breadcrumb"><b id="crumb-title">Privacy</b></nav>
+  <span class="hdr-spacer"></span>
+  <div class="hdr-actions">
+    <div class="pop-anchor"><button class="btn icon" id="btn-aa" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="aa-pop" title="Reading settings">Aa</button>
+      <div class="popover wide" id="aa-pop" role="dialog" aria-label="Reading settings">
+        <div class="aa-group"><div class="aa-label">Text size</div><div class="aa-row"><div class="aa-size"><button type="button" id="zoom-out" aria-label="Smaller text">A−</button><output id="zoom-val">100%</output><button type="button" id="zoom-in" aria-label="Larger text">A+</button></div><button class="btn sm ghost" type="button" id="zoom-reset">Reset</button></div></div>
+        <div class="aa-group"><div class="aa-label">Theme</div><div class="seg" id="theme-seg"><button type="button" data-v="light">Light</button><button type="button" data-v="paper">Paper</button><button type="button" data-v="dark">Dark</button><button type="button" data-v="system">System</button></div></div>
+        <div class="aa-group"><div class="aa-label">Line spacing</div><div class="seg" id="leading-seg"><button type="button" data-v="compact">Compact</button><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="loose">Loose</button></div></div>
+        <div class="aa-group"><div class="aa-row"><label class="lbl" for="motion-toggle">Motion<small id="motion-note">Gentle fade-ins and count-ups</small></label><label class="switch"><input type="checkbox" id="motion-toggle" checked><span></span></label></div></div>
+      </div>
+    </div>
+    <a class="btn" href="/#new">Try it</a>
+  </div>
+</header>
+<div class="doc-layout">
+  <aside class="toc" id="toc" hidden aria-label="Contents"></aside>
+  <article>
+    <details class="toc-mobile" id="toc-mobile" hidden><summary>Contents</summary><nav></nav></details>
+    <div class="doc-meta" id="doc-meta"></div>
+    <!-- 中文 / English (privacy page only has these two static translations, not a document
+         translation pair -- see PRIVACY-2026-12-04 REPORT.md). Buttons, not links: the page
+         never navigates, just swaps which .md file is fetched into #content. -->
+    <nav class="lang-switch" id="privacy-lang-switch" aria-label="Language">
+      <button type="button" data-lang="en">English</button>
+      <button type="button" data-lang="zh">中文</button>
+    </nav>
+    <div class="prose" id="content">Loading…</div>
+    <footer class="doc-footer"><span>mdshare</span><a href="/privacy.en.md" id="privacy-source-link">View the source of this page</a></footer>
+  </article>
+</div>
+<button class="btn icon to-top" id="to-top" type="button" aria-label="Back to top">↑</button>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script type="application/json" id="mdshare-data">{"view":"guide","kind":"guide","id":"privacy"}</script>
+<script src="/vendor/marked-12.0.2.min.js"></script>
+<script src="/vendor/purify-3.4.18.min.js"></script>
+<script src="/vendor/highlight-11.9.0.min.js"></script>
+<script src="/assets/contract.generated.js?v=20261204pr"></script>
+<script src="/assets/question-blocks.js?v=20261204pr"></script>
+<script src="/assets/render.js?v=20261204pr"></script>
+<script src="/assets/app.js?v=20261204pr"></script>
+<script>
+(function () {
+  'use strict';
+  var KEY = 'mdshare-privacy-lang';
+  var FILES = { en: '/privacy.en.md', zh: '/privacy.zh.md' };
+  var TITLES = { en: 'Privacy', zh: '隐私' };
+  function initialLang() {
+    try {
+      var saved = localStorage.getItem(KEY);
+      if (saved === 'en' || saved === 'zh') return saved;
+    } catch (e) { /* private mode */ }
+    return (navigator.language || '').toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en';
+  }
+  function setButtons(lang) {
+    var btns = document.querySelectorAll('#privacy-lang-switch button');
+    for (var i = 0; i < btns.length; i++) {
+      var on = btns[i].getAttribute('data-lang') === lang;
+      btns[i].classList.toggle('on', on);
+      if (on) btns[i].setAttribute('aria-current', 'true'); else btns[i].removeAttribute('aria-current');
+    }
+  }
+  function load(lang) {
+    setButtons(lang);
+    document.documentElement.lang = lang;
+    document.getElementById('crumb-title').textContent = TITLES[lang];
+    document.getElementById('privacy-source-link').setAttribute('href', FILES[lang]);
+    document.title = (lang === 'zh' ? '隐私' : 'Privacy') + ' — mdshare';
+    return fetch(FILES[lang]).then(function (r) { return r.text(); }).then(function (md) {
+      window.MDShareState.content = md;
+      MDShareApp.renderDoc();
+      MDShareApp.initProgress();
+    });
+  }
+  var current = initialLang();
+  load(current);
+  document.getElementById('privacy-lang-switch').addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-lang]'); if (!btn) return;
+    var lang = btn.getAttribute('data-lang'); if (lang === current) return;
+    current = lang;
+    try { localStorage.setItem(KEY, lang); } catch (err) { /* private mode */ }
+    load(lang);
+  });
+})();
+</script>
+</body>
+</html>

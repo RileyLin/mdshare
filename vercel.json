@@ -54,6 +54,10 @@
       "destination": "/agents.html"
     },
     {
+      "source": "/privacy",
+      "destination": "/privacy.html"
+    },
+    {
       "source": "/enter",
       "destination": "/enter.html"
     }

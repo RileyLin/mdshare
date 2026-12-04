@@ -1171,5 +1171,23 @@
       "no horizontal overflow at 390 or 1280px in any of the above cases",
       "every applied colour (title, resolved custom skin) passes WCAG AA against its own background"
     ]
+  },
+  {
+    "id": "privacy-page",
+    "name": "Privacy page (/privacy)",
+    "path": "/privacy, /privacy.en.md, /privacy.zh.md",
+    "steps": [
+      "open /privacy",
+      "switch to 中文",
+      "switch theme to dark",
+      "check footer + Settings links"
+    ],
+    "assertions": [
+      "renders through mdshare the same static pattern as /guide (no new api/*.js function)",
+      "English and Chinese both render, toggled client-side without navigation",
+      "the site footer and Settings page both link to /privacy",
+      "no horizontal overflow at 390px or 1280px, light or dark theme",
+      "every owner-scoped data category passes WCAG AA contrast in light and dark"
+    ]
   }
 ]

@@ -256,6 +256,7 @@ const SETTINGS = (owner) => `<main class="page" id="settings">
     <section class="set-card">
       <h2>Session</h2>
       <div class="set-row"><span class="lbl">Signed in${owner ? ' as the owner' : ''}<small>Signing out only affects this browser.</small></span><button class="btn" type="button" id="btn-signout">Sign out</button></div>
+      <p class="usage"><a href="/privacy">Privacy — what we store, where, and who can see it</a></p>
     </section>
   </div>
 </main>`;

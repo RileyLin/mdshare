@@ -1,0 +1,106 @@
+# Privacy
+
+## TL;DR
+
+Your documents are private until you publish them. We store what's needed to run mdshare (your
+documents and their history, your feedback, your preferences, read receipts, agent tokens), run
+it on Vercel + Supabase, and never sell your data, show you ads, or load third-party trackers. A
+few things you type do go to an AI provider (OpenAI) for processing — this page says exactly
+which ones. Export and deletion aren't self-serve yet; see the end of this page.
+
+## What we store
+
+- **Documents, diagrams and their version history.** The Markdown you write (or your agent
+  writes), diagram SVGs, and [Archify](/guide) diagrams, plus which version replaces which,
+  whether a document is kept, and when it expires.
+- **Collections and topics.** The collection you file a document under, if any, and 1-3 topic
+  tags — either suggested automatically or ones you renamed/added yourself.
+- **Feedback, answers and verdicts — drafts included.** Quick-label taps, free-text notes,
+  whole-document verdicts (approved / approved with notes / denied), and your answers to
+  question cards. Annotation taps save as a draft as you go, before you ever submit them, so a
+  draft you haven't sent yet is stored too.
+- **Saved skins and style settings.** Custom "Restyle" skins you save (a name, the one-sentence
+  description you typed, and the resulting colours/fonts), and any per-document style choice you
+  make on a single document.
+- **Reading-mode results.** A cached concept-map/quiz for a document once you generate one, and
+  your own quiz attempt history (score and answers) if you use that reading mode.
+- **A search helper, not readable text.** To help you find your own documents again, mdshare
+  stores a numeric "embedding" (a list of ~1,500 numbers) derived from each document's title,
+  headings and the start of its text. It isn't readable text and nobody but the matching code
+  ever sees it.
+- **Read receipts.** Per document: when you first and last opened it, how many times, roughly
+  how far down you scrolled (0-100%), and roughly how many seconds you were actively engaged —
+  never what you did on any other site.
+- **Agent tokens.** A label you choose, the scopes you ticked, when it expires, and when it was
+  last used. The token itself is **hashed** (SHA-256) before it's stored — the raw token you were
+  given is never written to the database, so we can't produce it again if you lose it.
+- **Your account.**
+  - If you're the site owner: **no email address is stored at all**, and your sign-in password
+    isn't in the database either — it lives only in the server's own configuration, compared
+    with a constant-time check.
+  - If you're an invited user: also no email and no password. Just a label, and a one-way hash
+    of your entry-link secret — the secret itself is never stored, so a database copy can't be
+    used to sign in as you.
+- **Usage counters and error logs.** Daily counts (documents created, AI generations used) to
+  keep use fair, and, if the app errors out in your browser, a first-party record of the error
+  message, file, line and page — never your document's content, cookies, or the page's query
+  string.
+
+## Where it's stored
+
+Pages and the API run on **Vercel**. The database is **Supabase Postgres**. We don't have a
+specific data-center region written down anywhere in the project's own configuration, so this
+page doesn't claim one.
+
+## Who can see it
+
+- **You.**
+- **Agents holding a token you created** — and only within the scopes you ticked when you made
+  that token (read, write, publish, publish-any, activity, style — never more than you chose).
+- **Documents are private by default.** A reader besides you only ever sees one if you explicitly
+  make it public with a shareable link.
+- **As the people running the service, we technically can** open the database directly — and we
+  don't look, beyond what it takes to run the service or investigate a bug you report.
+
+## What goes to AI model providers
+
+A few actions send a limited slice of what you typed to **OpenAI** for processing:
+
+- **Topic tagging.** Every time you create a document — private or public — mdshare sends its
+  title, up to 12 headings, and the first ~800 characters of its plain text, so it can suggest
+  1-3 topics for your Bookshelf.
+- **Search embeddings.** The same create also sends the title, headings and the first ~1,500
+  characters of plain text to turn into a search-matching number vector. Searching later sends
+  only the words you typed into the search box — never any document content.
+- **Reading-mode generation.** If you choose to generate a concept map or quiz for a document,
+  its plain text and heading list are sent so the model can build them.
+- **Skin ("Restyle") generation.** If you type a style description to generate a look, only that
+  one sentence (and, optionally, which built-in look you're currently viewing) is sent — never
+  your document's content.
+- **Translation.** There's no automatic translation today. A document only gets linked as
+  another's zh/en translation when you or your agent explicitly write both and link them —
+  nothing is auto-translated or sent anywhere for that purpose.
+
+All of the above is **sent to OpenAI for processing**. We don't have anything in our code or our
+agreement with OpenAI that lets us promise it is, or isn't, used to train their models — so we
+don't make that claim either way.
+
+## What we don't do
+
+- **No ads.**
+- **We don't sell your data.**
+- **No third-party analytics or trackers.** Every page's Content-Security-Policy only allows
+  loading things from mdshare itself and the two font services used for type — nothing else can
+  load. The only script that talks to a server on every page reports to our own error log, and
+  only a short error message, file and line — never your document's content, cookies, or the
+  page's query string.
+
+## Export and deletion
+
+Not self-serve yet. Open an issue on
+[our GitHub repo](https://github.com/RileyLin/mdshare) and we'll export or delete everything
+tied to your account by hand.
+
+## Last updated
+
+December 4, 2026.

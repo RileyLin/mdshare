@@ -3114,6 +3114,48 @@ async function runGuideAndLlms(ctx, ok) {
   });
 }
 
+async function runPrivacyPage(ctx, ok) {
+  // Static pages (no new api/*.js function; same vercel.json rewrite pattern as /guide, /agents).
+  const home = await fetch(`${ctx.serverUrl}/`);
+  const homeHtml = await home.text();
+  ok(homeHtml.includes('href="/privacy"'), 'the home page site-footer links to /privacy');
+  const settings = await fetch(`${ctx.serverUrl}/settings`, { headers: { cookie: ctx.ownerCookie } });
+  const settingsHtml = await settings.text();
+  ok(settings.status === 200 && settingsHtml.includes('href="/privacy"'), 'Settings links to /privacy');
+
+  const enRes = await fetch(`${ctx.serverUrl}/privacy.en.md`);
+  const enBody = await enRes.text();
+  const zhRes = await fetch(`${ctx.serverUrl}/privacy.zh.md`);
+  const zhBody = await zhRes.text();
+  ok(enRes.status === 200 && /OpenAI/.test(enBody) && /GitHub/.test(enBody), '/privacy.en.md is served as the raw English source');
+  ok(zhRes.status === 200 && /OpenAI/.test(zhBody) && zhBody.includes('\u9690\u79c1'), '/privacy.zh.md is served as the raw Chinese source');
+
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+    for (const theme of ['light', 'dark']) {
+      await withContext(ctx, async (context) => {
+        if (theme === 'dark') await context.addInitScript(() => { if (location.protocol.startsWith('http')) localStorage.setItem('mdshare-theme', 'dark'); });
+        const page = await openAnon(ctx, context, '/privacy');
+        await page.waitForSelector('#content h1', { timeout: 5000 });
+        const r = await page.evaluate(() => ({ h1: document.querySelector('#content h1').textContent, lang: document.documentElement.lang, overflow: document.documentElement.scrollWidth - innerWidth }));
+        ok(r.h1 === 'Privacy' && r.lang === 'en', `${viewport.width}px ${theme}: /privacy renders English by default through mdshare itself (${JSON.stringify(r)})`);
+        ok(r.overflow <= 0, `${viewport.width}px ${theme}: no horizontal overflow on first render (${r.overflow}px)`);
+        const c1 = await themeContrast(page);
+        ok(c1.worst.r >= 4.5 && c1.body >= 4.5, `${viewport.width}px ${theme}: every text colour passes WCAG AA (worst ${c1.worst.pair} ${c1.worst.r}:1, body ${c1.body}:1)`);
+
+        // Switch to 中文 client-side (no navigation): the toggle swaps which .md file is fetched.
+        await page.click('#privacy-lang-switch [data-lang="zh"]');
+        await page.waitForFunction(() => document.querySelector('#content h1')?.textContent === '\u9690\u79c1', null, { timeout: 5000 });
+        const zh = await page.evaluate(() => ({ h1: document.querySelector('#content h1').textContent, lang: document.documentElement.lang, overflow: document.documentElement.scrollWidth - innerWidth, url: location.pathname }));
+        ok(zh.h1 === '\u9690\u79c1' && zh.lang === 'zh' && zh.url === '/privacy', `${viewport.width}px ${theme}: switching to \u4e2d\u6587 swaps content in place, no navigation (${JSON.stringify(zh)})`);
+        ok(zh.overflow <= 0, `${viewport.width}px ${theme}: no horizontal overflow after switching to \u4e2d\u6587 (${zh.overflow}px)`);
+        const c2 = await themeContrast(page);
+        ok(c2.worst.r >= 4.5 && c2.body >= 4.5, `${viewport.width}px ${theme} \u4e2d\u6587: every text colour still passes WCAG AA (worst ${c2.worst.pair} ${c2.worst.r}:1, body ${c2.body}:1)`);
+        if (viewport.width === 1280 && theme === 'light') await page.screenshot({ path: ctx.proofPath });
+      }, { viewport, reducedMotion: 'reduce', isMobile: viewport.width < 600, hasTouch: viewport.width < 600 });
+    }
+  }
+}
+
 async function runShells(ctx, ok) {
   const d = await seedDiagram(ctx.serverUrl, { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#222"/></svg>', title: 'Shell diagram' });
   await withContext(ctx, async (context) => {
@@ -6811,6 +6853,7 @@ const RUNNERS = {
   'settings-signout': runSettingsSignout,
   'agents-page': runAgentsPage,
   'guide-llms': runGuideAndLlms,
+  'privacy-page': runPrivacyPage,
   'shells-and-errors': runShells,
   'cross-user': runCrossUser,
   'signup-flow': runSignupFlow,
