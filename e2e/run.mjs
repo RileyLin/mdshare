@@ -4342,7 +4342,7 @@ async function runSubmitFlow(ctx, ok) {
     ok(await page.evaluate(() => document.getElementById('submit-bar').classList.contains('submit-done')), 'the submit bar shows a confirmation state right away');
     ok((await page.textContent('#submit-bar .submit-count')).includes('已发给 Kit'), 'the confirmation names the agent ("已发给 Kit ✓")');
     ok(ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === d.id).every((f) => f.status === 'open'), 'every remaining item for this document is now open server-side');
-    await page.waitForFunction(() => document.getElementById('submit-bar').hidden, null, { timeout: 4000 });
+    await page.waitForFunction(() => document.getElementById('submit-bar').hidden, null, { timeout: 12000 }); // upper bound: loop.js re-reads feedback 1.7 s after submit, then hides; slow CI runners took >4 s (run 47315562961)
     ok(true, 'the submit bar hides itself again once there are no more drafts (0 remaining)');
     await page.screenshot({ path: ctx.proofPath });
   }, { viewport: { width: 1280, height: 900 } });
@@ -4371,7 +4371,7 @@ async function runSubmitFlow(ctx, ok) {
       page.click('#submit-bar .submit-btn'),
     ]);
     ok(submitResp.ok(), "H2: the immediate submit's own POST succeeds");
-    await page.waitForFunction(() => document.getElementById('submit-bar').hidden, null, { timeout: 4000 });
+    await page.waitForFunction(() => document.getElementById('submit-bar').hidden, null, { timeout: 12000 }); // upper bound: loop.js re-reads feedback 1.7 s after submit, then hides; slow CI runners took >4 s (run 47315562961)
     await page.waitForTimeout(200);
     const rows = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === h2.id && f.kind === 'answer');
     ok(rows.length === 2, `H2: both answers (the single tap + accept-all's multi) actually reached the server (got ${rows.length})`);
