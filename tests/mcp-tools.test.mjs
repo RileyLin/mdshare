@@ -34,7 +34,7 @@ test('TOOLS lists exactly the tools this server implements (no drift)', () => {
   assert.deepEqual(
     [...names].sort(),
     [
-      'auth_status', 'generate_skin', 'get_document_style', 'get_style_contract', 'list_feedback',
+      'auth_status', 'generate_skin', 'get_document_style', 'get_rules', 'get_style_contract', 'list_feedback',
       'list_skins', 'publish_document', 'read_document', 'resolve_feedback', 'save_skin',
       'search_documents', 'set_document_style', 'share_diagram', 'share_markdown',
     ].sort(),

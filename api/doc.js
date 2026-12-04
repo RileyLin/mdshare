@@ -51,6 +51,19 @@
 //                          Merges (not clobbers) over whatever is already stored; a key sent as
 //                          `null` clears that axis. Same id, no new version, stored Markdown never
 //                          touched (api/_lib/style.js patchStyle(); contract/PLAN.md §2).
+//   GET  ?action=rules     owner | rules:read. The owner's cookie session sees every rule, every
+//                          status (api/_lib/rules.js listRulesForOwner()), and this GET is itself
+//                          what applies a just-tapped question-card answer (proposed -> active or
+//                          retired). A rules:read TOKEN sees only `status: active` AND
+//                          `sync_to_agents: true` rows (process/work rules never leave the
+//                          server), filtered by ?doc_type/?project.
+//   POST ?action=rules     {propose: true} -> owner | rules:propose. Groups this owner's own
+//                          submitted quick-label feedback into new `status: 'proposed'` rows
+//                          (never active -- a rules:propose token can only ever CREATE a
+//                          proposal). {id, setStatus: "active"|"retired"} -> owner session ONLY,
+//                          never a token of any scope: the Rules view's own retire/restore
+//                          buttons, refused on a still-`proposed` row (answer its question card
+//                          instead).
 // Every action is declared in ACTIONS with its `auth`, and every GET action with its own `rate`
 // limiter (READ_RATE_LIMIT a minute per token, or per IP for the owner session -> 429, checked in
 // handler() after the auth check and before run()); scripts/check-invariants.mjs fails if one
@@ -82,6 +95,7 @@ import { getStyle, patchStyle } from './_lib/style.js';
 import { listTopicsWithCounts, topicDocs, shelfData, retagDocument, editTopic, normalizeSlug, docIdsForTopic } from './_lib/topics.js';
 import { augmentWithSemantic } from './_lib/embeddings.js';
 import { validateGenerateInput, generateStructure } from './_lib/structure.js';
+import { listRulesForOwner, listRulesForAgent, proposeRules, setRuleStatus, RULE_STATUSES, isValidRuleId } from './_lib/rules.js';
 
 // Reads cost real queries (search: a LIKE scan over every row; collection: a 5000-row index scan or
 // a 3-query TOC) and documents:read / activity:read tokens go to third-party agents, so every GET
@@ -490,6 +504,41 @@ const ACTIONS = {
       if (!body.style || typeof body.style !== 'object' || Array.isArray(body.style)) return [400, { error: 'style must be an object of axis:value pairs (null clears an axis)' }];
       const r = await patchStyle(body.id, req, res, agentAuth, body.style, { builtInBases: BASES });
       return r.ok ? [200, { ok: true, id: r.id, style: r.style }] : [r.status, { error: r.error }];
+    },
+  },
+  // Rules (step 5 of "corrections become rules", migration 027, api/_lib/rules.js): a separate
+  // scope family from documents:*/activity:*/style:* -- rules:read never implies seeing a
+  // document's content, and rules:propose never implies writing a rule's status (see this
+  // action's own run() below: the ONLY thing a POST with `propose: true` can ever do is CREATE a
+  // `status: 'proposed'` row; everything else requires the owner's own cookie session).
+  rules: {
+    auth: { GET: 'owner|rules:read', POST: 'owner|rules:propose' }, httpMethod: ['GET', 'POST'], rate: readLimiter('rule lookups'),
+    async run({ method, body, query, me }) {
+      if (method === 'GET') {
+        if (me.via === 'cookie') {
+          const status = query.status ? String(query.status) : null;
+          if (status && !RULE_STATUSES.includes(status)) return [400, { error: `status must be one of ${RULE_STATUSES.join(', ')}` }];
+          return [200, { rules: await listRulesForOwner(me, { status }) }];
+        }
+        const docType = query.doc_type ? String(query.doc_type) : null;
+        const project = query.project ? String(query.project) : null;
+        return [200, { rules: await listRulesForAgent(me, { docType, project }) }];
+      }
+      // A rules:propose token (or the owner) may trigger a proposal pass -- this can only ever
+      // CREATE `status: 'proposed'` rows (api/_lib/rules.js proposeRules() never writes
+      // 'active'/'retired'); it never reaches setRuleStatus below.
+      if (body.propose === true) {
+        return [200, { ok: true, ...(await proposeRules(me)) }];
+      }
+      // Everything else (retire/restore) is the owner's OWN cookie session only. The `auth` rule
+      // above lets a rules:propose token reach this POST at all (for the propose branch above);
+      // this explicit re-check is what actually refuses it here -- a token can never set a
+      // rule's status, no matter which scope it holds (invariant "rules-single-writer" also
+      // pins this shape in scripts/check-invariants.mjs).
+      if (me.via !== 'cookie') return [403, { error: "Only the owner can change a rule's status" }];
+      if (!isValidRuleId(body.id) || !['active', 'retired'].includes(body.setStatus)) return [400, { error: 'Send { id, setStatus: "active"|"retired" }' }];
+      const r = await setRuleStatus(me, body.id, body.setStatus);
+      return r.error ? [400, { error: r.error }] : [200, { ok: true, rule: r.rule }];
     },
   },
   // Reading modes (migration 021, api/_lib/structure.js): 概念图 (concept map) and 考考我 (quiz) as

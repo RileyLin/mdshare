@@ -73,7 +73,8 @@ GET /api/doc?action=search&q=<text>&limit=20&offset=0      full-text search (doc
      mdshare-cli read <id or link>. At most 60 searches a minute per token; past that 429 with
      Retry-After (seconds) and {"retry_after"}.
 Token scopes: documents:read, documents:write, documents:publish (own docs), documents:publish:any,
-activity:read (read receipts + feedback), activity:write (resolve feedback).
+activity:read (read receipts + feedback), activity:write (resolve feedback), style:read,
+style:write, rules:read (the owner's active rules), rules:propose (create a rule proposal only).
 To publish (make public): PATCH /api/pin {"id", "kind": "paste", "is_public": true, "keep": true}.
 
 ## Your own account (beta)
@@ -394,6 +395,29 @@ generate_skin, save_skin, list_skins. Each tool's own description tells you to c
 get_style_contract first, before picking any axis/skin value -- none of them carry their own copy
 of the allowed values. A 403 names the exact scope (style:read or style:write) you're missing;
 any OTHER status (400/401/404/429) is unrelated to scope and says so plainly.
+
+## Rules ("corrections become rules": repeated owner corrections, turned into standing instructions)
+
+Call this BEFORE share_markdown / publish_document, every time -- the owner's own approved
+writing/communication rules can change at any time as new ones are approved, so don't rely on a
+rule you read in an earlier turn.
+
+GET  /api/doc?action=rules&doc_type=<x>&project=<y>   requires rules:read. Returns ONLY
+     `status: active` AND `sync_to_agents: true` rules (process/work rules, and anything still
+     awaiting the owner's own answer, never leave the server for a token, whatever scope it
+     holds): `{rules: [{id, text, category, scope, source: "owner-approved", created_at,
+     approved_at}]}`. `scope` is `global` (always included), `doc_type:<x>` (included only when
+     your `doc_type` matches), or `project:<y>` (included only when your `project` matches).
+     `text` is built ONLY from a quick-label's own catalog tip plus quoted reader feedback --
+     never raw, untrusted text -- and `source: "owner-approved"` marks that every rule here only
+     became active through the owner's own tap on its question card, never automatically.
+POST /api/doc?action=rules {"propose": true}   requires rules:propose. Groups the owner's own
+     recent quick-label feedback into new proposed rules and publishes/updates a private
+     "Rule proposals" document with a :::question card per proposal. This scope can ONLY create
+     a proposal -- it can never activate, retire or edit a rule; only the owner's own answer to
+     that question card (through their browser, never a token) can do that.
+
+MCP tool (mcp/src/tools.ts): get_rules({doc_type?, project?}) -- requires rules:read.
 ## Charts (```mermaid; drawn in the page colours, readable on a phone)
 
 Pick the chart for the reader's question; put the numbers in the text too.

@@ -20,6 +20,8 @@ create; checking boxes adds capability:
 | `activity:write` | mark feedback resolved after a revision |
 | `style:read` | read the customization contract, a document's current style, and this account's saved skins |
 | `style:write` | change a document's style, generate/save a skin -- **also lets this token delete any of this account's saved skins** (not just ones it created), which drops that skin from any document that referenced it |
+| `rules:read` | read the owner's active, synced writing/communication rules (`get_rules`) |
+| `rules:propose` | trigger a rule proposal from existing feedback -- create-only, can never activate/retire a rule |
 
 :::tip
 A reasonable agent token: `documents:write`, `documents:read`, `activity:read`, `activity:write`.
@@ -127,6 +129,7 @@ the server doesn't actually have):
 | `generate_skin` | preview colour/font tokens from a one-sentence description -- not saved (`style:write`) |
 | `save_skin` | save a custom skin (yours, or a kept generate_skin result) (`style:write`) |
 | `list_skins` | list this account's saved skins (`style:read`) |
+| `get_rules` | the owner's active, approved writing/communication rules -- call before publishing (`rules:read`) |
 
 No MCP client? `mdshare-cli` covers the same ground: `create`, `search`, `read`, `publish`,
 `feedback`, `resolve`, `versions`, `setup`.

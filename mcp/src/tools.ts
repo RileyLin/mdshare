@@ -94,7 +94,7 @@ export const TOOLS = [
   {
     name: "share_markdown",
     description:
-      "Share markdown as a beautifully rendered web page. Returns a URL you can send to anyone. Use this whenever you want to share structured content (tables, code, lists, diagrams) in a readable format, or to publish a revision of something you shared before (set `parent`). Supports Mermaid diagrams: use ```mermaid fenced code blocks for flowcharts, sequence diagrams, ER diagrams, etc. They render as interactive SVGs automatically.",
+      "Share markdown as a beautifully rendered web page. Returns a URL you can send to anyone. Use this whenever you want to share structured content (tables, code, lists, diagrams) in a readable format, or to publish a revision of something you shared before (set `parent`). Call get_rules first (rules:read) and follow any ACTIVE rule it returns before writing -- these are the owner's own approved writing/communication corrections, not suggestions. Supports Mermaid diagrams: use ```mermaid fenced code blocks for flowcharts, sequence diagrams, ER diagrams, etc. They render as interactive SVGs automatically.",
     inputSchema: {
       type: "object",
       properties: {
@@ -190,7 +190,7 @@ export const TOOLS = [
   {
     name: "publish_document",
     description:
-      "Toggle a document's public/private visibility. Requires the documents:publish scope, and only works on a document this exact token itself created — it can never change visibility on the owner's or another token's content, even with this scope.",
+      "Toggle a document's public/private visibility. Requires the documents:publish scope, and only works on a document this exact token itself created — it can never change visibility on the owner's or another token's content, even with this scope. Call get_rules (rules:read) and follow any active rule before publishing something new.",
     inputSchema: {
       type: "object",
       properties: {
@@ -345,6 +345,24 @@ export const TOOLS = [
     name: "list_skins",
     description: "List this account's saved custom skins, each with its full resolved details (not a summary) -- id, created_at, name, prompt, base, dark, backdrop, css (the complete ready-to-apply token set), and raw (the original model-facing fields). Requires the style:read scope.",
     inputSchema: { type: "object", properties: {} },
+  },
+  // Rules ("corrections become rules" step 5, 2026-12-04): a thin wrapper over
+  // GET /api/doc?action=rules (C2a/C2c style: no local copy of the allowed category/scope/status
+  // enums -- api/_lib/rules.js is the only place that validates them). Returns ONLY `status:
+  // active` AND `sync_to_agents: true` rules -- the owner's own approved writing/communication
+  // corrections (process/work rules, and anything still awaiting the owner's own answer, never
+  // leave the server for a token, whatever scope it holds). Requires the rules:read scope.
+  {
+    name: "get_rules",
+    description:
+      "Read the owner's approved writing/communication rules -- repeated corrections the owner has turned into standing instructions (mdshare's 'corrections become rules' loop). Each rule has `text` (what to do), `category` (writing | communication; process/work rules never leave the server), `scope` (global, or scoped to one `doc_type`/`project`), and `source: \"owner-approved\"` -- nothing here is unreviewed model or feedback text; every rule only ever became active through the owner's own tap on its question card. CALL THIS BEFORE share_markdown / publish_document, every time, the same way you'd call get_style_contract before restyling -- rules can change at any time as the owner approves new ones. Pass `doc_type` and/or `project` to also get rules scoped to that document, in addition to global ones. Requires the rules:read scope.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        doc_type: { type: "string", description: "Restrict to rules scoped to this doc_type, plus every global rule (optional)" },
+        project: { type: "string", description: "Restrict to rules scoped to this project slug, plus every global rule (optional)" },
+      },
+    },
   },
 ];
 
@@ -549,6 +567,14 @@ export async function callTool(toolName: string, args: Record<string, any>) {
 
   if (toolName === "list_skins") {
     const data = await fetchJson(`${MDSHARE_DOC_API}?action=skinlist`, { headers: authHeaders() }, "mdshare list_skins error");
+    return jsonContent(data);
+  }
+
+  if (toolName === "get_rules") {
+    const params = new URLSearchParams({ action: "rules" });
+    if (args.doc_type) params.set("doc_type", args.doc_type);
+    if (args.project) params.set("project", args.project);
+    const data = await fetchJson(`${MDSHARE_DOC_API}?${params.toString()}`, { headers: authHeaders() }, "mdshare get_rules error. Requires the rules:read scope");
     return jsonContent(data);
   }
 
