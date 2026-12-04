@@ -24,6 +24,23 @@ import { FIXTURES as RM_FIXTURES, fixtureConceptRows } from './_reading-modes-fi
 const OWNER_PASSWORD = 'e2e-test-password';
 const E2E_DIR = path.resolve(new URL('.', import.meta.url).pathname);
 
+// Waits for the dock's submit bar to hide after a submit (loop.js re-reads feedback 1.7 s after
+// the submit POST, then hides). On timeout it throws with the page's and the server's state, so a
+// CI-only failure says WHY the bar stayed up (stuck draft? stale GET discarded? GET never ran?)
+// instead of just "Timeout exceeded" (CI run 47319792392).
+async function waitSubmitBarHidden(page, ctx, docId) {
+  try {
+    await page.waitForFunction(() => document.getElementById('submit-bar').hidden, null, { timeout: 12000 });
+  } catch (e) {
+    const ui = await page.evaluate(() => {
+      const b = document.getElementById('submit-bar');
+      return { hidden: b.hidden, cls: b.className, text: b.textContent.trim().slice(0, 120), btnDisabled: !!(b.querySelector('.submit-btn') || {}).disabled };
+    }).catch((x) => ({ evalError: String(x) }));
+    const rows = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === docId).map((f) => `${f.kind}:${f.question_key || ''}:${f.status}`);
+    throw new Error(`submit bar never hid: ui=${JSON.stringify(ui)} server=${JSON.stringify(rows)}`, { cause: e });
+  }
+}
+
 function parseArgs(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i++) {
@@ -4401,7 +4418,7 @@ async function runSubmitFlow(ctx, ok) {
     ok(await page.evaluate(() => document.getElementById('submit-bar').classList.contains('submit-done')), 'the submit bar shows a confirmation state right away');
     ok((await page.textContent('#submit-bar .submit-count')).includes('已发给 Kit'), 'the confirmation names the agent ("已发给 Kit ✓")');
     ok(ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === d.id).every((f) => f.status === 'open'), 'every remaining item for this document is now open server-side');
-    await page.waitForFunction(() => document.getElementById('submit-bar').hidden, null, { timeout: 12000 }); // upper bound: loop.js re-reads feedback 1.7 s after submit, then hides; slow CI runners took >4 s (run 47315562961)
+    await waitSubmitBarHidden(page, ctx, d.id);
     ok(true, 'the submit bar hides itself again once there are no more drafts (0 remaining)');
     await page.screenshot({ path: ctx.proofPath });
   }, { viewport: { width: 1280, height: 900 } });
@@ -4430,7 +4447,7 @@ async function runSubmitFlow(ctx, ok) {
       page.click('#submit-bar .submit-btn'),
     ]);
     ok(submitResp.ok(), "H2: the immediate submit's own POST succeeds");
-    await page.waitForFunction(() => document.getElementById('submit-bar').hidden, null, { timeout: 12000 }); // upper bound: loop.js re-reads feedback 1.7 s after submit, then hides; slow CI runners took >4 s (run 47315562961)
+    await waitSubmitBarHidden(page, ctx, h2.id);
     await page.waitForTimeout(200);
     const rows = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === h2.id && f.kind === 'answer');
     ok(rows.length === 2, `H2: both answers (the single tap + accept-all's multi) actually reached the server (got ${rows.length})`);
