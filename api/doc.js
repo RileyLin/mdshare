@@ -112,10 +112,12 @@ const styleLimiter = writeLimiter('style updates');
 // in 141ms, 0 refused). A POST only gets handler()'s automatic check for GET actions, so this
 // needs its own call, the same writeRateLimited() shape skinsave/skindelete/style already use.
 // A higher ceiling than those (ordinary quick-label/verdict/answer use is much chattier than a
-// skin save -- a dozen chips, Other…/note typing (debounced), many questions per document) but
-// still firmly caps a flood: the review's 300-in-141ms case gets the first
-// FEEDBACK_WRITE_RATE_LIMIT through and 429s the rest, instead of writing all 300.
-export const FEEDBACK_WRITE_RATE_LIMIT = 60;
+// skin save -- a dozen chips, Other…/note typing (debounced), many questions per document, AND
+// the verdict bar's buttons sit on every owner page with nothing gating them, so even incidental
+// UI fuzzing (e2e's own ui-monkey) can tap them many times) but still firmly caps a flood: the
+// review's 300-in-141ms case gets the first FEEDBACK_WRITE_RATE_LIMIT through and 429s the rest,
+// instead of writing all 300.
+export const FEEDBACK_WRITE_RATE_LIMIT = 200;
 const feedbackLimiter = { what: 'feedback posts', ...rateLimiter({ limit: FEEDBACK_WRITE_RATE_LIMIT, windowMs: 60 * 1000 }) };
 
 // Bookshelf v0 (2026-12-01): narrows the search action's already-ranked results to the optional

@@ -2868,6 +2868,20 @@ async function runInboxView(ctx, ok) {
   const pRuleOther = `inb_ruleother_${rand()}`;
   ctx.sb.seed('mdshare_pastes', { id: pRuleOther, owner_id: 1, title: '没有来源标记的文档（整理测试）', content: '# x\n\nbody', created_at: iso(2), expires_at: FAR });
 
+  // M4 (adversarial review fix, 2026-12-03): an approved verdict, a \u1F44D label and an answer
+  // must never make a document look like it "needs revision"; a denied verdict still must, and
+  // the Inbox must show the SPECIFIC verdict/label id, not the bare word "verdict"/"label" (the
+  // review's own screenshot: "\u4f60\u63d0\u4e86\u610f\u89c1\u3001\u5728\u6539 \u00b7 \u4f60\u8bf4\uff1averdict").
+  const pApproved = `inb_approved_${rand()}`;
+  ctx.sb.seed('mdshare_pastes', { id: pApproved, owner_id: 1, title: '\u5df2\u6279\u51c6\u7684\u6587\u6863', content: '# x\n\nbody', created_at: iso(5), expires_at: FAR, origin: 'agent:main:main' });
+  ctx.sb.seed('mdshare_reads', { doc_id: pApproved, owner_id: 1, open_count: 1, max_scroll: 100 });
+  ctx.sb.seed('mdshare_feedback', { id: `fb_${rand()}`, owner_id: 1, doc_id: pApproved, kind: 'verdict', verdict: 'approved', status: 'open', created_at: iso(4) });
+
+  const pDenied = `inb_denied_${rand()}`;
+  ctx.sb.seed('mdshare_pastes', { id: pDenied, owner_id: 1, title: '\u88ab\u62d2\u7edd\u7684\u6587\u6863', content: '# x\n\nbody', created_at: iso(5), expires_at: FAR, origin: 'agent:main:main' });
+  ctx.sb.seed('mdshare_reads', { doc_id: pDenied, owner_id: 1, open_count: 1, max_scroll: 100 });
+  ctx.sb.seed('mdshare_feedback', { id: `fb_${rand()}`, owner_id: 1, doc_id: pDenied, kind: 'verdict', verdict: 'denied', status: 'open', created_at: iso(4) });
+
   // ---- API: state grouping, agent/job breakdown, auth ----
   const inboxApi = await ownerApi(ctx, 'GET', '/api/doc?action=inbox');
   ok(inboxApi.status === 200, 'GET /api/doc?action=inbox succeeds for the owner');
@@ -2878,6 +2892,8 @@ async function runInboxView(ctx, ok) {
   ok(find(pRevising)?.state === 'revising' && find(pRevising).openFeedbackKind === 'wrong', 'open feedback on the head keeps it "revising" even though it was fully read');
   ok(find(v2)?.state === 'revised' && find(v1) === undefined, 'an unopened newer version is "revised"; the older version itself is not a separate inbox item');
   ok(find(pDone)?.state === 'archived' && find(pDone).done === true, 'an explicitly-marked document is archived and reported as "done"');
+  ok(find(pApproved)?.state !== 'revising', 'M4: an approved verdict never makes a document look like it needs revision');
+  ok(find(pDenied)?.state === 'revising' && find(pDenied).openFeedbackKind === 'denied', `M4: a denied verdict still means "please revise", and the tag is the SPECIFIC verdict id, not the bare word "verdict" (got ${find(pDenied)?.openFeedbackKind})`);
   ok(inboxApi.json.agents.includes('scout') && inboxApi.json.agents.includes('trader'), 'agents from the seeded origins are listed for filtering');
   ok(inboxApi.json.digest.some((d) => d.agent === 'scout' && d.waiting === 1), 'the per-agent digest counts scout\u2019s one active item');
 
@@ -2906,6 +2922,9 @@ async function runInboxView(ctx, ok) {
     ok(await page.isVisible(`.inbox-item[data-id="${pNew}"] .badge-kind`), 'the report kind chip shows on the new item');
     ok((await page.textContent(`.inbox-item[data-id="${v2}"] .badge-v`)).includes('v2'), 'the revised item shows its version badge');
     ok((await page.textContent(`.inbox-item[data-id="${pRevising}"] .fb-kind`)).length > 0, 'the revising item shows which feedback kind is open');
+    const deniedTag = await page.textContent(`.inbox-item[data-id="${pDenied}"] .fb-kind`);
+    ok(deniedTag.includes('\u4e0d\u884c') && !/\bverdict\b/i.test(deniedTag), `M4: the Inbox shows the SPECIFIC verdict text ("\u4e0d\u884c") for a denied document, never the bare English word "verdict" (got "${deniedTag}")`);
+    ok(!(await page.locator(`.inbox-item[data-id="${pApproved}"]`).first().locator('.fb-kind').count()), 'M4: an approved document shows no "fb-kind" tag at all in the Inbox (it is not in the revising group)');
     ok(await page.isVisible('.digest-chip'), 'the per-agent digest shows at the top');
     await page.click('.inbox-group[data-state="archived"] .group-head');
     await page.waitForSelector('#list-archived:not([hidden])', { timeout: 3000 });
@@ -3708,11 +3727,12 @@ async function runQuestionCards(ctx, ok) {
     await page.waitForTimeout(150);
     const fb1 = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === id && f.kind === 'answer');
     const row1 = fb1.find((f) => f.answer && f.answer.choice === 'Local only, purged after 30 days');
-    // The server's validateAnswer() (api/_lib/activity.js) always stores quote:null for an
-    // 'answer' row -- question_key is the row's real identity, and the prompt text is already in
-    // the document itself; the client still SENDS a quote (its best-effort mirror of the
-    // passage-feedback contract) but the server intentionally drops it for this kind.
-    ok(!!row1 && /^q-[0-9a-f]{8}/.test(row1.question_key) && row1.quote === null, `the single-choice answer is stored on the REAL server with the exact contract shape (got ${JSON.stringify(row1)})`);
+    // M5 (adversarial review fix, 2026-12-03): validateAnswer() now KEEPS `quote` (the
+    // question's own prompt, capped to 400 chars) instead of discarding it -- an agent reading
+    // list_feedback/GET ?action=feedback can match an answer to its block without re-deriving
+    // question_key's FNV-1a hash itself. Updated from the original (now-false) claim that the
+    // server always drops it; see memory-loop-2026-12-03/r12/ADVERSARIAL-REVIEW-R12.md M5.
+    ok(!!row1 && /^q-[0-9a-f]{8}/.test(row1.question_key) && row1.quote === 'Where should losing conflict versions be kept?', `the single-choice answer is stored on the REAL server with the exact contract shape, including its (M5) prompt quote (got ${JSON.stringify(row1)})`);
 
     // Pick any (Q2, multi): two checkboxes.
     await page.click('.md-question[data-question-kind=multi] .mq-choice:has-text("Pagefind")');
@@ -3830,6 +3850,233 @@ async function runQuestionCards(ctx, ok) {
     }));
     ok(r.xss === undefined && r.onerror === 0 && r.scripts === 0, `a script/onerror-shaped prompt and choice are neutralised (${JSON.stringify(r)})`);
     ok(r.promptText != null && r.promptText.includes('<img src=x onerror=window.__xss=1>'), 'the hostile text still shows literally (escaped), never silently dropped');
+  });
+}
+
+// R12 adversarial review fixes (2026-12-03). Covers what the review's own mutation table says
+// the existing question-cards/quick-labels/edit-save features do NOT catch, plus the UI-visible
+// low findings:
+//   - M1: a tap on a question card AFTER Edit -> Save still binds (the shared rebind event is
+//     now also dispatched from renderDoc(), not only rerender()'s theme/gloss path), and a quick-
+//     label highlight is re-applied too.
+//   - M2 + the "server copy wins"/"server read removed" surviving mutants: unlike the existing
+//     question-cards reload step (which keeps localStorage across the reload, so a broken server
+//     GET or a broken "server wins" rule goes unnoticed), this clears localStorage FIRST each
+//     time -- an answer can only reappear (or stay cleared) if the server round-trip really works.
+//   - M3 (one row per question_key): proven here at the data layer (the browser-level flood is
+//     proven in tests/feedback-rate-limit.test.mjs, where 300 real HTTP POSTs are cheap; a 300-
+//     tap Playwright flood would not be).
+//   - L1: a long unbroken token in Pros:/Cons: wraps inside an OPEN Trade-offs table at 390px.
+//   - L2: a :::question block in a diagram's (/d) notes renders read-only, like every other
+//     non-owner view -- no inputs, the "owner only" tag, question-cards.js never loads.
+//   - L3: ticking an 11th multi-choice is capped in the UI (not just refused silently server-
+//     side) and toasts; the server only ever receives the capped count.
+//   - L4: a `Recommended:` line naming no choice renders as a tagged suggestion, and "Use this"
+//     pre-fills Other.../the free-text field and persists.
+//   - The "oldest instead of newest verdict" and "verdict note via innerHTML" surviving mutants.
+async function runReviewFixesR12(ctx, ok) {
+  // Isolates this context's ?action=feedback GETs onto their own x-forwarded-for bucket, the
+  // same "give it its own quota" precedent quick-labels/cross-user already use for the CREATE
+  // limiter -- applied here to the pre-existing READ limiter (api/doc.js's readLimiter, keyed by
+  // owner:clientIp for a cookie caller) instead, since this function's several page loads/
+  // reloads would otherwise share ONE 60/min budget with every other feature's owner page views
+  // in the same suite run (observed: a 429 on the LAST reload once ui-monkey's own incidental
+  // verdict-bar clicks plus feedback-loop/quick-labels/question-cards had already spent most of
+  // it). Real product traffic is never routed through this harness-only interception.
+  async function isolateReads(context, ip) {
+    await context.route('**/api/doc?action=feedback*', (route) => route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': ip } }));
+  }
+
+  // ---------- M1: Edit -> Save -> tap -> stored (the rebind hook) ----------
+  await withContext(ctx, async (context) => {
+    await isolateReads(context, '10.20.11.41');
+    const md = '# Rebind test\n\n:::question\nPick one?\n\n- [ ] Alpha\n- [ ] Beta\n:::\n';
+    const { id } = await seedPaste(ctx.serverUrl, md, { cookie: ctx.ownerCookie, forwardedFor: '10.20.11.29' });
+    const page = await openOwner(ctx, context, `/v/${id}`);
+    await waitRendered(page);
+    await page.click('#btn-edit');
+    await page.fill('#md-editor', md + '\nExtra paragraph after edit.\n');
+    await page.click('#btn-save-edit');
+    await page.waitForFunction(() => !document.body.classList.contains('editing'), null, { timeout: 5000 });
+    ok((await page.textContent('#content')).includes('Extra paragraph after edit.'), 'the edit was saved and re-rendered');
+    await page.click('.md-question .mq-choice[data-choice-index="0"]');
+    await page.waitForFunction(() => document.querySelector('.md-question')?.classList.contains('mq-answered'), null, { timeout: 3000 }).catch(() => {});
+    const answered = await page.evaluate(() => document.querySelector('.md-question')?.classList.contains('mq-answered'));
+    ok(answered === true, 'M1: a tap on a question card AFTER Edit -> Save still binds and marks the card answered (the shared rebind event fires from renderDoc() too, not just rerender())');
+    await page.waitForTimeout(150);
+    const stored = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === id && f.kind === 'answer');
+    ok(!!stored && stored.answer && stored.answer.choice === 'Alpha', `M1: the post-save tap actually reached the server (got ${JSON.stringify(stored && stored.answer)})`);
+  });
+
+  // ---------- M1b, L1, L2, L3, L4 and the two mutant kills are each combined onto as FEW
+  // page loads/reloads as possible: every owner doc view fires TWO GETs to ?action=feedback
+  // (loop.js's loadFeedback() + question-cards.js's loadServerAnswers()), and that shared
+  // per-owner read budget (api/doc.js's pre-existing readLimiter, unrelated to this task) is
+  // ALSO spent by every other feature's own page views in the same suite run -- minimizing new
+  // page-load/reload COUNT (not just avoiding a flood of writes) keeps the full suite green. ----------
+
+  // ---------- M1b: the same rebind restores a quick-label highlight after Edit -> Save,
+  // combined onto the SAME page M1 (above) would use if it also needed one -- here, its own
+  // document, since M1's content has no highlightable prose. ----------
+  await withContext(ctx, async (context) => {
+    await isolateReads(context, '10.20.11.42');
+    const md = '# Rebind highlight test\n\nREBINDMARK this exact phrase should stay highlighted.\n';
+    const { id } = await seedPaste(ctx.serverUrl, md, { cookie: ctx.ownerCookie, forwardedFor: '10.20.11.29' });
+    const page = await openOwner(ctx, context, `/v/${id}`);
+    await waitRendered(page);
+    await dragSelect(page, 'REBINDMARK', 10);
+    await page.waitForTimeout(300);
+    await page.click('#fb-bar [data-label="ask"]');
+    await page.waitForFunction(() => !!document.querySelector('mark.fb-mark'), null, { timeout: 3000 });
+    await page.click('#btn-edit');
+    await page.fill('#md-editor', md + '\n');
+    await page.click('#btn-save-edit');
+    await page.waitForFunction(() => !document.body.classList.contains('editing'), null, { timeout: 5000 });
+    const restored = await page.evaluate(() => !!document.querySelector('mark.fb-mark'));
+    ok(restored === true, 'M1: the quick-label highlight is re-applied after Edit -> Save, not left missing until a full page reload');
+  });
+
+  // ---------- M2 + mutant kill ("server copy wins" / "server read removed"): clearing an
+  // answer reaches the server, and both the pick and the clear survive a reload with
+  // localStorage CLEARED FIRST -- the only way either direction can be proven server-sourced. ----------
+  await withContext(ctx, async (context) => {
+    await isolateReads(context, '10.20.11.43');
+    const md = '# Clear test\n\n:::question-multi\nWhich ones?\n\n- [ ] Red\n- [ ] Green\n- [ ] Blue\n:::\n';
+    const { id } = await seedPaste(ctx.serverUrl, md, { cookie: ctx.ownerCookie, forwardedFor: '10.20.11.29' });
+    const page = await openOwner(ctx, context, `/v/${id}`);
+    await waitRendered(page);
+    await page.click('.md-question .mq-choice[data-choice-index="0"]');
+    await page.waitForFunction(() => document.querySelector('.md-question')?.classList.contains('mq-answered'), null, { timeout: 3000 });
+    await page.waitForTimeout(150);
+
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'load' });
+    await waitRendered(page);
+    await page.waitForFunction(() => !!document.getElementById('qc-pill'), null, { timeout: 3000 });
+    const checkedAfterFirstReload = await page.evaluate(() => !!document.querySelector('.md-question input[value="Red"]')?.checked);
+    ok(checkedAfterFirstReload === true, 'mutant kill: the pick survives a reload with NO local cache at all -- sourced purely from the server GET, not stale localStorage');
+
+    await page.click('.md-question .mq-choice[data-choice-index="0"]');
+    await page.waitForFunction(() => !document.querySelector('.md-question')?.classList.contains('mq-answered'), null, { timeout: 3000 });
+    await page.waitForTimeout(150);
+    const rows = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === id && f.kind === 'answer');
+    ok(rows.length === 1, `M3: the SAME row is updated (upsert), not a second one appended (got ${rows.length} rows)`);
+    ok(!(rows[0].answer.choices && rows[0].answer.choices.length), `M2: the clear reached the server -- the SAME row's answer is now empty (got ${JSON.stringify(rows[0].answer)})`);
+
+    await page.evaluate(() => localStorage.clear());
+    await page.reload({ waitUntil: 'load' });
+    await waitRendered(page);
+    await page.waitForFunction(() => !!document.getElementById('qc-pill'), null, { timeout: 3000 });
+    const checkedAfterClear = await page.evaluate(() => !!document.querySelector('.md-question input[value="Red"]')?.checked);
+    ok(checkedAfterClear === false, 'M2: the clear survives a reload with no local cache -- another device sees it cleared too, not the stale pick');
+  });
+
+  // ---------- L1 + L3 + L4, ONE page load: a long unbroken Pros: token (L1) and an 11-choice
+  // cap (L3) on the SAME :::question-multi, plus a :::question/:::question-text pair whose
+  // Recommended: line names no choice (L4). ----------
+  await withContext(ctx, async (context) => {
+    await isolateReads(context, '10.20.11.44');
+    const longToken = 'a'.repeat(80);
+    const choices = Array.from({ length: 11 }, (_, i) => (i === 0 ? `- [ ] Choice 1\n  Pros: ${longToken}\n  Cons: short` : `- [ ] Choice ${i + 1}`)).join('\n');
+    const md = `# L1+L3+L4 combined test\n\n:::question-multi\nPick as many?\n\n${choices}\n:::\n\n:::question\nWhich database?\n\n- [ ] Postgres\n- [ ] MySQL\n\nRecommended: Neither, use SQLite instead\n:::\n\n:::question-text\nAnything else to add?\n\nRecommended: Keep it short\n:::\n`;
+    const { id } = await seedPaste(ctx.serverUrl, md, { cookie: ctx.ownerCookie, forwardedFor: '10.20.11.29' });
+    const page = await openOwner(ctx, context, `/v/${id}`);
+    await waitRendered(page);
+
+    // L1: no sideways scroll, before and with Trade-offs OPEN.
+    const before = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(before <= 0, `L1: no sideways scroll before opening Trade-offs (${before}px)`);
+    await page.click('.md-question[data-question-kind=multi] .mq-tradeoffs > summary');
+    await page.waitForTimeout(150);
+    const after = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(after <= 0, `L1: no sideways scroll with Trade-offs OPEN and an 80-char unbroken token in Pros: (${after}px)`);
+
+    // L3: the UI caps ticking at MAX_ANSWER_CHOICES (10) and toasts.
+    for (let i = 0; i < 10; i++) await page.click(`.md-question[data-question-kind=multi] .mq-choice[data-choice-index="${i}"]`);
+    await page.waitForTimeout(150);
+    const checkedCount = await page.evaluate(() => document.querySelectorAll('.md-question[data-question-kind=multi] .mq-input:checked').length);
+    ok(checkedCount === 10, `L3: 10 choices are checked (got ${checkedCount})`);
+    await page.click('.md-question[data-question-kind=multi] .mq-choice[data-choice-index="10"]');
+    await page.waitForFunction(() => document.getElementById('toast').classList.contains('show'), null, { timeout: 3000 });
+    const toastText = await page.textContent('#toast');
+    ok(/10/.test(toastText), `L3: ticking an 11th choice toasts the cap instead of silently failing (got "${toastText}")`);
+    const checkedAfter = await page.evaluate(() => document.querySelectorAll('.md-question[data-question-kind=multi] .mq-input:checked').length);
+    ok(checkedAfter === 10, 'L3: the 11th choice is NOT checked -- the UI cap matches the server cap exactly');
+    await page.waitForTimeout(150);
+    const multiStored = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === id && f.kind === 'answer' && f.answer && Array.isArray(f.answer.choices));
+    ok(!!multiStored && multiStored.answer.choices.length === 10, `L3: the server also only ever received 10 (got ${multiStored && multiStored.answer.choices.length})`);
+
+    // L4: a Recommended: line naming no choice renders a suggestion; "Use this" persists.
+    const single = page.locator('.md-question[data-question-kind=single]');
+    ok((await single.locator('.mq-suggested').count()) === 1, 'L4: a Recommended: line naming no choice renders as a suggested line');
+    ok((await single.textContent()).includes('Neither, use SQLite instead'), 'L4: the suggested text itself is shown on the card');
+    await single.locator('.mq-suggested-use').click();
+    await page.waitForTimeout(150);
+    const otherChecked = await page.evaluate(() => document.querySelector('.md-question[data-question-kind=single] .mq-other-input')?.checked);
+    const otherText = await page.inputValue('.md-question[data-question-kind=single] .mq-other-text');
+    ok(otherChecked === true && otherText === 'Neither, use SQLite instead', `L4: "Use this" picks Other\u2026 and fills it with the suggested text (got checked=${otherChecked}, text="${otherText}")`);
+
+    const text = page.locator('.md-question[data-question-kind=text]');
+    ok((await text.locator('.mq-suggested').count()) === 1, 'L4: the same works for :::question-text');
+    await text.locator('.mq-suggested-use').click();
+    await page.waitForTimeout(150);
+    const freetext = await page.inputValue('.md-question[data-question-kind=text] .mq-freetext');
+    ok(freetext === 'Keep it short', `L4: "Use this" fills the free-text answer for :::question-text (got "${freetext}")`);
+    await page.waitForTimeout(150);
+    const answerRows = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === id && f.kind === 'answer');
+    ok(answerRows.some((r) => r.answer.other === 'Neither, use SQLite instead'), 'L4: the choice-kind "Use this" persists to the server as answer.other');
+    ok(answerRows.some((r) => r.answer.text === 'Keep it short'), 'L4: the text-kind "Use this" persists to the server as answer.text');
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  // ---------- L2: a :::question block in a diagram's notes renders read-only. Diagram pages
+  // never load loop.js/question-cards.js, so this costs NO extra ?action=feedback GETs. ----------
+  await withContext(ctx, async (context) => {
+    await isolateReads(context, '10.20.11.45');
+    const notes = '# Notes\n\n:::question\nShould this stay?\n\n- [ ] Yes\n- [ ] No\n:::\n';
+    const { id } = await seedDiagram(ctx.serverUrl, { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>', title: 'L2 diagram', markdown: notes });
+    const page = await openOwner(ctx, context, `/d/${id}`);
+    await page.waitForSelector('#content .md-question', { timeout: 5000 });
+    const info = await page.evaluate(() => {
+      const card = document.querySelector('.md-question');
+      return { inputs: card.querySelectorAll('.mq-input').length, readonlyTag: card.querySelector('.mq-readonly') != null, qcardsLoaded: !!window.MDShareQuestionCards };
+    });
+    ok(info.inputs === 0, 'L2: a :::question block in diagram notes gets NO answer inputs -- read-only, like every other non-owner view');
+    ok(info.readonlyTag === true, 'L2: the card shows the "only the owner can answer" notice on a diagram page too');
+    ok(info.qcardsLoaded === false, 'L2: question-cards.js never loads on /d');
+  });
+
+  // ---------- Mutant kills, ONE page load + ONE reload: a hostile stored verdict note
+  // renders as literal text (never HTML), and changing the verdict twice shows the NEWEST
+  // one (not the oldest) after a reload. ----------
+  await withContext(ctx, async (context) => {
+    await isolateReads(context, '10.20.11.46');
+    const { id } = await seedPaste(ctx.serverUrl, '# Verdict mutant kills\n\nSome content.', { cookie: ctx.ownerCookie, forwardedFor: '10.20.11.29' });
+    const page = await openOwner(ctx, context, `/v/${id}`);
+    await waitRendered(page);
+
+    const hostile = '<img src=x onerror=window.__vbxss=1>';
+    await page.click('#verdict-bar [data-verdict="approved-with-notes"]');
+    await page.fill('#verdict-bar .vb-note textarea', hostile);
+    await page.click('#verdict-bar .vb-note button[type="submit"]');
+    await page.waitForFunction(() => { const s = document.getElementById('vb-status'); return s && !s.hidden; }, null, { timeout: 3000 });
+    const result = await page.evaluate(() => ({
+      xss: window.__vbxss,
+      imgCount: document.querySelectorAll('#vb-status img').length,
+      text: document.getElementById('vb-status').textContent,
+    }));
+    ok(result.xss === undefined && result.imgCount === 0, 'mutant kill: a hostile stored verdict note never executes (no <img onerror>, no window.__vbxss)');
+    ok(result.text.includes(hostile), 'the hostile verdict note text still shows literally (escaped), never silently dropped');
+
+    await page.click('#verdict-bar [data-verdict="approved"]');
+    await page.waitForFunction(() => document.querySelector('#verdict-bar [data-verdict="approved"]').classList.contains('picked'), null, { timeout: 3000 });
+    await page.waitForTimeout(80);
+    await page.click('#verdict-bar [data-verdict="denied"]');
+    await page.waitForFunction(() => document.querySelector('#verdict-bar [data-verdict="denied"]').classList.contains('picked'), null, { timeout: 3000 });
+    await page.waitForTimeout(150);
+    await page.reload({ waitUntil: 'load' });
+    await waitRendered(page);
+    await page.waitForFunction(() => { const s = document.getElementById('vb-status'); return s && !s.hidden; }, null, { timeout: 3000 });
+    ok(await page.$eval('#verdict-bar [data-verdict="denied"]', (b) => b.classList.contains('picked')), 'mutant kill: changing the verdict twice shows the NEWEST one (denied) after a reload, not the oldest (approved)');
   });
 }
 
@@ -5820,6 +6067,7 @@ const RUNNERS = {
   'feedback-loop': runFeedbackLoop,
   'quick-labels': runQuickLabels,
   'question-cards': runQuestionCards,
+  'r12-review-fixes': runReviewFixesR12,
   'versions': runVersions,
   'preview-tool': runPreviewTool,
   'inline-diagrams': runInlineDiagrams,

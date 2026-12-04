@@ -756,6 +756,34 @@
     ]
   },
   {
+    "id": "r12-review-fixes",
+    "name": "R12 adversarial review fixes: rebind after Edit->Save, clear reaches the server (localStorage-cleared reload), Trade-offs wrap, /d read-only, answer-count cap + toast, Recommended suggested-text, newest-verdict-wins, hostile verdict note as text",
+    "path": "/v/:id, /d/:id -> /api/doc?action=feedback",
+    "steps": [
+      "owner edits and saves a document with a question card, then taps it",
+      "owner edits and saves a document with a highlighted quick label",
+      "owner picks then clears a multi-choice answer; reloads with localStorage cleared each time",
+      "owner opens the Trade-offs table at 390px on a card with a long unbroken Pros: token",
+      "owner opens a diagram (/d) whose notes contain a :::question block",
+      "owner ticks 11 choices on an 11-choice multi card",
+      "owner opens a card whose Recommended: line names no choice, and taps Use this",
+      "owner sets the verdict twice, then reloads",
+      "owner saves a verdict note containing an <img onerror> payload"
+    ],
+    "assertions": [
+      "a tap after Edit->Save still binds (pop/vibrate, mq-answered, stored on the server) -- the shared rebind event fires from renderDoc() too, not only rerender()",
+      "a quick-label highlight is re-applied after Edit->Save, not left missing until a full reload",
+      "the pick AND the clear each survive a reload with NO local cache at all -- sourced purely from the server GET, proving 'server wins' and 'the GET runs' independent of any stale localStorage",
+      "clearing never appends a second row for the same question_key (upsert, M3)",
+      "no sideways page scroll with Trade-offs OPEN and an 80-char unbroken token in Pros:",
+      "a :::question block in diagram notes has zero inputs, the owner-only tag, and never loads question-cards.js",
+      "ticking an 11th multi-choice is blocked client-side with a toast, matching the server's own MAX_ANSWER_CHOICES exactly",
+      "a Recommended: line naming no choice renders a tagged suggestion; Use this fills Other…/free-text and persists to the server",
+      "changing the verdict twice and reloading shows the NEWEST verdict, not the oldest",
+      "a hostile stored verdict note never executes and still shows as literal text in #vb-status"
+    ]
+  },
+  {
     "id": "versions",
     "name": "Versions: newer-version banner and what changed",
     "path": "/v/:id (parent)",
