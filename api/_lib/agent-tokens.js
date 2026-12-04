@@ -204,6 +204,17 @@ export async function createToken(me, { name, expiresInDays, scopes, neverExpire
   return { id, name, token: raw, expires_at: expiresAt, created_at, scopes: Array.isArray(scopes) ? scopes : null };
 }
 
+// Resolves a token id to its own display name, scoped to its owner -- used ONLY to label the
+// submit-flow dock button ("发给 <token name>") for a document created by a named agent token
+// whose origin doesn't name an OpenClaw agent (api/render.js). isValidTokenId() refuses anything
+// that isn't this app's own id shape before it ever reaches a PostgREST filter; selectOwned()'s
+// ownerFilter keeps this scoped to `me`'s own tokens, so it can never read another owner's name.
+export async function tokenNameById(me, id) {
+  if (!isValidTokenId(id)) return null;
+  const rows = await selectOwned(TABLE, me, `id=eq.${encodeURIComponent(id)}&select=name`).catch(() => []);
+  return rows[0]?.name || null;
+}
+
 export async function listTokens(me) {
   const rows = await selectOwned(TABLE, me, 'select=id,name,created_at,expires_at,revoked_at,last_used_at,scopes&order=created_at.desc');
   const now = new Date();

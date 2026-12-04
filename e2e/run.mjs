@@ -3654,6 +3654,65 @@ async function runQuickLabels(ctx, ok) {
     ok(await page.$eval('#verdict-bar [data-verdict="approved-with-notes"]', (b) => b.classList.contains('picked')), 'the verdict is remembered after a reload');
   }, { viewport: { width: 1280, height: 860 } });
 
+  // ---------- L8 (2026-12-04, Riley's own mis-tap report, approved /v/cwniY0KxiC): a verdict
+  // tap does NOT auto-submit -- it stays a DRAFT, exactly like a quick label or a card answer,
+  // so a mis-tap never sends anything by accident. The actual confusion he hit (he tapped 可以
+  // on a document with nothing else pending and believed he'd answered) is fixed with an inline
+  // hint right under the bar naming what to do, a one-tap shortcut to the SAME dock submit (no
+  // second send path), and a brief attention pulse on the dock button itself. ----------
+  {
+    const hintRes = await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: ctx.ownerCookie, 'x-forwarded-for': '10.20.11.60' }, body: JSON.stringify({ markdown: fixture('loop-doc.md'), origin: 'agent:main:telegram:group:-1' }) });
+    const hintDoc = await hintRes.json();
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${hintDoc.id}`);
+      await waitRendered(page);
+      ok(await page.evaluate(() => document.getElementById('submit-bar').hidden), 'L8: no drafts yet, the dock submit bar is hidden');
+      ok(await page.evaluate(() => document.getElementById('vb-hint').hidden), 'L8: the hint is hidden before any verdict is picked');
+      await page.click('#verdict-bar [data-verdict="approved"]');
+      await page.waitForFunction(() => document.querySelector('#verdict-bar [data-verdict="approved"]').classList.contains('picked'), null, { timeout: 3000 });
+      const verdictRow = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === hintDoc.id && f.kind === 'verdict');
+      ok(verdictRow && verdictRow.status === 'draft', 'L8: the verdict alone stays a DRAFT -- tapping it never auto-submits');
+      await page.waitForSelector('#vb-hint:not([hidden])', { timeout: 3000 });
+      const hintText = await page.textContent('#vb-hint');
+      ok(hintText.includes('还没发送') && hintText.includes('发给 Kit'), `L8: the hint says it's not sent yet and names the document's own agent ("${hintText}")`);
+      ok(await page.$eval('#submit-bar .submit-btn', (b) => b.classList.contains('pulse')), 'L8: the dock button gets a brief attention pulse the instant the hint appears');
+      ok((await page.textContent('#submit-bar .submit-btn')) === '发给 Kit (1)', 'L8: the dock button itself is the one send path, named for the agent, with the pending count');
+
+      // The hint's own one-tap shortcut triggers the SAME submit action as the dock button --
+      // click the hint itself (not the dock button) this time, proving there is no second path.
+      await page.click('#vb-hint');
+      await page.waitForFunction(() => document.getElementById('submit-bar').classList.contains('submit-done'), null, { timeout: 3000 });
+      ok(ctx.sb.tables.mdshare_feedback.find((f) => f.id === verdictRow.id).status === 'open', "L8: the hint's one-tap shortcut actually sends -- the verdict is now open");
+      ok(await page.evaluate(() => document.getElementById('vb-hint').hidden), 'L8: the hint disappears once it has actually been sent');
+    }, { viewport: { width: 1280, height: 860 } });
+  }
+
+  // ---------- L8b: a verdict picked ALONGSIDE an already-pending quick label -- pressing the
+  // DOCK BUTTON itself (not the hint, this time) sends BOTH together in one request, proving
+  // "pressing the dock button sends everything", not just the one item that triggered the hint.
+  // ----------
+  {
+    const bothRes = await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: ctx.ownerCookie, 'x-forwarded-for': '10.20.11.61' }, body: JSON.stringify({ markdown: fixture('loop-doc.md'), origin: 'agent:main:telegram:group:-1' }) });
+    const bothDoc = await bothRes.json();
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${bothDoc.id}`);
+      await waitRendered(page);
+      await dragSelect(page, 'LOOPMARK', 20);
+      await page.waitForTimeout(250);
+      await page.click('#fb-bar [data-label="verify"]');
+      await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+      const labelRow = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === bothDoc.id && f.label === 'verify');
+      ok(labelRow && labelRow.status === 'draft', 'L8b: the label alone is still a draft');
+      await page.click('#verdict-bar [data-verdict="denied"]');
+      await page.waitForFunction(() => document.querySelector('#verdict-bar [data-verdict="denied"]').classList.contains('picked'), null, { timeout: 3000 });
+      const verdictRow2 = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === bothDoc.id && f.kind === 'verdict');
+      ok(verdictRow2 && verdictRow2.status === 'draft', 'L8b: the verdict is ALSO still a draft, alongside the earlier label -- no auto-submit');
+      await page.click('#submit-bar .submit-btn');
+      await page.waitForFunction(() => document.getElementById('submit-bar').classList.contains('submit-done'), null, { timeout: 3000 });
+      ok(ctx.sb.tables.mdshare_feedback.find((f) => f.id === labelRow.id).status === 'open' && ctx.sb.tables.mdshare_feedback.find((f) => f.id === verdictRow2.id).status === 'open', 'L8b: pressing the dock button sends the verdict AND the earlier label together, in one request');
+    }, { viewport: { width: 1280, height: 860 } });
+  }
+
   // ---------- Phone (390): touch targets, no sideways scroll, below-selection placement ----------
   await withContext(ctx, async (context) => {
     const page = await openOwner(ctx, context, `/v/${d.id}`);
@@ -4500,6 +4559,32 @@ async function runSubmitFlow(ctx, ok) {
       // top of that) -- this is a real bound on an actual mechanism, not an arbitrary timeout.
       ok(elapsed < 5000, `throttled: the submit bar appears from the draft's OWN write settling, not a second round trip (${elapsed}ms)`);
       ok((await page.textContent('#submit-bar .submit-btn')).includes('(1)'), 'throttled: the submit button already shows the right pending count from the optimistic render');
+    }, { viewport: { width: 1280, height: 900 } });
+  }
+
+  // ---------- L10 (2026-12-04, Riley): the dock button names the AGENT that wrote the
+  // document, derived server-side (api/render.js's resolveAgentLabel()) -- an OpenClaw-session
+  // origin names a known agent ("Kit", covered by every "发给 Kit" assertion above); a document
+  // created by a NAMED agent token with no OpenClaw-session-shaped origin (Claude Code, Codex,
+  // any other MCP client) falls back to that TOKEN's own name instead of a generic "发送". ----------
+  {
+    const tokRes = await ownerApi(ctx, 'POST', '/api/auth', { action: 'create_token', name: 'Claude Code', scopes: ['documents:write'] });
+    ok(tokRes.status === 200 && typeof tokRes.json?.token === 'string', `L10: a documents:write token named "Claude Code" was created (status ${tokRes.status})`);
+    const tokenValue = tokRes.json.token;
+    const createRes = await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tokenValue }, body: JSON.stringify({ markdown: '# 代理令牌文档\n\n这是由一个有名字的代理令牌创建的文档，TOKENORIGINMARK，没有任何 OpenClaw 会话来源信息，用来测试页面自己嵌入的 agentLabel 是否正确地命名为这个令牌自己的名字。' }) });
+    const tokDoc = await createRes.json();
+    ok(createRes.status === 200 && !!tokDoc.id, `L10: the token created a document with no explicit origin (status ${createRes.status})`);
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${tokDoc.id}`);
+      await waitRenderedPatient(page);
+      const label = await page.evaluate(() => window.MDShareState && window.MDShareState.agentLabel);
+      ok(label === 'Claude Code', `L10: the page's own embedded agentLabel names the TOKEN, not a generic default (got ${JSON.stringify(label)})`);
+      await dragSelect(page, 'TOKENORIGINMARK', 10);
+      await page.waitForTimeout(250);
+      await page.click('#fb-bar [data-label="ask"]');
+      await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+      const btnText = await page.textContent('#submit-bar .submit-btn');
+      ok(btnText === '发给 Claude Code (1)', `L10: the dock button itself reads "发给 Claude Code (1)" -- escaped, length-capped, server-derived (got ${JSON.stringify(btnText)})`);
     }, { viewport: { width: 1280, height: 900 } });
   }
 }

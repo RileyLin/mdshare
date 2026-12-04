@@ -9,7 +9,7 @@
 // Agents: a request with Authorization: Bearer (or the owner asking for Accept: text/markdown)
 // gets the stored Markdown through api/_lib/raw.js, under exactly the /raw/:id rules.
 import { isVisible, viewerOwns, isKept, setPrivacyHeaders, notVisibleHtml } from './_lib/access.js';
-import { readForView, withTimeout } from './_lib/tenant.js';
+import { readForView, withTimeout, sessionOwner } from './_lib/tenant.js';
 import { head, header, ownerControls, readerControls, toast, dataBlock, scripts, CSP_PAGE, unavailablePage, esc } from './_lib/ui.js';
 import { classicDocHtml } from './_lib/classic.js';
 import { renderDiagram } from './_lib/diagram-page.js';
@@ -17,6 +17,7 @@ import { renderCollection } from './_lib/collection-page.js';
 import { versionInfo, parseOrigin } from './_lib/activity.js';
 import { structureForPage } from './_lib/structure.js';
 import { resolveDocStyleForRender } from './_lib/style.js';
+import { tokenNameById } from './_lib/agent-tokens.js';
 import { withErrors } from './_lib/events.js';
 import { wantsMarkdown, sendRawMarkdown, refusalHint } from './_lib/raw.js';
 
@@ -27,6 +28,30 @@ const CLASSIC_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline' cdnjs
 // enough that a hung Supabase read never becomes a hung page (see tenant.js's withTimeout()),
 // long enough to be well clear of a normal round trip.
 const OPTIONAL_LOOKUP_TIMEOUT_MS = 3000;
+
+// Dock button label cap (Riley, 2026-12-04): a token's own `name` is owner-chosen free text, up
+// to 100 chars at creation (api/auth.js) -- long enough to overflow the dock's single-row primary
+// button. An OpenClaw-session agentLabel never needs this (AGENT_LABELS/titleCase already keep it
+// short), but the token-name fallback below is capped here, once, before it ever reaches the page.
+const MAX_AGENT_LABEL_CHARS = 40;
+
+// The dock button's "发给 <agent>" name (R3 submit flow; extended 2026-12-04 for token-origin
+// docs): prefer the document's own OpenClaw-session-shaped origin (parseOrigin(), the SAME
+// parser the Inbox digest uses); when that names no agent (a bare/absent origin, or one that
+// doesn't match the agent:<id>:<source> shape -- exactly what a non-OpenClaw MCP client like
+// Claude Code/Codex writes), fall back to the NAME of the token that created the row, scoped to
+// its owner (tokenNameById -- never another owner's token, never a revoked/expired one's name
+// blocked, since this is read-only display text, not an auth decision). `null` when neither
+// resolves to anything -- the client (loop.js) itself falls back to a plain "发送"/"Send".
+async function resolveAgentLabel(me, row) {
+  const fromOrigin = parseOrigin(row.origin).agentLabel;
+  if (fromOrigin) return fromOrigin.slice(0, MAX_AGENT_LABEL_CHARS);
+  if (row.created_by_token) {
+    const name = await tokenNameById(me, row.created_by_token).catch(() => null);
+    if (name) return name.slice(0, MAX_AGENT_LABEL_CHARS);
+  }
+  return null;
+}
 
 // Version line (owner: "v3 · Previous version · What changed") and the newer-version banner
 // (owner, or a reader when the newer version is public). Outside #content, so the rendered document
@@ -55,7 +80,7 @@ function langSwitchHtml({ owner, version }) {
   return `<nav class="lang-switch" id="lang-switch" aria-label="${version.lang === 'zh' ? '语言' : 'Language'}">${items}</nav>`;
 }
 
-function docPage({ id, title, markdown, owner, row, version, structure, docStyle }) {
+function docPage({ id, title, markdown, owner, row, version, structure, docStyle, agentLabel }) {
   const crumbs = owner
     ? `<a href="/dashboard">Library</a><span class="sep">›</span><b id="crumb-title">${esc(title)}</b>`
     : `<b id="crumb-title">${esc(title)}</b>`;
@@ -91,11 +116,10 @@ function docPage({ id, title, markdown, owner, row, version, structure, docStyle
     // signed-out reader has no other way to reach, loaded through skins.js's own getSkin() scoped
     // to the DOCUMENT's owner, never the viewer, never a list, never any other skin.
     style: docStyle ? docStyle.style : {}, styleSkin: docStyle ? docStyle.skin : null,
-    // R3 (2026-12-03, submit flow): the submit bar's button label, "发给 <agent>" when the
-    // document's own origin names a known agent, else a plain "发送"/"Send" -- owner-only (the
-    // button itself only ever renders for the owner, loop.js), derived here with the SAME
-    // parseOrigin() the Inbox digest already uses, never a second origin parser.
-    agentLabel: owner ? (parseOrigin(row.origin).agentLabel || null) : null,
+    // R3 (2026-12-03, submit flow; extended 2026-12-04 for token-origin docs): the dock button's
+    // label, "发给 <agent>" -- owner-only (the button itself only ever renders for the owner,
+    // loop.js); resolveAgentLabel() computes this above, server-side, length-capped.
+    agentLabel,
   };
   // Only reached after isVisible(): the viewer may read /raw/:id, so advertising it leaks nothing.
   return `${head({ title: `${title} — mdshare`, alternate: `/raw/${encodeURIComponent(id)}` })}
@@ -130,7 +154,7 @@ async function handler(req, res) {
 
   setPrivacyHeaders(res);
   res.setHeader('Vary', 'Accept, Authorization, Cookie');
-  const { row, dbError } = await readForView('mdshare_pastes', id, 'content,expires_at,is_public,pinned,created_at,parent_id,root_id,version_no,lang,translation_of,style_meta,origin');
+  const { row, dbError } = await readForView('mdshare_pastes', id, 'content,expires_at,is_public,pinned,created_at,parent_id,root_id,version_no,lang,translation_of,style_meta,origin,created_by_token');
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
 
   if (dbError) return res.status(503).send(unavailablePage());
@@ -152,7 +176,6 @@ async function handler(req, res) {
     return res.send(classicDocHtml(markdown, title, id, authed, row.is_public === true));
   }
   res.setHeader('Content-Security-Policy', CSP_PAGE);
-  const owner = authed && req.query.as !== 'reader';
   // L1 (adversarial review 2026-12-02): versionInfo/structureForPage/resolveDocStyleForRender all
   // take only `row`/`id` -- nothing here depends on another's result -- but they used to run one
   // after another, so a slow saved-skin lookup added its FULL latency on top of everything else,
@@ -164,12 +187,14 @@ async function handler(req, res) {
   // mdshare_skins read can no longer keep the page itself from responding (L1's own repro:
   // "no response after 3000ms" with the fix applied). versionInfo() is NOT wrapped: it has no
   // optional-degrade fallback today (a version-chain error is a real 500, unchanged by this fix).
-  const [version, structure, docStyle] = await Promise.all([
+  const owner = authed && req.query.as !== 'reader';
+  const [version, structure, docStyle, agentLabel] = await Promise.all([
     versionInfo(id, row, { owner }),
     withTimeout(structureForPage(row, id, { owner }).catch(() => null), OPTIONAL_LOOKUP_TIMEOUT_MS, null),
     withTimeout(resolveDocStyleForRender(row).catch(() => ({ style: {}, skin: null })), OPTIONAL_LOOKUP_TIMEOUT_MS, { style: {}, skin: null }),
+    owner ? resolveAgentLabel(sessionOwner(req, res), row) : null,
   ]);
-  return res.status(200).send(docPage({ id, title, markdown, owner, row, version, structure, docStyle }));
+  return res.status(200).send(docPage({ id, title, markdown, owner, row, version, structure, docStyle, agentLabel }));
 }
 
 export default withErrors('render', handler);

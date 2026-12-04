@@ -34,8 +34,8 @@
   var content = $('content');
   var zh = ((D.content || '').match(/[\u3400-\u9fff]/g) || []).length > 30;
   var T = zh
-    ? { note: '写一句…', sent: '已记下，Kit 会处理', fail: '没发出去：', notePh: '想让 Kit 怎么改？', send: '发送', cancel: '取消', fb: '反馈', none: '还没有反馈。选中文字就能反馈。', open: '待处理', draft: '草稿', resolved: '已处理', dismissed: '已忽略', inVer: '新版', diffTitle: '和上一版相比', same: '两版内容一样。', loading: '加载中…', close: '关闭', verdictLabel: '这篇文档：', verdictNotePh: '可以但…想说点什么？', verdictSaved: '已记下你的看法', verdictCurrent: '当前：', answerLabel: '回答', annotations: '标注', edit: '编辑', save: '保存', delete: '删除', deleted: '已删除', editSaved: '已保存', submitMarked: '已标 %n 处', submitAnswered: '已答 %a/%t', submitBtnDefault: '发送', submitBtnNamed: '发给 %s', submitDone: '已发给 %s ✓', submitDoneDefault: '已发送 ✓', submitFail: '没发出去，再试一次：', handled: '%s 已处理', dock: '文档操作栏' }
-    : { note: 'Note…', sent: 'Sent to the author', fail: 'Not sent: ', notePh: 'What should change?', send: 'Send', cancel: 'Cancel', fb: 'Feedback', none: 'No feedback yet. Select text to leave some.', open: 'Open', draft: 'Draft', resolved: 'Resolved', dismissed: 'Dismissed', inVer: 'new version', diffTitle: 'Changes from the previous version', same: 'Both versions are identical.', loading: 'Loading…', close: 'Close', verdictLabel: 'This document:', verdictNotePh: 'Approved, but what should change?', verdictSaved: 'Your verdict is saved', verdictCurrent: 'Current:', answerLabel: 'Answer', annotations: 'Annotations', edit: 'Edit', save: 'Save', delete: 'Delete', deleted: 'Deleted', editSaved: 'Saved', submitMarked: '%n marked', submitAnswered: '%a/%t answered', submitBtnDefault: 'Send', submitBtnNamed: 'Send to %s', submitDone: 'Sent to %s ✓', submitDoneDefault: 'Sent ✓', submitFail: 'Not sent, try again: ', handled: '%s handled this', dock: 'Document actions' };
+    ? { note: '写一句…', sent: '已记下，Kit 会处理', fail: '没发出去：', notePh: '想让 Kit 怎么改？', send: '发送', cancel: '取消', fb: '反馈', none: '还没有反馈。选中文字就能反馈。', open: '待处理', draft: '草稿', resolved: '已处理', dismissed: '已忽略', inVer: '新版', diffTitle: '和上一版相比', same: '两版内容一样。', loading: '加载中…', close: '关闭', verdictLabel: '这篇文档：', verdictNotePh: '可以但…想说点什么？', verdictSaved: '已记下你的看法', verdictCurrent: '当前：', verdictHintDefault: '已记下，还没发送 · 点"发送"发出', verdictHintNamed: '已记下，还没发送 · 点"发给 %s"发出', answerLabel: '回答', annotations: '标注', edit: '编辑', save: '保存', delete: '删除', deleted: '已删除', editSaved: '已保存', submitMarked: '已标 %n 处', submitAnswered: '已答 %a/%t', submitBtnDefault: '发送', submitBtnNamed: '发给 %s', submitDone: '已发给 %s ✓', submitDoneDefault: '已发送 ✓', submitFail: '没发出去，再试一次：', handled: '%s 已处理', dock: '文档操作栏' }
+    : { note: 'Note…', sent: 'Sent to the author', fail: 'Not sent: ', notePh: 'What should change?', send: 'Send', cancel: 'Cancel', fb: 'Feedback', none: 'No feedback yet. Select text to leave some.', open: 'Open', draft: 'Draft', resolved: 'Resolved', dismissed: 'Dismissed', inVer: 'new version', diffTitle: 'Changes from the previous version', same: 'Both versions are identical.', loading: 'Loading…', close: 'Close', verdictLabel: 'This document:', verdictNotePh: 'Approved, but what should change?', verdictSaved: 'Your verdict is saved', verdictCurrent: 'Current:', verdictHintDefault: 'Saved, not sent yet \u00b7 Tap "Send" to send', verdictHintNamed: 'Saved, not sent yet \u00b7 Tap "Send to %s" to send', answerLabel: 'Answer', annotations: 'Annotations', edit: 'Edit', save: 'Save', delete: 'Delete', deleted: 'Deleted', editSaved: 'Saved', submitMarked: '%n marked', submitAnswered: '%a/%t answered', submitBtnDefault: 'Send', submitBtnNamed: 'Send to %s', submitDone: 'Sent to %s ✓', submitDoneDefault: 'Sent ✓', submitFail: 'Not sent, try again: ', handled: '%s handled this', dock: 'Document actions' };
   var fmt = function (s, repl) { return Object.keys(repl).reduce(function (acc, k) { return acc.split('%' + k).join(repl[k]); }, s); };
   // Legacy kinds whose buttons loop.js has always shown; 'label'/'verdict'/'answer' are new
   // storage kinds (api/_lib/activity.js FEEDBACK_KINDS), never rendered as their own button here.
@@ -361,7 +361,8 @@
   verdictBar.innerHTML = '<span class="vb-label">' + esc(T.verdictLabel) + '</span>' +
     LBL.VERDICTS.map(function (v) { return '<button type="button" data-verdict="' + esc(v.id) + '">' + esc(verdictText(v)) + '</button>'; }).join('') +
     '<form class="vb-note" hidden><textarea rows="2" maxlength="2000" placeholder="' + esc(T.verdictNotePh) + '"></textarea><div><button type="button" data-act="cancel">' + esc(T.cancel) + '</button><button type="submit" class="primary">' + esc(T.send) + '</button></div></form>' +
-    '<span class="vb-status" id="vb-status" hidden></span>';
+    '<span class="vb-status" id="vb-status" hidden></span>' +
+    '<button type="button" class="vb-hint" id="vb-hint" hidden></button>';
   if (content && content.parentNode) content.parentNode.insertBefore(verdictBar, content.nextSibling);
   // Floating-stack polish (owner screenshot review, 2026-12-03): see mdshare.css's own comment on
   // `.verdict-bar`'s bottom margin -- an earlier version of this fix hid the Feedback/Restyle/
@@ -381,6 +382,31 @@
       status.hidden = true; status.textContent = '';
     }
   }
+  // Riley's own bug report (2026-12-04): he tapped 可以 on a document with no labels or cards
+  // and believed he had responded, because a verdict only ever saves as a DRAFT -- it still
+  // needs the dock's own "发给 Kit" press (#submit-bar's submit-btn, the ONE send path; a
+  // verdict deliberately does NOT auto-submit, so a mis-tap is never sent by accident). Fixing
+  // the actual confusion instead: right after ANY verdict tap, an inline hint appears under the
+  // bar naming exactly what to do, with a one-tap shortcut that triggers the SAME #submit-bar
+  // click handler (submitBtn.click() -- no second submit path), plus a brief attention pulse on
+  // the dock button itself so the eye has somewhere to go. `submitBtn` is declared further down
+  // this same top-to-bottom script (the dock/submit-bar section below) -- safe to reference from
+  // a function that is only ever CALLED after the whole script has finished running once (a
+  // click handler fires no earlier than that), the same hoisting-is-fine pattern every other
+  // forward reference in this file (`submitAll`, from the verdict/label senders) already relies on.
+  var vbHint = verdictBar.querySelector('.vb-hint');
+  function verdictHintText() {
+    return D.agentLabel ? fmt(T.verdictHintNamed, { s: D.agentLabel }) : T.verdictHintDefault;
+  }
+  function showVerdictHint() {
+    vbHint.textContent = verdictHintText();
+    vbHint.hidden = false;
+    if (submitBtn) {
+      submitBtn.classList.remove('pulse'); void submitBtn.offsetWidth; submitBtn.classList.add('pulse');
+      setTimeout(function () { submitBtn.classList.remove('pulse'); }, 1600);
+    }
+  }
+  vbHint.addEventListener('click', function () { if (submitBtn && !submitBtn.disabled) submitBtn.click(); });
   async function sendVerdict(verdict, note) {
     try {
       var res = await post('feedback', { id: D.id, verdict: verdict, note: note || null, source: 'page', draft: true });
@@ -389,6 +415,7 @@
       toast(T.verdictSaved);
       applyLocalFeedback(res && res.feedback);
       loadFeedback();
+      showVerdictHint();
     } catch (e) { toast(T.fail + e.message, true); }
   }
   verdictBar.addEventListener('click', function (e) {
@@ -514,6 +541,9 @@
       submitBar.classList.add('submit-done');
       submitCount.textContent = D.agentLabel ? fmt(T.submitDone, { s: D.agentLabel }) : T.submitDoneDefault;
       submitBtn.textContent = submitButtonLabel(0);
+      // The verdict bar's own "not sent yet" hint (above) is now stale -- this submit (whether
+      // from the dock button directly or the hint's own one-tap shortcut) just sent everything.
+      if (vbHint) vbHint.hidden = true;
       if (navigator.vibrate) { try { navigator.vibrate([10, 40, 10]); } catch (e) { /* unsupported */ } }
       // Leave the confirmation on screen for a moment before the next loadFeedback() (which now
       // sees zero drafts) hides the bar -- an instant hide would read as the tap doing nothing.

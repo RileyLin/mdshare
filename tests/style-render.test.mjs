@@ -429,8 +429,8 @@ test('L1 mutation proof: reverting to sequential, untimed lookups brings back an
       const file = join(dir, 'api/render.js');
       const src = readFileSync(file, 'utf8');
       const mutated = src.replace(
-        "  const [version, structure, docStyle] = await Promise.all([\n    versionInfo(id, row, { owner }),\n    withTimeout(structureForPage(row, id, { owner }).catch(() => null), OPTIONAL_LOOKUP_TIMEOUT_MS, null),\n    withTimeout(resolveDocStyleForRender(row).catch(() => ({ style: {}, skin: null })), OPTIONAL_LOOKUP_TIMEOUT_MS, { style: {}, skin: null }),\n  ]);",
-        '  const version = await versionInfo(id, row, { owner });\n  const structure = await structureForPage(row, id, { owner }).catch(() => null);\n  const docStyle = await resolveDocStyleForRender(row).catch(() => ({ style: {}, skin: null }));',
+        "  const [version, structure, docStyle, agentLabel] = await Promise.all([\n    versionInfo(id, row, { owner }),\n    withTimeout(structureForPage(row, id, { owner }).catch(() => null), OPTIONAL_LOOKUP_TIMEOUT_MS, null),\n    withTimeout(resolveDocStyleForRender(row).catch(() => ({ style: {}, skin: null })), OPTIONAL_LOOKUP_TIMEOUT_MS, { style: {}, skin: null }),\n    owner ? resolveAgentLabel(sessionOwner(req, res), row) : null,\n  ]);",
+        '  const version = await versionInfo(id, row, { owner });\n  const structure = await structureForPage(row, id, { owner }).catch(() => null);\n  const docStyle = await resolveDocStyleForRender(row).catch(() => ({ style: {}, skin: null }));\n  const agentLabel = owner ? await resolveAgentLabel(sessionOwner(req, res), row) : null;',
       );
       assert.notEqual(mutated, src, 'the Promise.all/withTimeout block must exist to mutate');
       writeFileSync(file, mutated);

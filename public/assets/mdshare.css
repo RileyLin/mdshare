@@ -667,6 +667,19 @@ body:has(#mdock:not([hidden])) .doc-layout > article { padding-bottom: calc(var(
 .verdict-bar .vb-note button.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 .verdict-bar .vb-status { flex: 1 0 100%; font: 500 12.5px var(--sans); color: var(--ink-3); }
 .verdict-bar .vb-status[hidden] { display: none; }
+/* The "not sent yet" hint (2026-12-04, Riley's own mis-tap report): a quiet, clickable pill of
+   its own line under the bar, never the same colour as a `.picked` verdict button (so it never
+   reads as a fourth choice) -- it IS a button (one-tap shortcut to the dock's own submit), but
+   styled like `.vb-status` text with just an underline to say so. */
+.verdict-bar .vb-hint { flex: 1 0 100%; display: block; width: fit-content; margin: 0; padding: 0; border: 0; background: none; cursor: pointer; text-align: left; font: 500 12.5px var(--sans); color: var(--accent-ink); text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 3px; }
+.verdict-bar .vb-hint:hover { color: var(--ink); }
+.verdict-bar .vb-hint[hidden] { display: none; }
+/* The dock's own submit button pulses once when the hint above appears, so the eye has somewhere
+   to go without reading the hint text first -- transform/opacity only (ui-taste-pass's rule),
+   restartable on a fast repeat verdict change (loop.js removes then re-adds the class). */
+.mdock .submit-bar .submit-btn.pulse { animation: submit-btn-pulse .5s ease-out 2; }
+@keyframes submit-btn-pulse { 0% { box-shadow: 0 0 0 0 var(--accent-line); } 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+@media (prefers-reduced-motion: reduce) { .mdock .submit-bar .submit-btn.pulse { animation: none; } }
 .fb-summary { padding: 2px 10px 8px; font: 500 12.5px var(--sans); color: var(--ink-2); border-bottom: 1px solid var(--line); margin-bottom: 4px; }
 /* ===========================================================================
    R3 DOCK (2026-12-03 redesign): ONE calm bottom dock replacing six independently-floating
