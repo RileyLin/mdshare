@@ -26,7 +26,7 @@
 import { sessionUid, sessionIssuedAt, rejectSession, sessionRejected, safeHexEqual } from './session.js';
 import { sanitizeSvg, SvgRejected } from './svg-sanitize.js';
 
-export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results'];
+export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules'];
 export const CONTENT_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify'];
 export const SITE_OWNER_UID = 1;
 // Not scoped to one user, on purpose: a document's own page (then isVisible), the credential

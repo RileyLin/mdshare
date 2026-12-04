@@ -43,7 +43,7 @@ import http from 'node:http';
 // migration's DEFAULT 1 backfilled); an insert from the app must name its owner explicitly
 // (api/_lib/tenant.js insertOwned always does), so a code path that forgets is a loud 400 here.
 const PK_UNIQUE_TABLES = ['mdshare_doc_structure'];
-const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results'];
+const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules'];
 // mdshare_users (013) is the accounts table itself: no owner_id, ids from an identity.
 const KNOWN_TABLES = [...OWNER_TABLES, 'mdshare_users'];
 // User #1, the owner, as migrations 013 + 014 leave it (quotas NULL = unlimited, G2).
@@ -68,6 +68,7 @@ const TABLE_DEFAULTS = {
   mdshare_doc_structure: () => ({ owner_id: 1, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), prompt: null, concepts: [], quiz: [], events: [], schema_version: 1 }),
   mdshare_structure_generates: () => ({ owner_id: 1, created_at: new Date().toISOString() }),
   mdshare_quiz_results: () => ({ owner_id: 1, created_at: new Date().toISOString(), answers: [], prompt: null }),
+  mdshare_rules: () => ({ owner_id: 1, created_at: new Date().toISOString(), scope: 'global', sync_to_agents: false, status: 'proposed', source_feedback_ids: [], source_question_key: null, approved_at: null, retired_at: null, last_read_at: null, read_count: 0, violation_count: 0 }),
   mdshare_users: () => ({ created_at: new Date().toISOString(), label: null, entry_hash: null, disabled: false, quota_docs_per_day: 200, quota_bytes: 524288, sessions_valid_after: null }),
 };
 
@@ -246,7 +247,7 @@ function parsePrefer(req) {
   return { return: ret ? ret.slice('return='.length) : null };
 }
 
-export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks = {} } = {}) {
+export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks = {}, missingTables = [] } = {}) {
   /** @type {Record<string, any[]>} */
   const tables = Object.fromEntries(KNOWN_TABLES.map((t) => [t, []]));
   tables.mdshare_users.push(OWNER_USER());
@@ -665,6 +666,17 @@ export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks 
       const table = m[1];
       if (!KNOWN_TABLES.includes(table)) {
         throw new UnsupportedQueryError(`unknown table: ${table}`);
+      }
+      // H1-style pre-migration simulation for a BRAND NEW table (not just a new column --
+      // OPTIONAL_COLUMNS/`unknownColumns` above model that case): `missingTables` lets a test
+      // model a table whose migration (e.g. 027's mdshare_rules) hasn't run yet at all. Real
+      // PostgREST answers that with 404 PGRST205 ("Could not find the table ... in the schema
+      // cache") for every method, GET included -- api/_lib/rules.js must degrade every one of
+      // its entry points to a graceful "not available yet" rather than a 500.
+      if ((missingTables || []).includes(table)) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ code: 'PGRST205', details: null, hint: null, message: `Could not find the table 'public.${table}' in the schema cache` }));
+        return;
       }
       if (req.method === 'GET') {
         handleGet(table, url.searchParams, res);

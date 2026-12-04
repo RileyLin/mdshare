@@ -1191,6 +1191,31 @@ const checks = [
     },
   },
   {
+    id: 'rules-single-writer',
+    why: '"Corrections become rules" step 5 (migration 027, 2026-12-04): mdshare_rules is read and written only by api/_lib/rules.js, through tenant.js\'s scoped helpers — the same "one allowlisted writer" shape as mdshare_doc_structure (invariant "structure-single-writer"), so api/doc.js\'s rules action can never touch a row directly. An agent token can never activate/retire a rule either way: this check also pins that the rules action\'s POST branch refuses anything but `propose: true` unless the caller is the owner\'s own cookie session.',
+    run() {
+      const errs = [];
+      for (const f of apiFiles()) {
+        if (f === 'api/_lib/rules.js') continue;
+        lines(f).forEach((l, i) => {
+          if (isCommentLine(l)) return;
+          if (/'mdshare_rules'/.test(l) && /\b(insertOwned|selectOwned|deleteOwned|patchOwned)\(/.test(l)) errs.push(`${f}:${i + 1}: mdshare_rules is only read or written from api/_lib/rules.js ("${l.trim()}").`);
+        });
+      }
+      if (!exists('api/_lib/rules.js')) { errs.push('api/_lib/rules.js is missing.'); return errs; }
+      const doc = read('api/doc.js');
+      const action = (/\n {2}rules: \{([\s\S]*?)\n {2}\},/.exec(doc) || [])[1];
+      if (action === undefined) { errs.push('api/doc.js: the rules action is missing.'); return errs; }
+      if (/\b(insertOwned|selectOwned|deleteOwned|patchOwned)\(|rest\/v1\//.test(action)) errs.push("api/doc.js: the rules action must call api/_lib/rules.js's exported functions, never touch a table directly.");
+      if (!/me\.via !== 'cookie'/.test(action) || !/isValidRuleId\(body\.id\)/.test(action)) errs.push('api/doc.js: the rules action must explicitly refuse a non-cookie caller before setRuleStatus (an agent token can never activate/retire a rule).');
+      const src = read('api/_lib/rules.js');
+      if (/rest\/v1\//.test(src)) errs.push('api/_lib/rules.js: no PostgREST URL of its own; write through tenant.js\'s scoped helpers like every other module.');
+      if (!/from '\.\/tenant\.js'/.test(src) || !/\binsertOwned\(/.test(src)) errs.push("api/_lib/rules.js: import and use tenant.js's insertOwned/selectOwned/patchOwned.");
+      if (!/export async function applyRuleAnswers/.test(src) || !/export async function listRulesForOwner/.test(src)) errs.push('api/_lib/rules.js: listRulesForOwner() must exist and call applyRuleAnswers() (an owner GET is the sync point for a tapped answer).');
+      return errs;
+    },
+  },
+  {
     id: 'mermaid-vendored',
     why: 'Diagrams must draw with one pinned library in production, e2e and the preview tool, and never with a script-capable security level: with securityLevel "loose" a click/call line in a diagram ran script on the owner\'s session (adversarial review 2026-11-25).',
     run() {
