@@ -6,8 +6,18 @@
 //                          context?} a quick label (api/_lib/labels.js catalog, server fills
 //                          label_tip); {id, verdict, note?} the whole-document verdict bar
 //                          (approved|approved-with-notes|denied); {id, kind:'answer',
-//                          question_key, answer} a :::question-card answer (R2's contract).
-//   GET  ?action=feedback  owner | activity:read. ?id=<doc>  and/or  ?status=open|resolved|dismissed
+//                          question_key, answer} a :::question-card answer (R2's contract). R3
+//                          (2026-12-03, "submit flow"): any of the above with `draft: true` is
+//                          saved as a DRAFT (status 'draft', migration 026) instead of 'open' --
+//                          opt-in only, the interactive page UI always sends it, a CLI/MCP/agent
+//                          caller that never sends it keeps today's immediate-'open' behavior.
+//                          {submit: true, doc: <id>} flips every draft of this owner's, for that
+//                          doc, to 'open' in one request. {deleteDraft: true, ids: [...]} and
+//                          {editId: <id>, note?} touch only still-draft rows.
+//   GET  ?action=feedback  owner | activity:read. ?id=<doc>  and/or  ?status=draft|open|resolved|
+//                          dismissed -- a non-cookie caller (an agent token) never sees a draft,
+//                          with or without an explicit status=draft (agents only ever see
+//                          submitted feedback).
 //   POST ?action=resolve   owner | activity:write. {ids, status, resolved_in}
 //   GET  ?action=versions  owner | documents:read. ?id=<doc> -> oldest..newest chain
 //   GET  ?action=search    owner | documents:read. ?q=<text>&limit&offset -> titles + snippets
@@ -61,6 +71,7 @@ import { refusalHint, authHint, HINTS } from './_lib/raw.js';
 import { rateLimiter, clientIp } from './_lib/rate-limit.js';
 import {
   allowed, recordRead, listReads, validateFeedback, createFeedback, listFeedback, resolveFeedback, versionChain, FEEDBACK_STATUSES,
+  submitFeedback, deleteDraftFeedback, editDraftFeedback,
   canLinkTranslation, translationFields, translationRoot, parseLang, buildInbox, markDone, markDoneBulk, archiveByRule, parseArchiveRule, DONE_BULK_LIMIT, parseOrigin,
   validateQuizResult, createQuizResult,
 } from './_lib/activity.js';
@@ -203,10 +214,33 @@ const ACTIONS = {
         if (docId && !isValidId(docId)) return [400, { error: 'Invalid id' }];
         const status = query.status ? String(query.status) : null;
         if (status && !FEEDBACK_STATUSES.includes(status)) return [400, { error: `status must be one of ${FEEDBACK_STATUSES.join(', ')}` }];
-        return [200, { items: await listFeedback(me, { docId, status }) }];
+        // R3 (2026-12-03): "agents only ever see submitted feedback" -- any caller that isn't the
+        // owner's own browser cookie session (an agent token, via MCP list_feedback or a direct
+        // Bearer GET) never sees a draft, and can't even ask for one by name.
+        const viaCookie = me.via === 'cookie';
+        if (!viaCookie && status === 'draft') return [403, { error: 'Drafts are not available to agent tokens -- only submitted feedback is' }];
+        return [200, { items: await listFeedback(me, { docId, status, excludeDrafts: !viaCookie }) }];
       }
       const limited = writeRateLimited(feedbackLimiter, req, res, agentAuth, me);
       if (limited) return limited;
+      // R3 (2026-12-03): the submit bar's own request -- flips every DRAFT row of this owner's,
+      // for this one document, to 'open' in a single call. Owner-only (the `auth` rule above
+      // already refuses any token for POST, 'owner' never matches a scope), so this can never be
+      // triggered by an agent on the owner's behalf.
+      if (body.submit === true) {
+        const r = await submitFeedback(me, body.doc ?? body.id);
+        return r.error ? [400, { error: r.error }] : [200, { ok: true, ...r }];
+      }
+      // The Annotations panel's per-item delete/edit -- both scoped server-side to status
+      // 'draft', so neither can touch anything the owner already submitted.
+      if (body.deleteDraft === true) {
+        const r = await deleteDraftFeedback(me, body.ids ?? body.id);
+        return r.error ? [400, { error: r.error }] : [200, { ok: true, ...r }];
+      }
+      if (body.editId !== undefined) {
+        const r = await editDraftFeedback(me, body.editId, body.note);
+        return r.error ? [400, { error: r.error }] : [200, { ok: true, ...r }];
+      }
       const v = validateFeedback(body);
       if (v.error) return [400, { error: v.error }];
       const { row, dbError } = await readOwned('mdshare_pastes', me, v.value.doc_id, 'id,expires_at,origin');

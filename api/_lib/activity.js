@@ -8,7 +8,7 @@
 // Multi-user (2026-11-27): every query goes through api/_lib/tenant.js scoped to `me`, the
 // request's principal (ownerOf): a user's reads, feedback, versions and translations are their own.
 import { hasScope } from './agent-tokens.js';
-import { isValidId, ownerOf, rowOwner, readOwned, selectOwned, selectOwnedOptional, patchOwned, insertOwned, insertOwnedOptional, insertManyOwned, SITE_OWNER_UID } from './tenant.js';
+import { isValidId, ownerOf, rowOwner, readOwned, selectOwned, selectOwnedOptional, patchOwned, insertOwned, insertOwnedOptional, insertManyOwned, deleteOwnedWhere, SITE_OWNER_UID } from './tenant.js';
 import { randomBytes } from 'crypto';
 import { LABEL_IDS, LEGACY_LABEL_IDS, VERDICT_IDS, labelTip } from './labels.js';
 
@@ -18,7 +18,13 @@ export const ACTIVITY_TABLES = ['mdshare_reads', 'mdshare_feedback', 'mdshare_qu
 // agent's feature, built against this same contract). The original five are unchanged; a client
 // that still sends one of them with no `label` keeps working exactly as before.
 export const FEEDBACK_KINDS = ['example', 'unclear', 'wrong', 'expand', 'note', 'label', 'verdict', 'answer'];
-export const FEEDBACK_STATUSES = ['open', 'resolved', 'dismissed'];
+// 'draft' (R3, 2026-12-03, migration 026): the owner's interactive annotation session saves
+// every tap as a draft as it happens; only POST ?action=feedback {submit:true, doc} flips a
+// document's drafts to 'open' in one request. Never the default -- see validateFeedback()'s
+// `draft` flag below. A caller that filters status=open (the existing watcher convention) or
+// simply never asks about drafts already excludes them for free; GET ?action=feedback additionally
+// refuses an explicit status=draft from anything but the owner's own cookie session (doc.js).
+export const FEEDBACK_STATUSES = ['draft', 'open', 'resolved', 'dismissed'];
 // Columns migration 025 adds that application code may start writing/selecting before that
 // migration has actually run in production -- the same C2a H1 lesson OPTIONAL_COLUMNS/byId()
 // apply to mdshare_pastes.style_meta, generalized here via tenant.js's selectOwnedOptional()/
@@ -33,7 +39,7 @@ const FEEDBACK_SELECT_LABELS = OPTIONAL_FEEDBACK_COLUMNS.join(',');
 // C2a H1 lesson above) or an array of rows (insertManyOwned, batch clean's bulk archive,
 // 2026-12-01) -- all three are tenant.js's own sanctioned insert paths, this just picks one.
 // `degrade` (H1 review fix, 2026-12-03): forwarded to insertOwnedOptional()'s own CHECK-violation
-// fallback (tenant.js) -- see degradeFeedbackKind() below for the one real caller.
+// fallback (tenant.js) -- see degradeFeedbackRow() below for the one real caller.
 export async function activityWrite(table, me, method, query, body, optionalCols, degrade) {
   if (!ACTIVITY_TABLES.includes(table)) throw new Error(`activityWrite: ${table} is not an activity table`);
   if (method === 'POST' && optionalCols?.length && !Array.isArray(body)) return insertOwnedOptional(table, me, body, optionalCols, { returning: true }, degrade);
@@ -282,7 +288,11 @@ const EMPTY_FEEDBACK_VALUE = { label: null, label_tip: null, verdict: null, ques
 // same "never trust the client for a derived/attributable field" rule label_tip follows).
 function parseFeedbackExtras(b) {
   if (b.source !== undefined && b.source !== null && !SOURCES.includes(b.source)) return { error: `source must be one of ${SOURCES.join(', ')}` };
-  return { value: { source: b.source || null, client: clip(b.client, 60) || null, task_type: clip(b.task_type, 60) || null } };
+  // `draft` (R3, 2026-12-03): opt-in only -- the interactive page UI (loop.js/question-cards.js)
+  // sends `draft: true` on every tap so nothing is lost before the owner submits; a caller that
+  // never sends it (the CLI, MCP, any existing test) gets today's exact behavior, status 'open'
+  // immediately. Never anything but a literal boolean true counts as a draft.
+  return { value: { source: b.source || null, client: clip(b.client, 60) || null, task_type: clip(b.task_type, 60) || null, draft: b.draft === true } };
 }
 
 function validateVerdict(b, extras) {
@@ -397,14 +407,39 @@ const FEEDBACK_LIST_LIMIT = 100;
 // `label`/`verdict`/`answer` column to read back until 025 actually lands) but visible: the note
 // text names what happened, and once 025 runs this is simply never reached again for these rows
 // (the plain insertOwned() call two lines up in insertOwnedOptional() already succeeds).
-function degradeFeedbackKind(row) {
-  if (!['label', 'verdict', 'answer'].includes(row.kind)) return null; // nothing this function knows how to remap
-  const bits = [];
-  if (row.kind === 'label') bits.push(`[quick label: ${row.label || 'unknown'}]`);
-  if (row.kind === 'verdict') bits.push(`[verdict: ${row.verdict || 'unknown'}]`);
-  if (row.kind === 'answer') bits.push(`[question answer ${row.question_key || '?'}: ${JSON.stringify(row.answer || {}).slice(0, 300)}]`);
-  const note = [...bits, row.note].filter(Boolean).join(' ').slice(0, 2000);
-  return { id: row.id, doc_id: row.doc_id, kind: 'note', quote: row.quote, note, context: row.context, status: row.status, created_at: row.created_at };
+// Pre-025/026 fallback (H1 review fix 2026-12-03, generalized for 026 in R3 2026-12-03): two
+// independent OLD CHECK constraints a row can still violate before their migrations land:
+//   - migration 009's OLD `kind` check (example|unclear|wrong|expand|note), before 025 widens it
+//     to also allow label/verdict/answer;
+//   - migration 009's OLD `status` check (open|resolved|dismissed), before 026 widens it to also
+//     allow 'draft'.
+// Rather than let either 23514 propagate to a 500 (one `server_error` event per tap -- H1's
+// original failure mode), this folds whichever is actually invalid into something the OLD schema
+// accepts: an invalid `kind` becomes 'note' with the label/verdict/answer folded into its own
+// free text (deliberately lossy, but visible and never silently dropped); an invalid `status`
+// ('draft') simply becomes 'open' -- "pre-migration fallback: behave exactly as today, saving
+// straight to open" (R3's own explicit instruction). `strippedCols` (tenant.js's
+// insertOwnedOptional(), R3): when non-empty, the optional columns named in it are known not to
+// exist yet, so the safe replacement row must not carry any of them either -- only reached once
+// 025 truly hasn't landed; when empty, those columns are real (025 is applied) and must be kept,
+// so a document whose ONLY problem is `status: 'draft'` (026 not applied) keeps its real
+// label/verdict/answer data instead of being needlessly folded into a lossy note.
+function degradeFeedbackRow(row, error, strippedCols) {
+  const out = { ...row };
+  let changed = false;
+  if (out.status === 'draft') { out.status = 'open'; changed = true; }
+  if (['label', 'verdict', 'answer'].includes(out.kind)) {
+    const bits = [];
+    if (out.kind === 'label') bits.push(`[quick label: ${out.label || 'unknown'}]`);
+    if (out.kind === 'verdict') bits.push(`[verdict: ${out.verdict || 'unknown'}]`);
+    if (out.kind === 'answer') bits.push(`[question answer ${out.question_key || '?'}: ${JSON.stringify(out.answer || {}).slice(0, 300)}]`);
+    out.note = [...bits, out.note].filter(Boolean).join(' ').slice(0, 2000);
+    out.kind = 'note';
+    changed = true;
+  }
+  if (!changed) return null; // nothing this function knows how to remap
+  if (strippedCols?.length) for (const c of strippedCols) delete out[c]; // those columns are known not to exist yet
+  return out;
 }
 
 // Intent (M4 review fix, 2026-12-03): whether a feedback row is actionable ("please revise") or
@@ -441,20 +476,25 @@ export function feedbackTag(f) {
 // `{choice:null,...}`-shaped emptiness (validateAnswer still requires SOME content OR an explicit
 // `cleared:true`; see its own comment) and the clear overwrites the SAME row rather than needing
 // a second kind of write. Falls through to createFeedback's normal insert path (with the SAME
-// degradeFeedbackKind fallback) when there is no existing row yet, or when the migration hasn't
+// degradeFeedbackRow fallback) when there is no existing row yet, or when the migration hasn't
 // landed and the row was never stored as kind:'answer' to begin with (degraded rows read back as
 // kind:'note', so this lookup simply finds nothing and inserts, same as any first answer).
 async function upsertAnswerFeedback(me, row) {
-  const existing = await selectOwned('mdshare_feedback', me, `doc_id=eq.${encodeURIComponent(row.doc_id)}&kind=eq.answer&question_key=eq.${encodeURIComponent(row.question_key)}&select=id&order=created_at.desc&limit=1`);
+  const existing = await selectOwned('mdshare_feedback', me, `doc_id=eq.${encodeURIComponent(row.doc_id)}&kind=eq.answer&question_key=eq.${encodeURIComponent(row.question_key)}&select=id,status&order=created_at.desc&limit=1`);
   if (existing[0]) {
+    // R3 (2026-12-03): an edit of an answer that is STILL a draft stays a draft (it still needs
+    // the owner's submit); an edit of one that was already open/resolved/dismissed stays exactly
+    // that -- editing an already-sent answer does not silently re-open or re-hide it, it is
+    // visible immediately, same as before this feature existed.
+    const nextStatus = row.status === 'draft' && existing[0].status === 'draft' ? 'draft' : (row.status === 'draft' ? existing[0].status : 'open');
     const patch = {
-      quote: row.quote, note: row.note, context: row.context, answer: row.answer, status: 'open', resolved_in: null, resolved_at: null,
+      quote: row.quote, note: row.note, context: row.context, answer: row.answer, status: nextStatus, resolved_in: null, resolved_at: null,
       source: row.source, client: row.client, task_type: row.task_type,
     };
     const rows = await activityWrite('mdshare_feedback', me, 'PATCH', `id=eq.${encodeURIComponent(existing[0].id)}`, patch);
     return rows[0] || { id: existing[0].id, ...patch, doc_id: row.doc_id, kind: 'answer', question_key: row.question_key };
   }
-  const rows = await activityWrite('mdshare_feedback', me, 'POST', '', row, OPTIONAL_FEEDBACK_COLUMNS, degradeFeedbackKind);
+  const rows = await activityWrite('mdshare_feedback', me, 'POST', '', row, OPTIONAL_FEEDBACK_COLUMNS, degradeFeedbackRow);
   return rows[0];
 }
 
@@ -466,7 +506,7 @@ export async function createFeedback(me, value, docRow) {
   // label_tip takes, so a client can never forge which agent/session a correction is attributed to.
   const origin = parseOrigin(docRow && docRow.origin);
   const row = {
-    id, doc_id: value.doc_id, kind: value.kind, quote: value.quote, note: value.note, context: value.context, status: 'open', created_at: nowIso(),
+    id, doc_id: value.doc_id, kind: value.kind, quote: value.quote, note: value.note, context: value.context, status: value.draft ? 'draft' : 'open', created_at: nowIso(),
     label: value.label ?? null,
     label_tip: value.label_tip ?? null,
     verdict: value.verdict ?? null,
@@ -480,13 +520,18 @@ export async function createFeedback(me, value, docRow) {
   };
   // M3 (review fix, 2026-12-03): an answer gets ONE row per (doc, question_key), not a fresh row
   // per tap/keystroke-pause/clear -- see upsertAnswerFeedback() above.
-  const stored = row.kind === 'answer' ? await upsertAnswerFeedback(me, row) : (await activityWrite('mdshare_feedback', me, 'POST', '', row, OPTIONAL_FEEDBACK_COLUMNS, degradeFeedbackKind))[0];
+  const stored = row.kind === 'answer' ? await upsertAnswerFeedback(me, row) : (await activityWrite('mdshare_feedback', me, 'POST', '', row, OPTIONAL_FEEDBACK_COLUMNS, degradeFeedbackRow))[0];
   const out = stored || { id };
   return { ...out, intent: feedbackIntent(out) };
 }
 
-export async function listFeedback(me, { docId, status }) {
+export async function listFeedback(me, { docId, status, excludeDrafts }) {
   const filters = [];
+  // R3 (2026-12-03): any non-cookie caller (an agent token, via MCP list_feedback or a direct
+  // GET with a Bearer) never sees a draft row -- "agents only ever see submitted feedback." The
+  // owner's own browser session (cookie) sees everything, drafts included (it's their own
+  // Annotations panel).
+  if (excludeDrafts) filters.unshift('status=neq.draft');
   if (docId) filters.unshift(`doc_id=eq.${encodeURIComponent(docId)}`);
   if (status) filters.unshift(`status=eq.${encodeURIComponent(status)}`);
   const withTail = (extra) => [...filters, ...extra, `select=${FEEDBACK_SELECT_CORE},${FEEDBACK_SELECT_LABELS}`, 'order=created_at.desc', `limit=${FEEDBACK_LIST_LIMIT}`].join('&');
@@ -523,6 +568,43 @@ export async function resolveFeedback(me, { ids, status, resolvedIn }) {
     status, resolved_in: status === 'open' ? null : (resolvedIn || null), resolved_at: status === 'open' ? null : nowIso(),
   });
   return { updated: rows.map((r) => r.id) };
+}
+
+// ---------- Submit flow (R3, 2026-12-03): drafts -> open, in one request ----------
+// The sticky submit bar's own action: every DRAFT row of `me`'s for this one document flips to
+// 'open' in one PATCH -- the SAME write path (activityWrite/patchOwned) every other feedback
+// write already goes through, scoped to (owner, doc_id, status=draft) so it can only ever touch
+// this owner's own drafts for this one document, never another document's drafts and never a
+// row some other owner wrote (patchOwned's ownerFilter already refuses that, the same as every
+// other tenant.js call in this module). Returns the ids that actually flipped, so the client can
+// show an exact count ("已发给 Kit ✓ (N)") without re-fetching the list.
+export async function submitFeedback(me, docId) {
+  if (!isValidId(docId)) return { error: 'Missing or invalid id' };
+  const rows = await activityWrite('mdshare_feedback', me, 'PATCH', `doc_id=eq.${encodeURIComponent(docId)}&status=eq.draft`, { status: 'open' });
+  return { submitted: rows.length, ids: rows.map((r) => r.id) };
+}
+
+// Delete one of this owner's DRAFT annotations (the panel's per-item "×"). Scoped to status
+// 'draft' in the filter itself -- a row that has already been submitted (or resolved/dismissed)
+// can never be deleted this way; the record of what was actually sent is never removable here.
+export async function deleteDraftFeedback(me, ids) {
+  const list = (Array.isArray(ids) ? ids : [ids]).filter((x) => typeof x === 'string' && /^fb_[A-Za-z0-9_-]{6,20}$/.test(x)).slice(0, 50);
+  if (!list.length) return { error: 'Missing feedback id(s)' };
+  const r = await deleteOwnedWhere('mdshare_feedback', me, `id=in.${inList(list)}&status=eq.draft`);
+  if (!r.ok) return { error: 'Temporarily unavailable' };
+  return { deleted: r.rows.map((x) => x.id) };
+}
+
+// Edit one of this owner's DRAFT annotations' note text (the panel's inline edit) -- scoped to
+// status 'draft' the same way deleteDraftFeedback() is: an already-submitted item's note is a
+// historical record, not editable here.
+export async function editDraftFeedback(me, id, note) {
+  if (typeof id !== 'string' || !/^fb_[A-Za-z0-9_-]{6,20}$/.test(id)) return { error: 'Missing feedback id' };
+  const existing = await selectOwned('mdshare_feedback', me, `id=eq.${encodeURIComponent(id)}&status=eq.draft&select=id`);
+  if (!existing[0]) return { error: 'Not found, or not an editable draft' };
+  const clipped = clip(note, 2000);
+  const rows = await activityWrite('mdshare_feedback', me, 'PATCH', `id=eq.${encodeURIComponent(id)}`, { note: clipped || null });
+  return { feedback: rows[0] || { id } };
 }
 
 // ---------- Inbox (migration 018, 2026-12-01) ----------

@@ -358,22 +358,30 @@ export async function insertOwned(table, owner, row, { returning = false } = {})
 // unchanged (a caller with nothing sensible to degrade to). Checked after EITHER the first
 // attempt (no optionalCols matched, or none were given) or the stripped retry, so a check
 // violation is caught wherever it actually occurs.
+// R3 (2026-12-03): `degrade` now also receives `strippedCols` -- the optional columns ALREADY
+// known not to exist, when the CHECK violation was reached only after the column-strip retry
+// above already ran (empty array otherwise, i.e. the columns DO exist and the row failed on a
+// pure value/CHECK problem). This lets one degrade function answer two independent questions
+// correctly instead of guessing: "does this safe row need every optional column stripped too"
+// (yes, if strippedCols is non-empty) and "which check actually failed" (from the error message).
+// Backward compatible: a degrade callback that ignores the third argument behaves exactly as
+// before.
 export async function insertOwnedOptional(table, owner, row, optionalCols, opts, degrade) {
-  const tryDegrade = async (e) => {
-    const safe = degrade && isCheckViolationError(e.message) ? degrade(row, e) : null;
+  const tryDegrade = async (e, strippedCols) => {
+    const safe = degrade && isCheckViolationError(e.message) ? degrade(row, e, strippedCols) : null;
     if (!safe) throw e;
     return insertOwned(table, owner, safe, opts);
   };
   try {
     return await insertOwned(table, owner, row, opts);
   } catch (e) {
-    if (!optionalCols?.length || !/\b(42703|PGRST204)\b/.test(e.message)) return tryDegrade(e);
+    if (!optionalCols?.length || !/\b(42703|PGRST204)\b/.test(e.message)) return tryDegrade(e, []);
     const stripped = { ...row };
     for (const c of optionalCols) delete stripped[c];
     try {
       return await insertOwned(table, owner, stripped, opts);
     } catch (e2) {
-      return tryDegrade(e2);
+      return tryDegrade(e2, optionalCols);
     }
   }
 }

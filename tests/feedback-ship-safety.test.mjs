@@ -16,7 +16,7 @@
 //      'answer'` with 23514 even once the ten columns are stripped from the row. Before the H1
 //      fix, that 23514 propagated straight past insertOwnedOptional() (which only ever caught
 //      42703/PGRST204) to a 500 -- the review's exact finding: 12 of 15 feedback shapes 500 per
-//      tap, one `server_error` event each. The fix is api/_lib/activity.js's degradeFeedbackKind()
+//      tap, one `server_error` event each. The fix is api/_lib/activity.js's degradeFeedbackRow()
 //      (tenant.js's insertOwnedOptional() now takes a `degrade` callback): fold the label/verdict/
 //      answer into `note`'s own free text under the OLD kind 'note', so the row still writes.
 import test from 'node:test';
@@ -212,19 +212,19 @@ test('mutation proof: without insertOwnedOptional() (the column-strip fallback),
   );
 });
 
-test('mutation proof (H1): without degradeFeedbackKind (the CHECK-violation fallback), the SAME quick-label POST still fails (never 200) even though the column-strip fallback is intact', async () => {
+test('mutation proof (H1): without degradeFeedbackRow (the CHECK-violation fallback), the SAME quick-label POST still fails (never 200) even though the column-strip fallback is intact', async () => {
   await runMutant(
     (dir) => {
       const file = join(dir, 'api/_lib/activity.js');
       const src = readFileSync(file, 'utf8');
-      // Disable only the SECOND fallback -- degradeFeedbackKind() -- while leaving
+      // Disable only the SECOND fallback -- degradeFeedbackRow() -- while leaving
       // insertOwnedOptional()'s own column-strip retry untouched, to prove the CHECK-violation
       // path really is a SEPARATE, independently-necessary fix, not the same one as above.
       const mutated = src.replace(
-        "function degradeFeedbackKind(row) {\n  if (!['label', 'verdict', 'answer'].includes(row.kind)) return null; // nothing this function knows how to remap",
-        "function degradeFeedbackKind(row) {\n  return null; // MUTATED: the CHECK-violation fallback never fires\n  if (!['label', 'verdict', 'answer'].includes(row.kind)) return null; // nothing this function knows how to remap",
+        'function degradeFeedbackRow(row, error, strippedCols) {\n  const out = { ...row };',
+        'function degradeFeedbackRow(row, error, strippedCols) {\n  return null; // MUTATED: the CHECK-violation fallback never fires\n  const out = { ...row };',
       );
-      assert.notEqual(mutated, src, 'degradeFeedbackKind must exist to mutate');
+      assert.notEqual(mutated, src, 'degradeFeedbackRow must exist to mutate');
       writeFileSync(file, mutated);
     },
     async ({ sb, handler }) => {
@@ -232,7 +232,7 @@ test('mutation proof (H1): without degradeFeedbackKind (the CHECK-violation fall
       sb.seed('mdshare_pastes', { id, content: '# x\n\nhi', title: 'x', expires_at: '2999-01-01T00:00:00Z' });
       const res = responseRecorder();
       await handler({ method: 'POST', query: { action: 'feedback' }, body: { id, label: 'ask', quote: 'claim' }, headers: { host: 'localhost:3000', cookie: OWNER_COOKIE }, socket: { remoteAddress: '10.9.2.2' } }, res);
-      assert.notEqual(res.statusCode, 200, 'without degradeFeedbackKind, the column-strip retry still leaves kind:"label", which 009\'s CHECK still rejects (23514) -- that must propagate, not degrade');
+      assert.notEqual(res.statusCode, 200, 'without degradeFeedbackRow, the column-strip retry still leaves kind:"label", which 009\'s CHECK still rejects (23514) -- that must propagate, not degrade');
       assert.equal(res.statusCode, 500);
     },
   );
