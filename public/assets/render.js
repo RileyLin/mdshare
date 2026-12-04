@@ -299,8 +299,8 @@
   // PAST answer (none is ever embedded in the page) -- a non-owner/signed-out reader seeing "no
   // answers" falls straight out of that, with no separate check needed here.
   var QUESTION_T = {
-    zh: { pickOne: '单选', pickAny: '多选', freeText: '简答', recommended: '推荐', settled: '已确定', pros: '优点', cons: '缺点', tradeoffs: '权衡', answered: '已回答', ownerOnly: '仅文档所有者可以回答', other: '其他…', otherPh: '说说看…', addNote: '加备注', notePh: '补一句…', noteSave: '保存', noteCancel: '取消', skip: '跳过', skipped: '已跳过', unskip: '取消跳过', useRec: '用这个' },
-    en: { pickOne: 'Pick one', pickAny: 'Pick any', freeText: 'Free text', recommended: 'Recommended', settled: 'Settled', pros: 'Pros', cons: 'Cons', tradeoffs: 'Trade-offs', answered: 'answered', ownerOnly: 'Only the document owner can answer', other: 'Other…', otherPh: 'Say more…', addNote: 'Add a note', notePh: 'Add a note…', noteSave: 'Save', noteCancel: 'Cancel', skip: 'Skip', skipped: 'Skipped', unskip: 'Unskip', useRec: 'Use this' },
+    zh: { pickOne: '单选', pickAny: '多选', freeText: '简答', recommended: '推荐', settled: '已确定', pros: '优点', cons: '缺点', tradeoffs: '权衡', answered: '已回答', ownerOnly: '仅文档所有者可以回答', other: '其他…', otherPh: '说说看…', addNote: '加备注', notePh: '补一句…', noteSave: '保存', noteCancel: '取消', skip: '跳过', skipped: '已跳过', unskip: '取消跳过', useRec: '用这个', question: '问题', statusOpen: '待回答', statusAnswered: '已回答', acceptRec: '接受推荐' },
+    en: { pickOne: 'Pick one', pickAny: 'Pick any', freeText: 'Free text', recommended: 'Recommended', settled: 'Settled', pros: 'Pros', cons: 'Cons', tradeoffs: 'Trade-offs', answered: 'answered', ownerOnly: 'Only the document owner can answer', other: 'Other…', otherPh: 'Say more…', addNote: 'Add a note', notePh: 'Add a note…', noteSave: 'Save', noteCancel: 'Cancel', skip: 'Skip', skipped: 'Skipped', unskip: 'Unskip', useRec: 'Use this', question: 'Question', statusOpen: 'Open', statusAnswered: 'Answered', acceptRec: 'Accept recommended' },
   };
   function questionCalloutFallback(kind, raw) {
     var box = el('div', 'md-callout note');
@@ -334,7 +334,7 @@
   // this row's own pick enables (question-cards.js). A reader gets the same read-only dot every
   // other choice gets, with no text field -- no stored answer is ever shown on this page anyway.
   function questionOtherRow(name, kind, owner, T) {
-    var row = el('label', 'mq-choice mq-other');
+    var row = el('label', 'mq-choice mq-other mq-other-toggle');
     row.setAttribute('data-choice-index', 'other');
     if (owner) {
       var input = document.createElement('input');
@@ -358,11 +358,26 @@
   // plannotator.md): owner-only, every kind. Mirrors mdshare's OWN existing note-chip pattern
   // (loop.js's "…" chip + its small inline form), not Plannotator's panel-row UI -- one note
   // affordance in the product, not two different-looking ones.
-  function questionFooter(T) {
+  // `recommend` ({ choice: <label> } | { text: <suggested text> } | null, Plannotator-grade
+  // polish, 2026-12-03): a primary pill, "接受推荐"/"Accept recommended", that answers the card
+  // with its recommended choice (or fills the free-text/suggestion) in ONE tap -- the exact
+  // thing Riley asked for after answering 14 cards one by one by hand. Rendered only when the
+  // card actually HAS a recommendation; question-cards.js wires the click (and the document-level
+  // "全部接受推荐 (N)" pill that does this for every unanswered card at once).
+  function questionFooter(T, recommend) {
     var footer = el('div', 'mq-footer');
+    var left = el('div', 'mq-footer-secondary');
     var noteBtn = el('button', 'mq-note-btn', '\uD83D\uDCDD ' + T.addNote); noteBtn.type = 'button';
     var skipBtn = el('button', 'mq-skip-btn', T.skip); skipBtn.type = 'button';
-    footer.appendChild(noteBtn); footer.appendChild(skipBtn);
+    left.appendChild(noteBtn); left.appendChild(skipBtn);
+    footer.appendChild(left);
+    if (recommend) {
+      var acceptBtn = document.createElement('button');
+      acceptBtn.type = 'button'; acceptBtn.className = 'mq-accept-rec'; acceptBtn.textContent = T.acceptRec;
+      if (recommend.choice != null) acceptBtn.setAttribute('data-rec-choice', recommend.choice);
+      if (recommend.text != null) acceptBtn.setAttribute('data-rec-text', recommend.text);
+      footer.appendChild(acceptBtn);
+    }
     var form = el('form', 'mq-note-form'); form.hidden = true;
     var ta = document.createElement('textarea'); ta.rows = 2; ta.maxLength = 2000; ta.placeholder = T.notePh;
     var row2 = el('div');
@@ -409,7 +424,11 @@
     card.setAttribute('data-question-kind', q.kind);
     card.id = (idPrefix || '') + 'mdq-' + q.key;
     var eyebrow = el('div', 'mq-eyebrow');
-    eyebrow.appendChild(el('span', 'mq-num', 'Q' + number + (total > 1 ? ' / ' + total : '')));
+    // Plannotator-grade polish (2026-12-03): "Question N of M" (was "Q1 / M") + a live status
+    // chip (Open/Answered) question-cards.js flips once the merged (server+local) answer is
+    // known -- starts "Open" here since a card's rendered markup never embeds a past answer.
+    eyebrow.appendChild(el('span', 'mq-num', total > 1 ? (T.question + ' ' + number + ' / ' + total) : (T.question + ' ' + number)));
+    if (owner) eyebrow.appendChild(el('span', 'mq-status-chip', T.statusOpen));
     eyebrow.appendChild(el('span', 'mq-kind-tag', q.kind === 'text' ? T.freeText : (q.kind === 'multi' ? T.pickAny : T.pickOne)));
     if (!owner) eyebrow.appendChild(el('span', 'mq-kind-tag mq-readonly', T.ownerOnly));
     card.appendChild(eyebrow);
@@ -442,7 +461,13 @@
         card.appendChild(ta);
       } else card.appendChild(hint);
     }
-    if (owner) card.appendChild(questionFooter(T));
+    // "接受推荐" (Accept recommended, 2026-12-03): a choice kind's recommendation is whichever
+    // choice the parser flagged `.recommended` (there is at most one, questionChoiceRow's own
+    // mq-tag-rec); a text kind's is q.suggestedText (the SAME value questionSuggested()'s own
+    // "Use this" already fills in, just reachable from the footer's primary pill too).
+    var recommendedChoice = q.kind !== 'text' ? (q.choices || []).find(function (c) { return c.recommended; }) : null;
+    var recommend = recommendedChoice ? { choice: recommendedChoice.label } : (q.kind === 'text' && q.suggestedText ? { text: q.suggestedText } : null);
+    if (owner) card.appendChild(questionFooter(T, recommend));
     return card;
   }
   function buildQuestionCards(root, zh, owner, idPrefix) {

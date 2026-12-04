@@ -14,7 +14,7 @@ import { head, header, ownerControls, readerControls, toast, dataBlock, scripts,
 import { classicDocHtml } from './_lib/classic.js';
 import { renderDiagram } from './_lib/diagram-page.js';
 import { renderCollection } from './_lib/collection-page.js';
-import { versionInfo } from './_lib/activity.js';
+import { versionInfo, parseOrigin } from './_lib/activity.js';
 import { structureForPage } from './_lib/structure.js';
 import { resolveDocStyleForRender } from './_lib/style.js';
 import { withErrors } from './_lib/events.js';
@@ -91,6 +91,11 @@ function docPage({ id, title, markdown, owner, row, version, structure, docStyle
     // signed-out reader has no other way to reach, loaded through skins.js's own getSkin() scoped
     // to the DOCUMENT's owner, never the viewer, never a list, never any other skin.
     style: docStyle ? docStyle.style : {}, styleSkin: docStyle ? docStyle.skin : null,
+    // R3 (2026-12-03, submit flow): the submit bar's button label, "发给 <agent>" when the
+    // document's own origin names a known agent, else a plain "发送"/"Send" -- owner-only (the
+    // button itself only ever renders for the owner, loop.js), derived here with the SAME
+    // parseOrigin() the Inbox digest already uses, never a second origin parser.
+    agentLabel: owner ? (parseOrigin(row.origin).agentLabel || null) : null,
   };
   // Only reached after isVisible(): the viewer may read /raw/:id, so advertising it leaks nothing.
   return `${head({ title: `${title} — mdshare`, alternate: `/raw/${encodeURIComponent(id)}` })}
@@ -125,7 +130,7 @@ async function handler(req, res) {
 
   setPrivacyHeaders(res);
   res.setHeader('Vary', 'Accept, Authorization, Cookie');
-  const { row, dbError } = await readForView('mdshare_pastes', id, 'content,expires_at,is_public,pinned,created_at,parent_id,root_id,version_no,lang,translation_of,style_meta');
+  const { row, dbError } = await readForView('mdshare_pastes', id, 'content,expires_at,is_public,pinned,created_at,parent_id,root_id,version_no,lang,translation_of,style_meta,origin');
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
 
   if (dbError) return res.status(503).send(unavailablePage());

@@ -43,8 +43,8 @@
     if (!content) return;
     var zh = ((D.content || '').match(/[\u3400-\u9fff]/g) || []).length > 30;
     var T = zh
-      ? { answered: '\u5df2\u56de\u7b54', pillDone: '\u5168\u90e8\u5df2\u56de\u7b54', skip: '\u8df3\u8fc7', unskip: '\u53d6\u6d88\u8df3\u8fc7', tooMany: '\u6700\u591a\u53ef\u9009 %d \u9879', postFail: '\u6ca1\u4fdd\u5b58\u5230\u670d\u52a1\u5668\uff08\u5df2\u5728\u672c\u673a\u4fdd\u5b58\uff09\uff1a', useRec: '\u7528\u8fd9\u4e2a' }
-      : { answered: 'answered', pillDone: 'All answered', skip: 'Skip', unskip: 'Unskip', tooMany: 'You can pick at most %d', postFail: 'Not saved to the server (kept on this device): ', useRec: 'Use this' };
+      ? { answered: '\u5df2\u56de\u7b54', pillDone: '\u5168\u90e8\u5df2\u56de\u7b54', skip: '\u8df3\u8fc7', unskip: '\u53d6\u6d88\u8df3\u8fc7', tooMany: '\u6700\u591a\u53ef\u9009 %d \u9879', postFail: '\u6ca1\u4fdd\u5b58\u5230\u670d\u52a1\u5668\uff08\u5df2\u5728\u672c\u673a\u4fdd\u5b58\uff09\uff1a', useRec: '\u7528\u8fd9\u4e2a', statusOpen: '\u5f85\u56de\u7b54', statusAnswered: '\u5df2\u56de\u7b54', acceptAll: '\u5168\u90e8\u63a5\u53d7\u63a8\u8350 (%d)' }
+      : { answered: 'answered', pillDone: 'All answered', skip: 'Skip', unskip: 'Unskip', tooMany: 'You can pick at most %d', postFail: 'Not saved to the server (kept on this device): ', useRec: 'Use this', statusOpen: 'Open', statusAnswered: 'Answered', acceptAll: 'Accept all recommended (%d)' };
     // L3 (review fix, 2026-12-03): must match MAX_ANSWER_CHOICES, api/_lib/activity.js -- the
     // server already refuses an 11th pick (400), which used to be silent (one console.warn) and
     // left the extra pick stranded in localStorage until the next server-wins reload reverted it.
@@ -67,7 +67,10 @@
     function postAnswer(key, prompt, answerBody) {
       fetch('/api/doc?action=feedback', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
-        body: JSON.stringify({ id: D.id, kind: 'answer', question_key: key, answer: answerBody, quote: prompt }),
+        // R3 (2026-12-03, submit flow): every answer saves as a DRAFT -- nothing is lost as the
+        // owner taps through cards, but it is not "sent to Kit" until the submit bar's own
+        // request (POST {submit:true, doc}, loop.js) flips every draft of this doc to open.
+        body: JSON.stringify({ id: D.id, kind: 'answer', question_key: key, answer: answerBody, quote: prompt, draft: true }),
       }).then(function (r) {
         if (!r.ok) {
           // L3 (review fix, 2026-12-03): surface a failed POST to the owner -- it used to be a
@@ -113,10 +116,75 @@
       pill.textContent = answeredCount + '/' + all.length + ' ' + T.answered;
       pill.classList.toggle('qc-all-done', answeredCount === all.length);
       pill.title = answeredCount === all.length ? T.pillDone : '';
+      updateAcceptAllPill(all);
+    }
+
+    // "全部接受推荐 (N)" (Plannotator-grade polish, 2026-12-03): Riley answered 14 recommended
+    // choices one by one in 60 seconds by hand; this does every still-unanswered card that HAS a
+    // recommendation in one tap. Only counts cards that are both unanswered AND have a
+    // `.mq-accept-rec` button (render.js only renders one when the block actually carries a
+    // recommendation) -- hidden entirely once there is nothing left to accept.
+    function acceptableCards(all) {
+      return (all || cards()).filter(function (c) {
+        return !c.classList.contains('mq-answered') && c.querySelector('.mq-accept-rec');
+      });
+    }
+    function updateAcceptAllPill(all) {
+      var n = acceptableCards(all).length;
+      var pill = $('qc-accept-all');
+      if (!n) { if (pill) pill.hidden = true; return; }
+      if (!pill) {
+        pill = document.createElement('button');
+        pill.id = 'qc-accept-all'; pill.type = 'button'; pill.className = 'qc-accept-all';
+        pill.addEventListener('click', acceptAllRecommended);
+        document.body.appendChild(pill);
+      }
+      pill.hidden = false;
+      pill.textContent = T.acceptAll.replace('%d', String(n));
+    }
+    function acceptAllRecommended() {
+      acceptableCards().forEach(function (card) { acceptRecommended(card); });
+    }
+    // The single acceptance path a tap on one card's own "接受推荐" pill AND the document-level
+    // "全部接受推荐" button both funnel through -- picks the recommended choice (or fills the
+    // suggested free text) exactly as if the owner had tapped it themselves, then persists like
+    // any other edit (still a DRAFT; the final submit is never skipped).
+    function acceptRecommended(card) {
+      var btn = card.querySelector('.mq-accept-rec');
+      if (!btn) return;
+      var key = card.getAttribute('data-question-key');
+      var kind = card.getAttribute('data-question-kind');
+      var prompt = (card.querySelector('.mq-prompt') || {}).textContent || '';
+      var recText = btn.getAttribute('data-rec-text');
+      var recChoice = btn.getAttribute('data-rec-choice');
+      if (kind === 'text') {
+        var ta = card.querySelector('.mq-freetext');
+        if (ta && recText != null) ta.value = recText;
+        persist(card, key, prompt);
+        return;
+      }
+      if (recChoice == null) return;
+      var row = null;
+      card.querySelectorAll('.mq-choice').forEach(function (r) {
+        var input = r.querySelector('.mq-input');
+        if (input && !input.classList.contains('mq-other-input') && input.value === recChoice) row = r;
+      });
+      if (!row) return;
+      pop(row);
+      card.querySelectorAll('.mq-choice').forEach(function (r) {
+        var input = r.querySelector('.mq-input');
+        if (input) { input.checked = (r === row); r.classList.toggle('mq-picked', r === row); }
+      });
+      persist(card, key, prompt);
     }
 
     function markAnswered(card, has) {
       card.classList.toggle('mq-answered', has);
+      var chip = card.querySelector('.mq-status-chip');
+      if (chip) {
+        chip.textContent = has ? T.statusAnswered : T.statusOpen;
+        chip.classList.toggle('mq-status-answered', has);
+      }
     }
 
     // A real answer: a pick, "Other\u2026" text, or free text -- never a note or Skip alone
@@ -278,6 +346,12 @@
           else persist(card, key, prompt);
         });
       }
+
+      // "接受推荐" (Accept recommended, 2026-12-03): one tap = pick the recommended choice (or
+      // fill the suggested free text) and persist, same as acceptAllRecommended() above but for
+      // just this one card.
+      var acceptBtn = card.querySelector('.mq-accept-rec');
+      if (acceptBtn) acceptBtn.addEventListener('click', function () { acceptRecommended(card); });
 
       if (kind === 'text') {
         var ta = card.querySelector('.mq-freetext');

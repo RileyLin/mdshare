@@ -34,8 +34,9 @@
   var content = $('content');
   var zh = ((D.content || '').match(/[\u3400-\u9fff]/g) || []).length > 30;
   var T = zh
-    ? { note: '写一句…', sent: '已记下，Kit 会处理', fail: '没发出去：', notePh: '想让 Kit 怎么改？', send: '发送', cancel: '取消', fb: '反馈', none: '还没有反馈。选中文字就能反馈。', open: '待处理', resolved: '已处理', dismissed: '已忽略', inVer: '新版', diffTitle: '和上一版相比', same: '两版内容一样。', loading: '加载中…', close: '关闭', verdictLabel: '这篇文档：', verdictNotePh: '可以但…想说点什么？', verdictSaved: '已记下你的看法', verdictCurrent: '当前：', answerLabel: '回答' }
-    : { note: 'Note…', sent: 'Sent to the author', fail: 'Not sent: ', notePh: 'What should change?', send: 'Send', cancel: 'Cancel', fb: 'Feedback', none: 'No feedback yet. Select text to leave some.', open: 'Open', resolved: 'Resolved', dismissed: 'Dismissed', inVer: 'new version', diffTitle: 'Changes from the previous version', same: 'Both versions are identical.', loading: 'Loading…', close: 'Close', verdictLabel: 'This document:', verdictNotePh: 'Approved, but what should change?', verdictSaved: 'Your verdict is saved', verdictCurrent: 'Current:', answerLabel: 'Answer' };
+    ? { note: '写一句…', sent: '已记下，Kit 会处理', fail: '没发出去：', notePh: '想让 Kit 怎么改？', send: '发送', cancel: '取消', fb: '反馈', none: '还没有反馈。选中文字就能反馈。', open: '待处理', draft: '草稿', resolved: '已处理', dismissed: '已忽略', inVer: '新版', diffTitle: '和上一版相比', same: '两版内容一样。', loading: '加载中…', close: '关闭', verdictLabel: '这篇文档：', verdictNotePh: '可以但…想说点什么？', verdictSaved: '已记下你的看法', verdictCurrent: '当前：', answerLabel: '回答', annotations: '标注', edit: '编辑', save: '保存', delete: '删除', deleted: '已删除', editSaved: '已保存', submitMarked: '已标 %n 处', submitAnswered: '已答 %a/%t', submitBtnDefault: '发给 Kit', submitBtnNamed: '发给 %s', submitDone: '已发给 %s ✓', submitDoneDefault: '已发给 Kit ✓', submitFail: '没发出去，再试一次：', handled: '%s 已处理' }
+    : { note: 'Note…', sent: 'Sent to the author', fail: 'Not sent: ', notePh: 'What should change?', send: 'Send', cancel: 'Cancel', fb: 'Feedback', none: 'No feedback yet. Select text to leave some.', open: 'Open', draft: 'Draft', resolved: 'Resolved', dismissed: 'Dismissed', inVer: 'new version', diffTitle: 'Changes from the previous version', same: 'Both versions are identical.', loading: 'Loading…', close: 'Close', verdictLabel: 'This document:', verdictNotePh: 'Approved, but what should change?', verdictSaved: 'Your verdict is saved', verdictCurrent: 'Current:', answerLabel: 'Answer', annotations: 'Annotations', edit: 'Edit', save: 'Save', delete: 'Delete', deleted: 'Deleted', editSaved: 'Saved', submitMarked: '%n marked', submitAnswered: '%a/%t answered', submitBtnDefault: 'Send to Kit', submitBtnNamed: 'Send to %s', submitDone: 'Sent to %s ✓', submitDoneDefault: 'Sent to Kit ✓', submitFail: 'Not sent, try again: ', handled: '%s handled this' };
+  var fmt = function (s, repl) { return Object.keys(repl).reduce(function (acc, k) { return acc.split('%' + k).join(repl[k]); }, s); };
   // Legacy kinds whose buttons loop.js has always shown; 'label'/'verdict'/'answer' are new
   // storage kinds (api/_lib/activity.js FEEDBACK_KINDS), never rendered as their own button here.
   var LEGACY_KIND_TEXT = zh
@@ -197,7 +198,9 @@
 
   async function sendLabel(label) {
     if (!pending) return;
-    var body = { id: D.id, label: label, quote: pending.quote, context: pending.context, source: 'page' };
+    // R3 (2026-12-03, submit flow): every quick-label tap saves as a DRAFT -- nothing is lost,
+    // but it is not "sent to Kit" until the submit bar's own request flips every draft to open.
+    var body = { id: D.id, label: label, quote: pending.quote, context: pending.context, source: 'page', draft: true };
     var def = LABEL_BY_ID[label];
     hideBar();
     try {
@@ -211,7 +214,7 @@
   }
   async function sendNote(note) {
     if (!pending) return;
-    var body = { id: D.id, kind: 'note', quote: pending.quote, note: note, context: pending.context, source: 'page' };
+    var body = { id: D.id, kind: 'note', quote: pending.quote, note: note, context: pending.context, source: 'page', draft: true };
     hideBar();
     try {
       await post('feedback', body);
@@ -265,7 +268,7 @@
     }
     return { collapsed: collapsed, locate: locate, map: map };
   }
-  function highlightQuote(root, quote, color) {
+  function highlightQuote(root, quote, color, fbId) {
     if (!quote || !root) return false;
     var map;
     try { map = buildTextMap(root); } catch (e) { return false; }
@@ -282,6 +285,7 @@
       var mark = document.createElement('mark');
       mark.className = 'fb-mark';
       if (color) mark.setAttribute('data-color', color);
+      if (fbId) mark.setAttribute('data-fb-id', fbId);
       range.surroundContents(mark);
       return true;
     } catch (e) { return false; } // a range that can't be cleanly wrapped: leave it unhighlighted
@@ -291,8 +295,24 @@
     items.forEach(function (f) {
       if (!f.id || highlighted[f.id] || !f.label || !f.quote) return;
       var def = LABEL_BY_ID[f.label];
-      if (highlightQuote(content, f.quote, def ? def.color : null)) highlighted[f.id] = true;
+      if (highlightQuote(content, f.quote, def ? def.color : null, f.id)) highlighted[f.id] = true;
     });
+  }
+  // Clicking an Annotations-panel item (R3, 2026-12-03): scroll to + briefly pulse whatever it
+  // points at -- its highlighted quote (a label), or the verdict bar itself (a verdict); a plain
+  // note with no quote has nothing on the page to point at, so this is simply a no-op for it.
+  function pulse(el) {
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.remove('fb-pulse');
+    void el.offsetWidth;
+    el.classList.add('fb-pulse');
+    setTimeout(function () { el.classList.remove('fb-pulse'); }, 1000);
+  }
+  function jumpToItem(f) {
+    if (f.kind === 'verdict') { pulse(verdictBar); return; }
+    var mark = content && content.querySelector('mark.fb-mark[data-fb-id="' + f.id + '"]');
+    if (mark) pulse(mark);
   }
 
   // ---------- 2b. Verdict bar (可以 / 可以但… / 不行) ----------
@@ -323,7 +343,7 @@
   }
   async function sendVerdict(verdict, note) {
     try {
-      await post('feedback', { id: D.id, verdict: verdict, note: note || null, source: 'page' });
+      await post('feedback', { id: D.id, verdict: verdict, note: note || null, source: 'page', draft: true });
       verdictBar.querySelector('.vb-note').hidden = true;
       renderVerdict({ verdict: verdict, note: note || null });
       toast(T.verdictSaved);
@@ -343,11 +363,71 @@
     sendVerdict('approved-with-notes', v);
   });
 
+  // ---------- Submit bar (R3, 2026-12-03): drafts -> open, in one tap ----------
+  // Riley's own words after answering 14 question cards one by one: "我没有 submit button … 怎么
+  // 感觉没有 plannotator 酷" (no submit button; feels less cool than Plannotator). Every quick
+  // label/note/verdict/answer now saves as a DRAFT as it happens (nothing is ever lost); this
+  // bar is the one explicit, satisfying "send" action -- appears the moment there is >=1 draft,
+  // shows what's about to go out, and flips every draft of this document to 'open' in one POST.
+  var submitBar = document.createElement('div');
+  submitBar.className = 'submit-bar'; submitBar.id = 'submit-bar'; submitBar.hidden = true; submitBar.setAttribute('role', 'status');
+  submitBar.innerHTML = '<span class="submit-count"></span><button type="button" class="submit-btn"></button>';
+  document.body.appendChild(submitBar);
+  var submitBtn = submitBar.querySelector('.submit-btn');
+  var submitCount = submitBar.querySelector('.submit-count');
+  function questionCounts() {
+    var els = content ? content.querySelectorAll('.md-question') : [];
+    var total = els.length, answered = 0;
+    els.forEach(function (c) { if (c.classList.contains('mq-answered')) answered++; });
+    return { total: total, answered: answered };
+  }
+  function submitButtonLabel() {
+    return D.agentLabel ? fmt(T.submitBtnNamed, { s: D.agentLabel }) : T.submitBtnDefault;
+  }
+  // `items`: the full feedback list loadFeedback() already fetched -- no second request.
+  function renderSubmitBar(items) {
+    var drafts = items.filter(function (f) { return f.status === 'draft'; });
+    if (!drafts.length) { submitBar.hidden = true; return; }
+    var marks = drafts.filter(function (f) { return f.kind !== 'answer'; }).length;
+    var q = questionCounts();
+    var parts = [];
+    if (marks) parts.push(fmt(T.submitMarked, { n: marks }));
+    if (q.total) parts.push(fmt(T.submitAnswered, { a: q.answered, t: q.total }));
+    submitBar.hidden = false;
+    submitBar.classList.remove('submit-done');
+    submitCount.textContent = parts.join(' · ');
+    submitBtn.textContent = submitButtonLabel();
+    submitBtn.disabled = false;
+  }
+  async function submitAll() {
+    submitBtn.disabled = true;
+    try {
+      await post('feedback', { submit: true, doc: D.id });
+      submitBar.classList.add('submit-done');
+      submitCount.textContent = D.agentLabel ? fmt(T.submitDone, { s: D.agentLabel }) : T.submitDoneDefault;
+      if (navigator.vibrate) { try { navigator.vibrate([10, 40, 10]); } catch (e) { /* unsupported */ } }
+      // Leave the confirmation on screen for a moment before the next loadFeedback() (which now
+      // sees zero drafts) hides the bar -- an instant hide would read as the tap doing nothing.
+      setTimeout(loadFeedback, 1700);
+    } catch (e) {
+      toast(T.submitFail + e.message, true);
+      submitBtn.disabled = false;
+    }
+  }
+  submitBtn.addEventListener('click', submitAll);
+
   // ---------- Feedback pill + panel (lists quick labels, notes and the verdict) ----------
   var pill = document.createElement('button');
   pill.type = 'button'; pill.className = 'fb-pill'; pill.id = 'fb-pill'; pill.hidden = true;
   var panel = document.createElement('div');
   panel.className = 'fb-panel'; panel.id = 'fb-panel'; panel.hidden = true; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-label', T.fb);
+  var panelHead = document.createElement('div');
+  panelHead.className = 'fb-panel-head';
+  panelHead.innerHTML = '<b class="fb-panel-title"></b><button type="button" class="fb-panel-close" aria-label="' + esc(T.close) + '">\u00d7</button>';
+  var panelBody = document.createElement('div');
+  panelBody.className = 'fb-panel-body';
+  panel.appendChild(panelHead); panel.appendChild(panelBody);
+  panelHead.querySelector('.fb-panel-close').addEventListener('click', function () { panel.hidden = true; });
   document.body.appendChild(pill); document.body.appendChild(panel);
   pill.addEventListener('click', function () { panel.hidden = !panel.hidden; });
   document.addEventListener('click', function (e) { if (!panel.hidden && !panel.contains(e.target) && e.target !== pill) panel.hidden = true; });
@@ -362,25 +442,75 @@
     items.forEach(function (f) { if (f.label) counts[f.label] = (counts[f.label] || 0) + 1; });
     return LBL.LABELS.filter(function (l) { return counts[l.id]; }).map(function (l) { return l.emoji + '\u00d7' + counts[l.id]; }).join(' ');
   }
+  // R3: a submitted item's status line names WHO handled it when known ("Kit 已处理"), rather
+  // than a generic "已处理" -- the task's own example. Falls back to the generic text when the
+  // document's origin names no agent.
+  function statusText(f) {
+    if (f.status === 'resolved' && D.agentLabel) return fmt(T.handled, { s: D.agentLabel });
+    return T[f.status] || f.status;
+  }
+  var itemsById = {};
+  // Draft items only: delete removes the row outright; edit changes its note text in place.
+  // Both are scoped server-side to status 'draft' (api/_lib/activity.js), so a tap here can
+  // never touch something already submitted -- these buttons simply aren't rendered for those.
+  async function deleteDraftItem(id) {
+    try { await post('feedback', { deleteDraft: true, ids: [id] }); toast(T.deleted); loadFeedback(); }
+    catch (e) { toast(T.fail + e.message, true); }
+  }
+  async function editDraftItem(id, note) {
+    try { await post('feedback', { editId: id, note: note }); toast(T.editSaved); loadFeedback(); }
+    catch (e) { toast(T.fail + e.message, true); }
+  }
+  panelBody.addEventListener('click', function (e) {
+    var item = e.target.closest('.fb-item'); if (!item) return;
+    var id = item.getAttribute('data-fb-id');
+    if (e.target.closest('[data-act="delete"]')) { deleteDraftItem(id); return; }
+    if (e.target.closest('[data-act="edit"]')) {
+      var form = item.querySelector('.fb-edit-form');
+      form.hidden = !form.hidden;
+      if (!form.hidden) form.querySelector('textarea').focus();
+      return;
+    }
+    if (e.target.closest('[data-act="cancel"]')) { item.querySelector('.fb-edit-form').hidden = true; return; }
+    if (e.target.closest('.fb-edit-form') || e.target.closest('.fb-item-actions')) return;
+    // Anywhere else in the item: scroll to + pulse whatever it points at (Plannotator-grade
+    // polish -- clicking an annotation in the panel/sheet jumps to it on the page).
+    var f = itemsById[id];
+    if (f) jumpToItem(f);
+  });
+  panelBody.addEventListener('submit', function (e) {
+    var form = e.target.closest('.fb-edit-form'); if (!form) return;
+    e.preventDefault();
+    var item = form.closest('.fb-item');
+    editDraftItem(item.getAttribute('data-fb-id'), form.querySelector('textarea').value);
+  });
   async function loadFeedback() {
     try {
       var r = await fetch('/api/doc?action=feedback&id=' + encodeURIComponent(D.id), { credentials: 'same-origin' });
       if (!r.ok) return;
       var items = (await r.json()).items || [];
+      itemsById = {};
+      items.forEach(function (f) { itemsById[f.id] = f; });
       var annotations = items.filter(function (f) { return f.kind !== 'verdict'; });
       var open = annotations.filter(function (f) { return f.status === 'open'; }).length;
       var summary = labelSummary(annotations);
       pill.hidden = items.length === 0;
       pill.textContent = T.fb + (open ? ' · ' + open + ' ' + T.open : ' · ' + annotations.length) + (summary ? ' · ' + summary : '');
       pill.classList.toggle('has-open', open > 0);
-      panel.innerHTML = (summary ? '<div class="fb-summary">' + esc(summary) + '</div>' : '') + (annotations.length ? annotations.map(function (f) {
-        return '<div class="fb-item" data-status="' + esc(f.status) + '"><div class="fb-head"><b>' + esc(itemKindText(f)) + '</b><span class="fb-status">' + esc(T[f.status] || f.status) +
+      panelHead.querySelector('.fb-panel-title').textContent = T.annotations + ' ' + items.length;
+      panelBody.innerHTML = (summary ? '<div class="fb-summary">' + esc(summary) + '</div>' : '') + (annotations.length ? annotations.map(function (f) {
+        var isDraft = f.status === 'draft';
+        return '<div class="fb-item" data-status="' + esc(f.status) + '" data-fb-id="' + esc(f.id) + '"><div class="fb-head"><b>' + esc(itemKindText(f)) + '</b><span class="fb-status">' + esc(statusText(f)) +
           (f.resolved_in ? ' · <a href="/v/' + esc(f.resolved_in) + '">' + esc(T.inVer) + '</a>' : '') + '</span></div>' +
-          (f.quote ? '<blockquote>' + esc(f.quote) + '</blockquote>' : '') + (f.note ? '<p>' + esc(f.note) + '</p>' : '') + '</div>';
+          (f.quote ? '<blockquote>' + esc(f.quote) + '</blockquote>' : '') + (f.note ? '<p>' + esc(f.note) + '</p>' : '') +
+          (isDraft ? '<div class="fb-item-actions"><button type="button" data-act="edit">' + esc(T.edit) + '</button><button type="button" data-act="delete">' + esc(T.delete) + '</button></div>' +
+            '<form class="fb-edit-form" hidden><textarea rows="2" maxlength="2000">' + esc(f.note || '') + '</textarea><div><button type="button" data-act="cancel">' + esc(T.cancel) + '</button><button type="submit" class="primary">' + esc(T.save) + '</button></div></form>' : '') +
+          '</div>';
       }).join('') : '<div class="fb-empty">' + esc(T.none) + '</div>');
       highlightAll(annotations);
       // The most recent verdict (items are newest-first) decides the bar's picked state.
       renderVerdict(items.filter(function (f) { return f.kind === 'verdict'; })[0] || null);
+      renderSubmitBar(items);
     } catch (e) { /* the panel is optional */ }
   }
   loadFeedback();
