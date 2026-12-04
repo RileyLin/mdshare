@@ -252,6 +252,11 @@ const SETTINGS = (owner) => `<main class="page" id="settings">
       <div class="token-list" id="tokens-list"><div class="lib-empty">Loading…</div></div>
       <p class="usage">Use it as <code>Authorization: Bearer &lt;token&gt;</code> against <code id="api-base-example">/api/…</code>. Agents: see <a href="/llms.txt">/llms.txt</a>.</p>
     </section>
+    <section class="set-card" id="rules">
+      <h2>Rules <span class="tag" id="rules-count">0</span></h2>
+      <p>Repeated corrections you've approved as standing instructions. Active writing/communication rules are read by your agents (MCP's <code class="inline">get_rules</code>); process rules stay here only. Answer a proposal's question card to activate or decline it.</p>
+      <div class="rules-list" id="rules-list"><div class="lib-empty">Loading…</div></div>
+    </section>
     ${owner ? '' : ENTRY_LINK}
     <section class="set-card">
       <h2>Session</h2>

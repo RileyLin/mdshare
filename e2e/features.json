@@ -1197,5 +1197,22 @@
       "no horizontal overflow at 390px or 1280px, light or dark theme",
       "every owner-scoped data category passes WCAG AA contrast in light and dark"
     ]
+  },
+  {
+    "id": "rules-flow",
+    "name": "Corrections become rules (step 5): propose -> question card -> answer -> submit -> active in the Rules view",
+    "path": "/v/:id (proposals doc) -> /settings",
+    "steps": [
+      "label the same quick label on 3 feedback items across 2 documents (threshold)",
+      "POST ?action=rules {propose:true} and open the resulting 'Rule proposals' document",
+      "tap its question card's “采纳，全局” choice (the real UI, not a shortcut) and submit via the dock",
+      "open /settings and read the Rules card"
+    ],
+    "assertions": [
+      "propose creates exactly one status:proposed rule and publishes a :::question card for it",
+      "the owner's tap + submit answers the SAME question_key the server derived",
+      "opening the Rules view (a plain owner GET) is what applies the answer -- the rule now shows Active with scope global",
+      "GET ?action=rules confirms the same rule is active with scope global via the API too"
+    ]
   }
 ]

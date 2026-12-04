@@ -6918,6 +6918,60 @@ async function runStyleMetadata(ctx, ok) {
   ok(!xssHtml.includes('<script>window.__c2bPwned'), 'the raw XSS string never appears unescaped in the page source either');
 }
 
+// "Corrections become rules" step 5 (2026-12-04): propose -> :::question card -> owner taps the
+// real UI -> submit -> the owner's next GET (opening the Rules view) applies it. Every write
+// below goes through the SAME HTTP actions a real agent/reader uses (ownerApi against
+// ?action=feedback/?action=rules), and the answer step clicks the actual rendered card rather
+// than posting the answer directly -- the one thing this e2e proves that the unit tests (which
+// post the answer shape straight to the API) cannot: that the question-blocks.js-rendered
+// card's OWN computed question_key matches what api/_lib/rules.js derived server-side.
+async function runRulesFlow(ctx, ok) {
+  async function labelIt(docId, note) {
+    const r = await ownerApi(ctx, 'POST', '/api/doc?action=feedback', { id: docId, label: 'ask', note });
+    ok(r.status === 200, `label feedback saved (${r.status}): ${JSON.stringify(r.json)}`);
+  }
+  const a = (await createAs(ctx, { markdown: '# Doc A\n\nSome claim about Q4 revenue.' }, { cookie: ctx.ownerCookie })).json;
+  const b = (await createAs(ctx, { markdown: '# Doc B\n\nAnother unsourced claim here.' }, { cookie: ctx.ownerCookie })).json;
+  await labelIt(a.id, 'claim one');
+  await labelIt(a.id, 'claim two');
+  await labelIt(b.id, 'claim three');
+
+  const propose = await ownerApi(ctx, 'POST', '/api/doc?action=rules', { propose: true });
+  ok(propose.status === 200 && propose.json.created.length === 1, `propose created exactly one rule (${JSON.stringify(propose.json)})`);
+  const rule = propose.json.created[0];
+  ok(rule.status === 'proposed', 'the new rule starts proposed, never active');
+  ok(!!propose.json.doc, 'a Rule proposals document was published');
+
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${propose.json.doc}`);
+    await waitRendered(page);
+    await page.waitForSelector('.md-question', { timeout: 5000 });
+    ok((await page.locator('.md-question').count()) >= 1, 'the proposals document renders at least one question card');
+    await page.locator('.mq-choice', { hasText: '采纳，全局' }).first().click();
+    await page.waitForFunction(() => document.querySelector('.md-question')?.classList.contains('mq-answered'), null, { timeout: 3000 });
+    await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+    await page.click('#submit-bar .submit-btn');
+    await page.waitForFunction(() => document.getElementById('submit-bar').hidden, null, { timeout: 3000 });
+    await page.screenshot({ path: ctx.proofPath });
+  }, { viewport: { width: 1280, height: 860 } });
+
+  // The owner's next GET (here, opening the Rules view in Settings) is the documented sync
+  // point (api/_lib/rules.js listRulesForOwner() -> applyRuleAnswers()) that actually applies
+  // the just-submitted answer.
+  await withContext(ctx, async (context) => {
+    const page = await ownerPage(context, ctx.serverUrl, ctx.ownerCookie);
+    await gotoResilient(page, `${ctx.serverUrl}/settings`, { waitUntil: 'load' });
+    await page.waitForSelector('#rules-list .rule-row', { timeout: 5000 });
+    const row = page.locator(`.rule-row[data-status="active"]`).first();
+    ok((await row.count()) >= 1, 'the Rules view shows at least one rule row with status=active after answering');
+    ok((await page.textContent('#rules-list')).includes('Active'), 'the Rules view labels it "Active"');
+  });
+
+  const final = await ownerApi(ctx, 'GET', '/api/doc?action=rules');
+  const found = final.json.rules.find((r) => r.id === rule.id);
+  ok(!!found && found.status === 'active' && found.scope === 'global', `the rule is active with scope global via the API too (${JSON.stringify(found)})`);
+}
+
 const RUNNERS = {
   'home-page': runHomePage,
   'create-paste-ui': runCreatePasteUi,
@@ -6990,6 +7044,7 @@ const RUNNERS = {
   'topic-page': runTopicPage,
   'shelf-search-filters': runShelfSearchFilters,
   'style-metadata': runStyleMetadata,
+  'rules-flow': runRulesFlow,
 };
 
 async function main() {

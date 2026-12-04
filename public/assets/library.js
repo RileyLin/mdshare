@@ -460,6 +460,50 @@
     loadTokens();
   }
 
+  // ===================== Settings → Rules =====================
+  // GET /api/doc?action=rules: the owner's cookie session sees every status; answering a
+  // proposal's question card (api/doc.js's `feedback` action) is what actually activates/
+  // retires it -- this panel's own buttons only ever retire/restore an ALREADY-DECIDED rule
+  // (api/_lib/rules.js setRuleStatus() refuses a still-`proposed` row server-side too).
+  var CATEGORY_LABEL = { writing: 'Writing', communication: 'Communication', process: 'Process', work: 'Work' };
+  var STATUS_LABEL = { proposed: 'Proposed', active: 'Active', retired: 'Retired' };
+  function ruleRow(r) {
+    var syncTag = r.sync_to_agents ? '<span class="tag kept">synced to agents</span>' : '<span class="tag">Kit-only</span>';
+    var actions;
+    if (r.status === 'active') actions = '<button class="btn sm" type="button" data-rule-retire="' + esc(r.id) + '">Retire</button>';
+    else if (r.status === 'retired') actions = '<button class="btn sm" type="button" data-rule-restore="' + esc(r.id) + '">Restore</button>';
+    else actions = '<span class="tag">Answer its question card to decide</span>';
+    return '<div class="token-row rule-row" data-status="' + esc(r.status) + '"><div class="main">' +
+      '<div class="name">' + esc(CATEGORY_LABEL[r.category] || r.category) + ' · <span class="tag ' + esc(r.status) + '">' + esc(STATUS_LABEL[r.status] || r.status) + '</span> ' + syncTag + '</div>' +
+      '<div class="preview" style="display:block">' + esc(r.text) + '</div>' +
+      '<div class="meta"><span>scope: ' + esc(r.scope) + '</span><span>created ' + ago(r.created_at) + '</span>' + (r.read_count ? '<span>read ' + esc(r.read_count) + 'x</span>' : '') + '</div></div>' +
+      actions + '</div>';
+  }
+  async function loadRules() {
+    var list = $('rules-list'); if (!list) return;
+    try {
+      var data = await api('/api/doc?action=rules', {});
+      var rules = data.rules || [];
+      $('rules-count').textContent = String(rules.length);
+      list.innerHTML = rules.length ? rules.map(ruleRow).join('') : '<div class="lib-empty">No rules yet. They appear here once a repeated correction is proposed.</div>';
+    } catch (e) { list.innerHTML = '<div class="lib-empty">Couldn’t load rules: ' + esc(e.message) + '</div>'; }
+  }
+  function initRules() {
+    var list = $('rules-list'); if (!list) return;
+    list.addEventListener('click', async function (e) {
+      var b = e.target.closest('[data-rule-retire],[data-rule-restore]'); if (!b) return;
+      var retiring = b.hasAttribute('data-rule-retire');
+      var id = b.getAttribute(retiring ? 'data-rule-retire' : 'data-rule-restore');
+      b.disabled = true;
+      try {
+        await api('/api/doc?action=rules', json('POST', { id: id, setStatus: retiring ? 'retired' : 'active' }));
+        toast(retiring ? 'Rule retired' : 'Rule restored');
+        loadRules();
+      } catch (err) { toast('Failed: ' + err.message, true); b.disabled = false; }
+    });
+    loadRules();
+  }
+
   // ===================== Settings → Reading =====================
   // The Reading card that api/dashboard.js renders is rebuilt here with every reading preference, a
   // live sample and Reset. The controls carry the Aa menu's ids, so app.js binds and stores them the
@@ -503,4 +547,5 @@
   initLibrary();
   readingPanel();
   initSettings();
+  initRules();
 })();
