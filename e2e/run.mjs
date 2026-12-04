@@ -4454,6 +4454,34 @@ async function runSubmitFlow(ctx, ok) {
     ok(rows.every((f) => f.status === 'open'), `H2: zero drafts left -- every answer is 'open', none silently stranded as a draft by the race (got ${JSON.stringify(rows.map((f) => f.status))})`);
   }, { viewport: { width: 1280, height: 900 } });
 
+  // ---------- CI run 47330381922: the bar must hide even when the follow-up GET fails ----------
+  // The diagnostic caught the bar stuck on "已发给 Kit ✓" with every server row already 'open':
+  // hiding depended entirely on the refresh GET 1.7 s after submit, and nothing retried when that
+  // GET failed or was discarded. Here every feedback GET after the submit returns 500, which made
+  // the bug deterministic. The bar must still hide from the tab's own post-submit state.
+  await withContext(ctx, async (context) => {
+    const g = await seedWithOrigin(fixture('submit-flow.md'), 'agent:main:telegram:group:-1', `${FF}.3`);
+    const page = await openOwner(ctx, context, `/v/${g.id}`);
+    await waitRenderedPatient(page);
+    await page.locator('.md-question[data-question-kind=single] .mq-accept-rec').click();
+    await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+    await new Promise((r) => setTimeout(r, 300));
+    let failGets = false; let failedGets = 0;
+    await context.route('**/api/doc?action=feedback*', (route) => {
+      if (failGets && route.request().method() === 'GET') { failedGets++; return route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"simulated"}' }); }
+      return route.continue();
+    });
+    const [resp] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('action=feedback') && r.request().method() === 'POST' && r.request().postData()?.includes('"submit":true')),
+      page.click('#submit-bar .submit-btn'),
+    ]);
+    failGets = true;
+    ok(resp.ok(), 'GET-failure: the submit POST itself succeeds');
+    await waitSubmitBarHidden(page, ctx, g.id);
+    ok(failedGets >= 1, `GET-failure: the follow-up GET really did fail (${failedGets} failed GETs), so the hide came from the tab's own state`);
+    ok(ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === g.id).every((f) => f.status === 'open'), 'GET-failure: the server has zero drafts left');
+  }, { viewport: { width: 1280, height: 900 } });
+
   // ---------- 360 / 390: the panel becomes a bottom sheet, no overflow, verdict bar still clear ----------
   for (const width of [360, 390]) {
     const p = await seedWithOrigin(fixture('submit-flow.md'), 'agent:main:telegram:group:-1', `${FF}.${width}`);

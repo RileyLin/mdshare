@@ -547,7 +547,17 @@
       if (navigator.vibrate) { try { navigator.vibrate([10, 40, 10]); } catch (e) { /* unsupported */ } }
       // Leave the confirmation on screen for a moment before the next loadFeedback() (which now
       // sees zero drafts) hides the bar -- an instant hide would read as the tap doing nothing.
-      setTimeout(loadFeedback, 1700);
+      // CI fix (2026-12-04, run 47330381922): hide the bar from what THIS tab already knows (the
+      // submit succeeded, so every draft is now 'open' in cachedItems) instead of depending on the
+      // follow-up GET. That GET used to be the only thing that could hide the bar: when it failed,
+      // or was discarded as stale by renderSeq, the bar sat on "已发给 Kit ✓" forever even though
+      // the server already had zero drafts (the CI diagnostic showed exactly that state). The GET
+      // still runs right after, to pick up anything another device changed.
+      setTimeout(function () {
+        renderSeq++;
+        renderFeedbackUI(cachedItems);
+        loadFeedback();
+      }, 1700);
     } catch (e) {
       toast(T.submitFail + e.message, true);
       submitBtn.disabled = false;
