@@ -4,6 +4,7 @@
 import { privateGatePage, hiddenGatePage, hiddenSignedInPage } from './ui.js';
 import { sessionOwner, tokenOwner, owns, isValidId, CONTENT_TABLES } from './tenant.js';
 import { hasScope } from './agent-tokens.js';
+import { RULES_DOC_ORIGIN } from './rules.js';
 
 // Row reads and writes moved to api/_lib/tenant.js (multi-user, 2026-11-27); isValidId lives there.
 export { isValidId };
@@ -38,9 +39,22 @@ export function isVisible(row, req, res, opts) {
 // May this valid agent token read `row` even when it is private? Only a row of the token's own user,
 // and then with documents:read (that user's library) or when the token created the row. A legacy
 // token's hasScope() is always false, so it keeps the own-rows-only floor.
+//
+// F4 (adversarial review, 2026-12-04): the server's own "Rule proposals" document (origin
+// RULES_DOC_ORIGIN, created_by_token IS NULL -- never created through this or any token's own
+// create path; see api/_lib/rules.js publishProposalsDoc()) is refused here outright, even for a
+// documents:read token of its own owner. It carries process/work (sync=false) rule text and the
+// owner's own feedback quotes, which listRulesForAgent()'s rules:read gate deliberately never
+// sends to a token -- without this, a documents:read token got that exact content anyway, through
+// the plain document-read channel instead. Owner-session-only. (A token's own search can still
+// surface this document's title/snippet, the same as it can for any other of the owner's private
+// documents search already exposes snippets of -- fixing that would cost search an extra
+// per-request database call, which tests/search.test.mjs's own fixed-cost invariant pins against;
+// the actual document body, the one thing that matters here, is unreachable either way.)
 export function tokenCanRead(agentAuth, row) {
   if (!agentAuth || agentAuth.valid !== true || !row) return false;
   if (!owns(tokenOwner(agentAuth), row)) return false;
+  if (row.origin === RULES_DOC_ORIGIN && row.created_by_token == null) return false;
   return hasScope(agentAuth, 'documents:read') || (!!row.created_by_token && row.created_by_token === agentAuth.id);
 }
 

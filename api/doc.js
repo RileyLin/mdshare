@@ -132,6 +132,11 @@ function writeRateLimited(limiter, req, res, agentAuth, me) {
 const skinSaveLimiter = writeLimiter('skin saves');
 const skinDeleteLimiter = writeLimiter('skin deletes');
 const styleLimiter = writeLimiter('style updates');
+// F7 (adversarial review, 2026-12-04): `POST ?action=rules {propose:true}` had NO rate limit at
+// all -- api/doc.js only auto-checks handler()'s `rate` for GET actions, and each propose call
+// reads up to 1,000 feedback rows; proven with 120 sequential rules:propose POSTs in one minute,
+// all 200. Same writeRateLimited() shape as skinsave/skindelete/style/feedback.
+const rulesProposeLimiter = writeLimiter('rule proposals');
 // M3 (review fix, 2026-12-03): the feedback POST (quick labels, the verdict bar, question-card
 // answers) had NO rate limit at all -- proven with a real flood (300 label POSTs from one cookie
 // in 141ms, 0 refused). A POST only gets handler()'s automatic check for GET actions, so this
@@ -513,7 +518,7 @@ const ACTIONS = {
   // `status: 'proposed'` row; everything else requires the owner's own cookie session).
   rules: {
     auth: { GET: 'owner|rules:read', POST: 'owner|rules:propose' }, httpMethod: ['GET', 'POST'], rate: readLimiter('rule lookups'),
-    async run({ method, body, query, me }) {
+    async run({ method, body, query, req, res, agentAuth, me }) {
       if (method === 'GET') {
         if (me.via === 'cookie') {
           const status = query.status ? String(query.status) : null;
@@ -526,8 +531,11 @@ const ACTIONS = {
       }
       // A rules:propose token (or the owner) may trigger a proposal pass -- this can only ever
       // CREATE `status: 'proposed'` rows (api/_lib/rules.js proposeRules() never writes
-      // 'active'/'retired'); it never reaches setRuleStatus below.
+      // 'active'/'retired'); it never reaches setRuleStatus below. F7: rate-limited (its own
+      // limiter, not the GET-only `rate` above) -- each call reads up to 1,000 feedback rows.
       if (body.propose === true) {
+        const limited = writeRateLimited(rulesProposeLimiter, req, res, agentAuth, me);
+        if (limited) return limited;
         return [200, { ok: true, ...(await proposeRules(me)) }];
       }
       // Everything else (retire/restore) is the owner's OWN cookie session only. The `auth` rule

@@ -43,6 +43,32 @@ import http from 'node:http';
 // migration's DEFAULT 1 backfilled); an insert from the app must name its owner explicitly
 // (api/_lib/tenant.js insertOwned always does), so a code path that forgets is a loud 400 here.
 const PK_UNIQUE_TABLES = ['mdshare_doc_structure'];
+// Non-PK UNIQUE constraints under test (migration 027's (owner_id, source_question_key) partial
+// index, adversarial review F7, 2026-12-04: two concurrent proposeRules() calls -- an owner click
+// racing a rules:propose token -- raced the application-level check-then-insert and created 3
+// duplicate rows). `cols`: the columns the real index covers; `partial(row)`: true when a row
+// participates (mirrors the index's own `WHERE source_question_key IS NOT NULL` -- a row that
+// doesn't participate, e.g. a seeded rule with no question_key, never conflicts with anything).
+const UNIQUE_CONSTRAINTS = {
+  mdshare_rules: [{ name: 'mdshare_rules_owner_qkey_uniq', cols: ['owner_id', 'source_question_key'], partial: (r) => r.source_question_key != null }],
+};
+function uniqueConstraintViolation(table, newRows, existingRows) {
+  const constraints = UNIQUE_CONSTRAINTS[table] || [];
+  for (const c of constraints) {
+    const seen = new Set();
+    for (const r of existingRows) {
+      if (c.partial && !c.partial(r)) continue;
+      seen.add(c.cols.map((k) => r[k]).join('\u0000'));
+    }
+    for (const r of newRows) {
+      if (c.partial && !c.partial(r)) continue;
+      const key = c.cols.map((k) => r[k]).join('\u0000');
+      if (seen.has(key)) return { code: '23505', message: `duplicate key value violates unique constraint "${c.name}"` };
+      seen.add(key);
+    }
+  }
+  return null;
+}
 const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules'];
 // mdshare_users (013) is the accounts table itself: no owner_id, ids from an identity.
 const KNOWN_TABLES = [...OWNER_TABLES, 'mdshare_users'];
@@ -371,6 +397,13 @@ export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks 
     if (PK_UNIQUE_TABLES.includes(table) && rows.some((r, i) => r.id != null && (tables[table].some((t) => t.id === r.id) || rows.findIndex((x) => x.id === r.id) !== i))) {
       res.writeHead(409, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ code: '23505', message: `duplicate key value violates unique constraint "${table}_pkey"` }));
+      return;
+    }
+    // Other UNIQUE constraints under test (see UNIQUE_CONSTRAINTS above).
+    const uniqueViolation = uniqueConstraintViolation(table, rows, tables[table]);
+    if (uniqueViolation) {
+      res.writeHead(409, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(uniqueViolation));
       return;
     }
     tables[table].push(...rows);

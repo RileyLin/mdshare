@@ -85,7 +85,7 @@ export async function sendRawMarkdown(req, res, { contentType = 'text/plain; cha
   const agentAuth = await resolveAgentToken(req);
   if (agentAuth.present && !agentAuth.valid) return authHint(req, res, { error: 'Invalid or expired token', hint: HINTS.invalid });
 
-  const { row, dbError } = await readForView('mdshare_pastes', id, 'content,expires_at,is_public,created_by_token');
+  const { row, dbError } = await readForView('mdshare_pastes', id, 'content,expires_at,is_public,created_by_token,origin');
   if (dbError) return res.status(503).json({ error: 'Temporarily unavailable' });
   // documents:read widens a token's reach to its own user's whole library (not just rows this exact
   // token created), never to another user's; a legacy token keeps the own-row-only floor.

@@ -618,7 +618,14 @@ export async function resolveFeedback(me, { ids, status, resolvedIn }) {
   if (!list.length) return { error: 'Missing feedback id(s)' };
   if (!['resolved', 'dismissed', 'open'].includes(status)) return { error: 'status must be resolved, dismissed or open' };
   if (resolvedIn != null && !isValidId(resolvedIn)) return { error: 'Invalid resolved_in id' };
-  const rows = await activityWrite('mdshare_feedback', me, 'PATCH', `id=in.${inList(list)}`, {
+  // F5 (adversarial review, 2026-12-04): `status=neq.draft` -- a draft is the owner's own, unsent
+  // tap (R3, 2026-12-03, this function's own header comment already says so); without this
+  // filter, an activity:write token could resolve() a draft's id straight to 'open', and
+  // api/_lib/rules.js's applyRuleAnswers() would then count it as a real answer and activate the
+  // rule it never actually submitted. The id is random and not returned to any token-visible
+  // endpoint today, so this is defence-in-depth, not a currently reachable exploit -- the same
+  // posture as every other belt-and-suspenders check in this module.
+  const rows = await activityWrite('mdshare_feedback', me, 'PATCH', `id=in.${inList(list)}&status=neq.draft`, {
     status, resolved_in: status === 'open' ? null : (resolvedIn || null), resolved_at: status === 'open' ? null : nowIso(),
   });
   return { updated: rows.map((r) => r.id) };

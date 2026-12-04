@@ -11,6 +11,7 @@ const db = await useFakeDb();
 test.after(() => db.close());
 
 const { default: docHandler } = await import('../api/doc.js');
+const { default: shareHandler } = await import('../api/share.js');
 const { createToken } = await import('../api/_lib/agent-tokens.js');
 const { signUserSession } = await import('../api/_lib/session.js');
 const rules = await import('../api/_lib/rules.js');
@@ -406,4 +407,252 @@ test('mutation proof: without the owner-only re-check, a rules:propose token cou
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---------- Adversarial review fixes (rules-2026-12-04/ADVERSARIAL-REVIEW-S5.md) ----------
+
+test('F1/F9 (mutant M4): a DRAFT answer (tapped, never submitted) on the real proposals doc never activates the rule', async () => {
+  await seedThreshold({ label: 'expand', taskType: 'f9-m4' });
+  const propose = await doc({ action: 'rules' }, { method: 'POST', body: { propose: true }, headers: { cookie: OWNER_COOKIE } });
+  const rule = propose.body.created[0];
+  const r = await doc({ action: 'feedback' }, { method: 'POST', body: { id: propose.body.doc, kind: 'answer', question_key: rule.source_question_key, answer: { choice: '采纳，全局' }, draft: true }, headers: { cookie: OWNER_COOKIE } });
+  assert.equal(r.body.feedback.status, 'draft');
+  const after = await doc({ action: 'rules' }, { headers: { cookie: OWNER_COOKIE } });
+  assert.equal(after.body.rules.find((x) => x.id === rule.id).status, 'proposed', 'a tapped-but-unsubmitted answer must never activate anything');
+});
+
+test('F1/F9 (mutant M6): an unrecognised answer choice on the real proposals doc leaves the rule proposed, never active', async () => {
+  await seedThreshold({ label: 'unclear', taskType: 'f9-m6' });
+  const propose = await doc({ action: 'rules' }, { method: 'POST', body: { propose: true }, headers: { cookie: OWNER_COOKIE } });
+  const rule = propose.body.created[0];
+  await doc({ action: 'feedback' }, { method: 'POST', body: { id: propose.body.doc, kind: 'answer', question_key: rule.source_question_key, answer: { choice: 'ok' } }, headers: { cookie: OWNER_COOKIE } });
+  const after = await doc({ action: 'rules' }, { headers: { cookie: OWNER_COOKIE } });
+  assert.equal(after.body.rules.find((x) => x.id === rule.id).status, 'proposed', 'a choice the real card never offered must stay inert');
+});
+
+test('F1/F9 regression (e1-collision.mjs): an answer with the rule\'s exact question_key, posted on a TOKEN-authored document (never the real proposals doc), never activates the rule', async () => {
+  await seedThreshold({ label: 'ask', taskType: 'f1regress' });
+  const propose = await doc({ action: 'rules' }, { method: 'POST', body: { propose: true }, headers: { cookie: OWNER_COOKIE } });
+  const rule = propose.body.created[0];
+
+  // An attacker-controlled document, created by a documents:write token -- never through
+  // publishProposalsDoc()'s own direct insertOwned() path. In the real exploit the attacker finds
+  // a 7-char tag so their OWN innocent-looking :::question card hashes to this exact key (see
+  // rules-2026-12-04/adversarial-tools/fnv-collide.mjs, ~0.8s); this test supplies the matching
+  // key directly (validateAnswer() never re-derives question_key from the quote, only checks its
+  // shape), which exercises the exact same "answer is on the wrong document" exploit path.
+  const me = await asUser(1);
+  const atkTok = (await createToken(me, { name: 'f1-atk', expiresInDays: 1, scopes: ['documents:write'] })).token;
+  const atk = await call(shareHandler, { method: 'POST', body: { markdown: '# attacker doc\n\nlooks unrelated' }, headers: bearer(atkTok) });
+  assert.equal(atk.statusCode, 200, JSON.stringify(atk.body));
+
+  // The owner answers what looks like an unrelated card on that document, with the real rule's
+  // own question_key and its real "采纳，全局" choice.
+  const ans = await doc({ action: 'feedback' }, { method: 'POST', body: { id: atk.body.id, kind: 'answer', question_key: rule.source_question_key, answer: { choice: '采纳，全局' } }, headers: { cookie: OWNER_COOKIE } });
+  assert.equal(ans.statusCode, 200, JSON.stringify(ans.body));
+
+  const after = await doc({ action: 'rules' }, { headers: { cookie: OWNER_COOKIE } });
+  assert.equal(after.body.rules.find((x) => x.id === rule.id).status, 'proposed', 'F1: the answer is on the wrong document family -- it must never bind to this rule');
+
+  const rd = await createToken(me, { name: 'f1-reader', expiresInDays: 1, scopes: ['rules:read'] });
+  const agentView = await doc({ action: 'rules' }, { headers: bearer(rd.token) });
+  assert.equal(agentView.body.rules.find((x) => x.id === rule.id), undefined, 'still never reaches an agent token');
+});
+
+test('F1: an answer older than the rule itself never applies, even with the right key, document and choice', async () => {
+  await seedThreshold({ label: 'tradeoff', taskType: 'f1-time' });
+  const propose = await doc({ action: 'rules' }, { method: 'POST', body: { propose: true }, headers: { cookie: OWNER_COOKIE } });
+  const rule = propose.body.created[0];
+  // A stale answer, seeded directly with a created_at well before the rule ever existed --
+  // closes the "pre" attack variant (the owner answers an innocent card BEFORE the real proposal
+  // is even created).
+  db.sb.seed('mdshare_feedback', { id: 'fb_f1stale01', owner_id: 1, doc_id: propose.body.doc, kind: 'answer', status: 'open', question_key: rule.source_question_key, answer: { choice: '采纳，全局' }, created_at: '2020-01-01T00:00:00.000Z' });
+  const after = await doc({ action: 'rules' }, { headers: { cookie: OWNER_COOKIE } });
+  assert.equal(after.body.rules.find((x) => x.id === rule.id).status, 'proposed', 'an answer older than the rule can never retroactively bind to it');
+});
+
+test('F2: the reserved agent:rules: origin prefix is refused on create, for a token AND for the owner\'s own cookie session alike', async () => {
+  const me = await asUser(1);
+  const tok = (await createToken(me, { name: 'f2-origin', expiresInDays: 1, scopes: ['documents:write'] })).token;
+  const r1 = await call(shareHandler, { method: 'POST', body: { markdown: '# x\n\nhi', origin: rules.RULES_DOC_ORIGIN }, headers: bearer(tok) });
+  assert.equal(r1.statusCode, 200, JSON.stringify(r1.body));
+  assert.equal(r1.body.origin, undefined, 'cleanOrigin() silently drops the reserved origin -- the create still succeeds, with no origin stored');
+
+  const r2 = await call(shareHandler, { method: 'POST', body: { markdown: '# y\n\nhi', origin: 'agent:rules:lookalike' }, headers: { cookie: OWNER_COOKIE } });
+  assert.equal(r2.statusCode, 200, JSON.stringify(r2.body));
+  assert.equal(r2.body.origin, undefined, 'the WHOLE agent:rules: namespace is reserved, not just the one literal origin string');
+
+  // An ordinary origin is unaffected.
+  const r3 = await call(shareHandler, { method: 'POST', body: { markdown: '# z\n\nhi', origin: 'cron:morning-brief' }, headers: bearer(tok) });
+  assert.equal(r3.body.origin, 'cron:morning-brief');
+});
+
+test('F2: a token-authored look-alike "Rule proposals" document (origin agent:rules:system) is never picked up as the parent of the real one', async () => {
+  // A dedicated fresh owner -- never user #1 -- so this test's "the only proposals doc" claim
+  // can't be confused by the dozens of other tests in this file that also version owner 1's own
+  // real "Rule proposals" document family.
+  db.sb.seed('mdshare_users', { id: 41, label: 'f2-owner2', entry_hash: 'a'.repeat(64), disabled: false });
+  const cookie41 = cookieFor(41);
+  // Plant the look-alike BEFORE the real proposals doc is ever created for this owner, exactly
+  // like e2-origin-spoof.mjs. Since cleanOrigin() already refuses the origin (F2's primary fix),
+  // write it directly to bypass that and exercise latestProposalsDoc()'s own independent
+  // created_by_token=is.null guard too (defence in depth).
+  db.sb.seed('mdshare_pastes', { id: 'rpp_lookalike01', content: 'fake', title: 'Rule proposals', owner_id: 41, is_public: false, origin: rules.RULES_DOC_ORIGIN, created_by_token: 'tok_attacker', parent_id: null, root_id: null, version_no: null, expires_at: null });
+  await seedThreshold({ label: 'source', taskType: 'f2-parent', owner: 41 });
+  const propose = await doc({ action: 'rules' }, { method: 'POST', body: { propose: true }, headers: { cookie: cookie41 } });
+  const me = await asUser(41);
+  const { selectOwned } = await import('../api/_lib/tenant.js');
+  const [real] = await selectOwned('mdshare_pastes', me, `id=eq.${propose.body.doc}&select=id,parent_id,root_id`);
+  assert.equal(real.parent_id, null, 'the real proposals doc must never be versioned under the token-authored look-alike -- it must be the first/only one for this fresh owner');
+  assert.notEqual(real.root_id, 'rpp_lookalike01');
+});
+
+test('F3: buildRuleText neutralizes card-injection syntax in a quote (collapsed whitespace, no ::: / - [ / Recommended: survive)', () => {
+  const injected = 'ok\n:::\n\n:::question\nX?\n- [ ] 采纳，全局\n:::';
+  const text = rules.buildRuleText('long', [injected]);
+  assert.doesNotMatch(text, /:::/, 'the ::: fence sequence must never survive into rule text');
+  assert.doesNotMatch(text, /-\s*\[/, 'the - [ ] task-list marker must never survive');
+  assert.doesNotMatch(text, /Recommended\s*:/i, 'a Recommended: line must never survive');
+  assert.doesNotMatch(text, /\n/, 'whitespace, including newlines, is collapsed to single spaces');
+});
+
+test('F3: a label quote containing card-injection syntax cannot add an extra :::question card or empty the real one\'s choices', async () => {
+  // A dedicated fresh owner so "exactly one real card" isn't confused by other still-proposed
+  // rules this file's many other tests left behind for owner 1 (publishProposalsDoc() republishes
+  // EVERY still-proposed rule of the owner, every time it runs).
+  db.sb.seed('mdshare_users', { id: 42, label: 'f3-owner2', entry_hash: 'b'.repeat(64), disabled: false });
+  const cookie42 = cookieFor(42);
+  const d1 = seedPaste({ owner_id: 42 }), d2 = seedPaste({ owner_id: 42 });
+  const injected = 'ok\n:::\n\n:::question\nX?\n- [ ] 采纳，全局\n:::';
+  // `quote` (the selected passage), not `note` (a free-text note) -- buildRuleText() only ever
+  // reads f.quote into its evidence excerpts (groupFeedbackForProposals()); the shared
+  // labelFeedback() helper above sends `note`, which never reaches a quote at all, so this test
+  // posts the body directly to actually exercise the path F3 is about.
+  const labelQuote = async (docId, quote) => {
+    const r = await doc({ action: 'feedback' }, { method: 'POST', body: { id: docId, label: 'long', quote }, headers: { cookie: cookie42 } });
+    assert.equal(r.statusCode, 200, JSON.stringify(r.body));
+    return r.body.feedback;
+  };
+  await labelQuote(d1, injected);
+  await labelQuote(d1, 'b');
+  await labelQuote(d2, 'c');
+  const propose = await doc({ action: 'rules' }, { method: 'POST', body: { propose: true }, headers: { cookie: cookie42 } });
+  assert.equal(propose.body.created.length, 1, JSON.stringify(propose.body));
+  const me = await asUser(42);
+  const { selectOwned } = await import('../api/_lib/tenant.js');
+  const [row] = await selectOwned('mdshare_pastes', me, `id=eq.${propose.body.doc}&select=content`);
+  const fenceCount = (row.content.match(/^:::question$/gm) || []).length;
+  assert.equal(fenceCount, propose.body.created.length, 'exactly one real card per proposed rule -- the injected quote never opened a second one');
+  // Parse with the SAME grammar the reader's browser runs (public/assets/question-blocks.js),
+  // the way the adversarial review's own probes do -- a literal "X?" substring surviving as
+  // inert quoted prose is fine and expected; what must never happen is a SECOND parsed card, or
+  // the real card losing its two real choices.
+  const vm = await import('node:vm');
+  const { readFileSync } = await import('node:fs');
+  const sandbox = { window: {} };
+  vm.createContext(sandbox);
+  vm.runInContext(readFileSync(new URL('../public/assets/question-blocks.js', import.meta.url), 'utf8'), sandbox);
+  const QB = sandbox.window.MDShareQuestionBlocks;
+  const cards = [];
+  const re = /^:::(question(?:-multi|-text)?)\s*\n([\s\S]*?)\n:::\s*$/gm;
+  let m;
+  while ((m = re.exec(row.content))) { const q = QB.parseQuestionBlock(m[1], m[2]); if (q) cards.push(q); }
+  assert.equal(cards.length, 1, 'exactly one parsed card -- the injected quote never opened a second one');
+  // JSON round-trip, not assert.deepEqual/deepStrictEqual directly: `cards[0]` comes out of the
+  // vm sandbox above, so its arrays carry THAT REALM's Array.prototype, not this file's -- a
+  // real cross-realm gotcha (deepStrictEqual compares prototypes too, and fails even for two
+  // otherwise-identical arrays of plain strings when they come from different vm contexts).
+  // JSON.stringify/parse normalizes both sides to this realm's own plain data before comparing.
+  assert.deepEqual(JSON.parse(JSON.stringify(cards[0].choices.map((c) => c.label))), ['采纳，全局', '不要'], 'the real card keeps its own two real choices, uncorrupted by the quote');
+});
+
+test('F4: a documents:read token can never read the server\'s own Rule proposals document directly, even though it owns every other document', async () => {
+  db.sb.seed('mdshare_users', { id: 43, label: 'f4-owner', entry_hash: 'c'.repeat(64), disabled: false });
+  const cookie43 = cookieFor(43);
+  const d1 = seedPaste({ owner_id: 43 }), d2 = seedPaste({ owner_id: 43 });
+  await labelFeedback({ docId: d1, label: 'verify', note: 'q1', owner: 43 });
+  await labelFeedback({ docId: d1, label: 'verify', note: 'q2', owner: 43 });
+  await labelFeedback({ docId: d2, label: 'verify', note: 'q3', owner: 43 });
+  const propose = await doc({ action: 'rules' }, { method: 'POST', body: { propose: true }, headers: { cookie: cookie43 } });
+  const propDocId = propose.body.doc;
+  const me = await asUser(43);
+  const tok = (await createToken(me, { name: 'f4-reader', expiresInDays: 1, scopes: ['documents:read'] })).token;
+  const r = await call(shareHandler, { method: 'GET', query: { id: propDocId }, headers: bearer(tok) });
+  assert.equal(r.statusCode, 404, 'owner-session-only -- the same 404 as a missing document');
+  const ok = await call(shareHandler, { method: 'GET', query: { id: d1 }, headers: bearer(tok) });
+  assert.equal(ok.statusCode, 200, 'an ordinary document the token owns is unaffected');
+});
+
+test('F5: an activity:write token resolving a DRAFT answer\'s id is refused by the write filter -- the draft stays draft, and the rule stays proposed', async () => {
+  await seedThreshold({ label: 'long', taskType: 'f5-draft' });
+  const propose = await doc({ action: 'rules' }, { method: 'POST', body: { propose: true }, headers: { cookie: OWNER_COOKIE } });
+  const rule = propose.body.created[0];
+  const draftRes = await doc({ action: 'feedback' }, { method: 'POST', body: { id: propose.body.doc, kind: 'answer', question_key: rule.source_question_key, answer: { choice: '采纳，全局' }, draft: true }, headers: { cookie: OWNER_COOKIE } });
+  const draftId = draftRes.body.feedback.id;
+  assert.equal(draftRes.body.feedback.status, 'draft');
+
+  const me = await asUser(1);
+  const tok = (await createToken(me, { name: 'f5-write', expiresInDays: 1, scopes: ['activity:write'] })).token;
+  const resolveRes = await doc({ action: 'resolve' }, { method: 'POST', body: { id: draftId, status: 'open' }, headers: bearer(tok) });
+  assert.equal(resolveRes.statusCode, 200, JSON.stringify(resolveRes.body));
+  assert.deepEqual(resolveRes.body.updated, [], 'status=neq.draft on the PATCH filter means a draft id matches nothing, however the token asks');
+
+  const after = await doc({ action: 'rules' }, { headers: { cookie: OWNER_COOKIE } });
+  assert.equal(after.body.rules.find((r) => r.id === rule.id).status, 'proposed', 'the forced-open draft never counted as a real answer');
+});
+
+test('F6: rules:read read_count/last_read_at bump is throttled -- a second GET inside the window makes no PATCH at all', async () => {
+  db.sb.seed('mdshare_users', { id: 31, label: 'f6-owner', entry_hash: 'f'.repeat(64), disabled: false });
+  const me = await asUser(31);
+  const { insertOwned } = await import('../api/_lib/tenant.js');
+  for (let i = 0; i < 5; i++) {
+    await insertOwned('mdshare_rules', me, { id: `rule_f6_${i}`, text: 't', category: 'writing', scope: 'global', sync_to_agents: true, status: 'active', source_feedback_ids: [], source_question_key: null, created_at: new Date().toISOString(), approved_at: new Date().toISOString() });
+  }
+  const tok = (await createToken(me, { name: 'f6-reader', expiresInDays: 1, scopes: ['rules:read'] })).token;
+  const before1 = db.calls.length;
+  const g1 = await doc({ action: 'rules' }, { headers: bearer(tok) });
+  assert.equal(g1.body.rules.length, 5);
+  const patches1 = db.calls.slice(before1).filter((c) => c.method === 'PATCH' && c.path.includes('mdshare_rules')).length;
+  assert.equal(patches1, 5, 'first-ever read: one bump per rule (nothing to throttle against yet)');
+
+  const before2 = db.calls.length;
+  const g2 = await doc({ action: 'rules' }, { headers: bearer(tok) });
+  assert.equal(g2.body.rules.length, 5);
+  const patches2 = db.calls.slice(before2).filter((c) => c.method === 'PATCH' && c.path.includes('mdshare_rules')).length;
+  assert.equal(patches2, 0, 'a second GET inside the throttle window writes NOTHING -- before this fix it was another 5 PATCHes');
+});
+
+test('F7: concurrent propose calls over identical evidence never create duplicate rows (the database-level backstop, not just the app\'s own check-then-insert)', async () => {
+  db.sb.seed('mdshare_users', { id: 32, label: 'f7-owner', entry_hash: '7'.repeat(64), disabled: false });
+  const cookie = cookieFor(32);
+  const a = seedPaste({ owner_id: 32 }), b = seedPaste({ owner_id: 32 });
+  for (const d of [a, a, b]) await labelFeedback({ docId: d, label: 'long', owner: 32, note: 'race' });
+  const results = await Promise.all(Array.from({ length: 6 }, () => doc({ action: 'rules' }, { method: 'POST', body: { propose: true }, headers: { cookie } })));
+  for (const r of results) assert.equal(r.statusCode, 200, JSON.stringify(r.body));
+  const totalCreated = results.reduce((n, r) => n + r.body.created.length, 0);
+  assert.equal(totalCreated, 1, 'exactly one proposal was ever created across every concurrent call');
+  const after = await doc({ action: 'rules' }, { headers: { cookie } });
+  assert.equal(after.body.rules.filter((r) => r.category === 'writing').length, 1);
+});
+
+test('F7: POST ?action=rules {propose:true} is rate-limited per credential', async () => {
+  db.sb.seed('mdshare_users', { id: 33, label: 'f7-rl-owner', entry_hash: '8'.repeat(64), disabled: false });
+  const me = await asUser(33);
+  const tok = (await createToken(me, { name: 'f7-rl', expiresInDays: 1, scopes: ['rules:propose'] })).token;
+  let saw429 = false;
+  for (let i = 0; i < 25 && !saw429; i++) {
+    const r = await doc({ action: 'rules' }, { method: 'POST', body: { propose: true }, headers: bearer(tok) });
+    if (r.statusCode === 429) { saw429 = true; assert.ok(r.body.retry_after > 0); }
+  }
+  assert.ok(saw429, 'a flood of propose POSTs must eventually hit the write limiter');
+});
+
+test('F8: listRulesForAgent refuses a process-category row even if sync_to_agents was somehow forced true (second, independent guard)', async () => {
+  db.sb.seed('mdshare_users', { id: 34, label: 'f8-owner', entry_hash: '9'.repeat(64), disabled: false });
+  const me = await asUser(34);
+  db.sb.seed('mdshare_rules', { id: 'rule_f8_bad', owner_id: 34, text: 'leaked', category: 'process', scope: 'global', sync_to_agents: true, status: 'active' });
+  db.sb.seed('mdshare_rules', { id: 'rule_f8_good', owner_id: 34, text: 'ok', category: 'writing', scope: 'global', sync_to_agents: true, status: 'active' });
+  const tok = (await createToken(me, { name: 'f8-reader', expiresInDays: 1, scopes: ['rules:read'] })).token;
+  const r = await doc({ action: 'rules' }, { headers: bearer(tok) });
+  assert.deepEqual(r.body.rules.map((x) => x.id), ['rule_f8_good'], 'category is re-checked independently of sync_to_agents');
 });

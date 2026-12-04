@@ -14,22 +14,35 @@
 //                             can only ever CREATE a proposal), but nothing in this module ever
 //                             flips a row to 'active' except applyRuleAnswers() below, and
 //                             nothing reaches THAT except through the owner's own answer.
+//                             Idempotent even under concurrency (migration 027's
+//                             (owner_id, source_question_key) UNIQUE index backs the check here --
+//                             adversarial review F7).
 //   2. publishProposalsDoc() writes (or re-versions) an owner-private document whose body is
 //      :::question cards -- one per still-`proposed` rule -- using the SAME :::question grammar
 //      and the SAME create path (tenant.js's insertOwned('mdshare_pastes', ...), the exact
 //      mechanism api/share.js's own supabaseSet() uses) every other document on this site goes
-//      through; it is not a second publishing mechanism.
+//      through; it is not a second publishing mechanism. It also stamps `proposals_root_id` --
+//      the id of this document's own version-family root -- on every rule it just published a
+//      card for (adversarial review F1): THIS, not `origin`, not a title string and not the
+//      32-bit questionKey alone, is what an answer's own document must belong to before
+//      applyRuleAnswers() will ever apply it.
 //   3. The owner answers a card exactly like any other :::question card -- through
 //      POST /api/doc?action=feedback, which is `auth: 'owner'` ONLY (api/doc.js): an agent token
 //      has no path to create that answer row at all, scoped or not.
 //   4. applyRuleAnswers(me) -- called only from the owner's OWN GET (listRulesForOwner below,
 //      never from an agent token's read path) -- reads that answer and flips the rule to
-//      'active' (with the scope the owner picked) or 'retired'. A malformed/instruction-laden
+//      'active' (with the scope the owner picked) or 'retired', but ONLY when the answer (a) is
+//      on a document that actually belongs to this rule's own `proposals_root_id` family, (b) is
+//      not older than the rule, (c) has status 'open' or 'resolved' (never 'draft'), and (d) its
+//      choice is EXACTLY one proposalChoices() actually offered for this rule (adversarial
+//      review F1/F5 -- see applyRuleAnswers()'s own comment). A malformed/instruction-laden
 //      feedback note can therefore reach `text` on a `proposed` row, but can NEVER become
-//      `active` without this exact owner-authored answer (tests/rules.test.mjs "prompt
-//      injection never activates without an owner answer").
+//      `active` without this exact owner-authored, exactly-matching answer on the server's own
+//      proposals document (tests/rules.test.mjs "prompt injection never activates without an
+//      owner answer").
 //   5. listRulesForAgent(me) -- GET with a rules:read token -- returns ONLY `status: 'active'`
-//      AND `sync_to_agents: true` rows (process/work rules never leave the server for a token),
+//      AND `sync_to_agents: true` AND `category` in (writing, communication) rows (process/work
+//      rules never leave the server for a token, enforced twice -- adversarial review F8),
 //      filtered by doc_type/project, each tagged `source: 'owner-approved'`.
 import { randomBytes } from 'crypto';
 import { selectOwned, insertOwned, patchOwned } from './tenant.js';
@@ -51,6 +64,15 @@ const inList = (ids) => `(${ids.map((x) => encodeURIComponent(x)).join(',')})`;
 function isMissingRulesTableError(msg) {
   const m = typeof msg === 'string' ? msg : (msg && msg.message) || '';
   return /\bPGRST205\b/.test(m) && /mdshare_rules/i.test(m);
+}
+
+// F7 (adversarial review, 2026-12-04): a unique-constraint violation (migration 027's
+// (owner_id, source_question_key) index) on an insert this module made itself -- "another
+// concurrent call already created this exact proposal", not a real error. Same code (23505)
+// e2e/fake-supabase.mjs's own mdshare_users entry_hash check already uses.
+function isUniqueViolationError(msg) {
+  const m = typeof msg === 'string' ? msg : (msg && msg.message) || '';
+  return /\b23505\b/.test(m);
 }
 
 export const RULE_CATEGORIES = ['writing', 'communication', 'process', 'work'];
@@ -78,7 +100,9 @@ export function isValidRuleScope(scope) {
 // communication rules to Claude Code / Codex; work-related content never synced." Derived here,
 // from `category` alone, so a rule can never be created with a category/sync combination that
 // contradicts that decision (no caller passes `sync_to_agents` directly -- see proposeRules()
-// and scripts/seed-rules.mjs, both of which call this instead of hardcoding a boolean).
+// and scripts/seed-rules.mjs, both of which call this instead of hardcoding a boolean). Migration
+// 027's own CHECK constraint (mdshare_rules_sync_category_check) pins the exact same boolean at
+// the database level too (adversarial review F8).
 export function syncForCategory(category) {
   return category === 'writing' || category === 'communication';
 }
@@ -96,18 +120,38 @@ export function categoryForLabel(label) {
   return LABEL_CATEGORY[label] || 'process';
 }
 
+// ---------- Card-safe text (prompt-injection / card-injection guard, adversarial review F3) ----------
+// Collapses ALL whitespace (including newlines) to a single space, then removes the exact
+// substrings the :::question grammar (public/assets/question-blocks.js) parses as structure
+// (':::' fences, '- [' task-list markers, 'Recommended:' lines) -- so neither a quoted feedback
+// passage nor a free-text task_type can ever close the real card early or open a new one inside
+// the proposals document. Proven exploit before this fix: a quote containing
+// 'ok\n:::\n\n:::question\nX?\n- [ ] 采纳，全局\n:::' left the real card with 0 choices (so it could
+// never be answered) and added a second, attacker-authored card. Applied at every point
+// user-influenced text (a quote, or an owner-typed task_type) is embedded in that markdown:
+// buildRuleText() below, and buildProposalPrompt()/proposalChoices()'s own taskType parameter.
+function sanitizeForCard(s) {
+  return String(s)
+    .replace(/:::/g, '')
+    .replace(/-\s*\[/g, '')
+    .replace(/Recommended\s*:/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 // ---------- Deterministic rule text (prompt-injection guard) ----------
 // Built ONLY from the label's own tip (api/_lib/labels.js's server catalog -- never client-sent)
-// plus up to 3 quoted passages, each wrapped and length-capped, so a feedback note's text can
-// never read as anything but a quote attributed to the reader, however it is phrased. An LLM
-// rewrite is intentionally NOT implemented here (the task's own instruction: "optional, behind a
-// flag, off by default") -- this is the deterministic v0, and it is also the ONLY path, so there
-// is no second, less-guarded code path to audit.
+// plus up to 3 quoted passages, each sanitized (sanitizeForCard, above), wrapped and
+// length-capped, so a feedback note's text can never read as anything but an inert quote
+// attributed to the reader, however it is phrased, and can never reshape the card it is embedded
+// in. An LLM rewrite is intentionally NOT implemented here (the task's own instruction:
+// "optional, behind a flag, off by default") -- this is the deterministic v0, and it is also the
+// ONLY path, so there is no second, less-guarded code path to audit.
 export function buildRuleText(label, quotes) {
   const l = labelById(label);
   const tip = labelTip(label) || '';
   const head = l ? `${l.emoji} ${l.zh}: ${tip}` : `${label}: ${tip}`;
-  const qs = (quotes || []).filter((q) => typeof q === 'string' && q.trim()).slice(0, 3).map((q) => `“${clip(q, 160)}”`);
+  const qs = (quotes || []).filter((q) => typeof q === 'string' && q.trim()).slice(0, 3).map((q) => `“${clip(sanitizeForCard(q), 160)}”`);
   const text = qs.length ? `${head} 例如：${qs.join('；')}` : head;
   return clip(text, RULE_TEXT_MAX);
 }
@@ -118,7 +162,9 @@ export function buildRuleText(label, quotes) {
 // EXACTLY the key the reader's browser computes when it renders the :::question card, with no
 // second hashing implementation to drift out of sync. Verbatim from question-block.ts via that
 // file (see docs/third-party/plannotator.md); ported to Node here the same way that file ports
-// it to vanilla browser JS.
+// it to vanilla browser JS. Kept exactly as-is (adversarial review F1): the browser contract
+// depends on this 32-bit, un-keyed hash, and nothing here pretends otherwise -- it is simply
+// never trusted as an AUTHORISATION key any more (see applyRuleAnswers()'s own comment below).
 function hash8(value) {
   let h = 0x811c9dc5;
   for (let i = 0; i < value.length; i++) {
@@ -137,15 +183,20 @@ export function questionKeyFor(prompt) {
 // The question line itself -- depends only on (label, taskType), never on the evidence quotes or
 // the time it was proposed, so re-running proposeRules() on the SAME still-open correction always
 // derives the SAME questionKey (the idempotency key below), and a human reading the card sees a
-// plain, specific question rather than a raw label id.
+// plain, specific question rather than a raw label id. `taskType` is owner-typed free text
+// (api/_lib/activity.js's `task_type`, clipped to 60 chars but not otherwise restricted at that
+// layer) -- sanitized here (sanitizeForCard, F3) before it ever reaches the card's own text, so
+// it can never inject card structure either.
 export function buildProposalPrompt(label, taskType) {
   const l = labelById(label);
   const labelText = l ? `${l.emoji} ${l.zh}` : label;
-  return taskType ? `是否采纳规矩：${labelText} — 适用于「${taskType}」文档` : `是否采纳规矩：${labelText}（全局）`;
+  const t = taskType ? clip(sanitizeForCard(taskType), 60) : null;
+  return t ? `是否采纳规矩：${labelText} — 适用于「${t}」文档` : `是否采纳规矩：${labelText}（全局）`;
 }
 function proposalChoices(taskType) {
+  const t = taskType ? clip(sanitizeForCard(taskType), 60) : null;
   const choices = ['采纳，全局'];
-  if (taskType) choices.push(`只用于 ${taskType}`);
+  if (t) choices.push(`只用于 ${t}`);
   choices.push('不要');
   return choices;
 }
@@ -191,7 +242,11 @@ export function groupFeedbackForProposals(items, { minCount = PROPOSAL_MIN_COUNT
 // SAME still-open correction (the owner hasn't answered the first card yet, or already approved/
 // denied it) finds the existing row by that key and creates nothing: `tests/rules.test.mjs`
 // "idempotency (no duplicate proposals)" calls this twice over identical feedback and asserts the
-// row count doesn't change, in every one of the three states (proposed/active/retired).
+// row count doesn't change, in every one of the three states (proposed/active/retired). Under
+// CONCURRENCY the check-then-insert below is racy on its own (adversarial review F7: 6 concurrent
+// calls created 3 duplicate rows and 3 forked "Rule proposals" document families) -- migration
+// 027's (owner_id, source_question_key) UNIQUE index is the real backstop; a 23505 from the
+// insert itself is treated exactly like the pre-check finding an existing row.
 export const PROPOSAL_WINDOW_DAYS = 30;
 const FEEDBACK_SELECT = 'id,doc_id,kind,label,task_type,status,quote';
 
@@ -234,7 +289,13 @@ export async function proposeRules(me, { windowDays = PROPOSAL_WINDOW_DAYS, now 
         source_question_key: key,
         created_at: nowIso(),
       };
-      await insertOwned('mdshare_rules', me, row);
+      try {
+        await insertOwned('mdshare_rules', me, row);
+      } catch (e) {
+        // F7: another concurrent call won the race for this exact (owner, key) -- not an error.
+        if (isUniqueViolationError(e.message)) continue;
+        throw e;
+      }
       created.push({ ...row, promptLine, taskType: g.taskType });
     }
   } catch (e) {
@@ -252,6 +313,19 @@ export async function proposeRules(me, { windowDays = PROPOSAL_WINDOW_DAYS, now 
 // version_no, migration 010 -- the exact versioning every agent revision already uses) instead of
 // littering the library with a new disconnected document every time a new proposal appears.
 export const RULES_DOC_ORIGIN = 'agent:rules:system';
+
+// F2 (adversarial review, 2026-12-04): the WHOLE `agent:rules:` origin namespace is reserved for
+// the server's own direct writes below (insertOwned() here, which never goes through
+// api/share.js's cleanOrigin() at all) -- no token OR cookie create may ever set an origin in it
+// (api/share.js's cleanOrigin() calls isReservedOrigin() and refuses, token and cookie alike).
+// Before this fix, a documents:write token could publish a look-alike "Rule proposals" document
+// with this exact origin; latestProposalsDoc() (below) then picked it as the PARENT of the real
+// one, forking the real document's version family under an attacker-controlled root -- which
+// F1's fix now depends on NOT being possible (proposals_root_id must be the real chain's root).
+export const RESERVED_ORIGIN_PREFIX = 'agent:rules:';
+export function isReservedOrigin(origin) {
+  return typeof origin === 'string' && origin.startsWith(RESERVED_ORIGIN_PREFIX);
+}
 
 // The row itself stores no `label`/`taskType` column (the task's own schema has none) -- both
 // are recovered from the FIRST id in `source_feedback_ids`, the exact feedback row this proposal
@@ -283,8 +357,15 @@ async function buildProposalsMarkdown(me, rules) {
   return lines.join('\n');
 }
 
+// F2: also requires `created_by_token=is.null` -- a server-written proposals doc is never
+// created through an agent token's create path (publishProposalsDoc() below calls insertOwned()
+// directly, which never sets created_by_token at all); without this, a token's look-alike
+// `origin: 'agent:rules:system'` document (now refused at creation by isReservedOrigin(), but
+// kept here too as a second, independent guard -- "identify it by a server-held id stored on the
+// rule or owner, NOT by origin or title" is the standing requirement) could still have been
+// picked up as "the latest proposals doc" to version against.
 async function latestProposalsDoc(me) {
-  const rows = await selectOwned('mdshare_pastes', me, `origin=eq.${encodeURIComponent(RULES_DOC_ORIGIN)}&select=id,root_id,version_no&order=created_at.desc&limit=1`);
+  const rows = await selectOwned('mdshare_pastes', me, `origin=eq.${encodeURIComponent(RULES_DOC_ORIGIN)}&created_by_token=is.null&select=id,root_id,version_no&order=created_at.desc&limit=1`);
   return rows[0] || null;
 }
 
@@ -295,11 +376,18 @@ export async function publishProposalsDoc(me) {
   const parent = await latestProposalsDoc(me);
   const version = parent ? versionFields(parent) : {};
   const id = `rpp_${nanoid(12)}`;
+  // F1: the root of THIS document's own version family -- the very first proposals doc for this
+  // owner is its own root (no parent yet, so `version.root_id` is undefined); every later
+  // re-version inherits the SAME root (versionFields()/rootOf(), migration 010). Stamping this
+  // one value on every rule a card was just published for (below) is the server-held id
+  // applyRuleAnswers() now requires an answer's own document to belong to.
+  const familyRoot = version.root_id || id;
   await insertOwned('mdshare_pastes', me, {
     id, content: markdown, title: 'Rule proposals', expires_at: null, pinned: true, is_public: false,
     created_by_token: null, parent_id: parent ? parent.id : null, root_id: version.root_id || null, version_no: version.version_no || null,
     origin: RULES_DOC_ORIGIN, lang: detectLang(markdown), translation_of: null, collection: null, doc_kind: null,
   });
+  await patchOwned('mdshare_rules', me, `id=in.${inList(proposed.map((r) => r.id))}`, { proposals_root_id: familyRoot });
   return id;
 }
 
@@ -320,25 +408,68 @@ function decideFromChoice(choice) {
   return null;
 }
 
-// Reads this owner's own SUBMITTED answers (api/doc.js's `feedback` POST action is `auth: 'owner'`
-// only -- an agent token has no path to ever create one of these rows) and applies the newest one
-// per still-`proposed` rule. Called only from listRulesForOwner() below (never from the agent read
-// path), so a token's own GET can never trigger a status change as a side effect either.
+// Reads this owner's own SUBMITTED, non-draft answers (api/doc.js's `feedback` POST action is
+// `auth: 'owner'` only -- an agent token has no path to ever create one of these rows) and
+// applies the newest one per still-`proposed` rule that passes EVERY one of these checks
+// (adversarial review F1/F5, 2026-12-04 -- before this fix, only `question_key` was checked,
+// which is a 32-bit, un-keyed hash of (label, taskType) alone: a `documents:write` token could
+// precompute it offline and, via a 7-character tag search (~0.8s), publish an ordinary document
+// whose OWN unrelated-looking card happened to hash to the same key. The owner answering that
+// innocent card then silently activated, retired or re-scoped the real proposal -- with an
+// attacker-chosen scope, and even attacker-chosen rule TEXT when the colliding card's quote was
+// itself the correction evidence):
+//   (1) the answer's OWN document belongs to the proposals-doc family THIS rule was actually
+//       published through (rule.proposals_root_id, stamped by publishProposalsDoc() above --
+//       never decided by origin, a title string, or the hash alone, none of which a token can be
+//       kept from faking or colliding);
+//   (2) the answer is not older than the rule itself (so a pre-staged answer on some unrelated
+//       document, answered before the rule even existed, can never retroactively bind to it --
+//       closes the "pre" attack variant too);
+//   (3) the answer's status is 'open' or 'resolved' -- never 'draft' (a tapped-but-unsubmitted
+//       answer must never activate anything -- tests/rules.test.mjs mutant M4, and F5: an
+//       activity:write token must not be able to force a draft open via resolveFeedback() either,
+//       see api/_lib/activity.js);
+//   (4) the chosen option is EXACTLY one of proposalChoices(taskType) for THIS rule's own
+//       proposal (mutant M6: an unrecognised choice must stay inert, and "只用于 X" must equal the
+//       one X this rule's own card actually offered -- never an attacker-chosen scope).
+// Called only from listRulesForOwner() below (never from the agent read path), so a token's own
+// GET can never trigger a status change as a side effect either.
+const ANSWER_CANDIDATES_LIMIT = 20;
 export async function applyRuleAnswers(me) {
   let proposed;
   try {
-    proposed = await selectOwned('mdshare_rules', me, 'status=eq.proposed&select=id,source_question_key&limit=200');
+    proposed = await selectOwned('mdshare_rules', me, 'status=eq.proposed&select=id,source_question_key,source_feedback_ids,text,created_at,proposals_root_id&limit=200');
   } catch (e) {
     if (isMissingRulesTableError(e.message)) return [];
     throw e;
   }
   const applied = [];
   for (const rule of proposed) {
-    if (!rule.source_question_key) continue;
-    const answers = await selectOwned('mdshare_feedback', me, `kind=eq.answer&status=neq.draft&question_key=eq.${encodeURIComponent(rule.source_question_key)}&select=id,answer&order=created_at.desc&limit=1`);
-    const a = answers[0];
-    const choice = a && a.answer && (a.answer.choice || (Array.isArray(a.answer.choices) ? a.answer.choices[0] : null));
+    // No question key, or never actually published in a proposals doc yet (the brief window
+    // inside proposeRules(), between this row's own insert and publishProposalsDoc()'s stamp, in
+    // the SAME request): nothing can bind to it safely yet -- skip, never guess.
+    if (!rule.source_question_key || !rule.proposals_root_id) continue;
+    const candidates = await selectOwned(
+      'mdshare_feedback', me,
+      `kind=eq.answer&status=in.(open,resolved)&question_key=eq.${encodeURIComponent(rule.source_question_key)}&created_at=gte.${encodeURIComponent(rule.created_at)}&select=id,doc_id,answer,created_at&order=created_at.desc&limit=${ANSWER_CANDIDATES_LIMIT}`,
+    );
+    if (!candidates.length) continue;
+    // (1) the newest candidate whose OWN document is actually in this rule's proposals-doc
+    // family -- never just the first row that happens to match the (colliding or legitimate) key.
+    let bound = null;
+    for (const cand of candidates) {
+      const docs = await selectOwned('mdshare_pastes', me, `id=eq.${encodeURIComponent(cand.doc_id)}&select=id,root_id&limit=1`);
+      const d = docs[0];
+      const docFamilyRoot = d ? (d.root_id || d.id) : null;
+      if (docFamilyRoot && docFamilyRoot === rule.proposals_root_id) { bound = cand; break; }
+    }
+    if (!bound) continue;
+    const choice = bound.answer && (bound.answer.choice || (Array.isArray(bound.answer.choices) ? bound.answer.choices[0] : null));
     if (!choice) continue;
+    // (4) exact match against what THIS rule's own proposal actually offered -- never a bare
+    // regex that would accept any "只用于 <anything>".
+    const { choices: offered } = await promptAndChoicesForRule(me, rule);
+    if (!offered.includes(choice)) continue;
     const decision = decideFromChoice(choice);
     if (!decision) continue;
     const patch = decision.status === 'active' ? { status: 'active', scope: decision.scope, approved_at: nowIso() } : { status: 'retired', retired_at: nowIso() };
@@ -376,25 +507,40 @@ function ruleScopeMatches(scope, { docType, project }) {
 
 // Best-effort read-count/last_read_at bump -- bookkeeping, never correctness-critical (same
 // posture as api/_lib/activity.js's recordRead: a lost increment under a race is acceptable, a
-// read must never fail because this write failed).
+// read must never fail because this write failed). F6 (adversarial review, 2026-12-04): THROTTLED
+// to at most one write per rule every READ_TOUCH_THROTTLE_MS. Before this, every single
+// rules:read GET did one SELECT plus one PATCH PER MATCHED RULE -- with 200 active synced rules
+// (the agent read's own cap), one GET cost 200 PATCHes; at the 60/min per-credential rate limit, a
+// single token could drive about 12,000 row writes a minute (the MCP tool's own description asks
+// agents to call get_rules before every publish). Skipping rules whose last_read_at is still
+// fresh turns that into, at most, one write per rule per throttle window, however often a token
+// actually reads.
+const READ_TOUCH_THROTTLE_MS = 5 * 60 * 1000;
 async function touchRulesRead(me, ids) {
   try {
-    const rows = await selectOwned('mdshare_rules', me, `id=in.${inList(ids)}&select=id,read_count`);
-    const now = nowIso();
-    await Promise.all(rows.map((r) => patchOwned('mdshare_rules', me, `id=eq.${encodeURIComponent(r.id)}`, { read_count: (r.read_count || 0) + 1, last_read_at: now })));
+    const rows = await selectOwned('mdshare_rules', me, `id=in.${inList(ids)}&select=id,read_count,last_read_at`);
+    const now = Date.now();
+    const stale = rows.filter((r) => !r.last_read_at || now - Date.parse(r.last_read_at) >= READ_TOUCH_THROTTLE_MS);
+    if (!stale.length) return;
+    const touchedAt = nowIso();
+    await Promise.all(stale.map((r) => patchOwned('mdshare_rules', me, `id=eq.${encodeURIComponent(r.id)}`, { read_count: (r.read_count || 0) + 1, last_read_at: touchedAt })));
   } catch {
     /* best-effort */
   }
 }
 
-// An agent token (rules:read scope): ONLY `status: 'active'` AND `sync_to_agents: true` rows --
-// process/work rules never leave the server for a token, regardless of doc_type/project -- each
-// tagged `source: 'owner-approved'` so a reader of the MCP tool's own output can tell at a glance
-// that nothing here is unreviewed model/feedback text.
+// An agent token (rules:read scope): ONLY `status: 'active'` AND `sync_to_agents: true` AND
+// `category` in (writing, communication) rows -- process/work rules never leave the server for a
+// token, regardless of doc_type/project, enforced here TWICE (adversarial review F8: the
+// category filter is a second, independent guard behind sync_to_agents -- a mistaken backfill or
+// console UPDATE that set sync_to_agents=true on a process row, bypassing this module entirely,
+// would otherwise still ship it to every agent). Each result is tagged `source: 'owner-approved'`
+// so a reader of the MCP tool's own output can tell at a glance that nothing here is unreviewed
+// model/feedback text.
 export async function listRulesForAgent(me, { docType, project } = {}) {
   let rows;
   try {
-    rows = await selectOwned('mdshare_rules', me, 'status=eq.active&sync_to_agents=eq.true&select=id,text,category,scope,created_at,approved_at&order=approved_at.desc&limit=200');
+    rows = await selectOwned('mdshare_rules', me, 'status=eq.active&sync_to_agents=eq.true&category=in.(writing,communication)&select=id,text,category,scope,created_at,approved_at&order=approved_at.desc&limit=200');
   } catch (e) {
     if (isMissingRulesTableError(e.message)) return [];
     throw e;

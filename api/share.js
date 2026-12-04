@@ -13,6 +13,7 @@ import { randomBytes } from 'crypto';
 import { wantsKeep, expiryFields, baseUrl, guideUrl, FORMAT_GUIDE_PATH, CREATES_PER_HOUR, MAX_PASTE_SIZE, DOC_KINDS, parseKind } from './_lib/content.js';
 import { withErrors } from './_lib/events.js';
 import { lintMarkdown } from './_lib/lint.js';
+import { isReservedOrigin } from './_lib/rules.js';
 import { canUseParent, canLinkTranslation, versionFields, translationFields, parseLang, detectLang } from './_lib/activity.js';
 import { sanitizeStyleMeta } from './_lib/style.js';
 import { parseCollection, SLUG_HINT } from './_lib/collections.js';
@@ -88,16 +89,23 @@ async function supabaseSet(me, id, content, ttlSeconds, createdByToken, keep, li
     { id, content, expires_at: expiresAt, pinned, title, is_public: false, created_by_token: createdByToken || null, parent_id: links.parentId || null, root_id: links.rootId || null, version_no: links.versionNo || null, origin: links.origin || null, lang: links.lang || null, translation_of: links.translationOf || null, collection: links.collection || null, doc_kind: links.docKind || null, ...(links.styleMeta != null ? { style_meta: links.styleMeta } : {}) });
 }
 
+// Rejects/strips the `agent:rules:` origin namespace for BOTH a token and the owner's own
+// cookie session (adversarial review F2, 2026-12-04, api/_lib/rules.js's own
+// RESERVED_ORIGIN_PREFIX comment): that origin identifies the server's own "Rule proposals"
+// document, never anything a create request asked for, so neither credential may ever plant a
+// look-alike under it.
+function cleanOrigin(v) {
+  if (typeof v !== 'string') return null;
+  const s = v.trim().slice(0, 200);
+  if (isReservedOrigin(s)) return null;
+  return /^[\w:.@/#+-]{1,200}$/.test(s) ? s : null;
+}
+
 // Note: DELETE/PATCH here are auth-gated (owner-only) and already used encodeURIComponent for
 // injection safety before this change. They intentionally do NOT add the strict nanoid-shaped
 // isValidId() check that the anonymous-facing GET path below uses, so a pre-existing owner-created
 // row with an unusual id (see tests/delete-flow.test.mjs) can still be managed.
-function cleanOrigin(v) {
-  if (typeof v !== 'string') return null;
-  const s = v.trim().slice(0, 200);
-  return /^[\w:.@/#+-]{1,200}$/.test(s) ? s : null;
-}
-
+//
 // Only the signed-in user's own row; a missing id and someone else's look the same.
 async function supabaseDelete(me, id) {
   await deleteOwned('mdshare_pastes', me, id);
