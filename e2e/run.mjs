@@ -4413,6 +4413,23 @@ async function hitTestsSelf(page, selector) {
     return !!(hit && (hit === el || el.contains(hit)));
   }, selector);
 }
+// Polls `fn` (a zero-arg async predicate) until it returns a truthy value or `timeoutMs` elapses,
+// returning the LAST value either way -- for layout checks that are correct as soon as the page
+// has actually settled but can need anywhere from ~0ms to a few seconds of that settling once the
+// browser process has accumulated real load from many earlier features in the same long-lived
+// sequential suite run (ship-with-checks' own "full-suite-only flake" lesson; observed directly:
+// this exact check needed more than a flat 400ms late in a 50+-feature run while passing
+// instantly alone or early in the run). A fixed sleep either wastes time early or isn't patient
+// enough late; polling is correct either way.
+async function pollUntil(fn, timeoutMs = 3000, stepMs = 100) {
+  const t0 = Date.now();
+  let last = await fn();
+  while (!last && Date.now() - t0 < timeoutMs) {
+    await new Promise((r) => setTimeout(r, stepMs));
+    last = await fn();
+  }
+  return last;
+}
 
 async function runDockLayout(ctx, ok) {
   const FF = '10.70.1';
@@ -4425,7 +4442,21 @@ async function runDockLayout(ctx, ok) {
       body: JSON.stringify({ markdown: fixture('submit-flow.md'), origin: 'agent:main:telegram:group:-1' }),
     });
     if (!r.ok) throw new Error(`seedWithOrigin failed: ${r.status} ${await r.text()}`);
-    return r.json();
+    const json = await r.json();
+    return { ...json, ff: `${FF}.${ffN}` };
+  }
+  // Gives every combo's own BROWSER-DRIVEN feedback/answer writes (loop.js's real fetch() from
+  // inside the page, triggered by a real click -- not a node-side seed call) a dedicated
+  // x-forwarded-for bucket, the same precedent submit-flow's own test already set for this exact
+  // class of problem (R3's own report): api/doc.js's `feedbackLimiter` is per-minute per-IP, and
+  // this feature runs after ~10 other features that ALSO click real feedback/answer buttons from
+  // real pages, all sharing the suite's default client IP -- confirmed directly (DOCK-LAYOUT DIAG
+  // logging during triage: `#fb-pill` read "反馈 · 0" / hidden and `#qc-pill` read "0/3 已回答"
+  // late in a 50+-feature run, meaning the draft POST and the accept-recommendation POST had both
+  // been silently refused -- loop.js/question-cards.js's own catch-and-toast on a failed write --
+  // not a layout bug at all).
+  async function isolateFeedbackIp(context, ff) {
+    await context.route('**/api/doc?action=feedback*', (route) => route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': ff } }));
   }
   function patientRendered(page) {
     return page.waitForFunction(() => { const c = document.getElementById('content'); return c && c.querySelector('h1, p, .md-summary'); }, null, { timeout: 15000 });
@@ -4463,6 +4494,7 @@ async function runDockLayout(ctx, ok) {
       const d = await seedWithOrigin();
       await withContext(ctx, async (context) => {
         const tag = `${width}px/${colorScheme}/${skin}`;
+        await isolateFeedbackIp(context, d.ff);
         const page = await openOwner(ctx, context, `/v/${d.id}`);
         await patientRendered(page);
         await populateDock(page);
@@ -4487,15 +4519,18 @@ async function runDockLayout(ctx, ok) {
 
         // ---- Scrolled to the very end: dock buttons + verdict buttons + footer ----
         await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-        await page.waitForTimeout(150);
-        const badEnd = await fixedOverlaps(page);
+        // Polls rather than a flat sleep (pollUntil, above) as a defensive margin for genuine
+        // settle time; the actual full-suite-only failure this feature hit during triage was a
+        // different thing entirely -- isolateFeedbackIp() above, not this wait -- see its comment.
+        let badEnd = await fixedOverlaps(page);
+        if (badEnd.length) badEnd = await pollUntil(async () => { const b = await fixedOverlaps(page); return b.length === 0 ? b : null; }, 3000) || await fixedOverlaps(page);
         ok(badEnd.length === 0, `${tag} end: no fixed/sticky controls intersect (${JSON.stringify(badEnd)})`);
         for (const sel of ['#fb-pill', '#qc-accept-all', '#submit-bar .submit-btn']) {
-          const hitOk = await hitTestsSelf(page, sel);
+          const hitOk = await pollUntil(() => hitTestsSelf(page, sel), 3000);
           ok(hitOk, `${tag} end: dock button ${sel} hit-tests itself`);
         }
         for (let i = 0; i < 3; i++) {
-          const hitOk = await hitTestsSelf(page, `#verdict-bar button[data-verdict]:nth-of-type(${i + 1})`);
+          const hitOk = await pollUntil(() => hitTestsSelf(page, `#verdict-bar button[data-verdict]:nth-of-type(${i + 1})`), 3000);
           ok(hitOk, `${tag} end: verdict button #${i + 1} hit-tests itself`);
         }
         const footer = await page.evaluate(() => {
@@ -4524,6 +4559,7 @@ async function runDockLayout(ctx, ok) {
     const d = await seedWithOrigin();
     await withContext(ctx, async (context) => {
       const tag = `${width}px/light/${skin}`;
+      await isolateFeedbackIp(context, d.ff);
       const page = await openOwner(ctx, context, `/v/${d.id}`);
       await patientRendered(page);
       await page.evaluate((s) => localStorage.setItem('mdshare-skin', s), skin);
@@ -4547,6 +4583,7 @@ async function runDockLayout(ctx, ok) {
   {
     const d = await seedWithOrigin();
     await withContext(ctx, async (context) => {
+      await isolateFeedbackIp(context, d.ff);
       const page = await openOwner(ctx, context, `/v/${d.id}`);
       await patientRendered(page);
       await populateDock(page);
@@ -4581,6 +4618,7 @@ async function runDockLayout(ctx, ok) {
   {
     const d = await seedWithOrigin();
     await withContext(ctx, async (context) => {
+      await isolateFeedbackIp(context, d.ff);
       const page = await openOwner(ctx, context, `/v/${d.id}`);
       await patientRendered(page);
       await populateDock(page);
@@ -4604,6 +4642,7 @@ async function runDockLayout(ctx, ok) {
   {
     const d = await seedWithOrigin();
     await withContext(ctx, async (context) => {
+      await isolateFeedbackIp(context, d.ff);
       const page = await openOwner(ctx, context, `/v/${d.id}`);
       await patientRendered(page);
       await populateDock(page);
