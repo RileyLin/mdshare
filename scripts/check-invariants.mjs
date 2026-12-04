@@ -1393,6 +1393,41 @@ const checks = [
       return errs;
     },
   },
+  {
+    id: 'license-split',
+    why: '2026-12-04 (Riley approved /v/cwniY0KxiC): mcp/ (the published agent-facing npm package) stays MIT; everything else moves to FSL-1.1-MIT, forward-only. A mismatch here would silently relicense the wrong half, or drop the notice that already-published code stays MIT and that forked third-party code keeps its own licence.',
+    run() {
+      const errs = [];
+      if (!exists('mcp/LICENSE')) {
+        errs.push('mcp/LICENSE is missing -- the published mdshare npm package (MCP server + CLI) must ship its own MIT LICENSE file.');
+      } else {
+        const t = read('mcp/LICENSE');
+        if (!/MIT License/.test(t) || !/Riley Lin/.test(t)) errs.push('mcp/LICENSE must be the MIT license text, (c) Riley Lin.');
+      }
+      if (!exists('LICENSE')) {
+        errs.push('root LICENSE is missing.');
+      } else {
+        const t = read('LICENSE');
+        if (!/Functional Source License/.test(t) || !/FSL-1\.1-MIT/.test(t)) errs.push('root LICENSE must contain the Functional Source License, Version 1.1, MIT Future License (FSL-1.1-MIT) text.');
+        if (!/mcp\/LICENSE/.test(t) || !/stays MIT|stay MIT/.test(t)) errs.push('root LICENSE must carry a header note that mcp/ stays MIT.');
+        if (!/stays MIT forever|stay MIT forever/.test(t)) errs.push('root LICENSE must say that every commit published before the licence split stays MIT forever.');
+      }
+      if (!exists('docs/third-party/plannotator.md')) {
+        errs.push('docs/third-party/plannotator.md is missing -- third-party fork notices (MIT/Apache-2.0) must stay indexed regardless of this repo\'s own licence.');
+      } else if (!/keeps its own original licence|stays under the original licence|regardless of (which licence covers the rest of mdshare|this split)/.test(read('docs/third-party/plannotator.md'))) {
+        errs.push('docs/third-party/plannotator.md must say the forked pieces keep their own original licence regardless of mdshare\'s own licence.');
+      }
+      if (exists('package.json')) {
+        const pkg = JSON.parse(read('package.json'));
+        if (pkg.license !== 'FSL-1.1-MIT' && pkg.license !== 'SEE LICENSE IN LICENSE') errs.push(`package.json "license" is "${pkg.license}" -- expected "FSL-1.1-MIT" (its registered SPDX id) or "SEE LICENSE IN LICENSE".`);
+      }
+      if (exists('mcp/package.json')) {
+        const pkg = JSON.parse(read('mcp/package.json'));
+        if (pkg.license !== 'MIT') errs.push(`mcp/package.json "license" is "${pkg.license}" -- expected "MIT".`);
+      }
+      return errs;
+    },
+  },
 ];
 
 let failed = 0;

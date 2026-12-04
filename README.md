@@ -3,7 +3,8 @@
 **Turn any markdown into a shareable link — instantly.**
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FRileyLin%2Fmdshare)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: FSL-1.1-MIT](https://img.shields.io/badge/App%20License-FSL--1.1--MIT-blue.svg)](LICENSE)
+[![MCP/CLI License: MIT](https://img.shields.io/badge/MCP%2FCLI%20License-MIT-green.svg)](mcp/LICENSE)
 
 ---
 
@@ -336,4 +337,17 @@ app/
 
 ## License
 
-MIT © [Riley Lin](https://github.com/RileyLin)
+Two licences, split by what you'd actually do with each part:
+
+- **The MCP server and CLI** (the `mdshare` npm package, `mcp/`) is **MIT**. Install it, embed
+  it, fork it, ship it inside your own product -- no strings attached. See [`mcp/LICENSE`](mcp/LICENSE).
+- **The web app and server** (everything else in this repo) is licensed under the
+  **[Functional Source License, v1.1, MIT Future License](https://fsl.software/) (FSL-1.1-MIT)**.
+  In plain words: you can read the code, self-host it, modify it, and use it inside your own
+  company -- you just can't take it and offer it as a competing hosted product. Two years after
+  each version is published, that version automatically becomes plain MIT. See [`LICENSE`](LICENSE).
+
+This is forward-only: every commit published before the licence split (up to and including
+`5de99fb`, 2026-12-04) stays MIT forever, no matter which licence covers later commits. Code
+forked from third parties (see [`docs/third-party/`](docs/third-party/)) always keeps its own
+original licence.

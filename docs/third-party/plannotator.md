@@ -13,6 +13,12 @@ upstream path, the commit and the license, plus what we changed. This file is th
 new `## <feature> — branch <yours>` section rather than overwriting this file or duplicating the
 license text.
 
+**2026-12-04 licence-split note:** mdshare's own licence changed (root `LICENSE`, forward-only,
+FSL-1.1-MIT for everything outside `mcp/`) on this date. That change does not touch any of the
+code indexed in this file: every piece forked from Plannotator stays under the original licence
+it was forked under (MIT or Apache-2.0, as named per-row below), regardless of which licence
+covers the rest of mdshare at any given time.
+
 ## Quick labels + verdict bar — branch `agent/labels-r1`
 
 | Our file / lines | Upstream path | What it is | What we changed |

@@ -24,7 +24,7 @@ const SCRIPT = join(ROOT, 'scripts', 'check-invariants.mjs');
 
 function copyRepo() {
   const dir = mkdtempSync(join(tmpdir(), 'mdshare-inv-'));
-  for (const p of ['api', 'migrations', 'scripts', 'vercel.json', 'CLAUDE.md', 'README.md', 'public/enter.html']) {
+  for (const p of ['api', 'migrations', 'scripts', 'vercel.json', 'CLAUDE.md', 'README.md', 'public/enter.html', 'LICENSE', 'package.json', 'docs/third-party']) {
     cpSync(join(ROOT, p), join(dir, p), { recursive: true });
   }
   // mcp/ (L8, adversarial review 2026-12-02: check-invariants.mjs's mcp-pack-complete check
@@ -754,6 +754,105 @@ test('invariant "mcp-pack-complete" fails when "files" lists a path that does no
 });
 
 test('invariant "mcp-pack-complete": the real mcp/package.json passes (dist/ itself, being generated/gitignored, is exempt)', () => {
+  const dir = copyRepo();
+  try {
+    const r = run(dir);
+    assert.equal(r.code, 0, r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// license-split (2026-12-04, Riley approved /v/cwniY0KxiC): mcp/ stays MIT, everything else
+// moves to FSL-1.1-MIT, forward-only; forked third-party code keeps its own licence. Each
+// mutation below breaks exactly one of those properties.
+test('invariant "license-split" fails when mcp/LICENSE is missing', () => {
+  const dir = copyRepo();
+  try {
+    rmSync(join(dir, 'mcp', 'LICENSE'));
+    const r = run(dir);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /✗ license-split /, r.out);
+    assert.match(r.out, /mcp\/LICENSE is missing/, r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('invariant "license-split" fails when mcp/LICENSE is not MIT', () => {
+  const dir = copyRepo();
+  try {
+    writeFileSync(join(dir, 'mcp', 'LICENSE'), 'Apache License 2.0\n');
+    const r = run(dir);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /✗ license-split /, r.out);
+    assert.match(r.out, /mcp\/LICENSE must be the MIT license text/, r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('invariant "license-split" fails when root LICENSE loses the FSL text', () => {
+  const dir = copyRepo();
+  try {
+    writeFileSync(join(dir, 'LICENSE'), 'MIT License\n\nCopyright (c) 2026 Riley Lin\n');
+    const r = run(dir);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /✗ license-split /, r.out);
+    assert.match(r.out, /must contain the Functional Source License/, r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('invariant "license-split" fails when root LICENSE drops the "mcp/ stays MIT" header note', () => {
+  const dir = copyRepo();
+  try {
+    edit(dir, 'LICENSE', (s) => s.split('\n---\n')[1] ? s.split('\n---\n').slice(1).join('\n---\n') : s.replace(/^[\s\S]*?(# Functional Source License)/, '$1'));
+    const r = run(dir);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /✗ license-split /, r.out);
+    assert.match(r.out, /header note that mcp\/ stays MIT|stays MIT forever/, r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('invariant "license-split" fails when docs/third-party/plannotator.md is missing', () => {
+  const dir = copyRepo();
+  try {
+    rmSync(join(dir, 'docs', 'third-party', 'plannotator.md'));
+    const r = run(dir);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /✗ license-split /, r.out);
+    assert.match(r.out, /docs\/third-party\/plannotator\.md is missing/, r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('invariant "license-split" fails when docs/third-party/plannotator.md drops the "keeps its own licence" note', () => {
+  const dir = copyRepo();
+  try {
+    edit(dir, 'docs/third-party/plannotator.md', (s) => s.replace(/\*\*2026-12-04 licence-split note:\*\*[\s\S]*?any given time\.\n\n/, ''));
+    const r = run(dir);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /✗ license-split /, r.out);
+    assert.match(r.out, /must say the forked pieces keep their own original licence/, r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('invariant "license-split" fails when package.json\'s license field is wrong', () => {
+  const dir = copyRepo();
+  try {
+    edit(dir, 'package.json', (s) => s.replace('"FSL-1.1-MIT"', '"MIT"'));
+    const r = run(dir);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /✗ license-split /, r.out);
+    assert.match(r.out, /package\.json "license" is "MIT"/, r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('invariant "license-split" fails when mcp/package.json\'s license field is wrong', () => {
+  const dir = copyRepo();
+  try {
+    edit(dir, 'mcp/package.json', (s) => s.replace('"license": "MIT"', '"license": "FSL-1.1-MIT"'));
+    const r = run(dir);
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /✗ license-split /, r.out);
+    assert.match(r.out, /mcp\/package\.json "license" is "FSL-1\.1-MIT"/, r.out);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('invariant "license-split": the real repo passes', () => {
   const dir = copyRepo();
   try {
     const r = run(dir);
