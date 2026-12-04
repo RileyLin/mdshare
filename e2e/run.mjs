@@ -6930,13 +6930,22 @@ async function runRulesFlow(ctx, ok) {
     const r = await ownerApi(ctx, 'POST', '/api/doc?action=feedback', { id: docId, label: 'ask', note });
     ok(r.status === 200, `label feedback saved (${r.status}): ${JSON.stringify(r.json)}`);
   }
-  const a = (await createAs(ctx, { markdown: '# Doc A\n\nSome claim about Q4 revenue.' }, { cookie: ctx.ownerCookie })).json;
-  const b = (await createAs(ctx, { markdown: '# Doc B\n\nAnother unsourced claim here.' }, { cookie: ctx.ownerCookie })).json;
+  // Its own client IP (like every other create-heavy feature): the server's per-IP hourly create
+  // quota (CREATES_PER_HOUR) is shared by the whole suite, and ~70 earlier features exhaust the
+  // default IP's budget before this one runs (it failed full-suite-only, passed standalone).
+  const RULES_XFF = '10.20.61.7';
+  const a = await seedPaste(ctx.serverUrl, '# Doc A\n\nSome claim about Q4 revenue.', { cookie: ctx.ownerCookie, forwardedFor: RULES_XFF });
+  const b = await seedPaste(ctx.serverUrl, '# Doc B\n\nAnother unsourced claim here.', { cookie: ctx.ownerCookie, forwardedFor: RULES_XFF });
   await labelIt(a.id, 'claim one');
   await labelIt(a.id, 'claim two');
   await labelIt(b.id, 'claim three');
 
-  const propose = await ownerApi(ctx, 'POST', '/api/doc?action=rules', { propose: true });
+  const propose = await (async () => {
+    // The proposals doc is published by this request, so it also spends the same per-IP create quota.
+    const r = await fetch(`${ctx.serverUrl}/api/doc?action=rules`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: ctx.ownerCookie, 'x-forwarded-for': RULES_XFF }, body: JSON.stringify({ propose: true }) });
+    const text = await r.text(); let json = null; try { json = JSON.parse(text); } catch { /* not json */ }
+    return { status: r.status, json, text };
+  })();
   ok(propose.status === 200 && propose.json.created.length === 1, `propose created exactly one rule (${JSON.stringify(propose.json)})`);
   const rule = propose.json.created[0];
   ok(rule.status === 'proposed', 'the new rule starts proposed, never active');
