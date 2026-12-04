@@ -682,10 +682,15 @@ body:has(#mdock:not([hidden])) .doc-layout > article { padding-bottom: calc(var(
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 70;
   display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
   padding: 10px clamp(12px, 3.2vw, 20px); padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid var(--line-2);
-  background: color-mix(in oklab, var(--card) 94%, transparent);
+  /* Design-critic finding (R3 dock, round 2, 2026-12-03): "the bottom fixed bar is especially
+     heavy... slices through the page" -- a lighter border + a softer, shorter shadow reads as a
+     calm anchor rather than a hard-edged panel, closer to the reference's own restrained chrome
+     weight, with zero change to layout/measurement (still the same --mdock-h feeds everything
+     else). */
+  border-top: 1px solid var(--line);
+  background: color-mix(in oklab, var(--card) 96%, transparent);
   backdrop-filter: blur(10px);
-  box-shadow: 0 -10px 26px rgba(0, 0, 0, .08);
+  box-shadow: 0 -4px 14px rgba(0, 0, 0, .05);
   animation: fade-in .15s ease-out;
 }
 .mdock[hidden] { display: none; }
