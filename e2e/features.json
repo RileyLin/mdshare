@@ -784,6 +784,27 @@
     ]
   },
   {
+    "id": "submit-flow",
+    "name": "Submit flow (R3): drafts never reach an agent until explicit submit; accept-recommended/accept-all still draft; the Annotations panel (edit/delete/pulse)",
+    "path": "/v/:id",
+    "steps": [
+      "draft a quick label via the selection chip row",
+      "tap \"接受推荐\" on one question card, then \"全部接受推荐\" for the rest",
+      "open the Annotations panel, edit and delete a draft item, click an item to jump to its highlight",
+      "tap the submit bar's button"
+    ],
+    "assertions": [
+      "a quick label and a question-card answer both save as drafts, invisible to the submit bar's \"sent\" state until submitted",
+      "\"接受推荐\"/\"全部接受推荐\" answer the recommended choice in one tap but still only draft -- the final submit is never skipped",
+      "the submit bar shows the marked/answered counts and the document's own agent name (\"发给 Kit\")",
+      "the Annotations panel lists a draft with edit+delete, clicking an item scrolls to and pulses its highlight",
+      "submitting flips every draft to open in one request and shows a confirmation before the bar hides",
+      "the panel is a full-width bottom sheet on a phone (360/390), a right column on desktop, with no sideways scroll",
+      "no fixed element covers the submit bar or the verdict bar at 360, 390 or 1280px",
+      "light and dark contrast of the submit bar, the accept-recommended pill and the status chip pass WCAG AA"
+    ]
+  },
+  {
     "id": "versions",
     "name": "Versions: newer-version banner and what changed",
     "path": "/v/:id (parent)",
@@ -1129,27 +1150,6 @@
       "readable text is identical with and without style_meta applied (a style only rearranges/restyles, never edits, the text)",
       "no horizontal overflow at 390 or 1280px in any of the above cases",
       "every applied colour (title, resolved custom skin) passes WCAG AA against its own background"
-    ]
-  },
-  {
-    "id": "submit-flow",
-    "name": "Submit flow (R3): drafts never reach an agent until explicit submit; accept-recommended/accept-all still draft; the Annotations panel (edit/delete/pulse)",
-    "path": "/v/:id",
-    "steps": [
-      "draft a quick label via the selection chip row",
-      "tap \"接受推荐\" on one question card, then \"全部接受推荐\" for the rest",
-      "open the Annotations panel, edit and delete a draft item, click an item to jump to its highlight",
-      "tap the submit bar's button"
-    ],
-    "assertions": [
-      "a quick label and a question-card answer both save as drafts, invisible to the submit bar's \"sent\" state until submitted",
-      "\"接受推荐\"/\"全部接受推荐\" answer the recommended choice in one tap but still only draft -- the final submit is never skipped",
-      "the submit bar shows the marked/answered counts and the document's own agent name (\"发给 Kit\")",
-      "the Annotations panel lists a draft with edit+delete, clicking an item scrolls to and pulses its highlight",
-      "submitting flips every draft to open in one request and shows a confirmation before the bar hides",
-      "the panel is a full-width bottom sheet on a phone (360/390), a right column on desktop, with no sideways scroll",
-      "no fixed element covers the submit bar or the verdict bar at 360, 390 or 1280px",
-      "light and dark contrast of the submit bar, the accept-recommended pill and the status chip pass WCAG AA"
     ]
   }
 ]

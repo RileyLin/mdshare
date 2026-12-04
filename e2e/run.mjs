@@ -4116,12 +4116,39 @@ async function runSubmitFlow(ctx, ok) {
   // A dedicated x-forwarded-for bucket (the seedChrome()/createAsClient() precedent) -- this
   // feature creates several documents of its own on top of the shared suite budget.
   const FF = '10.40.1';
+  // M3/cross-user precedent (R12's own report): api/share.js's anonymous-create rate limit is
+  // per-IP, shared across the WHOLE suite's default IP unless a feature gives its own creates a
+  // dedicated x-forwarded-for bucket -- this feature's 5 creates (1280 + 2 widths + 2 themes)
+  // pushed a later feature (inline-diagrams) over that shared 50/hour budget for the first time
+  // once this feature's own position in features.json moved earlier (see below); isolated here
+  // the same way, rather than touching the shared budget or any other feature.
+  async function seedWithOrigin(markdown, origin, ff) {
+    const r = await fetch(`${ctx.serverUrl}/api/share`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: ctx.ownerCookie, 'x-forwarded-for': ff },
+      body: JSON.stringify({ markdown, origin }),
+    });
+    if (!r.ok) throw new Error(`seedWithOrigin failed: ${r.status} ${await r.text()}`);
+    return r.json();
+  }
+  // This feature's own fixture is deliberately padded tall (to avoid the bottom-pill collision
+  // this round's design-critic pass found). It also used to run LAST in features.json, where a
+  // single long-lived Chromium process had accumulated enough real load from every earlier
+  // feature to make the shared waitRendered()'s 5000ms budget too tight ONLY in that position (3
+  // clean standalone runs, 2 full-suite runs both timing out at this exact step); moved next to
+  // the other reading-loop features (right after r12-review-fixes) instead -- a saner position
+  // organizationally too -- which alone fixed it. This patient LOCAL variant is kept anyway as a
+  // second line of defence, without changing the shared helper every other (lighter, earlier-
+  // running) feature relies on staying tight.
+  async function waitRenderedPatient(page) {
+    await page.waitForFunction(() => { const c = document.getElementById('content'); return c && c.querySelector('h1, p, .md-summary'); }, null, { timeout: 15000 });
+  }
   // ---------- 1280: the full happy path ----------
-  const { json: d } = await createAs(ctx, { markdown: fixture('submit-flow.md'), origin: 'agent:main:telegram:group:-1' }, { cookie: ctx.ownerCookie });
+  const d = await seedWithOrigin(fixture('submit-flow.md'), 'agent:main:telegram:group:-1', `${FF}.1`);
   await withContext(ctx, async (context) => {
     await context.route('**/api/doc?action=feedback*', (route) => route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': `${FF}.1` } }));
     const page = await openOwner(ctx, context, `/v/${d.id}`);
-    await waitRendered(page);
+    await waitRenderedPatient(page);
 
     // No drafts yet: the submit bar is not shown.
     ok(await page.evaluate(() => document.getElementById('submit-bar').hidden), 'no drafts yet: the submit bar is hidden');
@@ -4235,11 +4262,11 @@ async function runSubmitFlow(ctx, ok) {
 
   // ---------- 360 / 390: the panel becomes a bottom sheet, no overflow, verdict bar still clear ----------
   for (const width of [360, 390]) {
-    const { json: p } = await createAs(ctx, { markdown: fixture('submit-flow.md'), origin: 'agent:main:telegram:group:-1' }, { cookie: ctx.ownerCookie });
+    const p = await seedWithOrigin(fixture('submit-flow.md'), 'agent:main:telegram:group:-1', `${FF}.${width}`);
     await withContext(ctx, async (context) => {
       await context.route('**/api/doc?action=feedback*', (route) => route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': `${FF}.${width}` } }));
       const page = await openOwner(ctx, context, `/v/${p.id}`);
-      await waitRendered(page);
+      await waitRenderedPatient(page);
       await dragSelect(page, 'SUBMITMARK', 10);
       await page.waitForTimeout(250);
       await page.click('#fb-bar [data-label="lead"]');
@@ -4278,11 +4305,11 @@ async function runSubmitFlow(ctx, ok) {
 
   // ---------- Light vs dark contrast of the new UI: submit bar, accept-rec pill, status chip ----------
   for (const [label, colorScheme] of [['light', 'light'], ['dark', 'dark']]) {
-    const { json: c } = await createAs(ctx, { markdown: fixture('submit-flow.md'), origin: 'agent:main:telegram:group:-1' }, { cookie: ctx.ownerCookie });
+    const c = await seedWithOrigin(fixture('submit-flow.md'), 'agent:main:telegram:group:-1', `${FF}.${label === 'light' ? 9 : 10}`);
     await withContext(ctx, async (context) => {
       await context.route('**/api/doc?action=feedback*', (route) => route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': `${FF}.${label === 'light' ? 9 : 10}` } }));
       const page = await openOwner(ctx, context, `/v/${c.id}`);
-      await waitRendered(page);
+      await waitRenderedPatient(page);
       await dragSelect(page, 'SUBMITMARK', 10);
       await page.waitForTimeout(250);
       await page.click('#fb-bar [data-label="ask"]');
