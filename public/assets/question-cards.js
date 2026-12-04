@@ -288,6 +288,9 @@
       updatePill();
       if (keep) postAnswer(key, prompt, a);
       else if (hadPrev) postAnswer(key, prompt, { cleared: true });
+      // R3 (2026-12-03, submit flow): tells loop.js's submit bar/pill/panel to re-check the
+      // server -- an answer draft never otherwise goes through loop.js's own write path at all.
+      document.dispatchEvent(new CustomEvent('mdshare:answers-changed'));
     }
 
     function pop(row) {
@@ -448,6 +451,7 @@
         if (key) applyAnswer(card, key);
       });
       updatePill();
+      document.dispatchEvent(new CustomEvent('mdshare:answers-changed'));
     });
 
     // One shared event, not a second per-script mechanism (see app.js rerender() and loop.js's

@@ -34,8 +34,8 @@
   var content = $('content');
   var zh = ((D.content || '').match(/[\u3400-\u9fff]/g) || []).length > 30;
   var T = zh
-    ? { note: '写一句…', sent: '已记下，Kit 会处理', fail: '没发出去：', notePh: '想让 Kit 怎么改？', send: '发送', cancel: '取消', fb: '反馈', none: '还没有反馈。选中文字就能反馈。', open: '待处理', draft: '草稿', resolved: '已处理', dismissed: '已忽略', inVer: '新版', diffTitle: '和上一版相比', same: '两版内容一样。', loading: '加载中…', close: '关闭', verdictLabel: '这篇文档：', verdictNotePh: '可以但…想说点什么？', verdictSaved: '已记下你的看法', verdictCurrent: '当前：', answerLabel: '回答', annotations: '标注', edit: '编辑', save: '保存', delete: '删除', deleted: '已删除', editSaved: '已保存', submitMarked: '已标 %n 处', submitAnswered: '已答 %a/%t', submitBtnDefault: '发给 Kit', submitBtnNamed: '发给 %s', submitDone: '已发给 %s ✓', submitDoneDefault: '已发给 Kit ✓', submitFail: '没发出去，再试一次：', handled: '%s 已处理' }
-    : { note: 'Note…', sent: 'Sent to the author', fail: 'Not sent: ', notePh: 'What should change?', send: 'Send', cancel: 'Cancel', fb: 'Feedback', none: 'No feedback yet. Select text to leave some.', open: 'Open', draft: 'Draft', resolved: 'Resolved', dismissed: 'Dismissed', inVer: 'new version', diffTitle: 'Changes from the previous version', same: 'Both versions are identical.', loading: 'Loading…', close: 'Close', verdictLabel: 'This document:', verdictNotePh: 'Approved, but what should change?', verdictSaved: 'Your verdict is saved', verdictCurrent: 'Current:', answerLabel: 'Answer', annotations: 'Annotations', edit: 'Edit', save: 'Save', delete: 'Delete', deleted: 'Deleted', editSaved: 'Saved', submitMarked: '%n marked', submitAnswered: '%a/%t answered', submitBtnDefault: 'Send to Kit', submitBtnNamed: 'Send to %s', submitDone: 'Sent to %s ✓', submitDoneDefault: 'Sent to Kit ✓', submitFail: 'Not sent, try again: ', handled: '%s handled this' };
+    ? { note: '写一句…', sent: '已记下，Kit 会处理', fail: '没发出去：', notePh: '想让 Kit 怎么改？', send: '发送', cancel: '取消', fb: '反馈', none: '还没有反馈。选中文字就能反馈。', open: '待处理', draft: '草稿', resolved: '已处理', dismissed: '已忽略', inVer: '新版', diffTitle: '和上一版相比', same: '两版内容一样。', loading: '加载中…', close: '关闭', verdictLabel: '这篇文档：', verdictNotePh: '可以但…想说点什么？', verdictSaved: '已记下你的看法', verdictCurrent: '当前：', answerLabel: '回答', annotations: '标注', edit: '编辑', save: '保存', delete: '删除', deleted: '已删除', editSaved: '已保存', submitMarked: '已标 %n 处', submitAnswered: '已答 %a/%t', submitBtnDefault: '发送', submitBtnNamed: '发给 %s', submitDone: '已发给 %s ✓', submitDoneDefault: '已发送 ✓', submitFail: '没发出去，再试一次：', handled: '%s 已处理' }
+    : { note: 'Note…', sent: 'Sent to the author', fail: 'Not sent: ', notePh: 'What should change?', send: 'Send', cancel: 'Cancel', fb: 'Feedback', none: 'No feedback yet. Select text to leave some.', open: 'Open', draft: 'Draft', resolved: 'Resolved', dismissed: 'Dismissed', inVer: 'new version', diffTitle: 'Changes from the previous version', same: 'Both versions are identical.', loading: 'Loading…', close: 'Close', verdictLabel: 'This document:', verdictNotePh: 'Approved, but what should change?', verdictSaved: 'Your verdict is saved', verdictCurrent: 'Current:', answerLabel: 'Answer', annotations: 'Annotations', edit: 'Edit', save: 'Save', delete: 'Delete', deleted: 'Deleted', editSaved: 'Saved', submitMarked: '%n marked', submitAnswered: '%a/%t answered', submitBtnDefault: 'Send', submitBtnNamed: 'Send to %s', submitDone: 'Sent to %s ✓', submitDoneDefault: 'Sent ✓', submitFail: 'Not sent, try again: ', handled: '%s handled this' };
   var fmt = function (s, repl) { return Object.keys(repl).reduce(function (acc, k) { return acc.split('%' + k).join(repl[k]); }, s); };
   // Legacy kinds whose buttons loop.js has always shown; 'label'/'verdict'/'answer' are new
   // storage kinds (api/_lib/activity.js FEEDBACK_KINDS), never rendered as their own button here.
@@ -514,6 +514,13 @@
     } catch (e) { /* the panel is optional */ }
   }
   loadFeedback();
+
+  // question-cards.js dispatches this after every answer change (a pick, "接受推荐", "全部接受
+  // 推荐", Other…/note/Skip) -- an answer draft never otherwise goes through this file's own
+  // write path, so without this the submit bar/pill/panel would miss it entirely until the next
+  // page load. Re-running the SAME loadFeedback() every other write already triggers (not a
+  // second, cheaper path) keeps exactly one source of truth for "what counts as a draft right now".
+  document.addEventListener('mdshare:answers-changed', function () { loadFeedback(); });
 
   // Shared re-scan hook (app.js's rerender(), fired after the owner edits and saves, dispatches
   // ONE event that both this file and question-cards.js listen for -- not two separate per-script

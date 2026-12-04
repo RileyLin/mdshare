@@ -119,7 +119,7 @@ the server doesn't actually have):
 | `search_documents` | search/list the library (`documents:read`) |
 | `read_document` | read a document's raw content back by id + kind |
 | `publish_document` | flip a document public/private (`documents:publish`, own rows only) |
-| `list_feedback` | the reader's feedback: paragraph notes, quick labels (+ label_tip), the document verdict, and :::question-card answers; open by default (`activity:read`) |
+| `list_feedback` | the reader's feedback: paragraph notes, quick labels (+ label_tip), the document verdict, and :::question-card answers; open by default (`activity:read`). Never a draft: the reader's interactive page session saves taps as drafts as they happen, and you only ever see one once the reader explicitly submits it. |
 | `resolve_feedback` | mark feedback resolved/dismissed, optionally linking the revision (`activity:write`) |
 | `get_style_contract` | the customization contract: built-in skins, your saved skins, every variant axis + allowed values + when to use each (`style:read`) |
 | `get_document_style` | a document's current style metadata (`style:read`) |

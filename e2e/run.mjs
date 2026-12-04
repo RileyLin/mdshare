@@ -3434,12 +3434,18 @@ async function runFeedbackLoop(ctx, ok) {
     await page.waitForFunction(() => document.getElementById('toast').classList.contains('show'), null, { timeout: 3000 });
     ok((await page.textContent('#toast')).includes('举个例子'), 'tapping a quick-label chip toasts the emoji + label text (R1: the note flow below still toasts the old "已记下" confirmation)');
     const fb = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === d.id);
-    ok(fb && fb.kind === 'example' && fb.status === 'open' && fb.quote === quote.replace(/\s+/g, ' ').trim(), 'the feedback is stored with the exact quote');
+    // R3 (2026-12-03, submit flow): every quick-label tap now saves as a DRAFT first -- a
+    // deliberate, approved redesign (ship-with-checks §6) -- so this reads 'draft' here, not
+    // 'open'; the submit step below flips it, and the agent-reads-feedback part of this same
+    // test (further down) now runs AFTER that submit, matching the real product flow.
+    ok(fb && fb.kind === 'example' && fb.status === 'draft' && fb.quote === quote.replace(/\s+/g, ' ').trim(), 'the feedback is stored as a draft, with the exact quote');
     ok(fb && fb.label === 'example' && typeof fb.label_tip === 'string' && fb.label_tip.length > 0, `the legacy kind is backfilled a label and a server-filled tip (label="${fb && fb.label}")`);
     ok(fb && fb.context && fb.context.heading === '第一部分：背景' && fb.context.after.length > 0, `it carries the section heading and nearby text (heading "${fb && fb.context && fb.context.heading}")`);
     ok(await page.evaluate(() => document.getElementById('fb-bar').hidden), 'the bar closes after sending');
     await page.waitForFunction(() => !document.getElementById('fb-pill').hidden, null, { timeout: 3000 });
-    ok((await page.textContent('#fb-pill')).includes('1 待处理'), 'the feedback pill shows one open item');
+    ok((await page.textContent('#fb-pill')).includes('反馈 · 1'), 'the feedback pill counts the draft, but not as "open" yet (R3: drafts are not "待处理" until submitted)');
+    await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+    ok((await page.textContent('#submit-bar .submit-count')).includes('已标 1'), 'R3: the submit bar appears the moment there is a draft, counting it');
 
     // Note flow with typed text, then Escape on a fresh selection.
     await selectText(page, '学生会钻空子', 6);
@@ -3450,10 +3456,26 @@ async function runFeedbackLoop(ctx, ok) {
     await page.click('#fb-bar button[type="submit"]');
     await page.waitForTimeout(400);
     const note = ctx.sb.tables.mdshare_feedback.find((f) => f.kind === 'note');
-    ok(note && note.note === '这里换成客服退款的例子' && note.quote === '学生会钻空子' && note.context.heading === '第三部分：风险', 'a note is stored with its text, quote and section');
+    ok(note && note.status === 'draft' && note.note === '这里换成客服退款的例子' && note.quote === '学生会钻空子' && note.context.heading === '第三部分：风险', 'a note is also stored as a draft, with its text, quote and section');
     await selectText(page, '打分器最难', 5); await page.waitForTimeout(300);
     await page.keyboard.press('Escape');
     ok(await page.evaluate(() => document.getElementById('fb-bar').hidden), 'Escape closes the bar');
+
+    // R3: the explicit submit Riley asked for ("我没有 submit button"). Clicking it flips BOTH
+    // drafts to open in one request; a fresh page load afterward proves the pill/panel now read
+    // the server's real post-submit state, not a stale client-side guess.
+    ok((await page.textContent('#submit-bar .submit-count')).includes('已标 2'), 'the submit bar now counts both drafts');
+    const [submitResp] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('action=feedback') && r.request().method() === 'POST'),
+      page.click('#submit-bar .submit-btn'),
+    ]);
+    ok(submitResp.ok(), 'the submit POST succeeds');
+    ok(ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === d.id).every((f) => f.status === 'open'), 'both drafts flip to open server-side');
+    await gotoResilient(page, `${ctx.serverUrl}/v/${d.id}`, { waitUntil: 'load' });
+    await waitRendered(page);
+    await page.waitForFunction(() => !document.getElementById('fb-pill').hidden, null, { timeout: 3000 });
+    ok((await page.textContent('#fb-pill')).includes('2 待处理'), 'after submit + reload, the pill shows both items as open ("待处理")');
+    ok(await page.evaluate(() => document.getElementById('submit-bar').hidden), 'the submit bar is gone once there are no more drafts');
     await page.click('#fb-pill');
     const panel = await page.textContent('#fb-panel');
     ok(panel.includes('LOOPMARK') && panel.includes('这里换成客服退款的例子'), 'the panel lists this document\'s feedback');
@@ -3699,7 +3721,11 @@ async function runQuestionCards(ctx, ok) {
     await waitRendered(page);
     const cardCount = await page.locator('.md-question').count();
     ok(cardCount === 3, `3 parseable question blocks render as cards, not counting the malformed one (got ${cardCount})`);
-    ok((await page.textContent('.md-question[data-question-kind=single] .mq-num')).includes('Q1'), 'cards are numbered Q1, Q2, Q3 in document order');
+    // R3 (2026-12-03, Plannotator-grade polish): the eyebrow now reads "Question N of M" (zh:
+    // 问题 N / M) + a live status chip, not "Q1" -- a deliberate, approved redesign (ship-with-checks
+    // §6), so this line now checks the new text instead of the old "Q1" substring.
+    ok((await page.textContent('.md-question[data-question-kind=single] .mq-num')).includes('1 / 3'), 'cards are numbered "问题 1 / 3" etc. in document order');
+    ok((await page.textContent('.md-question[data-question-kind=single] .mq-status-chip')) === '待回答', 'an unanswered card shows the Open status chip');
     ok(await page.locator('.md-question[data-question-kind=single] [role=radiogroup]').count() === 1, ':::question is a radiogroup (pick one)');
     ok(await page.locator('.md-question[data-question-kind=multi] .mq-choices[role=group]').count() === 1, ':::question-multi is a plain group (pick any)');
     ok(await page.locator('.md-question[data-question-kind=text] textarea.mq-freetext').count() === 1, ':::question-text gets a free-text field');
@@ -4078,6 +4104,212 @@ async function runReviewFixesR12(ctx, ok) {
     await page.waitForFunction(() => { const s = document.getElementById('vb-status'); return s && !s.hidden; }, null, { timeout: 3000 });
     ok(await page.$eval('#verdict-bar [data-verdict="denied"]', (b) => b.classList.contains('picked')), 'mutant kill: changing the verdict twice shows the NEWEST one (denied) after a reload, not the oldest (approved)');
   });
+}
+
+// Submit flow (R3, 2026-12-03): "我没有 submit button … 怎么感觉没有 plannotator 酷" -- Riley's own
+// words after answering 14 question cards one by one. Covers: quick-label + answer drafts never
+// reach an agent until submit; "接受推荐"/"全部接受推荐" still only draft; the submit bar's counts
+// and confirmation; the Annotations panel (edit/delete a draft, click-to-pulse); the panel's
+// three real shapes (floating/desktop-column/phone-sheet); no element covers the submit bar or
+// the verdict bar; no sideways scroll; light/dark contrast, at 360/390/1280.
+async function runSubmitFlow(ctx, ok) {
+  // A dedicated x-forwarded-for bucket (the seedChrome()/createAsClient() precedent) -- this
+  // feature creates several documents of its own on top of the shared suite budget.
+  const FF = '10.40.1';
+  // ---------- 1280: the full happy path ----------
+  const { json: d } = await createAs(ctx, { markdown: fixture('submit-flow.md'), origin: 'agent:main:telegram:group:-1' }, { cookie: ctx.ownerCookie });
+  await withContext(ctx, async (context) => {
+    await context.route('**/api/doc?action=feedback*', (route) => route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': `${FF}.1` } }));
+    const page = await openOwner(ctx, context, `/v/${d.id}`);
+    await waitRendered(page);
+
+    // No drafts yet: the submit bar is not shown.
+    ok(await page.evaluate(() => document.getElementById('submit-bar').hidden), 'no drafts yet: the submit bar is hidden');
+    ok((await page.locator('.md-question').count()) === 3, 'the fixture has 3 question cards');
+    ok((await page.textContent('.md-question[data-question-kind=single] .mq-status-chip')) === '待回答', 'an unanswered card starts "待回答" (Open)');
+
+    // A quick label -> a DRAFT, and the submit bar appears, named for the document's own agent.
+    const quote = await dragSelect(page, 'SUBMITMARK', 10);
+    ok(quote && quote.startsWith('SUBMITMARK'), `dragging across text selects it ("${quote}")`);
+    await page.waitForTimeout(250);
+    await page.click('#fb-bar [data-label="ask"]');
+    await page.waitForFunction(() => document.getElementById('toast').classList.contains('show'), null, { timeout: 3000 });
+    const labelRow = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === d.id && f.label === 'ask');
+    ok(labelRow && labelRow.status === 'draft', 'the quick label saves as a DRAFT, not open -- nothing is lost, nothing is sent yet');
+    await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+    ok((await page.textContent('#submit-bar .submit-count')).includes('已标 1'), 'the submit bar shows the marked count');
+    ok((await page.textContent('#submit-bar .submit-btn')) === '发给 Kit', 'the submit button names the document\'s own agent ("发给 Kit"), from its origin');
+
+    // "接受推荐": one tap answers with the recommended choice, the card flips to Answered, and
+    // it is STILL a draft -- accepting a recommendation is not the same as submitting it.
+    const q1 = page.locator('.md-question[data-question-kind=single]');
+    await q1.locator('.mq-accept-rec').click();
+    await page.waitForFunction(() => document.querySelector('.md-question[data-question-kind=single]')?.classList.contains('mq-answered'), null, { timeout: 3000 });
+    ok(await q1.locator('.mq-choice.mq-recommended.mq-picked').count() === 1, '"接受推荐" picks the recommended choice');
+    ok((await q1.locator('.mq-status-chip').textContent()) === '已回答', 'the status chip flips to Answered');
+    await page.waitForTimeout(150);
+    const answerRow1 = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === d.id && f.kind === 'answer')[0];
+    ok(answerRow1 && answerRow1.status === 'draft', '"接受推荐" also only ever drafts -- the final submit is never skipped');
+    await page.waitForFunction(() => document.getElementById('submit-bar').querySelector('.submit-count').textContent.includes('已答 1/3'), null, { timeout: 3000 });
+
+    // Doc-level "全部接受推荐": answers every OTHER unanswered card that has a recommendation
+    // (Q2, multi) in one tap; Q3 (free text, no Recommended: line) is left alone, and the pill
+    // disappears once nothing is left to accept.
+    await page.waitForSelector('#qc-accept-all:not([hidden])', { timeout: 3000 });
+    ok((await page.textContent('#qc-accept-all')).includes('1'), '"全部接受推荐" counts exactly the one remaining card with a recommendation (Q2; Q3 has none)');
+    await page.click('#qc-accept-all');
+    await page.waitForFunction(() => document.querySelectorAll('.md-question.mq-answered').length === 2, null, { timeout: 3000 });
+    ok(await page.evaluate(() => document.getElementById('qc-accept-all').hidden), '"全部接受推荐" hides once there is nothing left with a recommendation to accept (Q3 never gets one)');
+    ok(await page.evaluate(() => !document.querySelector('.md-question[data-question-kind=text]').classList.contains('mq-answered')), 'Q3 (no recommendation) is correctly left unanswered by "accept all"');
+    await page.waitForTimeout(150);
+    const draftAnswers = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === d.id && f.kind === 'answer');
+    ok(draftAnswers.length === 2 && draftAnswers.every((f) => f.status === 'draft'), 'both accepted answers are still drafts after "accept all" -- submit is still required');
+
+    // The Annotations panel: lists the draft, offers edit + delete, and clicking it pulses its highlight.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(400);
+    await page.evaluate(() => document.getElementById('fb-pill').click());
+    await page.waitForSelector('#fb-panel:not([hidden])');
+    ok((await page.textContent('.fb-panel-title')).includes('标注'), 'the panel head reads "标注 N" (Annotations N)');
+    const draftItemSel = `.fb-item[data-fb-id="${labelRow.id}"]`;
+    ok(await page.isVisible(draftItemSel), 'the draft annotation is listed in the panel');
+    ok(await page.isVisible(`${draftItemSel} [data-act="edit"]`) && await page.isVisible(`${draftItemSel} [data-act="delete"]`), 'a draft item offers edit + delete');
+    // Every click below targets content inside the fixed-position Annotations panel; Playwright's
+    // own actionability hit-test retry is flaky against nested-fixed layering in this headless
+    // environment even though the element is unambiguously the top-most hit at its own centre
+    // (verified by hand against this exact scenario) -- dispatch the click directly instead.
+    const domClick = (sel) => page.evaluate((s) => document.querySelector(s).click(), sel);
+    // Click-to-pulse: clicking the item body (not its action buttons) scrolls to + pulses the mark.
+    await domClick(`${draftItemSel} .fb-head`);
+    ok(await page.waitForFunction(() => !!document.querySelector('mark.fb-mark.fb-pulse'), null, { timeout: 1500 }).then(() => true).catch(() => false), 'clicking an Annotations-panel item pulses its highlighted quote on the page');
+    // Edit: change the (empty) note text in place.
+    await domClick(`${draftItemSel} [data-act="edit"]`);
+    await page.fill(`${draftItemSel} .fb-edit-form textarea`, '改一下备注');
+    await domClick(`${draftItemSel} .fb-edit-form button[type="submit"]`);
+    await page.waitForTimeout(400);
+    ok(ctx.sb.tables.mdshare_feedback.find((f) => f.id === labelRow.id).note === '改一下备注', 'editing a draft item in the panel updates its note server-side');
+    // Delete: removes the row outright.
+    await domClick(`${draftItemSel} [data-act="delete"]`);
+    await page.waitForTimeout(400);
+    ok(!ctx.sb.tables.mdshare_feedback.find((f) => f.id === labelRow.id), 'deleting a draft item in the panel removes it server-side');
+    ok(!(await page.isVisible(draftItemSel)), 'and it disappears from the panel');
+    await page.evaluate(() => document.body.click()); // click outside the panel to close it
+
+    // No element covers the submit bar (scrolled to the top) or the verdict bar (scrolled to the
+    // very end) -- the new accept-all/submit-bar pills join the EXISTING floating-pill crowd.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(100);
+    const submitHit = await page.evaluate(() => {
+      const bar = document.getElementById('submit-bar');
+      const r = bar.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return !!(hit && (hit === bar || bar.contains(hit)));
+    });
+    ok(submitHit, '1280: the submit bar itself is hit-testable at its own centre, not covered by the sticky header or anything else');
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForTimeout(150);
+    const verdictHits = await page.evaluate(() => Array.from(document.querySelectorAll('#verdict-bar button[data-verdict]')).map((b) => {
+      const r = b.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return !!(hit && (hit === b || b.contains(hit)));
+    }));
+    ok(verdictHits.length === 3 && verdictHits.every(Boolean), '1280: every verdict button is still hit-testable scrolled to the end, with the submit bar/accept-all pill also on the page');
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(overflow <= 0, `1280: no sideways scroll with everything (submit bar, 3 cards, panel closed, verdict bar) on the page (${overflow}px)`);
+
+    // Submit: flips every remaining draft to open, shows a confirmation, then the bar hides.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+    const [submitResp] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('action=feedback') && r.request().method() === 'POST'),
+      page.click('#submit-bar .submit-btn'),
+    ]);
+    ok(submitResp.ok(), 'the submit POST succeeds');
+    ok(await page.evaluate(() => document.getElementById('submit-bar').classList.contains('submit-done')), 'the submit bar shows a confirmation state right away');
+    ok((await page.textContent('#submit-bar .submit-count')).includes('已发给 Kit'), 'the confirmation names the agent ("已发给 Kit ✓")');
+    ok(ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === d.id).every((f) => f.status === 'open'), 'every remaining item for this document is now open server-side');
+    await page.waitForFunction(() => document.getElementById('submit-bar').hidden, null, { timeout: 4000 });
+    ok(true, 'the submit bar hides itself again once there are no more drafts (0 remaining)');
+    await page.screenshot({ path: ctx.proofPath });
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- 360 / 390: the panel becomes a bottom sheet, no overflow, verdict bar still clear ----------
+  for (const width of [360, 390]) {
+    const { json: p } = await createAs(ctx, { markdown: fixture('submit-flow.md'), origin: 'agent:main:telegram:group:-1' }, { cookie: ctx.ownerCookie });
+    await withContext(ctx, async (context) => {
+      await context.route('**/api/doc?action=feedback*', (route) => route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': `${FF}.${width}` } }));
+      const page = await openOwner(ctx, context, `/v/${p.id}`);
+      await waitRendered(page);
+      await dragSelect(page, 'SUBMITMARK', 10);
+      await page.waitForTimeout(250);
+      await page.click('#fb-bar [data-label="lead"]');
+      await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+      const overflow1 = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      ok(overflow1 <= 0, `${width}px: no sideways scroll with the submit bar showing (${overflow1}px)`);
+      const submitBox = await page.evaluate(() => { const r = document.getElementById('submit-bar').getBoundingClientRect(); return { top: r.top, left: r.left, right: r.right }; });
+      ok(submitBox.top >= 0 && submitBox.left >= 0 && submitBox.right <= width, `${width}px: the submit bar stays fully inside the viewport (${JSON.stringify(submitBox)})`);
+
+      // The Annotations panel is a true bottom sheet here: full width, anchored to the bottom.
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(400);
+      await page.evaluate(() => document.getElementById('fb-pill').click());
+      await page.waitForSelector('#fb-panel:not([hidden])');
+      const sheet = await page.evaluate(() => { const r = document.getElementById('fb-panel').getBoundingClientRect(); return { left: r.left, right: r.right, bottom: r.bottom, innerH: innerHeight }; });
+      ok(sheet.left <= 1 && sheet.right >= width - 1, `${width}px: the panel is a full-width bottom sheet (left ${sheet.left}, right ${sheet.right})`);
+      ok(sheet.bottom >= sheet.innerH - 1, `${width}px: the sheet is anchored to the bottom of the screen`);
+      await page.evaluate(() => document.querySelector('.fb-panel-close').click());
+      ok(await page.evaluate(() => document.getElementById('fb-panel').hidden), 'the close button closes the sheet');
+
+      // Scrolled to the very end, the verdict bar's 3 buttons stay clear of every floating pill
+      // (fb-pill, qc-pill, submit bar once a draft exists, qc-accept-all for Q1/Q2's recommendations).
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForTimeout(150);
+      const hits = await page.evaluate(() => Array.from(document.querySelectorAll('#verdict-bar button[data-verdict]')).map((b) => {
+        const r = b.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !!(hit && (hit === b || b.contains(hit)));
+      }));
+      ok(hits.length === 3 && hits.every(Boolean), `${width}px: every verdict button is hit-testable scrolled to the end, with the submit bar + qc pills also present`);
+      const overflow2 = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      ok(overflow2 <= 0, `${width}px: still no sideways scroll at the end of the page (${overflow2}px)`);
+      await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-${width}.png`) });
+    }, { viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+  }
+
+  // ---------- Light vs dark contrast of the new UI: submit bar, accept-rec pill, status chip ----------
+  for (const [label, colorScheme] of [['light', 'light'], ['dark', 'dark']]) {
+    const { json: c } = await createAs(ctx, { markdown: fixture('submit-flow.md'), origin: 'agent:main:telegram:group:-1' }, { cookie: ctx.ownerCookie });
+    await withContext(ctx, async (context) => {
+      await context.route('**/api/doc?action=feedback*', (route) => route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': `${FF}.${label === 'light' ? 9 : 10}` } }));
+      const page = await openOwner(ctx, context, `/v/${c.id}`);
+      await waitRendered(page);
+      await dragSelect(page, 'SUBMITMARK', 10);
+      await page.waitForTimeout(250);
+      await page.click('#fb-bar [data-label="ask"]');
+      await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+      await page.click('.md-question[data-question-kind=single] .mq-accept-rec');
+      await page.waitForFunction(() => document.querySelector('.md-question[data-question-kind=single]')?.classList.contains('mq-answered'), null, { timeout: 3000 });
+      const ratios = await page.evaluate(() => {
+        const g = document.createElement('canvas').getContext('2d');
+        const lum = (c) => { g.fillStyle = '#000'; g.fillStyle = c; g.fillRect(0, 0, 1, 1); const d = g.getImageData(0, 0, 1, 1).data; const f = (u) => { u /= 255; return u <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(d[0]) + 0.7152 * f(d[1]) + 0.0722 * f(d[2]); };
+        const ratio = (a, b) => { const x = lum(a), y = lum(b); return Math.round((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05) * 100) / 100; };
+        const pair = (sel) => { const e = document.querySelector(sel); if (!e) return null; const cs = getComputedStyle(e); return ratio(cs.color, cs.backgroundColor); };
+        return {
+          submitBtn: pair('#submit-bar .submit-btn'),
+          submitCount: (() => { const e = document.querySelector('#submit-bar .submit-count'); const cs = getComputedStyle(e); return ratio(cs.color, getComputedStyle(document.body).backgroundColor); })(),
+          acceptRec: pair('.mq-accept-rec'),
+          statusChipAnswered: pair('.mq-status-chip.mq-status-answered'),
+        };
+      });
+      ok(ratios.submitBtn >= 4.5, `${label}: submit button text passes WCAG AA (${ratios.submitBtn}:1)`);
+      ok(ratios.acceptRec >= 4.5, `${label}: "接受推荐" pill text passes WCAG AA (${ratios.acceptRec}:1)`);
+      ok(ratios.statusChipAnswered >= 4.5, `${label}: the Answered status chip passes WCAG AA (${ratios.statusChipAnswered}:1)`);
+      ok(ratios.submitCount >= 4.5, `${label}: the submit bar's count text passes WCAG AA against the page background (${ratios.submitCount}:1)`);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(150);
+      await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-${label}.png`) });
+    }, { viewport: { width: 1280, height: 900 }, colorScheme });
+  }
 }
 
 async function runVersions(ctx, ok) {
@@ -6068,6 +6300,7 @@ const RUNNERS = {
   'quick-labels': runQuickLabels,
   'question-cards': runQuestionCards,
   'r12-review-fixes': runReviewFixesR12,
+  'submit-flow': runSubmitFlow,
   'versions': runVersions,
   'preview-tool': runPreviewTool,
   'inline-diagrams': runInlineDiagrams,

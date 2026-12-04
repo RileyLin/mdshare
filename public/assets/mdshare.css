@@ -657,6 +657,13 @@ mark.fb-mark[data-color="info"] { background: var(--info-soft); box-shadow: inse
 .submit-bar .submit-btn { flex-shrink: 0; height: 34px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); font: 600 13px var(--sans); cursor: pointer; white-space: nowrap; transition: transform .1s var(--ease), opacity .15s; }
 .submit-bar .submit-btn:hover { opacity: .88; }
 .submit-bar .submit-btn:disabled { opacity: .55; cursor: default; }
+/* Design-critic finding (R3, 2026-12-03): on a fresh page load with an existing draft (scroll
+   position 0), the submit bar used to sit directly over the document's own title/first heading
+   -- a real collision, not just "a sticky bar passing over scrolling text" (which is normal and
+   expected, same as the app-header itself always does). Reserves just enough top space on the
+   article column, only while the bar is actually visible, so the title is never hidden the
+   instant the page paints. */
+body:has(#submit-bar:not([hidden])) .doc-layout > article { padding-top: 60px; }
 .submit-bar.submit-done { border-color: var(--ok-line); background: var(--ok-soft); }
 .submit-bar.submit-done .submit-count { color: var(--ok); font-weight: 600; }
 .submit-bar.submit-done .submit-btn { background: var(--ok); border-color: var(--ok); }
@@ -1143,19 +1150,24 @@ body.editing .view-actions { display: none; }
 .md-question.mq-skipped { opacity: .72; }
 .md-question.mq-skipped .mq-choices, .md-question.mq-skipped .mq-freetext { pointer-events: none; }
 /* The document-level "N/M answered" pill (question-cards.js, owner only). */
+/* R3 (2026-12-03): moved from the right corner (where it collided with the pre-existing
+   restyle-pill/modes-pill stack -- confirmed both by a design-critic pass and by hand: multiple
+   pills overlapping at the same right-edge column once reading-modes + Restyle + question cards
+   are all present on one page) to the LEFT corner, stacked above the Feedback pill -- the only
+   other thing that lives there, and the two are related (both reading-loop state for the owner). */
 .qc-pill {
-  position: fixed; right: 16px; bottom: 18px; z-index: 59; height: 32px; padding: 0 13px;
+  position: fixed; left: 16px; bottom: 62px; z-index: 59; height: 32px; padding: 0 13px;
   border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink-2);
   font: 500 12.5px var(--sans); box-shadow: var(--shadow-1); cursor: default;
 }
 .qc-pill.qc-all-done { color: var(--ok); border-color: var(--ok-line); }
 /* Accept-all pill (Plannotator-grade polish, 2026-12-03): sits just above the answered-count
-   pill, same right-edge column, only while there's something left to accept. Riley answered 14
+   pill, same left-edge column, only while there's something left to accept. Riley answered 14
    recommended choices one by one in 60 seconds; this is the one-tap version -- it still only
    ever drafts (question-cards.js's acceptAllRecommended() -> persist()), the final submit is
    never skipped. */
 .qc-accept-all {
-  position: fixed; right: 16px; bottom: 54px; z-index: 59; height: 32px; padding: 0 13px;
+  position: fixed; left: 16px; bottom: 106px; z-index: 59; height: 32px; padding: 0 13px;
   border: 1px solid var(--accent-line); border-radius: 999px; background: var(--accent-soft); color: var(--accent-ink);
   font: 600 12.5px var(--sans); box-shadow: var(--shadow-1); cursor: pointer;
 }
@@ -1163,8 +1175,8 @@ body.editing .view-actions { display: none; }
 .qc-accept-all[hidden] { display: none; }
 @media (max-width: 600px) {
   .md-question { padding: 14px 14px 12px; border-radius: 14px; }
-  .qc-pill { right: 12px; bottom: 14px; }
-  .qc-accept-all { right: 12px; bottom: 50px; }
+  .qc-pill { left: 12px; bottom: 58px; }
+  .qc-accept-all { left: 12px; bottom: 100px; }
 }
 
 /* ===========================================================================

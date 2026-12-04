@@ -152,12 +152,23 @@ GET  /api/doc?action=feedback&status=open   open feedback: {id, doc_id, doc_titl
      `source` is one of page | chat | import | agent (where the correction came from); `client`
      defaults to "mdshare"; `agent_host`/`agent_session` are filled from the document's own
      `origin` field when it has one -- never from the request.
+     `status` (R3, 2026-12-03, "submit flow") is one of draft | open | resolved | dismissed --
+     YOU (an agent, via GET ?action=feedback or the MCP list_feedback tool) never see a `draft`
+     row, with or without an explicit `status=draft` filter (that filter is refused outright for
+     any non-cookie caller): the owner's interactive page UI saves every tap as a draft as it
+     happens, so nothing is ever lost, and it is not "sent to you" until the owner explicitly
+     taps the submit bar. A plain `kind`/`label`/`verdict` POST from an agent (no `draft: true`)
+     is unaffected and still saves straight to `open`, exactly as before this existed -- drafts
+     are opt-in, only the page UI uses them.
 POST /api/doc?action=feedback {"id", "label": "<one of the 12 ids above>", "quote"?, "note"?,
      "context"?} a quick label (owner session only, same as every POST on this action); {"id",
      "verdict": "approved"|"approved-with-notes"|"denied", "note"?} the verdict bar; {"id", "kind":
      "example"|"unclear"|"wrong"|"expand"|"note", "quote"?, "note"?, "context"?} the original shape,
      unchanged and still accepted; {"id", "kind": "answer", "question_key", "answer": {"choice"?,
      "choices"?, "text"?, "other"?, "note"?, "skipped"?}} a :::question-card reply (see above).
+     Any of the above with `"draft": true` saves as a draft instead of open (owner session page
+     UI only; a CLI/agent caller normally omits this). {"submit": true, "doc": "<id>"} flips every
+     draft of the owner's, for that one document, to open in one request (owner session only).
 POST /api/doc?action=resolve {"ids": ["fb_..."], "status": "resolved", "resolved_in": "<new id>"}
      after you publish the fix as a new version (activity:write).
 GET  /api/doc?action=versions&id=<id>        the version chain, oldest first (documents:read).

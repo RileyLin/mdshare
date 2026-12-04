@@ -315,6 +315,35 @@ only grant, so the dual choice applies here).
    limitations under the License.
 ```
 
+## Submit flow + Annotations panel + "Accept recommended" — branch `agent/loop-r3`
+
+- **Upstream:** https://github.com/backnotprop/plannotator, commit
+  `05d1429d02d119c921eac667fd1c47d9cf0c464a` (cloned at `/home/node/scratch/plannotator`).
+- **Upstream licence:** MIT for the pieces below that live in the repo root's own grant;
+  `packages/ui/components/blocks/QuestionBlock.tsx` is inside `packages/ui/`, which ships its OWN
+  Apache-2.0-only `LICENSE` (the same L6 narrowing noted in the Question cards section above) --
+  the full Apache-2.0 text is already reproduced above, once, for exactly this reason.
+
+| Our file / piece | Upstream path | What it is | What we changed |
+| --- | --- | --- | --- |
+| `api/_lib/activity.js`'s `draft`/`submit` status model (migration 026, `status: 'draft'` -> `'open'` on an explicit submit) | `packages/shared/annotate-draft.ts` (the draft-storage module) + `packages/server/annotate.ts`'s `"Send Annotations"` button/review-gate | The core idea that an interactive annotation session saves every tap as a draft so nothing is lost, and a correction only becomes real "feedback the agent sees" once the reviewer explicitly sends it | Upstream's draft system is file-path-keyed, multi-session, multi-document, with a generation counter and tombstones (its own module's header comment describes dual content/path keys, per-document copies, a documents index) -- mdshare has one document, one owner, one draft row per feedback item, so this is a single `status` enum column with a scoped PATCH on submit, not a port of that machinery; nothing from `annotate-draft.ts` is copied verbatim |
+| `public/assets/question-cards.js`'s `acceptRecommended()` / `acceptAllRecommended()`; `public/assets/render.js`'s `.mq-accept-rec` footer button | `packages/ui/components/blocks/QuestionBlock.tsx`'s `acceptRecommended()` (around line 686) and its footer's "Accept recommended" button (around line 1401) | The interaction idea: one button answers the card with its own recommended choice (or fills the suggested free text) in a single tap, as an alternative to picking a radio/checkbox by hand | Upstream's version also handles a kept-"Other" value, an `onAccepted` callback that can later restore the prior answer (its own review-gate undo), and focus management across a multi-file session; mdshare's port is the single-document case only -- pick the recommended choice (or fill the suggestion), persist as a draft, done. The document-level "全部接受推荐" ("Accept all recommended") button -- doing this for every still-unanswered card with a recommendation in one tap -- has no direct upstream equivalent; it is original to mdshare, added because Riley answered 14 recommended choices by hand in 60 seconds and asked for the one-tap version |
+| `public/assets/render.js`'s `.mq-other-toggle` (a quiet "+ 其他…" ghost link below the real choices, not a filled radio row) | `packages/ui/components/blocks/QuestionBlock.tsx`'s own "Other…" row treatment (visually a distinct, lighter-weight affordance below the listed choices, per the Plannotator UI reference screenshots in `memory-loop-2026-12-03/plannotator-ui/`) | The visual idea that "Other…" reads as a secondary, quieter escape hatch, not a fourth equally-weighted choice | CSS-only (`mq-other-toggle`'s dashed border/transparent background in `mdshare.css`); the underlying DOM (a real radio/checkbox input inside a `<label>`) is unchanged from R2/R12's own markup, so no JS behavior changed, only its resting appearance |
+| `public/assets/loop.js`'s Annotations panel (`#fb-panel`, now a fixed head + scrollable body, a right-side column >=1100px / a bottom sheet on a phone) | `packages/ui/components/AnnotationPanel.tsx` (the dedicated side panel listing every comment/annotation, with its own responsive column/sheet shapes -- see the reference screenshots) | The panel shape itself: a persistent, titled list of this document's annotations, not a small anchored dropdown | mdshare's version is the EXISTING R1 `#fb-pill`/`#fb-panel` (quick labels + verdict + notes), restyled with three responsive shapes instead of rebuilt as a new component; no threading/replies/mentions/per-file sections (upstream's panel spans a whole review session's files) -- this is annotations for ONE document, listed flat, newest activity first, exactly as R1 already sorted them |
+
+### What R3 deliberately did **not** fork
+
+- Plannotator's generation counters, tombstones, and per-document draft index (`annotate-draft.ts`) --
+  mdshare's single-document, single-owner model needs none of that; one `status` column and a
+  scoped `PATCH ... WHERE status='draft'` already give the same user-facing guarantee (nothing
+  lost before submit, nothing seen by an agent before submit) with far less code.
+- Plannotator's review-gate "Approve" button alongside "Close/Send Annotations" -- mdshare
+  already has a separate, pre-existing whole-document verdict (R1's 可以/可以但…/不行 bar); adding
+  a second approval affordance next to the submit bar would duplicate that, not extend it.
+- `AnnotationPanel`'s threading/mentions/section-reference features (`AnnotationPanel.inReplyTo`,
+  `.sectionRefs`, `.editMentions` -- its own test file names) -- mdshare's feedback rows are flat,
+  single-author (the one reader), with no reply/mention model to port.
+
 <!-- NEXT ENTRY GOES HERE: if you are adding a forked piece from Plannotator or another project,
      and this file already exists, APPEND your own "## <feature> — branch <yours>" section above
      this comment rather than overwriting the file or duplicating the license text block. If your
