@@ -356,10 +356,10 @@
       // silent, since localStorage already had the answer and the card itself looked "answered".
       // `trackWrite()` also lets loop.js's submitAll() (via window.MDShareQuestionCards.flush())
       // wait for this exact write before it submits (H2's second effect).
-      if (write) { trackWrite(write).then(function () { document.dispatchEvent(new CustomEvent('mdshare:answers-changed')); }); return; }
+      if (write) { trackWrite(write).then(function () { document.dispatchEvent(new CustomEvent('mdshare:answers-changed', { detail: { questionKey: key, keep: keep } })); }); return; }
       // R3 (2026-12-03, submit flow): tells loop.js's submit bar/pill/panel to re-check the
       // server -- an answer draft never otherwise goes through loop.js's own write path at all.
-      document.dispatchEvent(new CustomEvent('mdshare:answers-changed'));
+      document.dispatchEvent(new CustomEvent('mdshare:answers-changed', { detail: { questionKey: key, keep: keep } }));
     }
 
     function pop(row) {

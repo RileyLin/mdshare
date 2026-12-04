@@ -196,6 +196,44 @@
 
   function pop(el) { el.classList.remove('fb-pop'); void el.offsetWidth; el.classList.add('fb-pop'); }
 
+  // CI fix (2026-12-04, run 47285872453): sendLabel/sendNote/sendVerdict used to call
+  // loadFeedback() -- a SECOND network round-trip (GET, on top of the write's own POST) -- as
+  // the ONLY way the submit bar/pill/panel ever learned a new draft exists; on the CI runner's
+  // slower/colder connection the two round-trips combined sometimes exceeded the e2e test's own
+  // short wait budget (`page.waitForSelector('#submit-bar:not([hidden])', {timeout:3000})`),
+  // even though both passed every time on this machine (same root cause class as H2's own fix,
+  // adversarial review R3). The real fix: `post('feedback', ...)` already returns the exact row
+  // it just created (`{ ok, feedback }`, api/doc.js) -- apply it to `cachedItems` and re-render
+  // the dock/pill/panel from THAT, synchronously, the instant the write's own POST settles. The
+  // slower GET (loadFeedback(), still called right after, in the background) remains the one
+  // source of truth for anything this optimistic patch can't know locally (another device's
+  // concurrent write, highlight de-dup bookkeeping) -- it simply no longer gates the FIRST,
+  // correct render of this browser's own action.
+  //
+  // `renderSeq` (full-suite-only flake, found while proving this fix, 2026-12-04): every write
+  // on this page fires its own BACKGROUND loadFeedback() GET (below) in addition to this
+  // synchronous patch, so several of those GETs can be in flight at once (one per quick label/
+  // answer/panel edit/delete in a single test). Under load heavy enough to reorder them (seen
+  // directly: passed standalone every time, failed once full-suite-only, same class of problem
+  // ship-with-checks §12 already names for this exact feature), an OLDER GET that happens to
+  // resolve AFTER a NEWER write's own optimistic patch (or after the submit bar's own
+  // 'submit-done' state) would overwrite the page with its own STALE snapshot -- e.g. a
+  // draft/panel GET issued before the submit button was even clicked, resolving a moment after
+  // submitAll() already flipped everything to 'open' and showed the confirmation, silently
+  // reverting the UI back to "still has a draft" and the submit bar's own hide-after-1700ms never
+  // firing (`#submit-bar.hidden` stays false past the test's own wait). `renderSeq` is bumped by
+  // EVERY render decision this file makes (this synchronous patch, delete/edit below, the
+  // answers-changed listener, AND loadFeedback() itself at the moment it starts the fetch); a GET
+  // that resolves after a NEWER one started -- synchronous patch or fetch -- is simply discarded,
+  // the same "only the latest request wins" guard a debounced search box needs for the identical
+  // reason.
+  var renderSeq = 0;
+  function applyLocalFeedback(row) {
+    if (!row || !row.id) return;
+    cachedItems = [row].concat(cachedItems.filter(function (f) { return f.id !== row.id; }));
+    renderSeq++;
+    renderFeedbackUI(cachedItems);
+  }
   async function sendLabel(label) {
     if (!pending) return;
     // R3 (2026-12-03, submit flow): every quick-label tap saves as a DRAFT -- nothing is lost,
@@ -204,11 +242,12 @@
     var def = LABEL_BY_ID[label];
     hideBar();
     try {
-      await post('feedback', body);
+      var res = await post('feedback', body);
       if (navigator.vibrate) { try { navigator.vibrate(10); } catch (e) { /* unsupported */ } }
       toast(def ? labelText(def) : T.sent);
       pending = null;
       var s = getSelection(); if (s) s.removeAllRanges();
+      applyLocalFeedback(res && res.feedback);
       loadFeedback();
     } catch (e) { toast(T.fail + e.message, true); }
   }
@@ -217,10 +256,11 @@
     var body = { id: D.id, kind: 'note', quote: pending.quote, note: note, context: pending.context, source: 'page', draft: true };
     hideBar();
     try {
-      await post('feedback', body);
+      var res = await post('feedback', body);
       toast(T.sent);
       pending = null;
       var s = getSelection(); if (s) s.removeAllRanges();
+      applyLocalFeedback(res && res.feedback);
       loadFeedback();
     } catch (e) { toast(T.fail + e.message, true); }
   }
@@ -343,10 +383,11 @@
   }
   async function sendVerdict(verdict, note) {
     try {
-      await post('feedback', { id: D.id, verdict: verdict, note: note || null, source: 'page', draft: true });
+      var res = await post('feedback', { id: D.id, verdict: verdict, note: note || null, source: 'page', draft: true });
       verdictBar.querySelector('.vb-note').hidden = true;
       renderVerdict({ verdict: verdict, note: note || null });
       toast(T.verdictSaved);
+      applyLocalFeedback(res && res.feedback);
       loadFeedback();
     } catch (e) { toast(T.fail + e.message, true); }
   }
@@ -461,6 +502,15 @@
       // may not have loaded on a page with no question cards at all, so this is defensive.
       if (window.MDShareQuestionCards && window.MDShareQuestionCards.flush) await window.MDShareQuestionCards.flush();
       await post('feedback', { submit: true, doc: D.id });
+      // CI fix (2026-12-04): bump `renderSeq` (see its own comment above) the instant the submit
+      // POST itself settles -- an EARLIER write's own still-in-flight background loadFeedback()
+      // GET (issued before this submit, carrying pre-submit draft data) must never be allowed to
+      // land after this point and revert the confirmation state below back to "has a draft".
+      // Keep `cachedItems` consistent with what the server now has (every draft of this doc is
+      // 'open') so anything reading it before the scheduled loadFeedback() below runs sees the
+      // same truth the DOM already shows.
+      renderSeq++;
+      cachedItems = cachedItems.map(function (f) { return f.status === 'draft' ? Object.assign({}, f, { status: 'open' }) : f; });
       submitBar.classList.add('submit-done');
       submitCount.textContent = D.agentLabel ? fmt(T.submitDone, { s: D.agentLabel }) : T.submitDoneDefault;
       submitBtn.textContent = submitButtonLabel(0);
@@ -512,6 +562,11 @@
     return T[f.status] || f.status;
   }
   var itemsById = {};
+  // CI fix (2026-12-04): the local snapshot every optimistic render (sendLabel/sendNote/
+  // sendVerdict/deleteDraftItem/editDraftItem, and the answers-changed listener below) patches
+  // before the next loadFeedback() GET confirms it from the server -- see applyLocalFeedback()
+  // above and renderFeedbackUI() below.
+  var cachedItems = [];
   // Draft items only: delete removes the row outright; edit changes its note text in place.
   // Both are scoped server-side to status 'draft' (api/_lib/activity.js), so a tap here can
   // never touch something already submitted -- these buttons simply aren't rendered for those.
@@ -530,6 +585,11 @@
       await post('feedback', { deleteDraft: true, ids: [id] });
       toast(T.deleted);
       if (f && f.kind === 'answer' && f.question_key) document.dispatchEvent(new CustomEvent('mdshare:answer-row-synced', { detail: { questionKey: f.question_key, deleted: true } }));
+      // CI fix (2026-12-04): same optimistic-then-reconcile pattern as applyLocalFeedback() above
+      // -- the panel/pill/submit-bar drop this item instantly instead of waiting on the next GET.
+      cachedItems = cachedItems.filter(function (x) { return x.id !== id; });
+      renderSeq++;
+      renderFeedbackUI(cachedItems);
       loadFeedback();
     } catch (e) { toast(T.fail + e.message, true); }
   }
@@ -539,6 +599,9 @@
       await post('feedback', { editId: id, note: note });
       toast(T.editSaved);
       if (f && f.kind === 'answer' && f.question_key) document.dispatchEvent(new CustomEvent('mdshare:answer-row-synced', { detail: { questionKey: f.question_key, note: note } }));
+      cachedItems = cachedItems.map(function (x) { return x.id === id ? Object.assign({}, x, { note: note }) : x; });
+      renderSeq++;
+      renderFeedbackUI(cachedItems);
       loadFeedback();
     } catch (e) { toast(T.fail + e.message, true); }
   }
@@ -566,43 +629,80 @@
     editDraftItem(item.getAttribute('data-fb-id'), form.querySelector('textarea').value);
   });
   async function loadFeedback() {
+    var mySeq = ++renderSeq;
     try {
       var r = await fetch('/api/doc?action=feedback&id=' + encodeURIComponent(D.id), { credentials: 'same-origin' });
       if (!r.ok) return;
       var items = (await r.json()).items || [];
-      itemsById = {};
-      items.forEach(function (f) { itemsById[f.id] = f; });
-      var annotations = items.filter(function (f) { return f.kind !== 'verdict'; });
-      var open = annotations.filter(function (f) { return f.status === 'open'; }).length;
-      var summary = labelSummary(annotations);
-      pill.hidden = items.length === 0;
-      pill.textContent = T.fb + (open ? ' · ' + open + ' ' + T.open : ' · ' + annotations.length) + (summary ? ' · ' + summary : '');
-      pill.classList.toggle('has-open', open > 0);
-      syncDockVisibility();
-      panelHead.querySelector('.fb-panel-title').textContent = T.annotations + ' ' + items.length;
-      panelBody.innerHTML = (summary ? '<div class="fb-summary">' + esc(summary) + '</div>' : '') + (annotations.length ? annotations.map(function (f) {
-        var isDraft = f.status === 'draft';
-        return '<div class="fb-item" data-status="' + esc(f.status) + '" data-fb-id="' + esc(f.id) + '"><div class="fb-head"><b>' + esc(itemKindText(f)) + '</b><span class="fb-status">' + esc(statusText(f)) +
-          (f.resolved_in ? ' · <a href="/v/' + esc(f.resolved_in) + '">' + esc(T.inVer) + '</a>' : '') + '</span></div>' +
-          (f.quote ? '<blockquote>' + esc(f.quote) + '</blockquote>' : '') + (f.note ? '<p>' + esc(f.note) + '</p>' : '') +
-          (isDraft ? '<div class="fb-item-actions"><button type="button" data-act="edit">' + esc(T.edit) + '</button><button type="button" data-act="delete">' + esc(T.delete) + '</button></div>' +
-            '<form class="fb-edit-form" hidden><textarea rows="2" maxlength="2000">' + esc(f.note || '') + '</textarea><div><button type="button" data-act="cancel">' + esc(T.cancel) + '</button><button type="submit" class="primary">' + esc(T.save) + '</button></div></form>' : '') +
-          '</div>';
-      }).join('') : '<div class="fb-empty">' + esc(T.none) + '</div>');
-      highlightAll(annotations);
-      // The most recent verdict (items are newest-first) decides the bar's picked state.
-      renderVerdict(items.filter(function (f) { return f.kind === 'verdict'; })[0] || null);
-      renderSubmitBar(items);
+      // CI fix (2026-12-04): a newer render (another loadFeedback() issued after this one, or
+      // any of this file's own optimistic patches) already happened while this GET was in
+      // flight -- see `renderSeq`'s own comment above. Applying this GET's now-stale snapshot
+      // would silently revert that newer state (observed directly: the submit bar's
+      // 'submit-done' confirmation reverting back to "has a draft" when an EARLIER write's own
+      // background GET resolved just after the submit).
+      if (renderSeq !== mySeq) return;
+      cachedItems = items;
+      renderFeedbackUI(items);
     } catch (e) { /* the panel is optional */ }
+  }
+  // CI fix (2026-12-04): the body of loadFeedback() used to run only after its own fetch
+  // resolved -- factored out so applyLocalFeedback()/deleteDraftItem()/editDraftItem() (above)
+  // and the answers-changed listener (below) can call it SYNCHRONOUSLY against a locally-patched
+  // `cachedItems`, the instant a write this tab just made settles, without waiting for this GET
+  // to come back round-trip. loadFeedback() itself (the authoritative GET) still calls this too,
+  // and remains the only thing that can ever pick up another device's concurrent write.
+  function renderFeedbackUI(items) {
+    itemsById = {};
+    items.forEach(function (f) { itemsById[f.id] = f; });
+    var annotations = items.filter(function (f) { return f.kind !== 'verdict'; });
+    var open = annotations.filter(function (f) { return f.status === 'open'; }).length;
+    var summary = labelSummary(annotations);
+    pill.hidden = items.length === 0;
+    pill.textContent = T.fb + (open ? ' · ' + open + ' ' + T.open : ' · ' + annotations.length) + (summary ? ' · ' + summary : '');
+    pill.classList.toggle('has-open', open > 0);
+    syncDockVisibility();
+    panelHead.querySelector('.fb-panel-title').textContent = T.annotations + ' ' + items.length;
+    panelBody.innerHTML = (summary ? '<div class="fb-summary">' + esc(summary) + '</div>' : '') + (annotations.length ? annotations.map(function (f) {
+      var isDraft = f.status === 'draft';
+      return '<div class="fb-item" data-status="' + esc(f.status) + '" data-fb-id="' + esc(f.id) + '"><div class="fb-head"><b>' + esc(itemKindText(f)) + '</b><span class="fb-status">' + esc(statusText(f)) +
+        (f.resolved_in ? ' · <a href="/v/' + esc(f.resolved_in) + '">' + esc(T.inVer) + '</a>' : '') + '</span></div>' +
+        (f.quote ? '<blockquote>' + esc(f.quote) + '</blockquote>' : '') + (f.note ? '<p>' + esc(f.note) + '</p>' : '') +
+        (isDraft ? '<div class="fb-item-actions"><button type="button" data-act="edit">' + esc(T.edit) + '</button><button type="button" data-act="delete">' + esc(T.delete) + '</button></div>' +
+          '<form class="fb-edit-form" hidden><textarea rows="2" maxlength="2000">' + esc(f.note || '') + '</textarea><div><button type="button" data-act="cancel">' + esc(T.cancel) + '</button><button type="submit" class="primary">' + esc(T.save) + '</button></div></form>' : '') +
+        '</div>';
+    }).join('') : '<div class="fb-empty">' + esc(T.none) + '</div>');
+    highlightAll(annotations);
+    // The most recent verdict (items are newest-first) decides the bar's picked state.
+    renderVerdict(items.filter(function (f) { return f.kind === 'verdict'; })[0] || null);
+    renderSubmitBar(items);
   }
   loadFeedback();
 
   // question-cards.js dispatches this after every answer change (a pick, "接受推荐", "全部接受
   // 推荐", Other…/note/Skip) -- an answer draft never otherwise goes through this file's own
   // write path, so without this the submit bar/pill/panel would miss it entirely until the next
-  // page load. Re-running the SAME loadFeedback() every other write already triggers (not a
-  // second, cheaper path) keeps exactly one source of truth for "what counts as a draft right now".
-  document.addEventListener('mdshare:answers-changed', function () { loadFeedback(); });
+  // page load. CI fix (2026-12-04): `detail.questionKey`/`detail.keep` (question-cards.js's own
+  // `persist()`, passed through -- see that file's comment) let this patch `cachedItems` and
+  // re-render SYNCHRONOUSLY the instant the write settles, the same optimistic-then-reconcile
+  // pattern as applyLocalFeedback() above -- without it, the submit bar's very first appearance
+  // for a page whose FIRST-EVER draft is a card answer (H2's own test scenario) depended on this
+  // listener's loadFeedback() GET completing within the e2e test's short wait budget, which the
+  // CI runner's slower connection sometimes missed even though the write itself had already
+  // succeeded (same root cause class as sendLabel/sendNote/sendVerdict, above). The synthetic
+  // local row carries no real id (`local:<key>`) -- loadFeedback()'s own GET, still called right
+  // after, replaces it with the server's real row (and is the only thing that can ever notice
+  // ANOTHER device's concurrent answer) -- this optimistic patch only has to be good enough for
+  // "is there at least one draft, for THIS question, right now", which it always is.
+  document.addEventListener('mdshare:answers-changed', function (e) {
+    var d = (e && e.detail) || {};
+    if (d.questionKey) {
+      cachedItems = cachedItems.filter(function (f) { return !(f.kind === 'answer' && f.question_key === d.questionKey); });
+      if (d.keep) cachedItems = [{ id: 'local:' + d.questionKey, kind: 'answer', question_key: d.questionKey, status: 'draft' }].concat(cachedItems);
+      renderSeq++;
+      renderFeedbackUI(cachedItems);
+    }
+    loadFeedback();
+  });
 
   // Shared re-scan hook (app.js's rerender(), fired after the owner edits and saves, dispatches
   // ONE event that both this file and question-cards.js listen for -- not two separate per-script

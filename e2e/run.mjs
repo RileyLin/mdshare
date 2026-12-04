@@ -4420,6 +4420,46 @@ async function runSubmitFlow(ctx, ok) {
       await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-${label}.png`) });
     }, { viewport: { width: 1280, height: 900 }, colorScheme });
   }
+
+  // ---------- CI-like slow conditions (CI fix, run 47285872453, 2026-12-04): CI's own FAIL was
+  // this exact thing -- `page.waitForSelector('#submit-bar:not([hidden])', {timeout:3000})`
+  // exceeded 3000ms because the submit bar used to need TWO sequential network round trips (the
+  // quick-label's own POST, then loadFeedback()'s GET) before it ever appeared, and on CI's own
+  // slower/colder connection that combined latency sometimes passed 3s even though every
+  // individual round trip was unremarkable (both passed, every time, on this machine's own
+  // faster loopback). Fixed in public/assets/loop.js: `applyLocalFeedback()` renders the submit
+  // bar from the write's OWN POST response the instant it settles, with loadFeedback()'s GET
+  // only reconciling in the background afterward -- removing the SECOND round trip from the
+  // critical path entirely, not just giving it a bigger budget. Reproduced here with real CDP
+  // CPU throttling (4-6x) plus a real 300-800ms delay on every `/api/doc?action=feedback*`
+  // response (both directions: this feature's own POST to create the draft AND the GET that
+  // follows it) -- cheap (~1-2s), so kept permanently rather than as a one-off repro. ----------
+  {
+    const slow = await seedWithOrigin(fixture('submit-flow.md'), 'agent:main:telegram:group:-1', `${FF}.11`);
+    await withContext(ctx, async (context) => {
+      await context.route('**/api/doc?action=feedback*', async (route) => {
+        await new Promise((res) => setTimeout(res, 300 + Math.round(Math.random() * 500))); // 300-800ms
+        await route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': `${FF}.11` } });
+      });
+      const page = await openOwner(ctx, context, `/v/${slow.id}`);
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 5 });
+      await waitRenderedPatient(page);
+      const quote = await dragSelect(page, 'SUBMITMARK', 10);
+      ok(quote && quote.startsWith('SUBMITMARK'), 'throttled: dragging across text still selects it');
+      await page.waitForTimeout(250);
+      const t0 = Date.now();
+      await page.click('#fb-bar [data-label="ask"]');
+      await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 8000 });
+      const elapsed = Date.now() - t0;
+      // A generous upper bound for CI's own variance, but tight enough to catch a regression back
+      // to the two-round-trip design (which would need close to 2x the per-request delay budget,
+      // easily 1.5-2s+ under this feature's own throttle+delay, let alone CI's extra variance on
+      // top of that) -- this is a real bound on an actual mechanism, not an arbitrary timeout.
+      ok(elapsed < 5000, `throttled: the submit bar appears from the draft's OWN write settling, not a second round trip (${elapsed}ms)`);
+      ok((await page.textContent('#submit-bar .submit-btn')).includes('(1)'), 'throttled: the submit button already shows the right pending count from the optimistic render');
+    }, { viewport: { width: 1280, height: 900 } });
+  }
 }
 
 // ===== R3 dock (2026-12-03 follow-up): ONE bottom dock on owner doc pages, replacing six
@@ -4558,6 +4598,17 @@ async function runDockLayout(ctx, ok) {
     ];
   }
 
+  // Shared row-spread probe (used by the main sweep below AND the wide-fallback-font variant) --
+  // the `#fb-pill`/`#mdock-mid`/`#submit-bar` tops are expected within a few px of each other
+  // (one flex row); any bigger spread means `#submit-bar` (or another zone) wrapped to a new row.
+  async function dockRowTops(page) {
+    const rowTops = await page.evaluate(() => ['#fb-pill', '#mdock-mid', '#submit-bar'].map((s) => {
+      const el = document.querySelector(s);
+      return el ? Math.round(el.getBoundingClientRect().top) : null;
+    }));
+    return { rowTops, spread: Math.max(...rowTops) - Math.min(...rowTops) };
+  }
+
   for (const width of [320, 360, 390, 430, 1280]) {
     for (const colorScheme of ['light', 'dark']) {
       const skin = 'default';
@@ -4576,11 +4627,7 @@ async function runDockLayout(ctx, ok) {
         // #qc-accept-all labels (question-cards.js) and a tighter #fb-pill cap (mdshare.css) --
         // see those files' own comments. Not asserted below 360px: the task only requires 360+.
         if (width >= 360) {
-          const rowTops = await page.evaluate(() => ['#fb-pill', '#mdock-mid', '#submit-bar'].map((s) => {
-            const el = document.querySelector(s);
-            return el ? Math.round(el.getBoundingClientRect().top) : null;
-          }));
-          const spread = Math.max(...rowTops) - Math.min(...rowTops);
+          const { rowTops, spread } = await dockRowTops(page);
           ok(spread < 10, `${tag}: the dock's 3 zones (fb-pill/mdock-mid/submit-bar) sit on the SAME row, not wrapped (tops ${JSON.stringify(rowTops)}, spread ${spread}px)`);
         }
 
@@ -4633,6 +4680,40 @@ async function runDockLayout(ctx, ok) {
         if (width === 1280 && colorScheme === 'light') await page.screenshot({ path: ctx.proofPath });
       }, { viewport: { width, height: width <= 430 ? 844 : 900 }, colorScheme, ...(width <= 430 ? { isMobile: true, hasTouch: true } : {}), reducedMotion: 'reduce' });
     }
+  }
+
+  // ---------- Wide-fallback-font variant (CI fix, run 47285872453, 2026-12-04): the GitHub
+  // runner's preinstalled Chrome has a different, WIDER fallback font stack than this machine --
+  // the SAME text (`.fb-pill`'s label summary, `#qc-pill`/`#qc-accept-all`'s counts, the
+  // '\u53d1\u7ed9 Kit (N)' button) measures wider there, which wrapped `#submit-bar` onto a second
+  // row at 360px ONLY on CI (`.mdock` was `flex-wrap: wrap`; both passed here, every time, with
+  // this machine's narrower local fonts). Reproduced directly by forcing a much wider
+  // font-family + letter-spacing onto the dock -- this does NOT depend on which fonts happen to
+  // be installed wherever the suite runs, so it exercises the same failure mode on every
+  // machine, including this one. Confirmed as a genuine mutation (ship-with-checks \u00a74): with
+  // the old `.mdock { flex-wrap: wrap }`, this exact check failed with tops matching the CI log
+  // almost exactly (`[823,825,863]`, spread 40px, vs CI's own `[781,783,821]`, spread 40px); the
+  // fix (`flex-wrap: nowrap` + `min-width:0`/ellipsis on the zones that can give up width, see
+  // mdshare.css's own comment on `.mdock`) makes it pass at ANY font metrics, not just this
+  // machine's. Only 360/390 (the task's own two reported widths) \u00d7 light (font METRICS, not
+  // colour, are what's under test) -- cheap (~1-2s each), so kept permanently rather than as a
+  // one-off repro.
+  for (const width of [360, 390]) {
+    const d = await seedWithOrigin();
+    await withContext(ctx, async (context) => {
+      const tag = `${width}px/light/default/wide-fallback-font`;
+      await isolateFeedbackIp(context, d.ff);
+      const page = await openOwner(ctx, context, `/v/${d.id}`);
+      await patientRendered(page);
+      await page.addStyleTag({ content: "#mdock, #mdock * { font-family: 'Courier New', Courier, monospace !important; letter-spacing: 0.6px !important; }" });
+      await populateDock(page);
+      const { rowTops, spread } = await dockRowTops(page);
+      ok(spread < 10, `${tag}: the dock's 3 zones still sit on the SAME row under a much wider fallback font (tops ${JSON.stringify(rowTops)}, spread ${spread}px)`);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      ok(overflow <= 0, `${tag}: no horizontal overflow under the wider font (${overflow}px)`);
+      const submitBtnOk = await hitTestsSelf(page, '#submit-bar .submit-btn');
+      ok(submitBtnOk, `${tag}: the primary '\u53d1\u7ed9 Kit (N)' button is never pushed to a second row or clipped under the wider font`);
+    }, { viewport: { width, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
   }
 
   // ---------- Skins (default/editorial/terminal), lighter check (overlap + overflow only, at
