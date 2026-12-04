@@ -3594,6 +3594,13 @@ async function runQuickLabels(ctx, ok) {
     await page.click('#verdict-bar .vb-note button[type="submit"]');
     await page.waitForFunction(() => { const s = document.getElementById('vb-status'); return s && !s.hidden; }, null, { timeout: 3000 });
     const verdictRow = ctx.sb.tables.mdshare_feedback.find((f) => f.kind === 'verdict');
+    // L4 (adversarial review fix, 2026-12-03, verdict-not-draft): the verdict bar's own POST
+    // (loop.js) must carry `draft: true` -- without it, a verdict bypasses the submit bar
+    // entirely and reaches Kit the instant the owner picks it, contradicting the SAME "nothing
+    // reaches Kit until submit" contract every other draft (label/note/answer) already follows.
+    // The named mutant (dropping `draft: true` from that one POST) SURVIVED verify/e2e with no
+    // test here checking it -- this is that check.
+    ok(verdictRow && verdictRow.status === 'draft', "L4: a freshly-picked verdict is still a DRAFT until the owner explicitly submits it (saw status '" + (verdictRow && verdictRow.status) + "')");
     ok(verdictRow && verdictRow.verdict === 'approved-with-notes' && verdictRow.note === '这一段要补一个来源', 'the verdict is stored with its note');
     ok((await page.textContent('#verdict-bar .vb-status')).includes('这一段要补一个来源'), 'the verdict bar shows the current verdict and note');
     ok(await page.$eval('#verdict-bar [data-verdict="approved-with-notes"]', (b) => b.classList.contains('picked')), 'the picked verdict button is marked');
@@ -3759,6 +3766,15 @@ async function runQuestionCards(ctx, ok) {
     // question_key's FNV-1a hash itself. Updated from the original (now-false) claim that the
     // server always drops it; see memory-loop-2026-12-03/r12/ADVERSARIAL-REVIEW-R12.md M5.
     ok(!!row1 && /^q-[0-9a-f]{8}/.test(row1.question_key) && row1.quote === 'Where should losing conflict versions be kept?', `the single-choice answer is stored on the REAL server with the exact contract shape, including its (M5) prompt quote (got ${JSON.stringify(row1)})`);
+
+    // H2 (adversarial review fix, 2026-12-03): the page's FIRST ever action being a card answer
+    // (nothing else drafted yet) must show the submit control -- before this fix, persist()'s
+    // own `mdshare:answers-changed` event fired synchronously right after the POST started, so
+    // loop.js's loadFeedback() (a GET) almost always ran BEFORE the draft existed on the server
+    // and never showed the submit bar at all (the review's exact repro: 20/20 trials). postAnswer()
+    // now RETURNS its fetch promise and persist() waits for it before dispatching the event.
+    await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+    ok((await page.textContent('#submit-bar .submit-btn')).includes('1'), 'H2: a single card answer, as the page\'s very first action, shows the submit control with its own count');
 
     // Pick any (Q2, multi): two checkboxes.
     await page.click('.md-question[data-question-kind=multi] .mq-choice:has-text("Pagefind")');
@@ -4224,6 +4240,29 @@ async function runSubmitFlow(ctx, ok) {
     await page.waitForTimeout(400);
     ok(!ctx.sb.tables.mdshare_feedback.find((f) => f.id === labelRow.id), 'deleting a draft item in the panel removes it server-side');
     ok(!(await page.isVisible(draftItemSel)), 'and it disappears from the panel');
+
+    // L2 (adversarial review fix, 2026-12-03): the SAME panel actions on an ANSWER draft
+    // (answerRow1, Q1's "接受推荐") must update the CARD too, not just the server -- before this
+    // fix, question-cards.js's own in-memory `answers`/localStorage copy (and the DOM it drives)
+    // never heard about a panel delete/edit at all, so the card stayed permanently "已回答" with
+    // nothing left to send, and a panel-edited note was silently erased by the card's own next
+    // write (upsertAnswerFeedback always resent `note: row.note`, null for an answer).
+    const answerItemSel = `.fb-item[data-fb-id="${answerRow1.id}"]`;
+    ok(await page.isVisible(answerItemSel), "L2: the answer draft is listed in the panel too (kind:'answer' gets the same draft actions)");
+    await domClick(`${answerItemSel} [data-act="edit"]`);
+    await page.fill(`${answerItemSel} .fb-edit-form textarea`, 'L2 answer note');
+    await domClick(`${answerItemSel} .fb-edit-form button[type="submit"]`);
+    await page.waitForTimeout(400);
+    ok(ctx.sb.tables.mdshare_feedback.find((f) => f.id === answerRow1.id).answer.note === 'L2 answer note', "L2: the panel's edit lands in answer.note server-side");
+    ok(await q1.locator('.mq-note-btn').evaluate((b) => b.classList.contains('mq-has-note')), "L2: the card's own note button reflects the panel's edit WITHOUT a reload");
+
+    await domClick(`${answerItemSel} [data-act="delete"]`);
+    await page.waitForTimeout(400);
+    ok(!ctx.sb.tables.mdshare_feedback.find((f) => f.id === answerRow1.id), "L2: deleting the answer draft in the panel removes it server-side too");
+    ok(!(await q1.evaluate((c) => c.classList.contains('mq-answered'))), "L2: the CARD reverts to unanswered WITHOUT a reload -- the whole point of this fix");
+    ok((await q1.locator('.mq-status-chip').textContent()) === '待回答', 'L2: the status chip goes back to "待回答" (Open)');
+    ok(await q1.locator('.mq-choice.mq-picked').count() === 0, 'L2: the previously-picked choice is unpicked too');
+
     await page.evaluate(() => document.body.click()); // click outside the panel to close it
 
     // No element covers the submit bar (now the dock's own right zone, fixed at the BOTTOM --
@@ -4264,6 +4303,37 @@ async function runSubmitFlow(ctx, ok) {
     await page.waitForFunction(() => document.getElementById('submit-bar').hidden, null, { timeout: 4000 });
     ok(true, 'the submit bar hides itself again once there are no more drafts (0 remaining)');
     await page.screenshot({ path: ctx.proofPath });
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- H2 (adversarial review fix, 2026-12-03): "accept-all then immediate submit" --
+  // tapping 全部接受推荐 (N answer POSTs, fire-and-forget from question-cards.js's own
+  // persist()) and then IMMEDIATELY tapping 发给 Kit (no artificial wait in between, the way an
+  // impatient real tap sequence would) must still submit EVERY one of those answers -- before
+  // this fix, submitAll() PATCHed `status=eq.draft -> open` the instant it was clicked, which
+  // could win the race against an answer POST still on the wire, silently leaving that answer
+  // behind as a draft (the review's H2, scenario 2). submitAll() now awaits
+  // window.MDShareQuestionCards.flush() (question-cards.js's own pending-writes tracker) before
+  // it ever POSTs {submit:true}. ----------
+  await withContext(ctx, async (context) => {
+    const h2 = await seedWithOrigin(fixture('submit-flow.md'), 'agent:main:telegram:group:-1', `${FF}.2`);
+    const page = await openOwner(ctx, context, `/v/${h2.id}`);
+    await waitRenderedPatient(page);
+    await page.locator('.md-question[data-question-kind=single] .mq-accept-rec').click();
+    await page.waitForSelector('#qc-accept-all:not([hidden])', { timeout: 3000 });
+    // Accept-all (Q2) and submit in the SAME tick -- no waitForTimeout, no awaiting the
+    // accept-all click's own network settling first -- exactly the race the review reproduced.
+    await page.click('#qc-accept-all');
+    await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+    const [submitResp] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('action=feedback') && r.request().method() === 'POST' && r.request().postData()?.includes('"submit":true')),
+      page.click('#submit-bar .submit-btn'),
+    ]);
+    ok(submitResp.ok(), "H2: the immediate submit's own POST succeeds");
+    await page.waitForFunction(() => document.getElementById('submit-bar').hidden, null, { timeout: 4000 });
+    await page.waitForTimeout(200);
+    const rows = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === h2.id && f.kind === 'answer');
+    ok(rows.length === 2, `H2: both answers (the single tap + accept-all's multi) actually reached the server (got ${rows.length})`);
+    ok(rows.every((f) => f.status === 'open'), `H2: zero drafts left -- every answer is 'open', none silently stranded as a draft by the race (got ${JSON.stringify(rows.map((f) => f.status))})`);
   }, { viewport: { width: 1280, height: 900 } });
 
   // ---------- 360 / 390: the panel becomes a bottom sheet, no overflow, verdict bar still clear ----------
@@ -4498,6 +4568,21 @@ async function runDockLayout(ctx, ok) {
         const page = await openOwner(ctx, context, `/v/${d.id}`);
         await patientRendered(page);
         await populateDock(page);
+
+        // ---- Single row, >=360px (screenshot review, 2026-12-03): on a 390px phone the dock
+        // used to wrap into two rows ('#submit-bar' -- '发给 Kit (N)' -- dropped below #fb-pill/
+        // #mdock-mid) once a label draft, an answered question and an accept-all pill were all
+        // showing at once; the same was true (worse) at 360px. Fixed with shorter #qc-pill/
+        // #qc-accept-all labels (question-cards.js) and a tighter #fb-pill cap (mdshare.css) --
+        // see those files' own comments. Not asserted below 360px: the task only requires 360+.
+        if (width >= 360) {
+          const rowTops = await page.evaluate(() => ['#fb-pill', '#mdock-mid', '#submit-bar'].map((s) => {
+            const el = document.querySelector(s);
+            return el ? Math.round(el.getBoundingClientRect().top) : null;
+          }));
+          const spread = Math.max(...rowTops) - Math.min(...rowTops);
+          ok(spread < 10, `${tag}: the dock's 3 zones (fb-pill/mdock-mid/submit-bar) sit on the SAME row, not wrapped (tops ${JSON.stringify(rowTops)}, spread ${spread}px)`);
+        }
 
         // ---- No two fixed/sticky controls intersect, at the top of the page ----
         const badTop = await fixedOverlaps(page);

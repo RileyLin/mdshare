@@ -727,7 +727,14 @@ body:has(#mdock:not([hidden])) .doc-layout > article { padding-bottom: calc(var(
 .mdock .submit-bar.submit-done .submit-btn { background: var(--ok); border-color: var(--ok); }
 @media (max-width: 480px) {
   .mdock { padding: 8px 12px; padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px)); gap: 6px 8px; }
-  .mdock .fb-pill { height: 34px; padding: 0 11px; font-size: 12.5px; max-width: 30vw; }
+  /* Dock single-row fix (screenshot review, 2026-12-03): the Feedback pill's own label-summary
+     text (e.g. "反馈 · 2 · 🙋×1") is the one piece here that keeps its full wording at every
+     width (question-cards.js's own #qc-pill/#qc-accept-all shorten their text instead, see that
+     file's comment) -- a tighter cap here (was 30vw) is what actually buys the few extra pixels
+     the primary #submit-bar button needs to stay on the SAME row as everything else at 360/390px
+     real CSS px; text-overflow: ellipsis (below, unchanged) still protects against overflow on
+     whatever content doesn't fit, same as before. */
+  .mdock .fb-pill { height: 34px; padding: 0 11px; font-size: 12.5px; max-width: 22vw; }
   .mdock .submit-bar .submit-btn { height: 34px; padding: 0 13px; font-size: 12.5px; }
   .mdock .submit-bar .submit-count { display: none; }
 }

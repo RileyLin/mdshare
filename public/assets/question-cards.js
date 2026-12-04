@@ -64,8 +64,32 @@
     var answers = loadLocal();
 
     var postedWarned = false;
+    // H2 (adversarial review fix, 2026-12-03): every in-flight answer POST is tracked here so
+    // loop.js's submitAll() (the dock's primary action) can wait for all of them to settle
+    // before it tells the server to submit -- otherwise "全部接受推荐" followed by an immediate
+    // tap on 发给 Kit could POST submit:true while one answer write was still on the wire, and
+    // that one answer would be left behind as a draft (the review's H2, scenario 2). Exposed via
+    // window.MDShareQuestionCards.flush() (set in bindCards() below) rather than a bare global,
+    // so there is exactly one shared coordination surface for this file, same precedent as
+    // window.MDShareDock (loop.js) for the dock.
+    var pendingWrites = [];
+    function trackWrite(p) {
+      pendingWrites.push(p);
+      var untrack = function () { var i = pendingWrites.indexOf(p); if (i !== -1) pendingWrites.splice(i, 1); };
+      p.then(untrack, untrack);
+      return p;
+    }
+    function flushPendingWrites() { return Promise.all(pendingWrites); }
+    // H2 (adversarial review fix, 2026-12-03): RETURNS its fetch promise -- persist() below now
+    // dispatches `mdshare:answers-changed` only after this write settles, and submitAll() (the
+    // dock's primary action, loop.js) awaits every pending one before it POSTs `{submit:true}`.
+    // Before this fix the event fired synchronously, right after the fetch STARTED: loop.js's
+    // loadFeedback() GET then raced the POST and usually read the server before the draft
+    // existed, so the submit bar/dock's own "has a draft" check saw 0 and never showed a submit
+    // control at all -- deterministic, silent, and the core promise of the whole feature (see
+    // the review's H2 for the exact repro numbers).
     function postAnswer(key, prompt, answerBody) {
-      fetch('/api/doc?action=feedback', {
+      return fetch('/api/doc?action=feedback', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
         // R3 (2026-12-03, submit flow): every answer saves as a DRAFT -- nothing is lost as the
         // owner taps through cards, but it is not "sent to Kit" until the submit bar's own
@@ -80,6 +104,7 @@
           if (window.MDShareToast) window.MDShareToast(T.postFail + 'HTTP ' + r.status, true);
           if (!postedWarned) { postedWarned = true; console.warn('mdshare: question-card answer POST failed (localStorage already has it): HTTP ' + r.status); }
         }
+        return r;
       }).catch(function () { /* best effort; localStorage already has it */ });
     }
 
@@ -108,6 +133,22 @@
     // page loop.js runs first, api/_lib/ui.js's own script order). Keeps this element's id/class
     // (#qc-pill/.qc-pill) unchanged, only its parent moves.
     function dockMid() { return (window.MDShareDock && window.MDShareDock.mid && window.MDShareDock.mid()) || document.body; }
+    // Dock single-row fix (screenshot review, 2026-12-03): at <=480px (the SAME breakpoint
+    // mdshare.css's own .mdock media query already hides .submit-count at), the dock's own 4
+    // pieces (#fb-pill, #qc-pill, #qc-accept-all, #submit-bar's button) no longer fit on one row
+    // with their full desktop labels -- '发给 Kit (N)' (the primary action, and the actual
+    // reported symptom) dropped to a second row at both 360 and 390px. Fixed by shortening the
+    // two MIDDLE labels (never the fb-pill summary or the primary submit button, both left
+    // untouched) rather than letting anything truncate with an ellipsis: #qc-pill drops its own
+    // '已回答'/'answered' suffix (the bare 'N/M' count is still unambiguous next to the question
+    // cards it summarises) and #qc-accept-all becomes an icon + count (the task's own suggested
+    // alternative to shortening text further) -- both keep the FULL phrase in `title` (hover) and
+    // `aria-label` (#qc-accept-all) for anyone who wants it. Checked live: 108-117px (fb-pill) +
+    // ~45px (qc-pill) + ~60px (qc-accept-all) + 92px (submit button) + the dock's own gaps/padding
+    // fits inside the ~362-366px available at both nominal 360 and 390 (with an isMobile-emulation
+    // floor around 386px real CSS px, ship-with-checks' own documented quirk for this exact page)
+    // -- e2e `dock-layout`'s own new 'single row at >=360px' assertion pins this.
+    function narrowDock() { try { return matchMedia('(max-width: 480px)').matches; } catch (e) { return false; } }
     function updatePill() {
       var all = cards();
       if (!all.length) return;
@@ -118,12 +159,18 @@
         pill.id = 'qc-pill'; pill.className = 'qc-pill'; pill.setAttribute('role', 'status'); pill.setAttribute('aria-live', 'polite');
         dockMid().appendChild(pill);
       }
-      pill.textContent = answeredCount + '/' + all.length + ' ' + T.answered;
+      var full = answeredCount + '/' + all.length + ' ' + T.answered;
+      pill.textContent = narrowDock() ? (answeredCount + '/' + all.length) : full;
+      pill.title = answeredCount === all.length ? T.pillDone : full;
       pill.classList.toggle('qc-all-done', answeredCount === all.length);
-      pill.title = answeredCount === all.length ? T.pillDone : '';
       updateAcceptAllPill(all);
       if (window.MDShareDock && window.MDShareDock.refresh) window.MDShareDock.refresh();
     }
+    // The dock's own width depends on the viewport, not just this script's update cycle -- a
+    // resize/orientation change can cross the 480px line with no answer/accept-all change to
+    // trigger updatePill() otherwise (loop.js's own syncDockHeight() already listens for resize
+    // for the same reason, a separate concern).
+    addEventListener('resize', function () { if (cards().length) updatePill(); }, { passive: true });
 
     // "全部接受推荐 (N)" (Plannotator-grade polish, 2026-12-03): Riley answered 14 recommended
     // choices one by one in 60 seconds by hand; this does every still-unanswered card that HAS a
@@ -146,7 +193,15 @@
         dockMid().appendChild(pill);
       }
       pill.hidden = false;
-      pill.textContent = T.acceptAll.replace('%d', String(n));
+      var fullAccept = T.acceptAll.replace('%d', String(n));
+      // Dock single-row fix (screenshot review, 2026-12-03): the task's own suggested
+      // alternative to shortening text further -- an icon + count on narrow phones, where this
+      // pill's full label was the single biggest contributor to the dock wrapping to a second
+      // row (112px of the ~424px four-piece total at 390px). `title`/`aria-label` always carry
+      // the full phrase, so nothing is lost for a screen reader or a hover.
+      pill.textContent = narrowDock() ? ('\u2713 ' + n) : fullAccept;
+      pill.title = fullAccept;
+      pill.setAttribute('aria-label', fullAccept);
     }
     function acceptAllRecommended() {
       acceptableCards().forEach(function (card) { acceptRecommended(card); });
@@ -292,8 +347,16 @@
       syncFooter(card, key);
       saveLocal(answers);
       updatePill();
-      if (keep) postAnswer(key, prompt, a);
-      else if (hadPrev) postAnswer(key, prompt, { cleared: true });
+      var write = keep ? postAnswer(key, prompt, a) : (hadPrev ? postAnswer(key, prompt, { cleared: true }) : null);
+      // H2 (adversarial review fix, 2026-12-03): dispatch `mdshare:answers-changed` only AFTER
+      // the write settles, not synchronously right after the fetch starts. Before this fix
+      // loop.js's own listener (loadFeedback(), a GET) raced this POST and almost always read
+      // the server before the draft existed, so the submit bar never appeared for the page's
+      // FIRST action being a card answer -- deterministic (20/20 trials in the review) and
+      // silent, since localStorage already had the answer and the card itself looked "answered".
+      // `trackWrite()` also lets loop.js's submitAll() (via window.MDShareQuestionCards.flush())
+      // wait for this exact write before it submits (H2's second effect).
+      if (write) { trackWrite(write).then(function () { document.dispatchEvent(new CustomEvent('mdshare:answers-changed')); }); return; }
       // R3 (2026-12-03, submit flow): tells loop.js's submit bar/pill/panel to re-check the
       // server -- an answer draft never otherwise goes through loop.js's own write path at all.
       document.dispatchEvent(new CustomEvent('mdshare:answers-changed'));
@@ -438,7 +501,7 @@
     function bindCards() {
       cards().forEach(bindCard);
       updatePill();
-      window.MDShareQuestionCards = { answers: answers };
+      window.MDShareQuestionCards = { answers: answers, flush: flushPendingWrites };
     }
 
     bindCards(); // immediate: localStorage only, so the UI never flashes empty while the GET runs
@@ -458,6 +521,33 @@
       });
       updatePill();
       document.dispatchEvent(new CustomEvent('mdshare:answers-changed'));
+    });
+
+    // L2 (adversarial review fix, 2026-12-03): loop.js's Annotations panel offers delete/edit on
+    // an answer draft too (same as any other draft kind) -- without this, deleting one left the
+    // card permanently "已回答" with nothing left to send (the server row was gone but THIS
+    // file's own `answers`/localStorage copy, and the DOM it drives, never heard about it), and
+    // editing one's note through the panel got silently erased by this file's own next edit
+    // (upsertAnswerFeedback's PATCH always resends `note: row.note`, null for an answer -- see
+    // activity.js's editDraftFeedback comment, the OTHER half of this same fix). loop.js fires
+    // this event right after a successful panel delete/edit of an answer-kind item; `deleted`
+    // clears the WHOLE answer (matching what the server just did -- the row is gone, not just its
+    // note), an edit only replaces `note` (matching editDraftFeedback's own `answer.note` write).
+    document.addEventListener('mdshare:answer-row-synced', function (e) {
+      var d = (e && e.detail) || {};
+      var key = d.questionKey;
+      if (!key) return;
+      if (d.deleted) {
+        delete answers[key];
+      } else {
+        var a = Object.assign({}, answers[key] || {});
+        if (d.note) a.note = d.note; else delete a.note;
+        answers[key] = a;
+      }
+      saveLocal(answers);
+      var card = cards().filter(function (c) { return c.getAttribute('data-question-key') === key; })[0];
+      if (card) applyAnswer(card, key);
+      updatePill();
     });
 
     // One shared event, not a second per-script mechanism (see app.js rerender() and loop.js's

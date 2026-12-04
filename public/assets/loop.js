@@ -452,6 +452,14 @@
   async function submitAll() {
     submitBtn.disabled = true;
     try {
+      // H2 (adversarial review fix, 2026-12-03): wait for every answer POST question-cards.js
+      // still has in flight before telling the server to submit. Before this fix, "全部接受推荐"
+      // immediately followed by a tap on 发给 Kit could show "已发送 ✓" while one answer write was
+      // still on the wire -- the submit's own PATCH (status=eq.draft -> open) ran BEFORE that
+      // answer's draft row existed, so it was never included and was left behind forever (the
+      // review's H2, scenario 2: "3 s later server: q-534f:open q-d576:draft"). question-cards.js
+      // may not have loaded on a page with no question cards at all, so this is defensive.
+      if (window.MDShareQuestionCards && window.MDShareQuestionCards.flush) await window.MDShareQuestionCards.flush();
       await post('feedback', { submit: true, doc: D.id });
       submitBar.classList.add('submit-done');
       submitCount.textContent = D.agentLabel ? fmt(T.submitDone, { s: D.agentLabel }) : T.submitDoneDefault;
@@ -507,13 +515,32 @@
   // Draft items only: delete removes the row outright; edit changes its note text in place.
   // Both are scoped server-side to status 'draft' (api/_lib/activity.js), so a tap here can
   // never touch something already submitted -- these buttons simply aren't rendered for those.
+  // L2 (adversarial review fix, 2026-12-03): for a `kind:'answer'` item, dispatch
+  // `mdshare:answer-row-synced` right after the server call succeeds -- question-cards.js's own
+  // in-memory `answers`/localStorage copy (and the DOM it drives) is a completely separate store
+  // from this panel, so without this, deleting an answer draft here left the card permanently
+  // "已回答" with nothing left to send (the server row was gone but the card never heard about
+  // it), and editing one's note got silently erased the next time the card itself changed
+  // (activity.js's editDraftFeedback now writes an answer's note into `answer.note`, the SAME
+  // field question-cards.js's own composeAnswer()/persist() read and write, instead of the row's
+  // unused top-level `note` column -- this event is what makes that visible without a reload).
   async function deleteDraftItem(id) {
-    try { await post('feedback', { deleteDraft: true, ids: [id] }); toast(T.deleted); loadFeedback(); }
-    catch (e) { toast(T.fail + e.message, true); }
+    var f = itemsById[id];
+    try {
+      await post('feedback', { deleteDraft: true, ids: [id] });
+      toast(T.deleted);
+      if (f && f.kind === 'answer' && f.question_key) document.dispatchEvent(new CustomEvent('mdshare:answer-row-synced', { detail: { questionKey: f.question_key, deleted: true } }));
+      loadFeedback();
+    } catch (e) { toast(T.fail + e.message, true); }
   }
   async function editDraftItem(id, note) {
-    try { await post('feedback', { editId: id, note: note }); toast(T.editSaved); loadFeedback(); }
-    catch (e) { toast(T.fail + e.message, true); }
+    var f = itemsById[id];
+    try {
+      await post('feedback', { editId: id, note: note });
+      toast(T.editSaved);
+      if (f && f.kind === 'answer' && f.question_key) document.dispatchEvent(new CustomEvent('mdshare:answer-row-synced', { detail: { questionKey: f.question_key, note: note } }));
+      loadFeedback();
+    } catch (e) { toast(T.fail + e.message, true); }
   }
   panelBody.addEventListener('click', function (e) {
     var item = e.target.closest('.fb-item'); if (!item) return;
