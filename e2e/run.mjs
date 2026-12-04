@@ -4165,7 +4165,11 @@ async function runSubmitFlow(ctx, ok) {
     ok(labelRow && labelRow.status === 'draft', 'the quick label saves as a DRAFT, not open -- nothing is lost, nothing is sent yet');
     await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
     ok((await page.textContent('#submit-bar .submit-count')).includes('已标 1'), 'the submit bar shows the marked count');
-    ok((await page.textContent('#submit-bar .submit-btn')) === '发给 Kit', 'the submit button names the document\'s own agent ("发给 Kit"), from its origin');
+    // R3 dock redesign (2026-12-03): the dock's primary button now reads '发给 Kit (N)' -- the
+    // task's own explicit dock contract ("the primary '发给 Kit (N)', enabled only when there are
+    // drafts") -- instead of a plain '发给 Kit' with the count only in the smaller .submit-count
+    // text beside it; updating this pinned assertion to the new label (reason per CLAUDE.md §6).
+    ok((await page.textContent('#submit-bar .submit-btn')) === '发给 Kit (1)', 'the submit button names the document\'s own agent and the pending count ("发给 Kit (1)"), from its origin');
 
     // "接受推荐": one tap answers with the recommended choice, the card flips to Answered, and
     // it is STILL a draft -- accepting a recommendation is not the same as submitting it.
@@ -4222,8 +4226,10 @@ async function runSubmitFlow(ctx, ok) {
     ok(!(await page.isVisible(draftItemSel)), 'and it disappears from the panel');
     await page.evaluate(() => document.body.click()); // click outside the panel to close it
 
-    // No element covers the submit bar (scrolled to the top) or the verdict bar (scrolled to the
-    // very end) -- the new accept-all/submit-bar pills join the EXISTING floating-pill crowd.
+    // No element covers the submit bar (now the dock's own right zone, fixed at the BOTTOM --
+    // R3 dock redesign, 2026-12-03) at scroll 0, or the verdict bar at the very end -- the dock's
+    // other zones (#fb-pill/#qc-pill/#qc-accept-all) and the reading-modes/Restyle FAB stack
+    // above it all sharing the same bottom band.
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.waitForTimeout(100);
     const submitHit = await page.evaluate(() => {
@@ -4232,7 +4238,7 @@ async function runSubmitFlow(ctx, ok) {
       const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
       return !!(hit && (hit === bar || bar.contains(hit)));
     });
-    ok(submitHit, '1280: the submit bar itself is hit-testable at its own centre, not covered by the sticky header or anything else');
+    ok(submitHit, '1280: the submit bar itself is hit-testable at its own centre, not covered by anything else in the dock');
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await page.waitForTimeout(150);
     const verdictHits = await page.evaluate(() => Array.from(document.querySelectorAll('#verdict-bar button[data-verdict]')).map((b) => {
@@ -4273,8 +4279,15 @@ async function runSubmitFlow(ctx, ok) {
       await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
       const overflow1 = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
       ok(overflow1 <= 0, `${width}px: no sideways scroll with the submit bar showing (${overflow1}px)`);
-      const submitBox = await page.evaluate(() => { const r = document.getElementById('submit-bar').getBoundingClientRect(); return { top: r.top, left: r.left, right: r.right }; });
-      ok(submitBox.top >= 0 && submitBox.left >= 0 && submitBox.right <= width, `${width}px: the submit bar stays fully inside the viewport (${JSON.stringify(submitBox)})`);
+      const submitBox = await page.evaluate(() => { const r = document.getElementById('submit-bar').getBoundingClientRect(); return { top: r.top, left: r.left, right: r.right, innerW: innerWidth, innerH: innerHeight }; });
+      // R3 dock redesign (2026-12-03): compares against the page's OWN measured innerWidth/
+      // innerHeight, not the nominal `width` loop variable -- under `isMobile: true` emulation
+      // this page's own `width=device-width` viewport meta tag can make the browser's real CSS
+      // pixel viewport differ slightly from the literal requested size (observed directly: 360
+      // requested, 386 real, a consistent ~1.072x ratio), which the dock's own right-aligned
+      // submit button (flush to the dock's right edge, unlike the old centred top pill) exposed
+      // as a false failure when compared against the wrong number.
+      ok(submitBox.top >= 0 && submitBox.left >= 0 && submitBox.right <= submitBox.innerW && submitBox.top <= submitBox.innerH, `${width}px: the submit bar stays fully inside the viewport (${JSON.stringify(submitBox)})`);
 
       // The Annotations panel is a true bottom sheet here: full width, anchored to the bottom.
       await page.evaluate(() => window.scrollTo(0, 0));
@@ -4336,6 +4349,286 @@ async function runSubmitFlow(ctx, ok) {
       await page.waitForTimeout(150);
       await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-${label}.png`) });
     }, { viewport: { width: 1280, height: 900 }, colorScheme });
+  }
+}
+
+// ===== R3 dock (2026-12-03 follow-up): ONE bottom dock on owner doc pages, replacing six
+// independently-floating controls that used to pile into the same ~150px band on a phone
+// (memory-loop-2026-12-03/r3/shots/submit-flow-390.png). #mdock (loop.js) holds #fb-pill (left),
+// #mdock-mid (#qc-pill/#qc-accept-all, question-cards.js) and #submit-bar (right); reading-modes
+// (#modes-pill) and Restyle (#restyle-pill) are repositioned to stack above the dock with a
+// dock-height-aware CSS offset (--mdock-h) rather than folded into it -- see the commit message /
+// REPORT.md's Dock section for why. This feature sweeps the task's own required matrix. =====
+
+// Only elements the task names as candidates for a real collision -- deliberately excludes
+// transient/modal surfaces (toasts, open panels) which are allowed to cover ordinary content but
+// never each other while both are actually resting on screen. `el.contains` skips any pair that
+// is a DOM ancestor/descendant of the other (the dock and its own 3 children are deliberately
+// nested, not two independently-floating controls).
+const DOCK_FIXED_SELECTORS = ['#mdock', '#fb-pill', '#qc-pill', '#qc-accept-all', '#submit-bar', '#modes-pill', '#restyle-pill', '#to-top', '#app-header', '.progress'];
+async function fixedOverlaps(page, selectors = DOCK_FIXED_SELECTORS) {
+  return page.evaluate((sels) => {
+    const boxes = sels.map((s) => {
+      const el = document.querySelector(s);
+      if (!el) return null;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || el.hidden) return null;
+      // NOT filtered by computed `position` here: #fb-pill/#qc-pill/#qc-accept-all/#submit-bar
+      // are deliberately `position: static` flex children of the one `position: fixed` #mdock
+      // (R3 dock redesign) -- they are still, visually, independently-tappable controls, and the
+      // task's own wording ("fixed or sticky controls") means that effect, not the specific CSS
+      // mechanism behind it. The ancestor/descendant skip below is what correctly excludes
+      // #mdock itself from "overlapping" its own children; dropping this position check does not
+      // reintroduce that false positive.
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return null;
+      return { sel: s, el, rect: r };
+    });
+    const bad = [];
+    for (let i = 0; i < boxes.length; i++) {
+      if (!boxes[i]) continue;
+      for (let j = i + 1; j < boxes.length; j++) {
+        if (!boxes[j]) continue;
+        const a = boxes[i], b = boxes[j];
+        if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+        const ar = a.rect, br = b.rect;
+        // A 0.5px tolerance: adjacent elements that merely TOUCH at a shared edge (rounded
+        // sub-pixel layout) must not count as "intersecting".
+        if (ar.left < br.right - 0.5 && br.left < ar.right - 0.5 && ar.top < br.bottom - 0.5 && br.top < ar.bottom - 0.5) bad.push(`${a.sel} <-> ${b.sel}`);
+      }
+    }
+    return bad;
+  }, selectors);
+}
+// elementFromPoint at an element's own centre resolves to itself (or a descendant it owns) --
+// the shared pattern submit-flow/quick-labels already use for the submit/verdict bars, applied
+// here to every dock button and every card action that currently exists on the page.
+async function hitTestsSelf(page, selector) {
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return !!(hit && (hit === el || el.contains(hit)));
+  }, selector);
+}
+
+async function runDockLayout(ctx, ok) {
+  const FF = '10.70.1';
+  let ffN = 0;
+  async function seedWithOrigin() {
+    ffN++;
+    const r = await fetch(`${ctx.serverUrl}/api/share`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', cookie: ctx.ownerCookie, 'x-forwarded-for': `${FF}.${ffN}` },
+      body: JSON.stringify({ markdown: fixture('submit-flow.md'), origin: 'agent:main:telegram:group:-1' }),
+    });
+    if (!r.ok) throw new Error(`seedWithOrigin failed: ${r.status} ${await r.text()}`);
+    return r.json();
+  }
+  function patientRendered(page) {
+    return page.waitForFunction(() => { const c = document.getElementById('content'); return c && c.querySelector('h1, p, .md-summary'); }, null, { timeout: 15000 });
+  }
+  // Populates every dock zone (left/mid/right) + both FAB pills: drafts a quick label (#fb-pill,
+  // #submit-bar), accepts Q1's recommendation (flips its card's own actions off, leaving Q2/Q3's
+  // actions -- 其他…/加备注/跳过 -- still present to test), and leaves #qc-accept-all showing
+  // (Q2 still has an unaccepted recommendation).
+  async function populateDock(page) {
+    const quote = await dragSelect(page, 'SUBMITMARK', 10);
+    if (!quote) return;
+    await page.waitForTimeout(200);
+    await page.click('#fb-bar [data-label="ask"]').catch(() => {});
+    await page.waitForTimeout(200);
+    await page.click('.md-question[data-question-kind=single] .mq-accept-rec').catch(() => {});
+    await page.waitForTimeout(250);
+  }
+  // Every card action CURRENTLY on the page: 接受推荐 only survives on cards not yet accepted
+  // (Q1 is accepted by populateDock() above, so only Q2's remains); 其他…/加备注/跳过 exist on
+  // every card regardless of kind (其他… only for the two choice-kind cards, Q1/Q2 -- Q3 is
+  // free-text and has no choices to offer "Other…" among).
+  function cardActionSelectors() {
+    return [
+      '.md-question[data-question-kind=multi] .mq-accept-rec',
+      '.md-question[data-question-kind=single] .mq-other-toggle',
+      '.md-question[data-question-kind=multi] .mq-other-toggle',
+      '.md-question .mq-note-btn',
+      '.md-question .mq-skip-btn',
+    ];
+  }
+
+  for (const width of [320, 360, 390, 430, 1280]) {
+    for (const colorScheme of ['light', 'dark']) {
+      const skin = 'default';
+      const d = await seedWithOrigin();
+      await withContext(ctx, async (context) => {
+        const tag = `${width}px/${colorScheme}/${skin}`;
+        const page = await openOwner(ctx, context, `/v/${d.id}`);
+        await patientRendered(page);
+        await populateDock(page);
+
+        // ---- No two fixed/sticky controls intersect, at the top of the page ----
+        const badTop = await fixedOverlaps(page);
+        ok(badTop.length === 0, `${tag} top: no fixed/sticky controls intersect (${JSON.stringify(badTop)})`);
+        const overflowTop = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        ok(overflowTop <= 0, `${tag} top: no horizontal overflow (${overflowTop}px)`);
+
+        // ---- Every card action currently on the page, scrolled into view, hit-tests itself ----
+        for (const sel of cardActionSelectors()) {
+          const count = await page.locator(sel).count();
+          if (!count) continue;
+          await page.locator(sel).first().scrollIntoViewIfNeeded();
+          await page.waitForTimeout(60);
+          const hitOk = await hitTestsSelf(page, sel);
+          ok(hitOk, `${tag}: card action ${sel} hit-tests itself once scrolled into view`);
+          const overflowMid = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+          ok(overflowMid <= 0, `${tag}: no horizontal overflow with ${sel} in view (${overflowMid}px)`);
+        }
+
+        // ---- Scrolled to the very end: dock buttons + verdict buttons + footer ----
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await page.waitForTimeout(150);
+        const badEnd = await fixedOverlaps(page);
+        ok(badEnd.length === 0, `${tag} end: no fixed/sticky controls intersect (${JSON.stringify(badEnd)})`);
+        for (const sel of ['#fb-pill', '#qc-accept-all', '#submit-bar .submit-btn']) {
+          const hitOk = await hitTestsSelf(page, sel);
+          ok(hitOk, `${tag} end: dock button ${sel} hit-tests itself`);
+        }
+        for (let i = 0; i < 3; i++) {
+          const hitOk = await hitTestsSelf(page, `#verdict-bar button[data-verdict]:nth-of-type(${i + 1})`);
+          ok(hitOk, `${tag} end: verdict button #${i + 1} hit-tests itself`);
+        }
+        const footer = await page.evaluate(() => {
+          const f = document.querySelector('.doc-footer');
+          if (!f) return null;
+          const r = f.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0) return null;
+          const hit = document.elementFromPoint(r.left + 8, r.top + r.height / 2);
+          return !!(hit && (hit === f || f.contains(hit)));
+        });
+        ok(footer !== false, `${tag} end: the footer text is not covered`);
+        const overflowEnd = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        ok(overflowEnd <= 0, `${tag} end: no horizontal overflow (${overflowEnd}px)`);
+
+        if (width === 1280 && colorScheme === 'light') await page.screenshot({ path: ctx.proofPath });
+      }, { viewport: { width, height: width <= 430 ? 844 : 900 }, colorScheme, ...(width <= 430 ? { isMobile: true, hasTouch: true } : {}), reducedMotion: 'reduce' });
+    }
+  }
+
+  // ---------- Skins (default/editorial/terminal), lighter check (overlap + overflow only, at
+  // one representative width each -- the card-action/verdict hit-testing above already runs at
+  // every width in the default skin; a skin only changes design tokens (colour/font/radius), not
+  // layout geometry, so re-running the full interactive sweep per skin would just repeat the same
+  // geometry assertions with different colours). ----------
+  for (const [skin, width] of [['editorial', 1280], ['editorial', 390], ['terminal', 1280], ['terminal', 390]]) {
+    const d = await seedWithOrigin();
+    await withContext(ctx, async (context) => {
+      const tag = `${width}px/light/${skin}`;
+      const page = await openOwner(ctx, context, `/v/${d.id}`);
+      await patientRendered(page);
+      await page.evaluate((s) => localStorage.setItem('mdshare-skin', s), skin);
+      await gotoResilient(page, `${ctx.serverUrl}/v/${d.id}`, { waitUntil: 'load' });
+      await patientRendered(page);
+      await populateDock(page);
+      const bad = await fixedOverlaps(page);
+      ok(bad.length === 0, `${tag}: no fixed/sticky controls intersect (${JSON.stringify(bad)})`);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      ok(overflow <= 0, `${tag}: no horizontal overflow (${overflow}px)`);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForTimeout(150);
+      const badEnd = await fixedOverlaps(page);
+      ok(badEnd.length === 0, `${tag} end: no fixed/sticky controls intersect (${JSON.stringify(badEnd)})`);
+      if (width === 1280) await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-${skin}.png`) });
+    }, { viewport: { width, height: width <= 430 ? 844 : 900 }, ...(width <= 430 ? { isMobile: true, hasTouch: true } : {}), reducedMotion: 'reduce' });
+  }
+
+  // ---------- Desktop >=1100px with the Annotations panel open: no corner pills, dock clears
+  // the panel column (the task's own explicit requirement) ----------
+  {
+    const d = await seedWithOrigin();
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${d.id}`);
+      await patientRendered(page);
+      await populateDock(page);
+      await page.click('#fb-pill');
+      await page.waitForSelector('#fb-panel:not([hidden])');
+      const geo = await page.evaluate(() => {
+        const dock = document.getElementById('mdock').getBoundingClientRect();
+        const panel = document.getElementById('fb-panel').getBoundingClientRect();
+        const modes = document.getElementById('modes-pill');
+        const restyle = document.getElementById('restyle-pill');
+        return {
+          dockRight: dock.right, panelLeft: panel.left,
+          modesHidden: !modes || getComputedStyle(modes).display === 'none',
+          restyleHidden: !restyle || getComputedStyle(restyle).display === 'none',
+        };
+      });
+      ok(geo.dockRight <= geo.panelLeft + 0.5, `wide desktop + open Annotations panel: the dock's right edge (${geo.dockRight}) clears the panel column (starts at ${geo.panelLeft}), spanning only the reading column`);
+      ok(geo.modesHidden && geo.restyleHidden, 'wide desktop + open Annotations panel: no corner pill (Restyle/reading-modes) is present -- the panel already occupies that exact corner');
+      // Scoped to the dock + the two corner pills + the panel itself -- #to-top/.progress are
+      // ordinary page chrome that a full-height side panel (a real modal-grade surface, not a
+      // second independently-floating pill) is EXPECTED to sit over while open, same as any
+      // modal covers whatever was under it; that overlap pre-dates this change (the panel's own
+      // `top:0;bottom:0;right:0` at >=1100px, unmodified by this pass) and is not the collision
+      // the task asks this check to catch.
+      const bad = await fixedOverlaps(page, ['#mdock', '#fb-pill', '#qc-pill', '#qc-accept-all', '#submit-bar', '#modes-pill', '#restyle-pill', '#fb-panel']);
+      ok(bad.length === 0, `wide desktop + open Annotations panel: still no fixed/sticky overlaps among the dock/pills/panel (${JSON.stringify(bad)})`);
+    }, { viewport: { width: 1280, height: 900 } });
+  }
+
+  // ---------- Phone: the Annotations sheet hides the dock while open (same escape-hatch
+  // precedent as reading-modes.css's own full-screen takeover) -- no leftover overlap ----------
+  {
+    const d = await seedWithOrigin();
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${d.id}`);
+      await patientRendered(page);
+      await populateDock(page);
+      await page.click('#fb-pill');
+      await page.waitForSelector('#fb-panel:not([hidden])');
+      const dockHidden = await page.evaluate(() => document.getElementById('mdock').hidden || getComputedStyle(document.getElementById('mdock')).display === 'none');
+      ok(dockHidden, '390px + open Annotations sheet: the dock hides while the sheet covers its own band, rather than drawing on top of it');
+      await page.click('.fb-panel-close');
+      await page.waitForFunction(() => document.getElementById('fb-panel').hidden, null, { timeout: 5000 });
+      const dockBackOk = await page.evaluate(() => !document.getElementById('mdock').hidden);
+      ok(dockBackOk, '390px: closing the sheet brings the dock back');
+      const bad = await fixedOverlaps(page);
+      ok(bad.length === 0, `390px after closing the sheet: still no fixed/sticky overlaps (${JSON.stringify(bad)})`);
+    }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  }
+
+  // ---------- Mutation-proof the intersection checker itself (ship-with-checks step 4): force
+  // two real, currently-visible fixed elements onto the same rect and confirm fixedOverlaps()
+  // reports it, then remove the override and confirm the same page is clean again. Proves the
+  // CHECK can fail, not only that today's CSS happens to pass it. ----------
+  {
+    const d = await seedWithOrigin();
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${d.id}`);
+      await patientRendered(page);
+      await populateDock(page);
+      const cleanBefore = await fixedOverlaps(page);
+      ok(cleanBefore.length === 0, 'mutation proof setup: the page is clean before the forced overlap');
+      // #qc-pill (unlike #fb-pill) always exists regardless of whether a draft was successfully
+      // created above -- the fixture always has question cards -- so this mutation does not
+      // depend on populateDock()'s own text-selection step having succeeded.
+      await page.evaluate(() => {
+        const a = document.getElementById('qc-pill').getBoundingClientRect();
+        const t = document.getElementById('to-top');
+        t.style.setProperty('position', 'fixed', 'important');
+        t.style.setProperty('left', a.left + 'px', 'important');
+        t.style.setProperty('top', a.top + 'px', 'important');
+        t.style.setProperty('width', a.width + 'px', 'important');
+        t.style.setProperty('height', a.height + 'px', 'important');
+        t.style.setProperty('opacity', '1', 'important');
+        t.classList.add('show');
+      });
+      const mutated = await fixedOverlaps(page);
+      ok(mutated.some((pair) => pair.includes('#qc-pill') && pair.includes('#to-top')), `mutation proof: forcing #to-top onto #qc-pill's own rect makes the checker fail (${JSON.stringify(mutated)})`);
+      await page.evaluate(() => { document.getElementById('to-top').removeAttribute('style'); document.getElementById('to-top').classList.remove('show'); });
+      const cleanAfter = await fixedOverlaps(page);
+      ok(cleanAfter.length === 0, 'mutation proof: removing the forced override makes the same page clean again');
+    }, { viewport: { width: 1280, height: 900 } });
   }
 }
 
@@ -6328,6 +6621,7 @@ const RUNNERS = {
   'question-cards': runQuestionCards,
   'r12-review-fixes': runReviewFixesR12,
   'submit-flow': runSubmitFlow,
+  'dock-layout': runDockLayout,
   'versions': runVersions,
   'preview-tool': runPreviewTool,
   'inline-diagrams': runInlineDiagrams,

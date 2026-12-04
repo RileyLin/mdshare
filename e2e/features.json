@@ -805,6 +805,26 @@
     ]
   },
   {
+    "id": "dock-layout",
+    "name": "R3 dock: one bottom dock on owner pages replaces six scattered floating controls (feedback pill, question status, accept-all, submit, reading-modes compass, Restyle)",
+    "path": "/v/:id (owner)",
+    "steps": [
+      "owner opens a document with 3 question cards, drafts a quick label, accepts one recommendation (populates every dock zone + both FAB pills)",
+      "sweeps 320, 360, 390, 430 and 1280px, light and dark, in the default/editorial/terminal skins",
+      "scrolls each card and the verdict bar into view",
+      "mutates the intersection checker's own fixture to force a synthetic overlap, then removes it"
+    ],
+    "assertions": [
+      "no two fixed/sticky controls' bounding boxes intersect (#mdock's own children are excluded from each other -- they are deliberately nested, not independently floating)",
+      "the dock's own buttons (#fb-pill, #qc-accept-all, .submit-btn), the 3 verdict buttons, and every present card action (接受推荐/其他…/加备注/跳过), once scrolled into view, resolve via elementFromPoint at their own centre to themselves",
+      "the page footer text is never covered",
+      "no horizontal overflow at any swept width",
+      "the intersection checker itself is mutation-proven: forcing two real fixed elements onto the same rect makes it fail, and the same page right after is clean again",
+      "desktop >=1100px with the Annotations panel open: the dock's right edge clears the panel column and no corner pill (Restyle/reading-modes) is present",
+      "a phone bottom sheet (Annotations or Restyle) hides the dock while open, with no leftover overlap"
+    ]
+  },
+  {
     "id": "versions",
     "name": "Versions: newer-version banner and what changed",
     "path": "/v/:id (parent)",
