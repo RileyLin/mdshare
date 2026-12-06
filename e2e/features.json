@@ -1228,7 +1228,7 @@
       "390px and 1280px, light and dark"
     ],
     "assertions": [
-      "review (default): a question-multi chips card plus a question-text box render, both Intent: improve; NO verdict bar; the faint '\u8fd9\u7247\u60f3\u8981\uff1areview' note shows at the end",
+      "review (default): a question-multi chips card plus a question-text box render, both Intent: improve; NO verdict bar; the faint '\u8fd9\u7bc7\u60f3\u8981\uff1areview' note shows at the end",
       "learn: a single-choice comprehension card (Intent: understanding) plus a text card (Intent: depth) render; NO verdict bar",
       "decide: the verdict bar shows; NO synthetic question card is injected",
       "a document with its own cards gets ONLY those cards (no fallback appended) plus the dock; no verdict bar (ask is review, no :::verdict marker)",

@@ -7098,7 +7098,7 @@ async function runDocEndings(ctx, ok) {
     ok(intents.every((v) => v === 'improve'), `both review cards declare Intent: improve (got ${JSON.stringify(intents)})`);
     ok(await verdictHidden(page), 'no verdict bar for the default ask (review)');
     const note = await page.textContent('.md-ask-note');
-    ok(note.includes('review'), `the faint ask-note names 'review' (got "${note}")`);
+    ok(/\u6311\u6311\u6bdb\u75c5|your feedback/.test(note) && !note.includes('review'), `the faint ask-note says 'review' in plain words, not the raw id (got "${note}")`);
     ok((await page.locator('.md-question .mq-choices, .md-question textarea.mq-freetext').count()) >= 2, 'the fallback cards render through the SAME .md-question/.mq-* components real cards use');
     ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, 'no sideways scroll at desktop width');
   }, { viewport: { width: 1280, height: 1000 } });
@@ -7114,7 +7114,7 @@ async function runDocEndings(ctx, ok) {
     ok(cards.some((c) => c.kind === 'single' && c.intent === 'understanding'), `a single-choice comprehension card with Intent: understanding (got ${JSON.stringify(cards)})`);
     ok(cards.some((c) => c.kind === 'text' && c.intent === 'depth'), `a free-text question card with Intent: depth (got ${JSON.stringify(cards)})`);
     ok(await verdictHidden(page), 'no verdict bar for ask: learn');
-    ok((await page.textContent('.md-ask-note')).includes('learn'), 'the ask-note names learn');
+    ok(/\u4f60\u770b\u61c2|understand/.test(await page.textContent('.md-ask-note')), 'the ask-note says learn in plain words');
   }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
   // ---- decide: the verdict bar shows; no synthetic card is injected at all. ----
@@ -7125,7 +7125,7 @@ async function runDocEndings(ctx, ok) {
     await page.waitForSelector('#verdict-bar:not([hidden])', { timeout: 5000 });
     ok(!(await verdictHidden(page)), 'ask: decide shows the verdict bar');
     ok((await page.locator('.md-question').count()) === 0, 'decide gets NO synthetic question card');
-    ok((await page.textContent('.md-ask-note')).includes('decide'), 'the ask-note still names decide');
+    ok(/\u4f60\u62cd\u677f|your decision/.test(await page.textContent('.md-ask-note')), 'the ask-note says decide in plain words');
   });
 
   // ---- :::verdict marker: forces the bar even though ask defaults to review -- orthogonal to

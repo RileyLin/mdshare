@@ -280,7 +280,7 @@
   var FALLBACK_ENDING_MD = {
     review: {
       zh: [
-        ':::question-multi', '\u8fd9\u7247\u53cd\u9988\uff1f', '',
+        ':::question-multi', '\u4f60\u89c9\u5f97\u54ea\u91cc\u8981\u6539\uff1f', '',
         '- [ ] \u592a\u957f\u4e86', '- [ ] \u6ca1\u8bb2\u6e05', '- [ ] \u7f3a\u4f8b\u5b50', '- [ ] \u65b9\u5411\u4e0d\u5bf9',
         'Intent: improve', ':::', '',
         ':::question-text', '\u8fd8\u60f3\u8ba9\u6211\u6539\u4ec0\u4e48\uff1f', 'Intent: improve', ':::',
@@ -294,7 +294,7 @@
     },
     learn: {
       zh: [
-        ':::question', '\u8fd9\u7247\u8bb2\u6e05\u695a\u4e86\u5417\uff1f', '',
+        ':::question', '\u8fd9\u7bc7\u8bb2\u6e05\u695a\u4e86\u5417\uff1f', '',
         '- [ ] \u770b\u61c2\u4e86', '- [ ] \u6709\u4e00\u6bb5\u6ca1\u61c2', '- [ ] \u60f3\u6df1\u5165\u8bb2\u54ea\u5757',
         'Intent: understanding', ':::', '',
         ':::question-text', '\u95ee\u4e00\u53e5', 'Intent: depth', ':::',
@@ -1757,7 +1757,11 @@
   // author actually wrote, already sanitized to [\w-]{1,32} by FRONT_KEYS.ask at parse time).
   function askNote(root, meta, zh) {
     var ask = (meta && meta.ask) || 'review';
-    var text = zh ? ('\u8fd9\u7247\u60f3\u8981\uff1a' + ask) : ('This wants: ' + ask);
+    // The four built-in asks read as plain words (Riley, 2026-12-06: no raw ids in the UI);
+    // any other author-chosen id is shown as written.
+    var ZH = { decide: '\u4f60\u62cd\u677f', review: '\u4f60\u6311\u6311\u6bdb\u75c5', learn: '\u4f60\u770b\u61c2', fyi: '\u4f60\u77e5\u9053\u4e00\u4e0b' };
+    var EN = { decide: 'your decision', review: 'your feedback', learn: 'you to understand it', fyi: 'you to know' };
+    var text = zh ? ('\u8fd9\u7bc7\u60f3\u8981' + (ZH[ask] ? ZH[ask] : '\uff1a' + ask)) : ('This wants ' + (EN[ask] || ': ' + ask));
     root.appendChild(el('p', 'md-ask-note', text));
   }
 

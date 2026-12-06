@@ -312,7 +312,7 @@ supplies a sane built-in ending only when you didn't.
 - `ask: <label>` -- a free short label, 1-32 characters (letters/digits/_/-), e.g. `decide` |
   `review` | `learn` | `fyi` | `interview-drill` | anything of your own. No frontmatter, or an
   empty ask key, means `review`. Shown faintly at the very end of every document, for every
-  viewer ("这片想要：<ask>" / "This wants: <ask>") -- purely informational, never a secret.
+  viewer ("这篇想要你…（内置四种用白话）/ 这篇想要：<ask>" / "This wants: <ask>") -- purely informational, never a secret.
   `ask` is also stored as the task_type on every feedback/answer row this document collects (GET
   ?action=feedback's existing `task_type` field), so corrections on `learn` docs and corrections
   on `decide` docs can be told apart later.
