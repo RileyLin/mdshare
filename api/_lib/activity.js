@@ -30,7 +30,13 @@ export const FEEDBACK_STATUSES = ['draft', 'open', 'resolved', 'dismissed'];
 // apply to mdshare_pastes.style_meta, generalized here via tenant.js's selectOwnedOptional()/
 // insertOwnedOptional(). tests/feedback-ship-safety.test.mjs proves every one of these degrades
 // gracefully (never a 500) against a fake Supabase that rejects them outright.
-const OPTIONAL_FEEDBACK_COLUMNS = ['label', 'label_tip', 'verdict', 'question_key', 'answer', 'source', 'client', 'agent_host', 'agent_session', 'task_type'];
+// `card_intent` (F1+F2 adversarial review fix, 2026-12-06, migration 028): the card's own
+// declared `Intent:` for a `kind:'answer'` row -- its OWN column now, never `verdict` (see
+// validateAnswer()'s own comment below for why reusing `verdict` was wrong: migration 025's
+// `verdict IS NULL OR verdict IN ('approved','approved-with-notes','denied')` CHECK rejects
+// every other value on production, so every answer with no Intent: line, or any Intent other
+// than one that happens to collide with a verdict id, 500ed).
+const OPTIONAL_FEEDBACK_COLUMNS = ['label', 'label_tip', 'verdict', 'question_key', 'answer', 'source', 'client', 'agent_host', 'agent_session', 'task_type', 'card_intent'];
 const FEEDBACK_SELECT_CORE = 'id,doc_id,kind,quote,note,context,status,resolved_in,created_at,resolved_at';
 const FEEDBACK_SELECT_LABELS = OPTIONAL_FEEDBACK_COLUMNS.join(',');
 
@@ -277,7 +283,7 @@ export const MAX_CHOICE_LABEL_CHARS = 200;
 // test below can assert the two numbers never disagree.
 export const MAX_ANSWER_QUOTE_CHARS = 400;
 const QUESTION_KEY_RE = /^[A-Za-z0-9_-]{1,100}$/;
-const EMPTY_FEEDBACK_VALUE = { label: null, label_tip: null, verdict: null, question_key: null, answer: null };
+const EMPTY_FEEDBACK_VALUE = { label: null, label_tip: null, verdict: null, question_key: null, answer: null, card_intent: null };
 
 // The optional provenance fields every feedback shape may carry: `source` (page|chat|import|
 // agent), `client` (free text, capped; createFeedback() defaults it to 'mdshare' when absent) and
@@ -316,25 +322,27 @@ function validateAnswer(b, extras) {
   if (!QUESTION_KEY_RE.test(String(b.question_key ?? ''))) return { error: 'question_key must be 1-100 letters, digits, _ or -' };
   const a = b.answer;
   if (!a || typeof a !== 'object' || Array.isArray(a)) return { error: 'answer must be an object: {choice?, choices?, text?, other?, note?, skipped?, cleared?}' };
-  // Dynamic document endings (2026-12-06): an optional `Intent: <id>` line on the question block
-  // itself (public/assets/question-blocks.js's parser), echoed back by the client as `b.intent`
-  // on every answer POST for that card. Normalized to one of the FIXED INTENT_IDS here -- the
-  // server, never the client, is the authority -- with an unrecognised or missing value always
-  // becoming 'other' rather than refused, so a typo'd/future id never fails an otherwise-good
-  // answer; this also means `Intent:` can never carry an instruction to an agent, only ever one
-  // of six fixed ids. Stored in the row's OWN `verdict` column (never `label`): `label` is read
-  // by loop.js's highlightAll() for ANY row with a non-null label + quote, to highlight that
-  // quote's text in the document in the label's colour -- an answer row's `quote` is the
-  // question's own PROMPT, which really does appear inside the document (inside the question
-  // card), so a non-null label here would make loop.js start trying to highlight question
-  // prompts with an undefined colour as an unintended side effect. Nothing reads an answer row's
-  // `.verdict` without first checking `kind === 'verdict'` (every other call site in this file,
-  // loop.js and rules.js does), so this reuse is inert everywhere except the one place (this
-  // feature) that now reads it on purpose. Not the same "intent" as feedbackIntent() below
-  // (inform/revise, derived, never stored) -- that one is unaffected, always 'inform' for
-  // kind:'answer' -- this is the card's OWN declared category (decision/improve/understanding/
-  // depth/rating/other); see llms.txt/agents.md for the exact wording this ships with, so the
-  // two concepts don't collide in anyone's head either.
+  // F1+F2 (adversarial review fix, 2026-12-06): an optional `Intent: <id>` line on the question
+  // block itself (public/assets/question-blocks.js's parser), echoed back by the client as
+  // `b.intent` on every answer POST for that card. Normalized to one of the FIXED INTENT_IDS
+  // here -- the server, never the client, is the authority -- with an unrecognised or missing
+  // value always becoming 'other' rather than refused, so a typo'd/future id never fails an
+  // otherwise-good answer; this also means `Intent:` can never carry an instruction to an agent,
+  // only ever one of six fixed ids.
+  //
+  // Stored in its OWN column, `card_intent` (migration 028) -- NEVER `verdict` and NEVER
+  // `label`. This branch used to store it in `verdict` (PLAN.md decision 10's own reasoning: no
+  // other code path reads an answer row's `.verdict` without first checking `kind === 'verdict'`
+  // first, so the reuse looked inert). That reasoning covered every CODE path, but missed the
+  // DATABASE: migration 025 (applied to production 2026-12-03, BEFORE this feature shipped) put
+  // `CHECK (verdict IS NULL OR verdict IN ('approved', 'approved-with-notes', 'denied'))` on this
+  // exact column, so writing `verdict: 'other'` (the default for every card with no `Intent:`
+  // line -- i.e. EVERY existing `:::question` card, every fallback ending, every rule-proposal
+  // answer) violated that CHECK and 500ed on production. See
+  // doc-endings-2026-12-06/ADVERSARIAL-REVIEW.md F1 for the full repro against real Postgres.
+  // `card_intent` keeps `verdict` NULL on every answer row, exactly like every row that isn't
+  // `kind: 'verdict'` already was before this feature existed -- no column is shared between an
+  // approval state and a card's own declared category ever again.
   const intent = INTENT_IDS.includes(b.intent) ? b.intent : 'other';
   // M5 (review fix, 2026-12-03): keep the question's own prompt (capped, same bound
   // question-blocks.js caps a prompt to -- MAX_QUESTION_PROMPT_CHARS) alongside the answer, so an
@@ -350,7 +358,7 @@ function validateAnswer(b, extras) {
   // no longer resurrects the answer the owner just removed. The intent is kept even on a clear
   // (the question block's own declared category hasn't changed just because the answer was
   // cleared).
-  if (a.cleared === true) return { value: { doc_id: b.id, kind: 'answer', quote, note: null, context: {}, ...EMPTY_FEEDBACK_VALUE, verdict: intent, question_key: b.question_key, answer: {}, ...extras } };
+  if (a.cleared === true) return { value: { doc_id: b.id, kind: 'answer', quote, note: null, context: {}, ...EMPTY_FEEDBACK_VALUE, card_intent: intent, question_key: b.question_key, answer: {}, ...extras } };
   if (a.choice !== undefined && a.choice !== null && typeof a.choice !== 'string') return { error: 'answer.choice must be a string' };
   if (a.choices !== undefined && a.choices !== null && (!Array.isArray(a.choices) || a.choices.length > MAX_ANSWER_CHOICES || a.choices.some((c) => typeof c !== 'string'))) return { error: `answer.choices must be an array of at most ${MAX_ANSWER_CHOICES} strings` };
   for (const field of ['text', 'other', 'note']) {
@@ -375,7 +383,7 @@ function validateAnswer(b, extras) {
     ...(note && note.trim() ? { note } : {}),
     ...(skipped ? { skipped: true } : {}),
   };
-  return { value: { doc_id: b.id, kind: 'answer', quote, note: null, context: {}, ...EMPTY_FEEDBACK_VALUE, verdict: intent, question_key: b.question_key, answer, ...extras } };
+  return { value: { doc_id: b.id, kind: 'answer', quote, note: null, context: {}, ...EMPTY_FEEDBACK_VALUE, card_intent: intent, question_key: b.question_key, answer, ...extras } };
 }
 
 export function validateFeedback(body) {
@@ -465,7 +473,7 @@ function degradeFeedbackRow(row, error, strippedCols) {
     const bits = [];
     if (out.kind === 'label') bits.push(`[quick label: ${out.label || 'unknown'}]`);
     if (out.kind === 'verdict') bits.push(`[verdict: ${out.verdict || 'unknown'}]`);
-    if (out.kind === 'answer') bits.push(`[question answer ${out.question_key || '?'}: ${JSON.stringify(out.answer || {}).slice(0, 300)}]`);
+    if (out.kind === 'answer') bits.push(`[question answer ${out.question_key || '?'} (intent ${out.card_intent || 'unknown'}): ${JSON.stringify(out.answer || {}).slice(0, 300)}]`);
     out.note = [...bits, out.note].filter(Boolean).join(' ').slice(0, 2000);
     out.kind = 'note';
     changed = true;
@@ -484,20 +492,36 @@ function degradeFeedbackRow(row, error, strippedCols) {
 // denial or an "approved, with notes" verdict does.
 const INFORM_LABELS = ['good'];
 const INFORM_VERDICTS = ['approved'];
+// F2 (adversarial review fix, 2026-12-06): an answer whose card_intent is 'improve' -- the
+// fallback `review` ending's own two cards, and any author-written card that opts into the same
+// category -- IS a revision request, not a mere record, PROVIDED there is actually something to
+// act on (a real pick/Other/free-text answer; Skip/an empty clear is never "please revise", the
+// same `answerHasContent` test question-cards.js's own hasAnswerContent()/Plannotator's
+// isQuestionAnswered() already use). Every other card_intent (decision/understanding/depth/
+// rating/other) stays 'inform' -- a reply to a yes/no decision, a comprehension check or an FYI
+// ack is a real signal, but not "go fix this document" the way a 方向不对/改成 X answer is.
+function answerHasContent(f) {
+  const a = f && f.answer;
+  if (!a || typeof a !== 'object') return false;
+  if (a.skipped) return false;
+  return !!((a.choice && String(a.choice).trim()) || (Array.isArray(a.choices) && a.choices.length) || (a.text && String(a.text).trim()) || (a.other && String(a.other).trim()));
+}
 export function feedbackIntent(f) {
   if (!f) return null;
   if (f.kind === 'verdict') return INFORM_VERDICTS.includes(f.verdict) ? 'inform' : 'revise';
   if (f.kind === 'label') return INFORM_LABELS.includes(f.label) ? 'inform' : 'revise';
-  if (f.kind === 'answer') return 'inform';
+  if (f.kind === 'answer') return f.card_intent === 'improve' && answerHasContent(f) ? 'revise' : 'inform';
   return 'revise'; // legacy kinds (example/unclear/wrong/expand) and note: unchanged, always actionable
 }
 // The specific tag an actionable row should show (the Inbox's "你说：…"): the label id for
-// `label`, the verdict id for `verdict`, the bare kind otherwise -- more specific than the kind
-// alone, which can't otherwise be told apart (every 'label'/'verdict' row looks the same by kind).
+// `label`, the verdict id for `verdict`, the card's own card_intent for a 'revise'-intent
+// `answer` (F2 fix -- the Inbox previously had no way to show WHAT about the answer needs
+// revising, only the bare word "answer"), the bare kind otherwise.
 export function feedbackTag(f) {
   if (!f) return null;
   if (f.kind === 'label') return f.label || f.kind;
   if (f.kind === 'verdict') return f.verdict || f.kind;
+  if (f.kind === 'answer') return f.card_intent || f.kind;
   return f.kind;
 }
 
@@ -536,11 +560,15 @@ async function upsertAnswerFeedback(me, row, depth) {
     const patch = {
       quote: row.quote, note: row.note, context: row.context, answer: row.answer, status: nextStatus, resolved_in: null, resolved_at: null,
       source: row.source, client: row.client, task_type: row.task_type,
-      // Dynamic document endings (2026-12-06): refresh the card's declared Intent (stored in
-      // `verdict`, see validateAnswer()'s own comment) on every edit too, not just the first
-      // answer -- an owner editing the document's `Intent:` line and re-answering should not be
-      // stuck with the FIRST intent this question_key ever stored.
-      verdict: row.verdict,
+      // F1+F2 (adversarial review fix, 2026-12-06): refresh the card's declared Intent (its OWN
+      // `card_intent` column, migration 028 -- never `verdict`, see validateAnswer()'s own
+      // comment for why reusing `verdict` broke production) on every edit too, not just the
+      // first answer -- an owner editing the document's `Intent:` line and re-answering should
+      // not be stuck with the FIRST intent this question_key ever stored. Kills the surviving
+      // mutant the adversarial review named: "re-answering after the Intent: line changes
+      // updates card_intent" had no test pinning it (tests/doc-endings-intent.test.mjs now has
+      // one).
+      card_intent: row.card_intent,
     };
     // L1 (adversarial review fix, 2026-12-03): repeat the OBSERVED status in the PATCH's own
     // filter (not just `id=eq.`) -- without it, a submit (PATCH ...&status=eq.draft -> open)
@@ -556,18 +584,35 @@ async function upsertAnswerFeedback(me, row, depth) {
     try {
       rows = await activityWrite('mdshare_feedback', me, 'PATCH', patchFilter, patch);
     } catch (e) {
-      // Pre-026 fallback (H1/M1 interaction, 2026-12-03): M1 (above) means an EDIT of an
-      // existing answer can now try to write status:'draft' too, not just a brand-new one --
-      // the OLD status CHECK (open|resolved|dismissed; 026 not applied yet) rejects that the
-      // same way it always rejected it on a fresh INSERT before degradeFeedbackRow() existed,
-      // but activityWrite's PATCH branch has no degrade callback of its own. Mirror
-      // degradeFeedbackRow's own single-line fallback here instead of threading a whole degrade
-      // callback through patchOwned for the one column that can ever violate here: `tests/
-      // feedback-draft-submit.test.mjs`'s H1 test (two sequential answer edits, pre-026) is what
-      // caught this -- a fix for M1 silently reintroducing a 500 the project already promises
-      // not to have (026's own migration file comment).
-      if (!/\b23514\b/.test(e.message) || patch.status !== 'draft') throw e;
-      rows = await activityWrite('mdshare_feedback', me, 'PATCH', patchFilter, { ...patch, status: 'open' });
+      // Pre-028 fallback (F1+F2 adversarial review fix, 2026-12-06): `card_intent` (migration
+      // 028) has no automatic optional-column stripping on a PATCH -- only insertOwnedOptional()
+      // (the INSERT path) retries without an unknown column; activityWrite's PATCH branch
+      // (patchOwned) has none of its own. Retry once without `card_intent` on PostgREST's own
+      // unknown-column error naming it, so refreshing an EXISTING answer's declared Intent
+      // degrades gracefully pre-028 instead of 500ing, the same promise OPTIONAL_FEEDBACK_COLUMNS
+      // already makes for every first-time insert. (A first answer to a question never reaches
+      // this branch at all pre-028: insertOwnedOptional's own column-strip already drops
+      // `card_intent` from the row before it is ever inserted, so `existing[0]` is only ever
+      // found here once the column genuinely exists.)
+      if (/\b(42703|PGRST204)\b/.test(e.message) && /card_intent/.test(e.message)) {
+        const withoutCardIntent = { ...patch };
+        delete withoutCardIntent.card_intent;
+        rows = await activityWrite('mdshare_feedback', me, 'PATCH', patchFilter, withoutCardIntent);
+      } else if (!/\b23514\b/.test(e.message) || patch.status !== 'draft') {
+        // Pre-026 fallback (H1/M1 interaction, 2026-12-03): M1 (above) means an EDIT of an
+        // existing answer can now try to write status:'draft' too, not just a brand-new one --
+        // the OLD status CHECK (open|resolved|dismissed; 026 not applied yet) rejects that the
+        // same way it always rejected it on a fresh INSERT before degradeFeedbackRow() existed,
+        // but activityWrite's PATCH branch has no degrade callback of its own. Mirror
+        // degradeFeedbackRow's own single-line fallback here instead of threading a whole degrade
+        // callback through patchOwned for the one column that can ever violate here: `tests/
+        // feedback-draft-submit.test.mjs`'s H1 test (two sequential answer edits, pre-026) is what
+        // caught this -- a fix for M1 silently reintroducing a 500 the project already promises
+        // not to have (026's own migration file comment).
+        throw e;
+      } else {
+        rows = await activityWrite('mdshare_feedback', me, 'PATCH', patchFilter, { ...patch, status: 'open' });
+      }
     }
     if (!rows.length) {
       if ((depth || 0) >= 3) throw new Error('upsertAnswerFeedback: status kept changing under a concurrent write');
@@ -593,6 +638,7 @@ export async function createFeedback(me, value, docRow) {
     verdict: value.verdict ?? null,
     question_key: value.question_key ?? null,
     answer: value.answer ?? null,
+    card_intent: value.card_intent ?? null,
     source: value.source ?? null,
     client: value.client || 'mdshare',
     agent_host: origin.agent ?? null,
@@ -813,9 +859,15 @@ export async function buildInbox(me) {
     // from something that actually needs a revision -- an open row that ISN'T actionable (M4's
     // `intent === 'inform'`) must never put a document in the 'revising' group at all. Ordered
     // newest-first so the one tag kept per document (openFeedbackByDoc) is its most recent.
+    // F2 (adversarial review fix, 2026-12-06): also select card_intent/answer (tolerant of a
+    // pre-028 database the same way -- selectOwnedOptional's own fallback below simply drops
+    // them) so an 'improve'-intent answer with real content is ALSO treated as "needs revision"
+    // here, agreeing with feedbackIntent()'s own derivation (api/_lib/activity.js) and the
+    // watcher/Kit side (kit/feedback-trigger.js, kit/FEEDBACK.md) instead of every :::question
+    // answer silently never reaching the 'revising' group no matter what it says.
     selectOwnedOptional(
       'mdshare_feedback', me,
-      `doc_id=in.${inList(ids)}&status=eq.open&select=doc_id,kind,label,verdict&order=created_at.desc`,
+      `doc_id=in.${inList(ids)}&status=eq.open&select=doc_id,kind,label,verdict,card_intent,answer&order=created_at.desc`,
       `doc_id=in.${inList(ids)}&status=eq.open&select=doc_id,kind&order=created_at.desc`,
     ),
   ]);

@@ -254,9 +254,13 @@ fix 2026-12-03 -- the easiest way to match an answer to its block, no hashing re
 `quote` against each `:::question*` block's first non-blank line), and
 `answer: {choice?, choices?, text?, other?, note?, skipped?}` -- see `/llms.txt`'s "Reading loop"
 section for the exact shape, `question_key`'s own FNV-1a derivation (only needed if you're
-matching WITHOUT `quote`, e.g. from stored data that predates this fix), and `intent`
-("revise"/"inform" -- an answer is always "inform", never a to-do). A malformed block just shows
-as a plain note (its own content, no title); it never breaks the page.
+matching WITHOUT `quote`, e.g. from stored data that predates this fix), `card_intent`
+(decision | improve | understanding | depth | rating | other -- the card's OWN declared
+`Intent:` line, migration 028; `verdict` is always null here, never reused to carry it), and
+`intent` ("revise"/"inform", derived server-side -- an `improve`-intent answer with a real pick/
+Other/free-text answer is "revise"; every other `card_intent`, or an empty/skipped answer, is
+"inform"). A malformed block just shows as a plain note (its own content, no title); it never
+breaks the page.
 
 ## Privacy and secrets
 

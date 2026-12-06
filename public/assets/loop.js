@@ -382,7 +382,28 @@
     var fm = R.splitFrontmatter(D.content || '');
     var ask = fm.meta.ask || 'review';
     var vm = R.extractVerdictMarker ? R.extractVerdictMarker(fm.body) : { hasMarker: false };
-    return ask === 'decide' || !!vm.hasMarker;
+    // F5 (adversarial review fix, 2026-12-06): also show the bar when this document already HAS
+    // a verdict row -- submitted, or a still-unsent DRAFT. Every document published before this
+    // branch (or simply not `ask: decide`) has neither `ask: decide` nor a `:::verdict` marker,
+    // so an owner who already tapped 可以/可以但…/不行 on it would otherwise lose the bar entirely:
+    // it could never be seen again, let alone changed, and a pending (not yet sent) draft verdict
+    // would have nothing on the page showing what will be sent or letting the owner delete it.
+    // `cachedItems` (this file's own merged server+local feedback snapshot, declared further
+    // down in the "Feedback pill + panel" section) is `undefined` on the very FIRST synchronous
+    // call made right after this function is defined -- `(cachedItems || [])` degrades that to
+    // "no verdict row yet", which is corrected the moment the real list is known: both
+    // loadFeedback() and every optimistic local patch call syncVerdictVisibility() again (via
+    // renderFeedbackUI()) once cachedItems actually holds the document's rows.
+    //
+    // Not chosen instead: also listing verdicts in the Feedback panel (the review's other
+    // offered option). The panel already deliberately filters `kind === 'verdict'` out
+    // (PLAN.md's own original design: the verdict bar IS the UI for a verdict, the panel is for
+    // quote-anchored annotations) -- adding a second place that shows the same state would be
+    // the "second engine for the same job" this project's own rule (ship-with-checks §3) rejects.
+    // Restoring the bar's own visibility is the single change that makes the existing, intended
+    // UI reachable again, with nothing new to keep in sync.
+    var hasVerdictRow = (cachedItems || []).some(function (f) { return f.kind === 'verdict'; });
+    return ask === 'decide' || !!vm.hasMarker || hasVerdictRow;
   }
   function syncVerdictVisibility() { verdictBar.hidden = !computeShowVerdict(); }
   syncVerdictVisibility();
@@ -738,6 +759,11 @@
     // The most recent verdict (items are newest-first) decides the bar's picked state.
     renderVerdict(items.filter(function (f) { return f.kind === 'verdict'; })[0] || null);
     renderSubmitBar(items);
+    // F5 (adversarial review fix, 2026-12-06): re-check the bar's own visibility every time the
+    // merged list changes -- the FIRST computeShowVerdict() call (above, at script load) ran
+    // before `cachedItems` held anything; this is what actually restores the bar for an existing
+    // verdict once the real list (or this tab's own optimistic patch) is known.
+    syncVerdictVisibility();
   }
   loadFeedback();
 

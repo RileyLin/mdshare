@@ -21,6 +21,18 @@ export const DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tab
 // and :::verdict is silently and intentionally stripped -- the exact bug the task named.
 const QUESTION_WORD = 'question';
 const VERDICT_WORD = 'verdict';
+// F8 (adversarial review fix, 2026-12-06): the marker must be a BARE `:::verdict` line -- no
+// trailing text, no trailing colon -- to match render.js's own VERDICT_MARKER_RE
+// (`/^:::verdict[ \t]*$/`) exactly; keep the two in sync by hand (lint.js is a server module,
+// render.js a browser IIFE with no shared import path between them -- the same posture
+// DIRECTIVES itself already takes, checked byte-for-byte against render.js by
+// tests/lint.test.mjs). Before this fix, `dm[1]` (`/^:::([a-z]+)\b/`) stopped at the first
+// space or colon, so `:::verdict please` and `:::verdict:` both matched `dm[1] === 'verdict'`
+// and were treated as the known, nothing-to-warn-about bare marker -- even though render.js's
+// own stricter regex never recognises either as the marker, so the reader sees the literal line
+// and gets no verdict bar: lint's own "will show as plain text" promise silently failing for
+// exactly the one case F8 named.
+const VERDICT_MARKER_FULL_RE = /^:::verdict[ \t]*$/;
 
 const MERMAID_TYPES = /^(graph|flowchart|sequenceDiagram|classDiagram|stateDiagram(-v2)?|erDiagram|journey|gantt|pie|quadrantChart|requirementDiagram|gitGraph|mindmap|timeline|sankey(-beta)?|xychart(-beta)?|block(-beta)?|packet(-beta)?|kanban|architecture(-beta)?|radar(-beta)?|treemap(-beta)?|C4(Context|Container|Component|Dynamic|Deployment)|zenuml|%%)/;
 const REDACTED = /__OPENCLAW_REDACTED__|\[REDACTED\]|Bearer \*\*\*|<redacted>/i;
@@ -104,8 +116,12 @@ export function lintMarkdown(markdown) {
     const dm = /^:::([a-z]+)\b/.exec(raw);
     if (dm) {
       if (dm[1] === VERDICT_WORD) {
-        // A bare, self-closing marker (render.js's extractVerdictMarker(): no body, no closing
-        // fence to track) -- known, recognised, nothing to warn about either way.
+        // F8: a bare `:::verdict` line (render.js's extractVerdictMarker(): no body, no closing
+        // fence to track) is known, recognised, nothing to warn about. Anything else that still
+        // starts with the word `verdict` (`:::verdict please`, `:::verdict:`) is NOT the marker
+        // render.js actually recognises -- it renders as literal text with no verdict bar, so
+        // warn the same way an unknown block would, instead of silently saying nothing.
+        if (!VERDICT_MARKER_FULL_RE.test(raw)) add('verdict-marker', 'warn', n, 'This line starts with ":::verdict" but is not exactly that on its own line; the renderer only recognises a bare ":::verdict" marker (nothing after it), so this will show as plain text with no verdict bar.');
       } else if (DIRECTIVES.includes(dm[1]) || dm[1] === QUESTION_WORD) {
         if (directive) add('unclosed-block', 'warn', directive.line, `:::${directive.name} (line ${directive.line}) is not closed before :::${dm[1]} opens; add a line with just ::: after it.`);
         directive = { name: dm[1], line: n };

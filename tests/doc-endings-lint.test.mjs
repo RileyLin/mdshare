@@ -75,7 +75,7 @@ test('mutation proof: reverting to the pre-fix question-recognition line makes :
 });
 
 test('mutation proof: removing the dedicated VERDICT_WORD branch makes :::verdict warn "unknown-block" (the pre-fix bug for the marker too)', async () => {
-  const OLD = "      if (dm[1] === VERDICT_WORD) {\n        // A bare, self-closing marker (render.js's extractVerdictMarker(): no body, no closing\n        // fence to track) -- known, recognised, nothing to warn about either way.\n      } else if (DIRECTIVES.includes(dm[1]) || dm[1] === QUESTION_WORD) {";
+  const OLD = "      if (dm[1] === VERDICT_WORD) {\n        // F8: a bare `:::verdict` line (render.js's extractVerdictMarker(): no body, no closing\n        // fence to track) is known, recognised, nothing to warn about. Anything else that still\n        // starts with the word `verdict` (`:::verdict please`, `:::verdict:`) is NOT the marker\n        // render.js actually recognises -- it renders as literal text with no verdict bar, so\n        // warn the same way an unknown block would, instead of silently saying nothing.\n        if (!VERDICT_MARKER_FULL_RE.test(raw)) add('verdict-marker', 'warn', n, 'This line starts with \":::verdict\" but is not exactly that on its own line; the renderer only recognises a bare \":::verdict\" marker (nothing after it), so this will show as plain text with no verdict bar.');\n      } else if (DIRECTIVES.includes(dm[1]) || dm[1] === QUESTION_WORD) {";
   const REVERTED = "      if (DIRECTIVES.includes(dm[1]) || dm[1] === QUESTION_WORD) {";
   assert.equal(LINT_SRC.split(OLD).length - 1, 1, 'the exact verdict-recognition block must exist exactly once for this mutation to target it');
   const mutated = LINT_SRC.replace(OLD, REVERTED);
@@ -83,4 +83,31 @@ test('mutation proof: removing the dedicated VERDICT_WORD branch makes :::verdic
   const L = await loadLintFromSrc(mutated);
   const warns = L.lintMarkdown('# T\n\n:::verdict\n\nMore text.\n').warnings.map((w) => w.rule);
   assert.ok(warns.includes('unknown-block'), 'without the dedicated branch, :::verdict is reported as an unknown block too');
+});
+
+// ---------- F8 (adversarial review, 2026-12-06): a VERDICT_WORD line that is not EXACTLY the
+// bare marker must warn, not be silently treated as known-with-nothing-to-say. ----------
+
+test('F8: ":::verdict please" and ":::verdict:" are NOT the real marker -- lint warns, the renderer shows them as plain text with no bar', () => {
+  for (const line of [':::verdict please', ':::verdict:']) {
+    const md = `# T\n\n${line}\n\nMore text.\n`;
+    const r = lintMarkdown(md).warnings;
+    assert.ok(r.some((w) => w.rule === 'verdict-marker'), `expected a verdict-marker warning for ${JSON.stringify(line)} (got ${JSON.stringify(r)})`);
+    assert.ok(!r.some((w) => w.rule === 'unknown-block'), `${JSON.stringify(line)} should not ALSO be reported as an unrelated unknown block`);
+  }
+});
+
+test('F8: a bare ":::verdict" line still gets zero warnings (control)', () => {
+  const r = lintMarkdown('# T\n\n:::verdict\n\nMore text.\n').warnings;
+  assert.deepEqual(r, []);
+});
+
+test('F8 mutation proof: without the VERDICT_MARKER_FULL_RE check, ":::verdict please" is wrongly treated as the known bare marker (no warning at all)', async () => {
+  const OLD = "if (!VERDICT_MARKER_FULL_RE.test(raw)) add('verdict-marker', 'warn', n, 'This line starts with \":::verdict\" but is not exactly that on its own line; the renderer only recognises a bare \":::verdict\" marker (nothing after it), so this will show as plain text with no verdict bar.');";
+  assert.equal(LINT_SRC.split(OLD).length - 1, 1, 'the exact F8 check line must exist exactly once to mutate');
+  const mutated = LINT_SRC.replace(OLD, '// MUTATED: F8 check removed');
+  assert.notEqual(mutated, LINT_SRC);
+  const L = await loadLintFromSrc(mutated);
+  const warns = L.lintMarkdown('# T\n\n:::verdict please\n\nMore text.\n').warnings;
+  assert.deepEqual(warns, [], 'mutation proof: WITHOUT the check, ":::verdict please" wrongly gets zero warnings (the exact F8 bug)');
 });

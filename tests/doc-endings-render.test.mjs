@@ -110,6 +110,79 @@ test('hasQuestionDirective: false for an ordinary document, and ignores one writ
   assert.equal(R.hasQuestionDirective(['# T', '```', ':::question', '```'].join('\n')), false);
 });
 
+// ---------- F3 (adversarial review, 2026-12-06): fence-aware scanning must be CommonMark-exact
+// -- ~~~ fences, and a longer (4-backtick) fence showing a bare ``` line as its own CONTENT. The
+// OLD scanner only ever toggled on a bare ``` run, so both of these turned the verdict bar on
+// for real / suppressed a real fallback ending, and deleted the ":::verdict"/":::question" line
+// from the shown example code. ----------
+
+test('F3: a :::verdict example inside a ~~~ fence is NOT treated as the real marker', () => {
+  const md = ['# T', '', '~~~markdown', ':::verdict', '~~~', '', 'Body text.'].join('\n');
+  const out = R.extractVerdictMarker(md);
+  assert.equal(out.hasMarker, false, 'a ~~~-fenced example must not turn the bar on');
+  assert.ok(out.body.includes(':::verdict'), 'the fenced example text is left exactly as written');
+});
+
+test('F3: a :::verdict example inside a 4-backtick fence, with a bare ``` line as its own CONTENT, is NOT treated as the real marker', () => {
+  const md = ['# T', '', '````markdown', '```', ':::verdict', '```', '````', '', 'Body text.'].join('\n');
+  const out = R.extractVerdictMarker(md);
+  assert.equal(out.hasMarker, false, 'the inner bare ``` line must not be read as closing the outer 4-backtick fence');
+  assert.ok(out.body.includes(':::verdict'), 'the example text (including the inner ``` lines) is left exactly as written');
+});
+
+test('F3: a real (unfenced) :::verdict marker still works after the fence-tracking fix (control)', () => {
+  const out = R.extractVerdictMarker('# T\n\n:::verdict\n\nBody.');
+  assert.equal(out.hasMarker, true);
+});
+
+test('F3: hasQuestionDirective ignores a :::question example shown inside a ~~~ fence (so the real fallback ending still appears)', () => {
+  const md = ['# T', '', '~~~markdown', ':::question', 'Example?', ':::', '~~~'].join('\n');
+  assert.equal(R.hasQuestionDirective(md), false);
+});
+
+test('F3: hasQuestionDirective still finds a REAL :::question card after a ~~~-fenced example earlier in the doc', () => {
+  const md = ['# T', '', '~~~markdown', ':::question', 'Example?', ':::', '~~~', '', ':::question', 'Real one?', ':::'].join('\n');
+  assert.equal(R.hasQuestionDirective(md), true);
+});
+
+// ---------- F7 (adversarial review, 2026-12-06): `ask: constructor` / `toString` / `__proto__` /
+// `valueOf` must never print JavaScript internals. askNote() itself needs a real DOM to exercise
+// end to end (e2e's own `ask-prototype-key` fixture covers that); this pins the SAME lookup
+// discipline (Object.prototype.hasOwnProperty.call, never a bare bracket lookup) as a code-shape
+// check, the same level ship-with-checks rule 3 asks for when a full behavioural test needs a
+// real browser. ----------
+
+test('F7: askNote() looks up ZH/EN with Object.prototype.hasOwnProperty.call, never a bare bracket lookup (so an Object.prototype member name like "constructor" can never resolve to the inherited function)', () => {
+  const m = /function askNote\([^)]*\) \{[\s\S]*?\n {2}\}/.exec(SRC);
+  assert.ok(m, 'askNote() must exist to check its body');
+  assert.match(m[0], /hasOwnProperty/, 'askNote must reference hasOwnProperty somewhere in its guard');
+  assert.match(m[0], /\.call\(ZH,\s*ask\)/, 'ZH must be guarded by a hasOwnProperty .call(ZH, ask), not a bare ZH[ask]');
+  assert.match(m[0], /\.call\(EN,\s*ask\)/, 'EN must be guarded by a hasOwnProperty .call(EN, ask), not a bare EN[ask]');
+});
+
+// ---------- Mutant kill (m14, adversarial review, 2026-12-06): the ask note is built with
+// el()/textContent, never innerHTML -- a crafted `ask` value can never inject markup even if the
+// frontmatter charset FRONT_KEYS.ask enforces at parse time (`[\w-]{1,32}`) were ever relaxed
+// (m4+m14 together would be XSS with no test failing, per the review's own mutation table). A
+// real DOM is required to observe innerHTML's actual PARSING behaviour (a plain JS object stub
+// can't tell the two apart -- neither executes HTML parsing), so this is pinned as the code-shape
+// check the review itself suggested as the fallback ("within the regex limit if needed, or via a
+// unit check"). ----------
+
+test('mutant kill (m14): askNote() builds its note through el()/textContent, never innerHTML', () => {
+  const m = /function askNote\([^)]*\) \{[\s\S]*?\n {2}\}/.exec(SRC);
+  assert.ok(m, 'askNote() must exist to check its body');
+  assert.doesNotMatch(m[0], /\.innerHTML\s*=/, 'askNote must never assign to .innerHTML');
+  assert.match(m[0], /el\('p', 'md-ask-note', text\)/, 'askNote must build the note through the shared el() helper (which sets .textContent)');
+});
+
+test('mutant kill (m14): the shared el() helper itself sets .textContent, never .innerHTML', () => {
+  const m = /function el\([^)]*\) \{[^}]*\}/.exec(SRC);
+  assert.ok(m, 'el() must exist to check its body');
+  assert.match(m[0], /\.textContent\s*=/, 'el() must set .textContent');
+  assert.doesNotMatch(m[0], /\.innerHTML\s*=/, 'el() must never set .innerHTML');
+});
+
 // ============================================================================
 // Fallback-ending selection: which built-in widget per `ask`.
 // ============================================================================

@@ -206,9 +206,9 @@ test('mutation proof (L4, inbox-counts-drafts): without the `status=eq.open` sco
   try {
     const file = join(dir, 'api/_lib/activity.js');
     const src = readFileSync(file, 'utf8');
-    const needle = "`doc_id=in.${inList(ids)}&status=eq.open&select=doc_id,kind,label,verdict&order=created_at.desc`,\n      `doc_id=in.${inList(ids)}&status=eq.open&select=doc_id,kind&order=created_at.desc`,";
+    const needle = "`doc_id=in.${inList(ids)}&status=eq.open&select=doc_id,kind,label,verdict,card_intent,answer&order=created_at.desc`,\n      `doc_id=in.${inList(ids)}&status=eq.open&select=doc_id,kind&order=created_at.desc`,";
     assert.ok(src.includes(needle), "buildInbox's own status=eq.open feedback query must exist, verbatim, to mutate");
-    const replacement = "`doc_id=in.${inList(ids)}&status=in.(open,draft)&select=doc_id,kind,label,verdict&order=created_at.desc`,\n      `doc_id=in.${inList(ids)}&status=in.(open,draft)&select=doc_id,kind&order=created_at.desc`, // MUTATED: L4 inbox-counts-drafts";
+    const replacement = "`doc_id=in.${inList(ids)}&status=in.(open,draft)&select=doc_id,kind,label,verdict,card_intent,answer&order=created_at.desc`,\n      `doc_id=in.${inList(ids)}&status=in.(open,draft)&select=doc_id,kind&order=created_at.desc`, // MUTATED: L4 inbox-counts-drafts";
     const mutated = src.replace(needle, replacement);
     assert.notEqual(mutated, src);
     writeFileSync(file, mutated);

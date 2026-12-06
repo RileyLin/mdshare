@@ -230,14 +230,39 @@
   // FIRST such line is treated as the marker and stripped; lint.js (api/_lib/lint.js) recognises
   // the same bare word as a known block so it never warns "will show as plain text" about it.
   var VERDICT_MARKER_RE = /^:::verdict[ \t]*$/;
+  // F3 (adversarial review fix, 2026-12-06): fence-aware scanning, CommonMark-compliant --
+  // tracks the OPENING fence character ( ` or ~ ) and its run length, and closes only on a line
+  // with the SAME character and a run AT LEAST as long (0-3 leading spaces either way), exactly
+  // the rule marked's own block tokenizer uses. The old scanner only ever toggled on a bare
+  // ```` ``` ```` run, so a `~~~` fence (or a longer, e.g. 4-backtick, fence showing a bare
+  // ``` line as its own CONTENT) never registered as "inside a fence" at all: a `:::verdict`
+  // example written inside either kind of fence turned the verdict bar on for real and silently
+  // deleted the line from the shown code (the same bug hit hasQuestionDirective() below, which
+  // suppressed a document's real fallback ending because of a `:::question` example shown
+  // inside a `~~~` block). Shared by both scanners below so the fix lives in one place.
+  var FENCE_RE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
+  var FENCE_OPEN_RE = /^ {0,3}(`{3,}|~{3,})/;
+  function makeFenceTracker() {
+    var fenceChar = null, fenceLen = 0;
+    return function (line) {
+      if (fenceChar) {
+        var close = FENCE_RE.exec(line);
+        if (close && close[1].charAt(0) === fenceChar && close[1].length >= fenceLen) { fenceChar = null; fenceLen = 0; }
+        return true; // the fence's own opening/closing/body lines are all "inside" for our purposes
+      }
+      var open = FENCE_OPEN_RE.exec(line);
+      if (open) { fenceChar = open[1].charAt(0); fenceLen = open[1].length; return true; }
+      return false;
+    };
+  }
   function extractVerdictMarker(body) {
     var lines = String(body == null ? '' : body).split('\n');
-    var inFence = false;
+    var fence = makeFenceTracker();
     var hasMarker = false;
     var out = [];
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i];
-      if (/^\s*```/.test(line)) { inFence = !inFence; out.push(line); continue; }
+      var inFence = fence(line);
       if (!inFence && !hasMarker && VERDICT_MARKER_RE.test(line)) { hasMarker = true; continue; }
       out.push(line);
     }
@@ -252,11 +277,10 @@
   var QUESTION_OPEN_RE = /^:::question(?:-multi|-text)?\b/;
   function hasQuestionDirective(body) {
     var lines = String(body == null ? '' : body).split('\n');
-    var inFence = false;
+    var fence = makeFenceTracker();
     for (var i = 0; i < lines.length; i++) {
-      var line = lines[i];
-      if (/^\s*```/.test(line)) { inFence = !inFence; continue; }
-      if (!inFence && QUESTION_OPEN_RE.test(line)) return true;
+      var inFence = fence(lines[i]);
+      if (!inFence && QUESTION_OPEN_RE.test(lines[i])) return true;
     }
     return false;
   }
@@ -1761,7 +1785,19 @@
     // any other author-chosen id is shown as written.
     var ZH = { decide: '\u4f60\u62cd\u677f', review: '\u4f60\u6311\u6311\u6bdb\u75c5', learn: '\u4f60\u770b\u61c2', fyi: '\u4f60\u77e5\u9053\u4e00\u4e0b' };
     var EN = { decide: 'your decision', review: 'your feedback', learn: 'you to understand it', fyi: 'you to know' };
-    var text = zh ? ('\u8fd9\u7bc7\u60f3\u8981' + (ZH[ask] ? ZH[ask] : '\uff1a' + ask)) : ('This wants ' + (EN[ask] || ': ' + ask));
+    // F7 (adversarial review fix, 2026-12-06): `ask` passes the `[\w-]{1,32}` frontmatter regex,
+    // which allows every Object.prototype member name (constructor/toString/__proto__/valueOf/
+    // hasOwnProperty/isPrototypeOf/...) -- a bare `ZH[ask]`/`EN[ask]` lookup on these plain
+    // object literals resolved the INHERITED member instead of "not a known id", stringifying
+    // `function Object() { [native code] }` (or `[object Object]` for `__proto__`) into the
+    // page for every viewer. `Object.prototype.hasOwnProperty.call()` is the same guard
+    // splitFrontmatter()/frontKeyRegex() above already use for the identical bug class (L1,
+    // 2026-12-02); this is text-only (`el()`/`textContent`, never innerHTML), so it was never
+    // XSS, but it did leak JS internals onto a public page.
+    var has = Object.prototype.hasOwnProperty;
+    var zhWord = has.call(ZH, ask) ? ZH[ask] : null;
+    var enWord = has.call(EN, ask) ? EN[ask] : null;
+    var text = zh ? ('\u8fd9\u7bc7\u60f3\u8981' + (zhWord ? zhWord : '\uff1a' + ask)) : ('This wants ' + (enWord || ': ' + ask));
     root.appendChild(el('p', 'md-ask-note', text));
   }
 

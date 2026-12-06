@@ -281,13 +281,36 @@ async function cmdRead(positional, flags) {
 // a convenience, not a validator the server also trusts), but tests/cli-loop.test.mjs exercises
 // it directly.
 const ASK_RE = /^[\w-]{1,32}$/;
+// F4 (adversarial review fix, 2026-12-06): the same FRONT_KEY_RE/isValidFrontmatterInner guard
+// as mcp/src/tools.ts's own applyAskFrontmatter() -- see that file's comment for the full why.
+// Duplicated rather than imported for the same zero-dependency reason the rest of this file is.
+const FRONT_KEY_RE = {
+  accent: /^(amber|terracotta|teal|indigo)$/,
+  toc: /^(true|false)$/,
+  layout: /^(wide|standard)$/,
+  tables: /^(auto|table|cards|compact)$/,
+  skin: /^(warm|studio|editorial|terminal|notion|digest|origin|linear|raft)$/,
+  titleVariant: /^(auto|plain|cover|boot)$/,
+  summaryVariant: /^(auto|box|chips|quote)$/,
+  ask: ASK_RE,
+};
+function isValidFrontmatterInner(inner) {
+  const lines = inner.split(/\r?\n/).filter((l) => l.trim());
+  if (!lines.length) return false;
+  return lines.every((l) => {
+    const kv = /^\s*([a-zA-Z]+)\s*:\s*([\w-]+)\s*$/.exec(l);
+    return !!kv && Object.prototype.hasOwnProperty.call(FRONT_KEY_RE, kv[1]) && FRONT_KEY_RE[kv[1]].test(kv[2]);
+  });
+}
 function applyAskFrontmatter(markdown, ask) {
   if (typeof ask !== 'string' || !ASK_RE.test(ask)) fail(`--ask must be 1-32 letters, digits, _ or -, got ${JSON.stringify(ask)}`);
   const m = /^---[ \t]*\r?\n([\s\S]{0,600}?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(markdown);
-  if (!m) return `---\nask: ${ask}\n---\n${markdown}`;
-  const lines = m[1].split(/\r?\n/).filter((l) => l.trim() && !/^\s*ask\s*:/.test(l));
-  lines.push(`ask: ${ask}`);
-  return `---\n${lines.join('\n')}\n---\n${markdown.slice(m[0].length)}`;
+  if (m && isValidFrontmatterInner(m[1])) {
+    const lines = m[1].split(/\r?\n/).filter((l) => l.trim() && !/^\s*ask\s*:/.test(l));
+    lines.push(`ask: ${ask}`);
+    return `---\n${lines.join('\n')}\n---\n${markdown.slice(m[0].length)}`;
+  }
+  return `---\nask: ${ask}\n---\n${markdown}`;
 }
 
 async function cmdCreate(positional, flags) {

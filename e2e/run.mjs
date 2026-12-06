@@ -7141,6 +7141,49 @@ async function runDocEndings(ctx, ok) {
     ok(!contentHtml.includes(':::verdict'), 'the marker line itself never shows as literal text in the rendered content (the raw markdown, embedded separately for the editor, still has it -- stored Markdown is never rewritten)');
   });
 
+  // ---- F3 (adversarial review, 2026-12-06): :::verdict/:::question EXAMPLES shown inside a
+  // ~~~ fence must never be read as the real thing -- no verdict bar, and the review fallback
+  // still appears (the document has no REAL :::question card of its own, only fenced examples). ----
+  const { id: fencedId } = await seedPaste(ctx.serverUrl, fixture('doc-endings-fenced-examples.md'), { cookie: ctx.ownerCookie, forwardedFor: nextFf() });
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${fencedId}`);
+    await waitRendered(page);
+    await page.waitForSelector('.md-question', { timeout: 5000 });
+    ok(await verdictHidden(page), 'F3: a :::verdict example inside a ~~~ fence never turns the bar on');
+    ok((await page.locator('.md-question').count()) === 2, 'F3: the :::question example inside the ~~~ fence is never read as a real card -- the review fallback (2 cards) still appears');
+    const contentHtml = await page.$eval('#content', (el) => el.innerHTML);
+    ok(contentHtml.includes(':::verdict') && contentHtml.includes(':::question'), 'F3: the fenced EXAMPLE text itself is shown verbatim as code, not stripped');
+  });
+
+  // ---- F5 (adversarial review, 2026-12-06): an EXISTING document (published before `ask`
+  // existed, or simply not ask: decide) that already has an owner's verdict row -- submitted or
+  // still a draft -- must keep the bar visible and editable, not lose it. ----
+  for (const draft of [false, true]) {
+    const { id: oldDocId } = await seedPaste(ctx.serverUrl, '# Old plan\n\nPublished before dynamic endings; no ask line at all.\n', { cookie: ctx.ownerCookie, forwardedFor: nextFf() });
+    ctx.sb.seed('mdshare_feedback', { id: `fb_f5${draft ? 'd' : 's'}${Math.random().toString(36).slice(2, 8)}`, owner_id: 1, doc_id: oldDocId, kind: 'verdict', verdict: 'denied', status: draft ? 'draft' : 'open', created_at: new Date().toISOString() });
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${oldDocId}`);
+      await waitRendered(page);
+      await page.waitForFunction(() => { const b = document.getElementById('verdict-bar'); return b && !b.hidden; }, null, { timeout: 5000 }).catch(() => {});
+      ok(!(await verdictHidden(page)), `F5: an existing ${draft ? 'DRAFT' : 'submitted'} verdict keeps the bar visible on a document with no ask: decide and no :::verdict marker`);
+      ok(await page.$eval('#verdict-bar [data-verdict="denied"]', (b) => b.classList.contains('picked')).catch(() => false), `F5: the bar shows the EXISTING verdict as picked (${draft ? 'draft' : 'submitted'})`);
+    });
+  }
+
+  // ---- F7 (adversarial review, 2026-12-06): `ask: constructor` (an Object.prototype member
+  // name) must print the literal word, never JS internals like "function Object() { [native
+  // code] }". ----
+  const { id: ctorId } = await seedPaste(ctx.serverUrl, fixture('doc-endings-ask-constructor.md'), { cookie: ctx.ownerCookie, forwardedFor: nextFf() });
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${ctorId}`);
+    await waitRendered(page);
+    await page.waitForSelector('.md-ask-note', { timeout: 5000 });
+    const note = await page.textContent('.md-ask-note');
+    ok(note.includes('constructor') && !/\[native code\]|function Object/.test(note), `F7: the note names the literal word "constructor", never the inherited Object.prototype function (got ${JSON.stringify(note)})`);
+    const childCount = await page.$eval('.md-ask-note', (el) => el.children.length);
+    ok(childCount === 0, 'F7/m14: the note has no child ELEMENTS -- built with textContent, not innerHTML');
+  });
+
   // ---- Agent-authored custom cards with their own Intent: lines: ONLY those cards show (no
   // fallback on top), answers save as drafts with the right intent, submit through the dock. ----
   const { id: customId } = await seedPaste(ctx.serverUrl, fixture('doc-endings-custom.md'), { cookie: ctx.ownerCookie, forwardedFor: nextFf() });
@@ -7163,9 +7206,10 @@ async function runDocEndings(ctx, ok) {
 
     const rows = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === customId && f.kind === 'answer');
     const decisionRow = rows.find((r) => r.answer && r.answer.choice === '继续');
-    ok(!!decisionRow && decisionRow.verdict === 'decision', `the card's own Intent: decision line is stored on the row (got ${JSON.stringify(decisionRow)})`);
+    ok(!!decisionRow && decisionRow.card_intent === 'decision', `the card's own Intent: decision line is stored on card_intent (got ${JSON.stringify(decisionRow)})`);
+    ok(!!decisionRow && decisionRow.verdict === null, `F1 fix: verdict stays NULL on an answer row, never reused to carry the Intent (got ${JSON.stringify(decisionRow)})`);
     const otherRow = rows.find((r) => r.answer && r.answer.text === 'A free-text note.');
-    ok(!!otherRow && otherRow.verdict === 'other', `a card with no Intent: line at all defaults to 'other' on the row (got ${JSON.stringify(otherRow)})`);
+    ok(!!otherRow && otherRow.card_intent === 'other', `a card with no Intent: line at all defaults to 'other' on card_intent (got ${JSON.stringify(otherRow)})`);
     ok(rows.every((r) => r.status === 'draft'), 'both answers save as DRAFTS, not sent yet');
 
     await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
@@ -7176,7 +7220,8 @@ async function runDocEndings(ctx, ok) {
     ok(submitResp.ok(), "the dock's submit action succeeds");
     const afterSubmit = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === customId && f.kind === 'answer');
     ok(afterSubmit.every((r) => r.status === 'open'), 'submitting through the dock flips both drafts to open, same single send path every other draft kind uses');
-    ok(afterSubmit.find((r) => r.verdict === 'decision') && afterSubmit.find((r) => r.verdict === 'other'), 'intent survives the submit (open) transition unchanged');
+    ok(afterSubmit.find((r) => r.card_intent === 'decision') && afterSubmit.find((r) => r.card_intent === 'other'), 'intent survives the submit (open) transition unchanged');
+    ok(afterSubmit.every((r) => r.verdict === null), 'verdict stays null through the submit transition too');
   }, { viewport: { width: 1280, height: 1000 } });
 
   // ---- Security: an injected ask/Intent-shaped payload never executes and always normalizes. ----
@@ -7198,7 +7243,8 @@ async function runDocEndings(ctx, ok) {
     await page.click('.md-question .mq-choice:has-text("Yes")');
     await page.waitForTimeout(150);
     const row = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === xssId && f.kind === 'answer');
-    ok(!!row && row.verdict === 'other', `the server independently normalizes the same hostile Intent: value to 'other' (got ${JSON.stringify(row)})`);
+    ok(!!row && row.card_intent === 'other', `the server independently normalizes the same hostile Intent: value to 'other' on card_intent (got ${JSON.stringify(row)})`);
+    ok(!!row && row.verdict === null, `F1 fix: verdict stays null for this answer row (got ${JSON.stringify(row)})`);
     if (ctx.proofPath) await page.screenshot({ path: ctx.proofPath, fullPage: true });
   });
 }

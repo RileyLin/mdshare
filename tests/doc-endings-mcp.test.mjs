@@ -3,9 +3,19 @@
 // `ask:` line for the agent, instead of requiring it to hand-write the block itself.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync, mkdtempSync } from 'node:fs';
+import { writeFileSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+function loadRenderFromSrc(src) {
+  const sandbox = { window: { addEventListener() {} }, document: { addEventListener() {} } };
+  vm.createContext(sandbox);
+  vm.runInContext(src, sandbox);
+  return sandbox.window.MDShareRender;
+}
 
 process.env.MDSHARE_AGENT_TOKEN = 'mds_test_token_value';
 const mcp = await import('../mcp/src/tools.ts');
@@ -62,6 +72,56 @@ test('security: applyAskFrontmatter refuses an injected ask value (newline/marku
 
 test('applyAskFrontmatter: a value with an embedded newline cannot forge a second frontmatter key', () => {
   assert.throws(() => mcp.applyAskFrontmatter('# T', 'review\nskin: evil'), /ask must be/);
+});
+
+// ============================================================================
+// F4 (adversarial review, 2026-12-06): a leading `---...---` block that does NOT parse as real
+// mdshare frontmatter (render.js's own splitFrontmatter() rules) must never be merged into --
+// `ask` goes into a FRESH block prepended before it, and the original bytes are left untouched.
+// ============================================================================
+
+test('F4: a body that merely starts with a --- thematic break is left byte-for-byte untouched; ask is prepended as its own block', () => {
+  const body = '---\nIntro paragraph.\n---\n\n## Section\n\nText.';
+  const out = mcp.applyAskFrontmatter(body, 'decide');
+  assert.equal(out, `---\nask: decide\n---\n${body}`, `expected a fresh block prepended, original untouched (got: ${out})`);
+  // The renderer parses the first block as frontmatter (ask: decide) and the ORIGINAL bytes as
+  // the body, exactly as asserted above -- prove it with render.js's own splitFrontmatter().
+  const R = loadRenderFromSrc(readFileSync(join(ROOT, 'public', 'assets', 'render.js'), 'utf8'));
+  const { meta, body: parsedBody } = R.splitFrontmatter(out);
+  assert.equal(meta.ask, 'decide');
+  assert.equal(parsedBody, body, 'the renderer reads the ORIGINAL markdown back out, byte for byte');
+});
+
+test('F4: common YAML frontmatter (a `title:` with spaces, not an mdshare key) is left untouched; ask is prepended', () => {
+  const body = '---\ntitle: Q3 plan\n---\n# Q3 plan\n\nBody.';
+  const out = mcp.applyAskFrontmatter(body, 'decide');
+  assert.equal(out, `---\nask: decide\n---\n${body}`);
+});
+
+test('F4: mdshare frontmatter with one unknown value (skin: paper) is left untouched; ask is prepended, never merged into the invalid block', () => {
+  const body = '---\nskin: paper\n---\n# T\n\nBody.';
+  const out = mcp.applyAskFrontmatter(body, 'decide');
+  assert.equal(out, `---\nask: decide\n---\n${body}`);
+});
+
+test('F4: valid mdshare frontmatter (control) still merges, including with CRLF line endings', () => {
+  const out1 = mcp.applyAskFrontmatter('---\nskin: editorial\n---\n# T', 'decide');
+  assert.equal(out1, '---\nskin: editorial\nask: decide\n---\n# T');
+  const out2 = mcp.applyAskFrontmatter('---\r\nskin: editorial\r\n---\r\n# T', 'decide');
+  assert.match(out2, /ask: decide/);
+  assert.match(out2, /skin: editorial/);
+});
+
+test('F4 (CLI copy): the SAME three invalid-frontmatter shapes are also left untouched by mdshare-cli.mjs\u2019s own applyAskFrontmatter', () => {
+  const cases = [
+    '---\nIntro paragraph.\n---\n\n## Section\n\nText.',
+    '---\ntitle: Q3 plan\n---\n# Q3 plan\n\nBody.',
+    '---\nskin: paper\n---\n# T\n\nBody.',
+  ];
+  for (const body of cases) {
+    const out = cli.applyAskFrontmatter(body, 'decide');
+    assert.equal(out, `---\nask: decide\n---\n${body}`, `expected a fresh block prepended for ${JSON.stringify(body.slice(0, 30))}`);
+  }
 });
 
 // ============================================================================

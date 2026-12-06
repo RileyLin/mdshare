@@ -95,15 +95,55 @@ function authHeaders(): Record<string, string> {
 // tests/mcp-tools.test.mjs can prove an injected value (quotes, markup, a newline) is refused
 // rather than silently truncated into something that would still parse.
 const ASK_RE = /^[\w-]{1,32}$/;
+// F4 (adversarial review fix, 2026-12-06): the SAME known-key/known-value rules render.js's own
+// splitFrontmatter() enforces (letters/digits/_/- values only, and ONLY these seven keys) --
+// duplicated here (never imported from public/assets/render.js, a browser file this package does
+// not depend on) so this helper can tell a REAL mdshare frontmatter block apart from a block that
+// merely starts and ends with `---` but means something else entirely (a thematic break followed
+// by more `---`-delimited prose, a generic YAML frontmatter block with keys like `title`, or
+// mdshare frontmatter carrying one value this build doesn't recognise). Before this fix, the old
+// helper merged into ANY `---\n...\n---` block unconditionally: `ask` silently never reached
+// meta.ask (the renderer's own all-or-nothing rule drops the WHOLE block on one bad line), the
+// literal text "ask: <value>" became visible as a setext heading, and the document's own first
+// paragraph/rule was rewritten -- see doc-endings-2026-12-06/ADVERSARIAL-REVIEW.md F4 for the
+// exact repro (a thematic-break doc, plain YAML frontmatter, and one-unknown-value mdshare
+// frontmatter all corrupted the same way).
+const FRONT_KEY_RE: Record<string, RegExp> = {
+  accent: /^(amber|terracotta|teal|indigo)$/,
+  toc: /^(true|false)$/,
+  layout: /^(wide|standard)$/,
+  tables: /^(auto|table|cards|compact)$/,
+  skin: /^(warm|studio|editorial|terminal|notion|digest|origin|linear|raft)$/,
+  titleVariant: /^(auto|plain|cover|boot)$/,
+  summaryVariant: /^(auto|box|chips|quote)$/,
+  ask: ASK_RE,
+};
+function isValidFrontmatterInner(inner: string): boolean {
+  const lines = inner.split(/\r?\n/).filter((l) => l.trim());
+  if (!lines.length) return false; // render.js's splitFrontmatter() treats an all-blank block as NOT frontmatter either
+  return lines.every((l) => {
+    const kv = /^\s*([a-zA-Z]+)\s*:\s*([\w-]+)\s*$/.exec(l);
+    return !!kv && Object.prototype.hasOwnProperty.call(FRONT_KEY_RE, kv[1]) && FRONT_KEY_RE[kv[1]].test(kv[2]);
+  });
+}
 export function applyAskFrontmatter(markdown: string, ask: string): string {
   if (typeof ask !== "string" || !ASK_RE.test(ask)) {
     throw new Error(`ask must be 1-32 letters, digits, _ or -, got ${JSON.stringify(ask)}`);
   }
   const m = /^---[ \t]*\r?\n([\s\S]{0,600}?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(markdown);
-  if (!m) return `---\nask: ${ask}\n---\n${markdown}`;
-  const lines = m[1].split(/\r?\n/).filter((l) => l.trim() && !/^\s*ask\s*:/.test(l));
-  lines.push(`ask: ${ask}`);
-  return `---\n${lines.join("\n")}\n---\n${markdown.slice(m[0].length)}`;
+  // F4: merge only when the leading block is ALREADY valid mdshare frontmatter by the renderer's
+  // own rules -- otherwise prepend a FRESH `---\nask: X\n---\n` block and leave every byte of
+  // the original markdown untouched. The renderer's own frontmatter regex is non-greedy, so it
+  // matches exactly our own prepended block and stops at its closing `---`; whatever the original
+  // text does with ITS OWN leading `---` (a thematic break, a YAML block, mdshare frontmatter
+  // with one odd value) is then just the document's own body text, parsed exactly as it always
+  // was before this call.
+  if (m && isValidFrontmatterInner(m[1])) {
+    const lines = m[1].split(/\r?\n/).filter((l) => l.trim() && !/^\s*ask\s*:/.test(l));
+    lines.push(`ask: ${ask}`);
+    return `---\n${lines.join("\n")}\n---\n${markdown.slice(m[0].length)}`;
+  }
+  return `---\nask: ${ask}\n---\n${markdown}`;
 }
 
 // The tool list, exported so tests (and the agent-install docs-drift check, tests/agents-page
@@ -229,7 +269,7 @@ export const TOOLS = [
   {
     name: "list_feedback",
     description:
-      "List the reader's feedback on documents: paragraph notes (quote + note + which paragraph, kind: example | unclear | wrong | expand | note), quick labels (kind: label, with `label` id, `label_tip` -- the instruction to follow, filled server-side -- and the quoted passage), the whole-document verdict (kind: verdict, `verdict`: approved | approved-with-notes | denied, plus any note), and :::question-card answers (kind: answer, `question_key` identifying the question block, `answer`: {choice?, choices?, text?, other?, note?, skipped?}). Part of the read → publish → check feedback → revise loop: call this to see what the owner asked for (or answered) before you republish with share_markdown's `parent`. Requires the activity:read scope (or the owner session). Omit `id` to see feedback across every document; omit `status` to default to open feedback only.",
+      "List the reader's feedback on documents: paragraph notes (quote + note + which paragraph, kind: example | unclear | wrong | expand | note), quick labels (kind: label, with `label` id, `label_tip` -- the instruction to follow, filled server-side -- and the quoted passage), the whole-document verdict (kind: verdict, `verdict`: approved | approved-with-notes | denied, plus any note), and :::question-card answers (kind: answer, `question_key` identifying the question block, `answer`: {choice?, choices?, text?, other?, note?, skipped?}, `card_intent`: decision | improve | understanding | depth | rating | other -- the card's OWN declared Intent:, 2026-12-06's 'dynamic document endings'; `verdict` is always null on an `answer` row, it is never reused to carry this). Part of the read → publish → check feedback → revise loop: call this to see what the owner asked for (or answered) before you republish with share_markdown's `parent`. Requires the activity:read scope (or the owner session). Omit `id` to see feedback across every document; omit `status` to default to open feedback only.",
     inputSchema: {
       type: "object",
       properties: {

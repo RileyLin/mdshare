@@ -99,13 +99,18 @@ GET  /api/doc?action=reads&unread=1&days=7   documents the owner hasn't opened y
 GET  /api/doc?action=reads&ids=a,b          opens, last opened, max scroll %, active seconds
 GET  /api/doc?action=feedback&status=open   open feedback: {id, doc_id, doc_title, origin, kind,
      quote, note, context: {heading, before, after}, label, label_tip, verdict, question_key,
-     answer, source, client, agent_host, agent_session, task_type, intent}. kind: example |
+     answer, card_intent, source, client, agent_host, agent_session, task_type, intent}. kind: example |
      unclear | wrong | expand | note | label | verdict | answer (R1, 2026-12-03: quick labels +
      the whole-document verdict bar -- "corrections become rules"). `intent` (M4 review fix,
-     2026-12-03) is "revise" or "inform", derived server-side -- never stored, never trust a
-     client-sent value: an approved verdict, a 👍 ("good") label and an `answer` are all "inform"
-     (a real signal, but not "go fix this document"); a denied or "approved, with notes" verdict,
-     any OTHER label, and the four legacy kinds are "revise". GET ?action=inbox only ever treats a
+     2026-12-03; F2 adversarial review fix, 2026-12-06) is "revise" or "inform", derived
+     server-side -- never stored, never trust a client-sent value: an approved verdict and a 👍
+     ("good") label are "inform" (a real signal, but not "go fix this document"); a denied or
+     "approved, with notes" verdict, any OTHER label, and the four legacy kinds are "revise". An
+     `answer` is "revise" only when its `card_intent` is `improve` AND it actually carries a real
+     pick/Other/free-text answer (not just a note or a Skip) -- the default `review` ending's own
+     two cards declare `Intent: improve`, so a reader's "方向不对"/"改成 X" now reaches you tagged
+     the same way a correction on selected text would; every other `card_intent` (a `decide`
+     answer, a comprehension check, an fyi ack) stays "inform". GET ?action=inbox only ever treats a
      "revise"-intent row as open to-do work ("你提了意见、在改"); an "inform" row never puts a
      document in that state. Reading a reader's intent:
        - example/unclear/wrong/expand/note: the original five -- the reader selected `quote` and
@@ -150,11 +155,13 @@ GET  /api/doc?action=feedback&status=open   open feedback: {id, doc_id, doc_titl
          is not quite enough to re-derive from scratch without also knowing position; matching the
          stored `quote` (the prompt) against the document's own `:::question*` blocks in order is
          simpler and already correct for the common case of no collisions.
-         `verdict` on an `answer`-kind row (dynamic document endings, 2026-12-06) is NOT an
-         approval state here -- it holds the card's own declared `Intent:` (decision | improve |
-         understanding | depth | rating | other; see "Document endings" above), reusing the
-         column rather than adding one. `label`/`label_tip` stay null on an answer row, same as
-         always.
+         `card_intent` on an `answer`-kind row (dynamic document endings, 2026-12-06; migration
+         028) is the card's own declared `Intent:` (decision | improve | understanding | depth |
+         rating | other; see "Document endings" above) -- its OWN column, never `verdict`.
+         `verdict`/`label`/`label_tip` all stay null on an answer row, same as always: an answer
+         is never an approval state (an earlier version of this feature stored the Intent in
+         `verdict` itself, which collided with production's own `verdict` CHECK and 500ed on
+         every answer -- fixed 2026-12-06, see the project's adversarial-review history).
      `source` is one of page | chat | import | agent (where the correction came from); `client`
      defaults to "mdshare"; `agent_host`/`agent_session` are filled from the document's own
      `origin` field when it has one -- never from the request.
@@ -344,9 +351,11 @@ supplies a sane built-in ending only when you didn't.
   stay aggregatable later the same way quick-label ids already are, even though the wording of
   every question is entirely yours. Missing or unrecognised normalizes to `other` -- it can
   never carry an instruction to an agent, only ever one of these six ids. Read back on the
-  answer row as its `verdict` field (NOT the `intent` field, which is always "inform" for an
-  `answer`-kind row -- see the Reading loop section's own `intent` paragraph; the two are
-  unrelated concepts that happen to share column/field names for storage-reuse reasons).
+  answer row as its own `card_intent` field (migration 028; NEVER `verdict`, which stays null on
+  every answer row -- an earlier version of this feature stored it in `verdict` and that
+  collided with production's own verdict CHECK, 500ing every answer; fixed 2026-12-06). Not the
+  SAME concept as the `intent` field either (that one is "revise"/"inform", derived -- see the
+  Reading loop section's own `intent` paragraph for exactly how `card_intent` feeds it).
 
 ## Question blocks
 

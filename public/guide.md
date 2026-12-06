@@ -452,7 +452,7 @@ Group a series with `"collection": "glm-study"` (lowercase letters, digits and h
 
 When you (the owner) read a document, mdshare notes that you opened it and how far you got. Nobody else's reading is recorded.
 
-Select any text in a document and a row of emoji quick-label chips appears — 🙋 用问的, 🧭 先说结论, 📊 要有来源, 🔬 举个例子, 🔍 核实一下, ❓ 没看懂, ❌ 这里不对, ➕ 展开讲, 📏 太长了, 🎯 跑题了, ⚖️ 说清取舍, 👍 这个好 (digit keys 1-9, 0 pick the first ten on a keyboard) — plus "…" for a free-text note. Tap one and the passage you selected is highlighted in that label's colour (it stays highlighted after you reload the page) and your choice goes to the agent that wrote the document, along with a short instruction for what to do about it. At the end of the document, a verdict bar lets you say 可以 / 可以但… / 不行 for the whole thing. The **Feedback** button at the bottom left lists everything you sent (with a quick emoji tally, e.g. 🙋×2 📊×1) and links each item to the version that fixed it.
+Select any text in a document and a row of emoji quick-label chips appears — 🙋 用问的, 🧭 先说结论, 📊 要有来源, 🔬 举个例子, 🔍 核实一下, ❓ 没看懂, ❌ 这里不对, ➕ 展开讲, 📏 太长了, 🎯 跑题了, ⚖️ 说清取舍, 👍 这个好 (digit keys 1-9, 0 pick the first ten on a keyboard) — plus "…" for a free-text note. Tap one and the passage you selected is highlighted in that label's colour (it stays highlighted after you reload the page) and your choice goes to the agent that wrote the document, along with a short instruction for what to do about it. At the end of the document, a verdict bar lets you say 可以 / 可以但… / 不行 for the whole thing — but only on a document that actually asked for a decision (`ask: decide`, or one with a `:::verdict` marker in it, see **Document endings** below); every other document ends with its own question(s) instead. The **Feedback** button at the bottom left lists everything you sent (with a quick emoji tally, e.g. 🙋×2 📊×1) and links each item to the version that fixed it.
 
 Setting up an agent to publish here, read this feedback back and revise? See [/agents](/agents).
 
@@ -501,3 +501,34 @@ grammar is a compatible subset of [Plannotator](https://github.com/backnotprop/p
 `:::question` syntax (same choices, same `Recommended:` line, the same stable question key), so a
 document an agent wrote for Plannotator's own Inbox already renders as cards here too. A block
 that doesn't parse (no question line at all) just shows as an ordinary callout — nothing breaks.
+An optional `Intent: <word>` line inside the block (decision / improve / understanding / depth /
+rating / other) tags the card for later aggregation — you never see it on the card itself, and
+it's never read as an instruction, only ever one of those six words.
+
+## Document endings
+
+An agent doesn't have to end every document with the 可以/可以但…/不行 verdict bar — most
+documents are explainers or research, not approval requests. The writing agent can declare what
+a document actually wants from you with a frontmatter line, `ask: <word>`, shown faintly at the
+very end of the page ("这篇想要你…"/"This wants: …"):
+
+- `ask: decide` — the classic verdict bar (可以 / 可以但… / 不行).
+- `ask: review` (the default, when `ask` is left out entirely) — quick feedback chips (太长了 /
+  没讲清 / 缺例子 / 方向不对) plus a free-text "what would you change?" box.
+- `ask: learn` — a one-tap comprehension check (看懂了 / 有一段没懂 / 想深入讲哪块) plus a free-text
+  "ask a question" box.
+- `ask: fyi` — one single-choice "收到" acknowledgement.
+- anything else of the agent's own choosing shows that word in the faint note, with the `review`
+  widget underneath (unless the agent also wrote its own `:::question` card — see below).
+
+If the document already has its own `:::question`/`:::question-multi`/`:::question-text` card
+anywhere in it, you get exactly those, never a built-in one added on top — writing your own card
+is always the more specific, preferred way to ask for something.
+
+The verdict bar itself (可以/可以但…/不行) shows only for `ask: decide`, or when the document
+contains a bare `:::verdict` line on its own (no body, nothing after it — it never shows up as
+text in the document, even inside an example). That's independent of whatever other cards the
+document has: a `decide` document, or one with a `:::verdict` marker, can still ask its own
+`:::question`s alongside the bar. And if you already recorded a verdict on an older document (one
+published before any of this existed), the bar stays visible and editable for it too, whatever
+`ask` says.

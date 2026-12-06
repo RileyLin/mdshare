@@ -273,7 +273,53 @@ function parsePrefer(req) {
   return { return: ret ? ret.slice('return='.length) : null };
 }
 
-export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks = {}, missingTables = [] } = {}) {
+// Default CHECK constraints, mirroring migrations 025-028 exactly (F1 adversarial review fix,
+// 2026-12-06, doc-endings-2026-12-06/ADVERSARIAL-REVIEW.md): the fake now enforces, by default,
+// every value-level CHECK the current migration set actually puts on these tables, so writing a
+// value real Postgres would reject with 23514 fails here too, in every test that doesn't
+// deliberately ask for an older schema state. Before this fix, the fake applied NO checks unless
+// a test explicitly passed `checks: {...}` (two tests did, to model a PRE-migration state) --
+// which is exactly why the F1 bug (an answer's `verdict` set to its own Intent, violating 025's
+// `verdict` CHECK) passed `npm run verify`/`npm run e2e` while still 500ing on real production:
+// nothing in the suite ever wrote a value against anything that behaves like Postgres actually
+// does. A test that still needs to model an OLDER schema state (migration N applied, N+1 not)
+// passes its own narrower `checks` for just the columns that differ in that state -- merged
+// per-column OVER these defaults (mergeChecks below), so every other column still gets today's
+// real constraint, matching the exact production state the test claims to model (see
+// tests/feedback-ship-safety.test.mjs's PRE_025_OPTS and tests/feedback-draft-submit.test.mjs's
+// PRE_026_OPTS for the pattern this generalizes).
+const DEFAULT_CHECKS = {
+  mdshare_feedback: {
+    // 009 (original five) widened by 025 to add label/verdict/answer.
+    kind: ['example', 'unclear', 'wrong', 'expand', 'note', 'label', 'verdict', 'answer'],
+    // 025: the verdict bar's three buttons. NEVER an Intent id (F1's own bug) -- `card_intent`
+    // (028) is its own column/check, never shares this one again.
+    verdict: [null, 'approved', 'approved-with-notes', 'denied'],
+    // 025: the four feedback origins.
+    source: [null, 'page', 'chat', 'import', 'agent'],
+    // 026: draft added to the original three.
+    status: ['draft', 'open', 'resolved', 'dismissed'],
+    // 028: a :::question card's own declared Intent -- additive, nullable, its own enum.
+    card_intent: [null, 'decision', 'improve', 'understanding', 'depth', 'rating', 'other'],
+  },
+  mdshare_rules: {
+    // 027.
+    category: ['writing', 'communication', 'process', 'work'],
+    status: ['proposed', 'active', 'retired'],
+  },
+};
+// Per-table, per-column: a test's own `checks` wins over the default for any column it names;
+// every OTHER column of that same table still gets the real, current default.
+function mergeChecks(custom) {
+  const out = {};
+  for (const table of new Set([...Object.keys(DEFAULT_CHECKS), ...Object.keys(custom || {})])) {
+    out[table] = { ...(DEFAULT_CHECKS[table] || {}), ...((custom || {})[table] || {}) };
+  }
+  return out;
+}
+
+export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks: checksOpt = {}, missingTables = [] } = {}) {
+  const checks = mergeChecks(checksOpt);
   /** @type {Record<string, any[]>} */
   const tables = Object.fromEntries(KNOWN_TABLES.map((t) => [t, []]));
   tables.mdshare_users.push(OWNER_USER());
