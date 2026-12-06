@@ -463,7 +463,13 @@
     var c = $('content'); if (!c || D.content == null) return;
     stashChrome(c);
     var y = window.scrollY;
-    docMeta = MDShareRender.render(D.content, c, renderOpts({ motion: false })) || {};
+    // `docEndings: D.view === 'doc'` (2026-12-06): MDShareApp.renderDoc/this function are also
+    // called directly by the static /guide, /agents and /privacy pages (guide.html/agents.html/
+    // privacy.html, each view:'guide'|'agents', never 'doc') to render their own committed
+    // .md file inline through this SAME renderer -- those are documentation, not a reading-loop
+    // document, and must never grow a synthetic fallback question card or the faint "this
+    // wants:" note just because one of THEM happens to have no :::question of its own.
+    docMeta = MDShareRender.render(D.content, c, renderOpts({ motion: false, docEndings: D.view === 'doc' })) || {};
     afterRender(c); window.scrollTo(0, y);
     // Shared re-scan hook (one event, not two ad hoc mechanisms): loop.js (highlights, the
     // Feedback pill/panel, the verdict bar's picked state) and question-cards.js (card tap
@@ -478,7 +484,7 @@
   function renderDoc() {
     var c = $('content'); if (!c || D.content == null || !window.MDShareRender) return;
     stashChrome(c);
-    docMeta = MDShareRender.render(D.content, c, renderOpts()) || {};
+    docMeta = MDShareRender.render(D.content, c, renderOpts({ docEndings: D.view === 'doc' })) || {};
     afterRender(c);
     // M1 (adversarial review, 2026-12-03): after the owner edits and saves, saveEdit() calls this
     // function (renderDoc), NOT rerender() -- so before this fix, every question card went dead
@@ -958,7 +964,10 @@
     // used to render FULL answer controls (radios, "Other…", note, Skip) with nothing wired to
     // them: a tap toggled the radio locally, there was no POST, and it was gone on reload. Diagram
     // ids aren't `mdshare_pastes` ids anyway, so a real POST would 404 even if the scripts were
-    // added -- read-only is the correct behaviour here, not a missing feature.
+    // added -- read-only is the correct behaviour here, not a missing feature. No `docEndings`
+    // here either (dynamic document endings, 2026-12-06): a diagram's notes are a short caption,
+    // not a document with its own reading loop -- it must never grow a synthetic fallback
+    // question card or the faint "this wants:" note the real document view gets.
     if (notes && D.content) MDShareRender.render(D.content, notes, renderOpts({ owner: false }));
   }
 

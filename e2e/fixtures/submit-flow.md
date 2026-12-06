@@ -1,3 +1,10 @@
+---
+ask: decide
+---
+<!-- `ask: decide` (dynamic document endings, 2026-12-06): this fixture's own verdict-bar
+     assertions (submit-flow, dock-layout) need the bar, which is opt-in now; it ALSO keeps its
+     own 3 :::question cards below, which is itself a real-world proof that `ask: decide` can
+     coexist with an agent's own cards (the bar is independent of whether cards exist). -->
 # Submit flow 测试文档
 
 这是一篇用来测试提交流程（submit flow）的示例文档。SUBMITMARK 这一段话用来测试快速标签草稿。

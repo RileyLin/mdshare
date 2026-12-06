@@ -77,7 +77,7 @@ main mdshare repo fails the build if this table and the server's real tool list 
 
 | Tool | Does |
 |---|---|
-| `share_markdown` | publish Markdown → URL (`markdown`, optionally `ttl`, `keep`, `parent`, `origin`) |
+| `share_markdown` | publish Markdown → URL (`markdown`, optionally `ttl`, `keep`, `parent`, `origin`, `ask`) |
 | `share_diagram` | publish a standalone SVG as a page |
 | `auth_status` | what this token is and which scopes it holds |
 | `search_documents` | search/list the library (`documents:read`) |

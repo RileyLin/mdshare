@@ -150,6 +150,11 @@ GET  /api/doc?action=feedback&status=open   open feedback: {id, doc_id, doc_titl
          is not quite enough to re-derive from scratch without also knowing position; matching the
          stored `quote` (the prompt) against the document's own `:::question*` blocks in order is
          simpler and already correct for the common case of no collisions.
+         `verdict` on an `answer`-kind row (dynamic document endings, 2026-12-06) is NOT an
+         approval state here -- it holds the card's own declared `Intent:` (decision | improve |
+         understanding | depth | rating | other; see "Document endings" above), reusing the
+         column rather than adding one. `label`/`label_tip` stay null on an answer row, same as
+         always.
      `source` is one of page | chat | import | agent (where the correction came from); `client`
      defaults to "mdshare"; `agent_host`/`agent_session` are filled from the document's own
      `origin` field when it has one -- never from the request.
@@ -293,7 +298,55 @@ toc: false
 layout: wide
 tables: cards         (auto | table | cards | compact)
 skin: editorial       (warm | studio | editorial | terminal; a reader's own Aa choice overrides this)
+ask: review           (dynamic document endings, see below; any short word, default review)
 ---
+
+## Document endings (dynamic, 2026-12-06)
+
+Every document used to end with a hard-coded verdict bar (可以/可以但…/不行), as if every
+doc were waiting for approval. Most documents are explainers, research or walkthroughs -- declare
+what THIS one actually wants from the reader with a frontmatter `ask:` line, and write your OWN
+ending question(s) with the `:::question` grammar below when you have a specific one; mdshare
+supplies a sane built-in ending only when you didn't.
+
+- `ask: <label>` -- a free short label, 1-32 characters (letters/digits/_/-), e.g. `decide` |
+  `review` | `learn` | `fyi` | `interview-drill` | anything of your own. No frontmatter, or an
+  empty ask key, means `review`. Shown faintly at the very end of every document, for every
+  viewer ("这片想要：<ask>" / "This wants: <ask>") -- purely informational, never a secret.
+  `ask` is also stored as the task_type on every feedback/answer row this document collects (GET
+  ?action=feedback's existing `task_type` field), so corrections on `learn` docs and corrections
+  on `decide` docs can be told apart later.
+- If the document has NO `:::question`/`:::question-multi`/`:::question-text` block anywhere
+  (see "Question blocks" below), mdshare appends a BUILT-IN ending card automatically, chosen by
+  `ask`:
+    - `decide` -- the classic verdict bar (可以 / 可以但… / 不行). No synthetic card.
+    - `review` (the default) -- a pick-any card (太长了/没讲清/缺例子/方向不对, `Intent:
+      improve`) plus a free-text "what would you change?" card (also `Intent: improve`).
+    - `learn` -- a single-choice comprehension check (看懂了/有一段没懂/想深入讲哪块, `Intent:
+      understanding`) plus a free-text "ask a question" card (`Intent: depth`).
+    - `fyi` -- one single-choice card with one choice (收到, `Intent: rating`).
+    - any OTHER value (no built-in widget for it) -- falls back to the `review` ending (the
+      `ask` LABEL shown in the faint note still names exactly what you wrote).
+  These built-in cards go through the EXACT SAME rendering/answer/draft/submit pipeline a card
+  you write yourself does (see "Question blocks" below) -- there is no separate mechanism to
+  learn, and `list_feedback`/GET ?action=feedback reads them back identically.
+- Writing your OWN `:::question` card(s) anywhere in the document means you get ONLY those
+  cards as the ending -- no built-in one is appended on top. This is the expected, preferred
+  path whenever you know what you actually want to ask; `ask` alone (with no cards) is for
+  everything else.
+- The verdict bar specifically (可以/可以但…/不行) shows ONLY when `ask: decide`, OR the document
+  contains a bare `:::verdict` marker line (no body, no closing fence -- just that one line,
+  anywhere outside a code fence; it never shows as text). This is independent of whatever cards
+  the document has: a `decide` document, or one with a `:::verdict` marker, can still have its
+  own `:::question` cards alongside the bar.
+- `Intent:` (the optional line below, inside any `:::question*` block): one of `decision` |
+  `improve` | `understanding` | `depth` | `rating` | `other` -- a FIXED, small set so corrections
+  stay aggregatable later the same way quick-label ids already are, even though the wording of
+  every question is entirely yours. Missing or unrecognised normalizes to `other` -- it can
+  never carry an instruction to an agent, only ever one of these six ids. Read back on the
+  answer row as its `verdict` field (NOT the `intent` field, which is always "inform" for an
+  `answer`-kind row -- see the Reading loop section's own `intent` paragraph; the two are
+  unrelated concepts that happen to share column/field names for storage-reuse reasons).
 
 ## Question blocks
 
@@ -341,6 +394,11 @@ Recommended: Local only, purged after 30 days
   above for the exact `answer` shape and how to read it back with `GET ?action=feedback`.
 - A block that doesn't parse as a question (wrong kind, or no question line at all) just renders
   as a plain note (the block's own content, no title). Nothing breaks either way.
+- `Intent: <id>` (dynamic document endings, see above): one optional line, anywhere in the block,
+  one of `decision` | `improve` | `understanding` | `depth` | `rating` | `other` -- dynamic
+  wording, fixed intent. Missing or unrecognised normalizes to `other`, both in the rendered card
+  and, independently, server-side on every answer (never trust the client). Never shown to the
+  reader (it is metadata for later aggregation, not part of the question's own text).
 
 ## Style (customize how a document looks, as its own agent)
 

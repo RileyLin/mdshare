@@ -86,6 +86,26 @@ function authHeaders(): Record<string, string> {
   return headers;
 }
 
+// Dynamic document endings (2026-12-06): writes/merges a frontmatter `ask:` line into `markdown`
+// for share_markdown's optional `ask` tool argument -- a pure convenience (an agent could always
+// have hand-written the frontmatter block itself; this just saves it the trouble and the chance
+// of breaking the strict "every frontmatter line is a known key: value pair or the WHOLE block is
+// ignored" rule public/assets/render.js's splitFrontmatter() enforces). Same sanitizing regex as
+// that file's own FRONT_KEYS.ask (letters/digits/_/- only, max 32 chars) -- exported so
+// tests/mcp-tools.test.mjs can prove an injected value (quotes, markup, a newline) is refused
+// rather than silently truncated into something that would still parse.
+const ASK_RE = /^[\w-]{1,32}$/;
+export function applyAskFrontmatter(markdown: string, ask: string): string {
+  if (typeof ask !== "string" || !ASK_RE.test(ask)) {
+    throw new Error(`ask must be 1-32 letters, digits, _ or -, got ${JSON.stringify(ask)}`);
+  }
+  const m = /^---[ \t]*\r?\n([\s\S]{0,600}?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(markdown);
+  if (!m) return `---\nask: ${ask}\n---\n${markdown}`;
+  const lines = m[1].split(/\r?\n/).filter((l) => l.trim() && !/^\s*ask\s*:/.test(l));
+  lines.push(`ask: ${ask}`);
+  return `---\n${lines.join("\n")}\n---\n${markdown.slice(m[0].length)}`;
+}
+
 // The tool list, exported so tests (and the agent-install docs-drift check, tests/agents-page
 // .test.mjs) can read the real tool names/schemas without starting a stdio server — the only
 // source of truth for "what the MCP server actually exposes" is this array, never a hand-copied
@@ -121,6 +141,11 @@ export const TOOLS = [
           type: "string",
           description:
             "Your session or chat id (letters, digits, : . @ / # + - _, max 200 chars). Stored only for a bearer token or the owner. Reader feedback on this document can then be traced back to where it should be routed.",
+        },
+        ask: {
+          type: "string",
+          description:
+            "What this document wants from the reader -- writes/merges a frontmatter `ask:` line into `markdown` for you (same effect as including it yourself). A free short label, 1-32 characters (letters/digits/_/-), e.g. 'decide' (shows the approve/approve-with-notes/deny verdict bar), 'review' (the default when omitted -- quick feedback chips + a text box), 'learn' (a quick comprehension check + a free-text question box), 'fyi' (a single one-tap acknowledgement), or any other short word of your own (shown to the reader, but falls back to the 'review' widget unless you also write your OWN `:::question` card(s) in `markdown` -- see get_rules/llms.txt's 'Document endings' section). Omit to leave any `ask:` already in `markdown` as-is.",
         },
       },
       required: ["markdown"],
@@ -413,7 +438,12 @@ export async function callTool(toolName: string, args: Record<string, any>) {
       throw new Error("markdown argument is required and must be a string");
     }
 
-    const body: Record<string, any> = { markdown: args.markdown };
+    let markdown = args.markdown;
+    if (args.ask !== undefined) {
+      if (typeof args.ask !== "string") throw new Error("ask must be a string");
+      markdown = applyAskFrontmatter(markdown, args.ask);
+    }
+    const body: Record<string, any> = { markdown };
     if (args.ttl !== undefined) body.ttl = args.ttl;
     if (args.keep !== undefined) body.keep = args.keep;
     if (args.parent !== undefined) body.parent = args.parent;

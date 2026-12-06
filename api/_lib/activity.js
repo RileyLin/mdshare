@@ -10,7 +10,7 @@
 import { hasScope } from './agent-tokens.js';
 import { isValidId, ownerOf, rowOwner, readOwned, selectOwned, selectOwnedOptional, patchOwned, insertOwned, insertOwnedOptional, insertManyOwned, deleteOwnedWhere, SITE_OWNER_UID } from './tenant.js';
 import { randomBytes } from 'crypto';
-import { LABEL_IDS, LEGACY_LABEL_IDS, VERDICT_IDS, labelTip } from './labels.js';
+import { LABEL_IDS, LEGACY_LABEL_IDS, VERDICT_IDS, INTENT_IDS, labelTip } from './labels.js';
 
 export const ACTIVITY_TABLES = ['mdshare_reads', 'mdshare_feedback', 'mdshare_quiz_results'];
 // `label`, `verdict` and `answer` are new (R1, 2026-12-03, migration 025): a quick label with no
@@ -316,6 +316,26 @@ function validateAnswer(b, extras) {
   if (!QUESTION_KEY_RE.test(String(b.question_key ?? ''))) return { error: 'question_key must be 1-100 letters, digits, _ or -' };
   const a = b.answer;
   if (!a || typeof a !== 'object' || Array.isArray(a)) return { error: 'answer must be an object: {choice?, choices?, text?, other?, note?, skipped?, cleared?}' };
+  // Dynamic document endings (2026-12-06): an optional `Intent: <id>` line on the question block
+  // itself (public/assets/question-blocks.js's parser), echoed back by the client as `b.intent`
+  // on every answer POST for that card. Normalized to one of the FIXED INTENT_IDS here -- the
+  // server, never the client, is the authority -- with an unrecognised or missing value always
+  // becoming 'other' rather than refused, so a typo'd/future id never fails an otherwise-good
+  // answer; this also means `Intent:` can never carry an instruction to an agent, only ever one
+  // of six fixed ids. Stored in the row's OWN `verdict` column (never `label`): `label` is read
+  // by loop.js's highlightAll() for ANY row with a non-null label + quote, to highlight that
+  // quote's text in the document in the label's colour -- an answer row's `quote` is the
+  // question's own PROMPT, which really does appear inside the document (inside the question
+  // card), so a non-null label here would make loop.js start trying to highlight question
+  // prompts with an undefined colour as an unintended side effect. Nothing reads an answer row's
+  // `.verdict` without first checking `kind === 'verdict'` (every other call site in this file,
+  // loop.js and rules.js does), so this reuse is inert everywhere except the one place (this
+  // feature) that now reads it on purpose. Not the same "intent" as feedbackIntent() below
+  // (inform/revise, derived, never stored) -- that one is unaffected, always 'inform' for
+  // kind:'answer' -- this is the card's OWN declared category (decision/improve/understanding/
+  // depth/rating/other); see llms.txt/agents.md for the exact wording this ships with, so the
+  // two concepts don't collide in anyone's head either.
+  const intent = INTENT_IDS.includes(b.intent) ? b.intent : 'other';
   // M5 (review fix, 2026-12-03): keep the question's own prompt (capped, same bound
   // question-blocks.js caps a prompt to -- MAX_QUESTION_PROMPT_CHARS) alongside the answer, so an
   // agent reading list_feedback/GET ?action=feedback can match an answer to its block WITHOUT
@@ -327,8 +347,10 @@ function validateAnswer(b, extras) {
   // server"). question-cards.js's persist() now POSTs `{cleared:true}` instead of simply not
   // posting when every other field is empty, so the clear overwrites the SAME (doc,question_key)
   // row (upsertAnswerFeedback, api/_lib/activity.js) and a reload -- on this device or another --
-  // no longer resurrects the answer the owner just removed.
-  if (a.cleared === true) return { value: { doc_id: b.id, kind: 'answer', quote, note: null, context: {}, ...EMPTY_FEEDBACK_VALUE, question_key: b.question_key, answer: {}, ...extras } };
+  // no longer resurrects the answer the owner just removed. The intent is kept even on a clear
+  // (the question block's own declared category hasn't changed just because the answer was
+  // cleared).
+  if (a.cleared === true) return { value: { doc_id: b.id, kind: 'answer', quote, note: null, context: {}, ...EMPTY_FEEDBACK_VALUE, verdict: intent, question_key: b.question_key, answer: {}, ...extras } };
   if (a.choice !== undefined && a.choice !== null && typeof a.choice !== 'string') return { error: 'answer.choice must be a string' };
   if (a.choices !== undefined && a.choices !== null && (!Array.isArray(a.choices) || a.choices.length > MAX_ANSWER_CHOICES || a.choices.some((c) => typeof c !== 'string'))) return { error: `answer.choices must be an array of at most ${MAX_ANSWER_CHOICES} strings` };
   for (const field of ['text', 'other', 'note']) {
@@ -353,7 +375,7 @@ function validateAnswer(b, extras) {
     ...(note && note.trim() ? { note } : {}),
     ...(skipped ? { skipped: true } : {}),
   };
-  return { value: { doc_id: b.id, kind: 'answer', quote, note: null, context: {}, ...EMPTY_FEEDBACK_VALUE, question_key: b.question_key, answer, ...extras } };
+  return { value: { doc_id: b.id, kind: 'answer', quote, note: null, context: {}, ...EMPTY_FEEDBACK_VALUE, verdict: intent, question_key: b.question_key, answer, ...extras } };
 }
 
 export function validateFeedback(body) {
@@ -514,6 +536,11 @@ async function upsertAnswerFeedback(me, row, depth) {
     const patch = {
       quote: row.quote, note: row.note, context: row.context, answer: row.answer, status: nextStatus, resolved_in: null, resolved_at: null,
       source: row.source, client: row.client, task_type: row.task_type,
+      // Dynamic document endings (2026-12-06): refresh the card's declared Intent (stored in
+      // `verdict`, see validateAnswer()'s own comment) on every edit too, not just the first
+      // answer -- an owner editing the document's `Intent:` line and re-answering should not be
+      // stuck with the FIRST intent this question_key ever stored.
+      verdict: row.verdict,
     };
     // L1 (adversarial review fix, 2026-12-03): repeat the OBSERVED status in the PATCH's own
     // filter (not just `id=eq.`) -- without it, a submit (PATCH ...&status=eq.draft -> open)

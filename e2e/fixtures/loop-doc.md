@@ -1,3 +1,9 @@
+---
+ask: decide
+---
+<!-- `ask: decide` (dynamic document endings, 2026-12-06): several e2e features reuse this
+     fixture specifically to exercise the verdict bar (quick-labels, r12-review-fixes,
+     submit-flow, dock-layout) -- the bar is opt-in now, so this fixture opts in. -->
 # 打分器是怎么做出来的
 
 这篇文档用来测试阅读回执、段落反馈和版本对比。内容足够长，页面可以滚动。

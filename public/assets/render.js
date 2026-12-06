@@ -26,6 +26,16 @@
   var FRONT_KEYS = {
     accent: /^(amber|terracotta|teal|indigo)$/, toc: /^(true|false)$/, layout: /^(wide|standard)$/, tables: /^(auto|table|cards|compact)$/, skin: /^(warm|studio|editorial|terminal|notion|digest|origin|linear|raft)$/,
     titleVariant: /^(auto|plain|cover|boot)$/, summaryVariant: /^(auto|box|chips|quote)$/,
+    // `ask` (dynamic document endings, 2026-12-06): a FREE short label the writing agent chooses
+    // (decide | review | learn | fyi | anything else), not a fixed enum like the axes above --
+    // the regex only sanitizes (letters/digits/_/- only, max 32 chars; the same character class
+    // every OTHER frontmatter VALUE is already restricted to by the `kv` regex in
+    // splitFrontmatter() below, so this adds a length cap, nothing more). Never settable via
+    // style_meta: it is not in api/_lib/contract.js's VARIANT_AXES, so the server's own
+    // validateStyleMeta() already refuses it with a 400 if anyone tried; mergeStyleMeta() below
+    // skips it explicitly too, so a document's declared `ask` can only ever come from its own
+    // authored frontmatter text, never a reader's/caller's per-document style override.
+    ask: /^[\w-]{1,32}$/,
   };
   // Adversarial review L6 (2026-12-02): window.MDShareContract is a mutable global property
   // NAME, and a rendered document's own content can create a same-named global through DOM
@@ -120,6 +130,14 @@
     var out = {};
     for (var k in meta) if (has.call(meta, k)) out[k] = meta[k];
     for (var sk in styleMeta) {
+      // `ask` (2026-12-06): explicitly excluded from the merge even though it is a FRONT_KEYS
+      // entry -- it is an authorial, document-level declaration ("what does this doc want from
+      // the reader"), never a per-reader/per-call style override, and the server's own
+      // validateStyleMeta() (api/_lib/contract.js) already refuses it outright since it is not
+      // one of VARIANT_AXES. Defense in depth: this line means even a style_meta row that somehow
+      // held `ask` (a stale/hand-edited row, a future bug elsewhere) could never override the
+      // document's own authored frontmatter value here either.
+      if (sk === 'ask') continue;
       if (has.call(styleMeta, sk) && has.call(FRONT_KEYS, sk) && typeof styleMeta[sk] === 'string') out[sk] = styleMeta[sk];
     }
     return out;
@@ -202,12 +220,126 @@
     marked.use({ gfm: true, breaks: false, renderer: renderer, extensions: [container, markExt, badgeExt] });
   }
 
-  function toHtml(md) {
+  // ---------- Dynamic document endings (2026-12-06, "ask + agent-written questions") ----------
+  // A `:::verdict` marker: a single bare line (no body, no closing fence -- "add one if
+  // trivial"), recognised ANYWHERE in the body outside a fenced code block, and silently removed
+  // before marked ever sees it (same timing as frontmatter stripping above) so it never shows as
+  // literal text. Forces the verdict bar to show even when `ask` isn't 'decide' (see loop.js,
+  // which reads this via the exported extractVerdictMarker below -- it runs BEFORE this file's
+  // own render()/toHtml() ever does, see that file's comment on script-tag timing). Only the
+  // FIRST such line is treated as the marker and stripped; lint.js (api/_lib/lint.js) recognises
+  // the same bare word as a known block so it never warns "will show as plain text" about it.
+  var VERDICT_MARKER_RE = /^:::verdict[ \t]*$/;
+  function extractVerdictMarker(body) {
+    var lines = String(body == null ? '' : body).split('\n');
+    var inFence = false;
+    var hasMarker = false;
+    var out = [];
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (/^\s*```/.test(line)) { inFence = !inFence; out.push(line); continue; }
+      if (!inFence && !hasMarker && VERDICT_MARKER_RE.test(line)) { hasMarker = true; continue; }
+      out.push(line);
+    }
+    return { body: out.join('\n'), hasMarker: hasMarker };
+  }
+
+  // Does the body already contain a real `:::question`/`:::question-multi`/`:::question-text`
+  // OPENING line (fence-aware, same technique as extractVerdictMarker above)? A document with its
+  // own card(s) ANYWHERE never gets a synthetic fallback ending -- the simpler of the two choices
+  // the task offered (see PLAN.md decision 2): no "is this after the last top-level section"
+  // heuristic to invent or keep in sync with the renderer's own heading logic.
+  var QUESTION_OPEN_RE = /^:::question(?:-multi|-text)?\b/;
+  function hasQuestionDirective(body) {
+    var lines = String(body == null ? '' : body).split('\n');
+    var inFence = false;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (/^\s*```/.test(line)) { inFence = !inFence; continue; }
+      if (!inFence && QUESTION_OPEN_RE.test(line)) return true;
+    }
+    return false;
+  }
+
+  // The SAME CJK-count heuristic loop.js/question-cards.js already use ("zh" = more than 30 CJK
+  // characters), applied to the document BODY (post-frontmatter) so a synthetic ending's own
+  // language matches the document's, never the frontmatter's.
+  function isZhBody(body) {
+    return ((String(body == null ? '' : body)).match(/[\u3400-\u9fff]/g) || []).length > 30;
+  }
+
+  // Fixed, renderer-authored text for the three non-'decide' built-in endings -- `ask`'s own
+  // literal text never reaches this table, it only SELECTS a row (and any value outside
+  // FALLBACK_ASK_IDS, per the task, falls back to 'review' -- see buildFallbackEndingMarkdown).
+  // Each entry is already real `:::question*` markdown, appended to the body and run through the
+  // EXACT SAME marked-container-tokenizer -> buildQuestionCards() -> question-cards.js pipeline a
+  // real agent-authored card uses (PLAN.md decision 5): zero new interactive code, so the
+  // existing XSS/draft/submit/answer-cap/docs-drift coverage for :::question* already applies to
+  // these too. `decide` is intentionally absent here: its ending is the verdict bar (loop.js),
+  // never a synthetic card.
+  var FALLBACK_ENDING_MD = {
+    review: {
+      zh: [
+        ':::question-multi', '\u8fd9\u7247\u53cd\u9988\uff1f', '',
+        '- [ ] \u592a\u957f\u4e86', '- [ ] \u6ca1\u8bb2\u6e05', '- [ ] \u7f3a\u4f8b\u5b50', '- [ ] \u65b9\u5411\u4e0d\u5bf9',
+        'Intent: improve', ':::', '',
+        ':::question-text', '\u8fd8\u60f3\u8ba9\u6211\u6539\u4ec0\u4e48\uff1f', 'Intent: improve', ':::',
+      ],
+      en: [
+        ':::question-multi', 'Feedback on this doc?', '',
+        '- [ ] Too long', '- [ ] Not clear', '- [ ] Needs examples', '- [ ] Wrong direction',
+        'Intent: improve', ':::', '',
+        ':::question-text', 'What would you change?', 'Intent: improve', ':::',
+      ],
+    },
+    learn: {
+      zh: [
+        ':::question', '\u8fd9\u7247\u8bb2\u6e05\u695a\u4e86\u5417\uff1f', '',
+        '- [ ] \u770b\u61c2\u4e86', '- [ ] \u6709\u4e00\u6bb5\u6ca1\u61c2', '- [ ] \u60f3\u6df1\u5165\u8bb2\u54ea\u5757',
+        'Intent: understanding', ':::', '',
+        ':::question-text', '\u95ee\u4e00\u53e5', 'Intent: depth', ':::',
+      ],
+      en: [
+        ':::question', 'Did this land?', '',
+        '- [ ] Got it', '- [ ] One part was unclear', '- [ ] Want to go deeper on one part',
+        'Intent: understanding', ':::', '',
+        ':::question-text', 'Ask a question', 'Intent: depth', ':::',
+      ],
+    },
+    fyi: {
+      zh: [':::question', '\u6536\u5230\u4e86\u5417\uff1f', '', '- [ ] \u6536\u5230', 'Intent: rating', ':::'],
+      en: [':::question', 'Got it?', '', '- [ ] Got it', 'Intent: rating', ':::'],
+    },
+  };
+  var FALLBACK_ASK_IDS = ['review', 'learn', 'fyi'];
+  function buildFallbackEndingMarkdown(ask, zh) {
+    var row = FALLBACK_ENDING_MD[ask] || FALLBACK_ENDING_MD.review;
+    return row[zh ? 'zh' : 'en'].join('\n');
+  }
+
+  function toHtml(md, opts) {
+    opts = opts || {};
     configure();
     var fm = splitFrontmatter(String(md == null ? '' : md));
-    var html = window.marked ? marked.parse(fm.body) : '<pre>' + esc(fm.body) + '</pre>';
-    var clean = window.DOMPurify ? DOMPurify.sanitize(html, { ADD_ATTR: ['target'] }) : esc(fm.body);
-    return { html: clean, meta: fm.meta };
+    // Dynamic document endings (2026-12-06): strip a `:::verdict` marker (never shown as text)
+    // ALWAYS -- harmless/desirable on every surface this renderer serves (a stray `:::verdict`
+    // line should never leak as literal text anywhere, diagram notes/previews included). The
+    // fallback-ending INJECTION below, by contrast, is opt-in via `opts.docEndings` -- only the
+    // real document view (app.js's rerender()/renderDoc()) passes it; the editor's own live
+    // preview pane, a diagram's notes blurb and the homepage markdown demo (home.js) do not, so
+    // none of those secondary surfaces grows a synthetic question card the reader never asked
+    // for. `decide` gets no synthetic card at all even when docEndings is on -- its ending is
+    // the verdict bar, built independently by loop.js.
+    var vm = extractVerdictMarker(fm.body);
+    var ask = fm.meta.ask || 'review';
+    var body = vm.body;
+    if (opts.docEndings && ask !== 'decide' && !hasQuestionDirective(body)) {
+      var widgetAsk = FALLBACK_ASK_IDS.indexOf(ask) !== -1 ? ask : 'review';
+      body = body.replace(/\s+$/, '') + '\n\n' + buildFallbackEndingMarkdown(widgetAsk, isZhBody(body));
+    }
+    var html = window.marked ? marked.parse(body) : '<pre>' + esc(body) + '</pre>';
+    var clean = window.DOMPurify ? DOMPurify.sanitize(html, { ADD_ATTR: ['target'] }) : esc(body);
+    return { html: clean, meta: fm.meta, hasVerdictMarker: vm.hasMarker };
   }
 
   // ---------- Enhancement rules (DOM, after sanitising) ----------
@@ -422,6 +554,13 @@
     var card = el('div', 'md-question');
     card.setAttribute('data-question-key', q.key);
     card.setAttribute('data-question-kind', q.kind);
+    // Dynamic document endings (2026-12-06): the block's own declared Intent (decision/improve/
+    // understanding/depth/rating/other, always one of these -- question-blocks.js's
+    // normalizeIntent() already defaulted an absent/unrecognised value to 'other'). Read by
+    // question-cards.js and sent back on every answer POST for this card; purely a data
+    // attribute, never rendered as visible text (it is metadata for aggregation, not something a
+    // reader needs to see on the card itself).
+    card.setAttribute('data-question-intent', q.intent || 'other');
     card.id = (idPrefix || '') + 'mdq-' + q.key;
     var eyebrow = el('div', 'mq-eyebrow');
     // Plannotator-grade polish (2026-12-03): "Question N of M" (was "Q1 / M") + a live status
@@ -1605,6 +1744,23 @@
     });
   }
 
+  // Dynamic document endings (2026-12-06): a faint, document-level indicator of what this doc
+  // wants from the reader -- shown for EVERY viewer (informational, not a secret, exactly like
+  // the question cards' own static markup), always, at the very end of the rendered content
+  // (after any cards, custom or fallback). Built with textContent only (el()), never innerHTML --
+  // it is appended to the already-sanitized DOM here, not baked into the markdown body in
+  // toHtml(), so it never interacts with marked's own token stream (no new directive to secure
+  // or test) and can never be affected by anything DOMPurify would otherwise need to strip. `ask`
+  // defaults to 'review' (the same default toHtml() uses to pick a fallback widget) when the
+  // document declared none at all; an unrecognised custom value is still shown LITERALLY here
+  // (only the fallback WIDGET choice normalizes to 'review' -- the label stays true to what the
+  // author actually wrote, already sanitized to [\w-]{1,32} by FRONT_KEYS.ask at parse time).
+  function askNote(root, meta, zh) {
+    var ask = (meta && meta.ask) || 'review';
+    var text = zh ? ('\u8fd9\u7247\u60f3\u8981\uff1a' + ask) : ('This wants: ' + ask);
+    root.appendChild(el('p', 'md-ask-note', text));
+  }
+
   function enhance(root, opts) {
     opts = opts || {};
     if (termPop && !termPop.term.isConnected) closeTermPop(false);
@@ -1625,6 +1781,7 @@
     if (zh) root.classList.add('cjk');
     stepReveal(root, zh, opts.idPrefix);
     buildQuestionCards(root, zh, !!opts.owner, opts.idPrefix);
+    if (opts.docEndings) askNote(root, opts.meta, zh);
     mermaidRun(root);
     if (opts.motion) motion(root);
   }
@@ -1632,7 +1789,7 @@
   function render(md, target, opts) {
     opts = opts || {};
     if (revealIO && target === revealRoot) { revealIO.disconnect(); revealIO = null; }
-    var out = toHtml(md);
+    var out = toHtml(md, opts);
     var meta = mergeStyleMeta(out.meta, opts.styleMeta);
     if (termPop && target.contains(termPop.term)) closeTermPop(false);
     target.innerHTML = out.html;
@@ -1649,5 +1806,13 @@
     // unit test" the review asked for, instead of only ever exercising it indirectly through a
     // full render() + enhance() pass.
     mergeStyleMeta: mergeStyleMeta,
+    // Dynamic document endings (2026-12-06): exposed so loop.js (which runs BEFORE this file's
+    // own render()/toHtml() on first load -- see that file's comment on script order) can decide
+    // the verdict bar's visibility independently, straight from D.content, without waiting for
+    // (or depending on the timing of) a render() call. Also exposed for unit tests.
+    extractVerdictMarker: extractVerdictMarker,
+    hasQuestionDirective: hasQuestionDirective,
+    buildFallbackEndingMarkdown: buildFallbackEndingMarkdown,
+    FALLBACK_ASK_IDS: FALLBACK_ASK_IDS,
   };
 })();

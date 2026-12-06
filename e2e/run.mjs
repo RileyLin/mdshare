@@ -650,7 +650,17 @@ async function runTextEquivalence(ctx, ok) {
       const neu = await page.evaluate(() => {
         const c = document.getElementById('content').cloneNode(true);
         // Page chrome placed inside the article (date/reading time, # anchors, code labels).
-        c.querySelectorAll('.doc-meta, .toc-mobile, .anchor, .code-head, .table-tools').forEach((e) => e.remove());
+        // Dynamic document endings (2026-12-06): `.md-question` (a real :::question-card OR a
+        // synthetic fallback ending render.js may now append when the document has none of its
+        // own -- see that file's `docEndings` option) and `.md-ask-note` (the faint "this wants:"
+        // line, also always appended) are new, renderer-added UI, never present in the classic
+        // view at all (classic.js runs plain marked with no container extension, so a REAL
+        // :::question block there shows as unprocessed ":::question" marker text instead of a
+        // card -- already a mismatch with or without this feature; these 3 fixtures simply never
+        // had one before). Excluded from the comparison for the same reason doc-meta/toc-mobile/
+        // anchor/code-head/table-tools already are: they are chrome this test was never meant to
+        // pin, not "the document's own text".
+        c.querySelectorAll('.doc-meta, .toc-mobile, .anchor, .code-head, .table-tools, .md-question, .md-ask-note').forEach((e) => e.remove());
         return { text: c.textContent.replace(/\s+/g, ''), tables: c.querySelectorAll('table').length, rows: c.querySelectorAll('tr').length, code: c.querySelectorAll('pre').length, links: [...c.querySelectorAll('a[href]:not(.anchor)')].map((a) => a.getAttribute('href')).sort(), imgs: c.querySelectorAll('img').length, items: c.querySelectorAll('li').length };
       });
       // A summary card's label is the heading/bold line it came from, so the text lines up. The
@@ -1424,7 +1434,14 @@ async function runSummaryVariants(ctx, ok) {
 }
 
 // ===== Reading modes (layer 4, 2026-12-01): 概念图 / 考考我 =====
-const READING_MODES_BODY = `# AI 推理成本下降的驱动因素
+// `ask: decide` (dynamic document endings, 2026-12-06): reading-modes tests click precise pixel
+// targets (the concept-graph/timeline/quiz panels' own peek/controls) at narrow viewports; the
+// bar is opt-in now and keeps this fixture's dock exactly as it was before this feature existed
+// (no synthetic fallback cards, so no new qc-pill in the dock to intercept those clicks).
+const READING_MODES_BODY = `---
+ask: decide
+---
+# AI 推理成本下降的驱动因素
 
 :::summary 一句话结论
 过去两年，同等能力的大模型推理价格下降了约 40 倍。
@@ -1485,7 +1502,14 @@ ${Array.from({ length: 10 }, () => '\u8fd9\u662f\u4e00\u6bb5\u7528\u6765\u62c9\u
 `;
 
 async function seedReadingModes(ctx, markdown = READING_MODES_BODY) {
-  const r = await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '10.77.9.9' }, body: JSON.stringify({ markdown }) });
+  // `ask: decide` (dynamic document endings, 2026-12-06): every reading-modes fixture body
+  // (the default AND every RM_FIXTURES entry passed in explicitly) gets this prepended unless
+  // it already has its own frontmatter -- reading-modes tests click precise pixel targets at
+  // narrow viewports, and the bar being opt-in now must not grow a synthetic fallback card (and
+  // its dock pill) that the concept-graph/timeline panels' own peek controls would then collide
+  // with. One place, so no fixture body needs editing individually.
+  const withAsk = /^---[ \t]*\r?\n/.test(markdown) ? markdown : `---\nask: decide\n---\n${markdown}`;
+  const r = await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': '10.77.9.9' }, body: JSON.stringify({ markdown: withAsk }) });
   if (!r.ok) throw new Error(`seedReadingModes failed: ${r.status} ${await r.text()}`);
   return r.json();
 }
@@ -3106,6 +3130,14 @@ async function runAgentsPage(ctx, ok) {
     // -> revise loop, plus the new get_style_contract -> set_document_style / generate_skin ->
     // save_skin styling workflow.
     ok(dg.total === 2 && dg.drawn === 2, `both /agents loop diagrams (publish/feedback and styling) draw (${JSON.stringify(dg)})`);
+    // Dynamic document endings (2026-12-06): /agents is documentation, not a reading-loop
+    // document -- it must never grow the synthetic fallback ending or the faint "this wants:"
+    // note (see runGuideAndLlms's own identical check for why).
+    const endings = await page.evaluate(() => ({ askNote: document.querySelectorAll('#content .md-ask-note').length, cards: document.querySelectorAll('#content .md-question').length }));
+    ok(endings.askNote === 0, `/agents gets no synthetic "this wants:" note (${JSON.stringify(endings)})`);
+    // Unlike guide.md, /agents.md's :::question example sits inside a fenced ```markdown code
+    // block (documentation only, never a live card) -- so `cards` is expected to be 0 here.
+    ok(endings.cards === 0, `/agents has no LIVE :::question card of its own, only a fenced code example (${JSON.stringify(endings)})`);
     await page.screenshot({ path: ctx.proofPath });
   });
 }
@@ -3122,6 +3154,14 @@ async function runGuideAndLlms(ctx, ok) {
     const tocLabels = await page.$$eval('#toc a', (as) => as.map((a) => a.textContent));
     ok(!tocLabels.includes('Before') && !tocLabels.includes('First tab') && !tocLabels.includes('curl'), 'headings inside compare/cards/tabs blocks stay out of the contents');
     ok(!r.raw, 'every example in the guide renders (no stray ::: lines)');
+    // Dynamic document endings (2026-12-06): the guide's own LIVE :::question example card is
+    // real content that must still render -- but the guide itself must never grow a SYNTHETIC
+    // fallback ending or the faint "this wants:" note (it is documentation, not a reading-loop
+    // document; app.js's renderDoc()/rerender() gate `docEndings` on `D.view === 'doc'`, which
+    // the guide/agents/privacy static pages never are).
+    const endings = await page.evaluate(() => ({ askNote: document.querySelectorAll('#content .md-ask-note').length, cards: document.querySelectorAll('#content .md-question').length }));
+    ok(endings.askNote === 0, `the guide page gets no synthetic "this wants:" note (${JSON.stringify(endings)})`);
+    ok(endings.cards >= 1, 'the guide\u2019s own live :::question example still renders as a real card');
     // Mermaid is vendored since 2026-11-25, so this is the real library, not the CDN stub: every
     // diagram in the guide must actually draw.
     await page.waitForFunction(() => [...document.querySelectorAll('#content .mermaid')].every((n) => n.classList.contains('mermaid-drawn') || n.classList.contains('mermaid-failed')), null, { timeout: 15000 }).catch(() => {});
@@ -3156,6 +3196,11 @@ async function runPrivacyPage(ctx, ok) {
         const r = await page.evaluate(() => ({ h1: document.querySelector('#content h1').textContent, lang: document.documentElement.lang, overflow: document.documentElement.scrollWidth - innerWidth }));
         ok(r.h1 === 'Privacy' && r.lang === 'en', `${viewport.width}px ${theme}: /privacy renders English by default through mdshare itself (${JSON.stringify(r)})`);
         ok(r.overflow <= 0, `${viewport.width}px ${theme}: no horizontal overflow on first render (${r.overflow}px)`);
+        // Dynamic document endings (2026-12-06): the privacy policy has no :::question of its
+        // own and no `ask:` frontmatter -- the single most exposed case for the bug class this
+        // guards (a static /guide-style page wrongly getting the FULL fallback ending AND the
+        // note, not just the note). Must get neither.
+        ok((await page.evaluate(() => document.querySelectorAll('#content .md-ask-note, #content .md-question').length)) === 0, `${viewport.width}px ${theme}: /privacy gets no synthetic ending or "this wants:" note at all`);
         const c1 = await themeContrast(page);
         ok(c1.worst.r >= 4.5 && c1.body >= 4.5, `${viewport.width}px ${theme}: every text colour passes WCAG AA (worst ${c1.worst.pair} ${c1.worst.r}:1, body ${c1.body}:1)`);
 
@@ -4080,7 +4125,11 @@ async function runReviewFixesR12(ctx, ok) {
   // document, since M1's content has no highlightable prose. ----------
   await withContext(ctx, async (context) => {
     await isolateReads(context, '10.20.11.42');
-    const md = '# Rebind highlight test\n\nREBINDMARK this exact phrase should stay highlighted.\n';
+    // `ask: decide` (dynamic document endings, 2026-12-06): this test is about quick-label
+    // highlight persistence, unrelated to document endings -- `ask: decide` keeps the DOM
+    // exactly as it was before this feature (no synthetic fallback card, no extra
+    // question-cards.js network call), so it isn't a second thing this test incidentally proves.
+    const md = '---\nask: decide\n---\n# Rebind highlight test\n\nREBINDMARK this exact phrase should stay highlighted.\n';
     const { id } = await seedPaste(ctx.serverUrl, md, { cookie: ctx.ownerCookie, forwardedFor: '10.20.11.29' });
     const page = await openOwner(ctx, context, `/v/${id}`);
     await waitRendered(page);
@@ -4092,6 +4141,11 @@ async function runReviewFixesR12(ctx, ok) {
     await page.fill('#md-editor', md + '\n');
     await page.click('#btn-save-edit');
     await page.waitForFunction(() => !document.body.classList.contains('editing'), null, { timeout: 5000 });
+    // Dynamic document endings (2026-12-06): the rebind's own loadFeedback() GET (loop.js's
+    // `mdshare:content-rerendered` listener) is async and now races a slightly heavier re-render
+    // (this file's own syncVerdictVisibility() check runs on the same event) -- wait for the
+    // mark itself (a deterministic signal) rather than a fixed sleep.
+    await page.waitForFunction(() => !!document.querySelector('mark.fb-mark'), null, { timeout: 5000 }).catch(() => {});
     const restored = await page.evaluate(() => !!document.querySelector('mark.fb-mark'));
     ok(restored === true, 'M1: the quick-label highlight is re-applied after Edit -> Save, not left missing until a full page reload');
   });
@@ -4210,7 +4264,9 @@ async function runReviewFixesR12(ctx, ok) {
   // one (not the oldest) after a reload. ----------
   await withContext(ctx, async (context) => {
     await isolateReads(context, '10.20.11.46');
-    const { id } = await seedPaste(ctx.serverUrl, '# Verdict mutant kills\n\nSome content.', { cookie: ctx.ownerCookie, forwardedFor: '10.20.11.29' });
+    // `ask: decide` (dynamic document endings, 2026-12-06): the verdict bar is opt-in now; this
+    // test is specifically about the verdict bar, so it opts in.
+    const { id } = await seedPaste(ctx.serverUrl, '---\nask: decide\n---\n# Verdict mutant kills\n\nSome content.', { cookie: ctx.ownerCookie, forwardedFor: '10.20.11.29' });
     const page = await openOwner(ctx, context, `/v/${id}`);
     await waitRendered(page);
 
@@ -5669,7 +5725,13 @@ async function runRecapCard(ctx, ok) {
     await waitRendered(page);
     const r = await page.evaluate(() => {
       const c = document.getElementById('content'), card = c.querySelector('.md-recap');
-      return { last: c.lastElementChild === card, head: card && card.querySelector('h2').textContent.replace(/^#/, ''), items: card ? card.querySelectorAll('li').length : 0,
+      // Dynamic document endings (2026-12-06): the document's own ending (a built-in fallback
+      // card, or at minimum the faint "this wants:" note) is now ALWAYS appended after
+      // everything else -- "last" now means "last among the document's own content", i.e.
+      // ignoring that trailing ending zone, not literally lastElementChild any more.
+      const ending = (ch) => ch.classList.contains('md-question') || ch.classList.contains('md-ask-note');
+      const ownContent = [...c.children].filter((ch) => !ending(ch));
+      return { last: ownContent[ownContent.length - 1] === card, head: card && card.querySelector('h2').textContent.replace(/^#/, ''), items: card ? card.querySelectorAll('li').length : 0,
         toc: [...document.querySelectorAll('#toc a')].map((a) => a.textContent).includes('要点回顾'), border: card && getComputedStyle(card).borderLeftWidth };
     });
     ok(r.last && r.head === '要点回顾' && r.items === 3 && r.border === '3px', `the last "## 要点回顾" section becomes a recap card at the end (${JSON.stringify(r)})`);
@@ -7009,6 +7071,138 @@ async function runRulesFlow(ctx, ok) {
   ok(!!found && found.status === 'active' && found.scope === 'global', `the rule is active with scope global via the API too (${JSON.stringify(found)})`);
 }
 
+// Dynamic document endings (2026-12-06, "ask + agent-written questions"): the hard-coded verdict
+// bar becomes opt-in (ask: decide, or a :::verdict marker); every other document gets its
+// ask-specific built-in fallback ending (review/learn/fyi) UNLESS it writes its own :::question
+// card(s), in which case those are the only ending shown, each card's own `Intent:` line stored
+// on the server with every answer.
+async function runDocEndings(ctx, ok) {
+  // A dedicated x-forwarded-for bucket (the submit-flow/dock-layout precedent): api/share.js's
+  // create quota is per-IP, shared across the whole suite's default IP otherwise -- this
+  // feature's 6 creates would otherwise compete with (and, run last alphabetically in
+  // features.json order, lose to) every other feature's own creates in the same hour.
+  const FF = '10.80.1';
+  let ffN = 0;
+  function nextFf() { ffN++; return `${FF}.${ffN}`; }
+  async function verdictHidden(page) { return page.evaluate(() => { const b = document.getElementById('verdict-bar'); return !b || b.hidden; }); }
+
+  // ---- review (default, no frontmatter at all): chips + text box, no verdict bar, ask-note. ----
+  const { id: reviewId } = await seedPaste(ctx.serverUrl, fixture('doc-endings-review.md'), { cookie: ctx.ownerCookie, forwardedFor: nextFf() });
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${reviewId}`);
+    await waitRendered(page);
+    await page.waitForSelector('.md-question', { timeout: 5000 });
+    const kinds = await page.locator('.md-question').evaluateAll((els) => els.map((e) => e.getAttribute('data-question-kind')));
+    ok(kinds.length === 2 && kinds.includes('multi') && kinds.includes('text'), `review gets a chips card (multi) + a text box (got ${JSON.stringify(kinds)})`);
+    const intents = await page.locator('.md-question').evaluateAll((els) => els.map((e) => e.getAttribute('data-question-intent')));
+    ok(intents.every((v) => v === 'improve'), `both review cards declare Intent: improve (got ${JSON.stringify(intents)})`);
+    ok(await verdictHidden(page), 'no verdict bar for the default ask (review)');
+    const note = await page.textContent('.md-ask-note');
+    ok(note.includes('review'), `the faint ask-note names 'review' (got "${note}")`);
+    ok((await page.locator('.md-question .mq-choices, .md-question textarea.mq-freetext').count()) >= 2, 'the fallback cards render through the SAME .md-question/.mq-* components real cards use');
+    ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, 'no sideways scroll at desktop width');
+  }, { viewport: { width: 1280, height: 1000 } });
+
+  // ---- learn: a comprehension check (single) + a question box (text), no verdict bar. ----
+  const { id: learnId } = await seedPaste(ctx.serverUrl, fixture('doc-endings-learn.md'), { cookie: ctx.ownerCookie, forwardedFor: nextFf() });
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${learnId}`);
+    await waitRendered(page);
+    await page.waitForSelector('.md-question', { timeout: 5000 });
+    const cards = await page.locator('.md-question').evaluateAll((els) => els.map((e) => ({ kind: e.getAttribute('data-question-kind'), intent: e.getAttribute('data-question-intent') })));
+    ok(cards.length === 2, `learn gets exactly 2 cards (got ${JSON.stringify(cards)})`);
+    ok(cards.some((c) => c.kind === 'single' && c.intent === 'understanding'), `a single-choice comprehension card with Intent: understanding (got ${JSON.stringify(cards)})`);
+    ok(cards.some((c) => c.kind === 'text' && c.intent === 'depth'), `a free-text question card with Intent: depth (got ${JSON.stringify(cards)})`);
+    ok(await verdictHidden(page), 'no verdict bar for ask: learn');
+    ok((await page.textContent('.md-ask-note')).includes('learn'), 'the ask-note names learn');
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  // ---- decide: the verdict bar shows; no synthetic card is injected at all. ----
+  const { id: decideId } = await seedPaste(ctx.serverUrl, fixture('doc-endings-decide.md'), { cookie: ctx.ownerCookie, forwardedFor: nextFf() });
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${decideId}`);
+    await waitRendered(page);
+    await page.waitForSelector('#verdict-bar:not([hidden])', { timeout: 5000 });
+    ok(!(await verdictHidden(page)), 'ask: decide shows the verdict bar');
+    ok((await page.locator('.md-question').count()) === 0, 'decide gets NO synthetic question card');
+    ok((await page.textContent('.md-ask-note')).includes('decide'), 'the ask-note still names decide');
+  });
+
+  // ---- :::verdict marker: forces the bar even though ask defaults to review -- orthogonal to
+  // the fallback ending, which still appears too. ----
+  const { id: markerId } = await seedPaste(ctx.serverUrl, fixture('doc-endings-verdict-marker.md'), { cookie: ctx.ownerCookie, forwardedFor: nextFf() });
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${markerId}`);
+    await waitRendered(page);
+    await page.waitForSelector('#verdict-bar:not([hidden])', { timeout: 5000 });
+    ok(!(await verdictHidden(page)), 'a :::verdict marker forces the bar even when ask is not decide');
+    ok((await page.locator('.md-question').count()) === 2, 'the review fallback still renders alongside the forced verdict bar (the two are independent)');
+    const contentHtml = await page.$eval('#content', (el) => el.innerHTML);
+    ok(!contentHtml.includes(':::verdict'), 'the marker line itself never shows as literal text in the rendered content (the raw markdown, embedded separately for the editor, still has it -- stored Markdown is never rewritten)');
+  });
+
+  // ---- Agent-authored custom cards with their own Intent: lines: ONLY those cards show (no
+  // fallback on top), answers save as drafts with the right intent, submit through the dock. ----
+  const { id: customId } = await seedPaste(ctx.serverUrl, fixture('doc-endings-custom.md'), { cookie: ctx.ownerCookie, forwardedFor: nextFf() });
+  await withContext(ctx, async (context) => {
+    // The browser's own real feedback/answer writes+reads also share the suite's default-IP
+    // read/write quotas (api/doc.js's per-owner limiters) -- give THIS page's own ?action=feedback
+    // traffic its own bucket too, the same precedent submit-flow/dock-layout/r12 already set.
+    const feedbackFf = nextFf();
+    await context.route('**/api/doc?action=feedback*', (route) => route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': feedbackFf } }));
+    const page = await openOwner(ctx, context, `/v/${customId}`);
+    await waitRendered(page);
+    await page.waitForSelector('.md-question', { timeout: 5000 });
+    ok((await page.locator('.md-question').count()) === 2, "exactly the author's own two cards, no fallback appended on top");
+    ok(await verdictHidden(page), 'no verdict bar (ask: review, no :::verdict marker)');
+
+    await page.click('.md-question[data-question-kind=single] .mq-choice:has-text("继续")');
+    await page.waitForFunction(() => document.querySelector('.md-question[data-question-kind=single]').classList.contains('mq-answered'), null, { timeout: 3000 });
+    await page.fill('.md-question[data-question-kind=text] textarea.mq-freetext', 'A free-text note.');
+    await page.waitForTimeout(650);
+
+    const rows = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === customId && f.kind === 'answer');
+    const decisionRow = rows.find((r) => r.answer && r.answer.choice === '继续');
+    ok(!!decisionRow && decisionRow.verdict === 'decision', `the card's own Intent: decision line is stored on the row (got ${JSON.stringify(decisionRow)})`);
+    const otherRow = rows.find((r) => r.answer && r.answer.text === 'A free-text note.');
+    ok(!!otherRow && otherRow.verdict === 'other', `a card with no Intent: line at all defaults to 'other' on the row (got ${JSON.stringify(otherRow)})`);
+    ok(rows.every((r) => r.status === 'draft'), 'both answers save as DRAFTS, not sent yet');
+
+    await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+    const [submitResp] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('action=feedback') && r.request().method() === 'POST'),
+      page.click('#submit-bar .submit-btn'),
+    ]);
+    ok(submitResp.ok(), "the dock's submit action succeeds");
+    const afterSubmit = ctx.sb.tables.mdshare_feedback.filter((f) => f.doc_id === customId && f.kind === 'answer');
+    ok(afterSubmit.every((r) => r.status === 'open'), 'submitting through the dock flips both drafts to open, same single send path every other draft kind uses');
+    ok(afterSubmit.find((r) => r.verdict === 'decision') && afterSubmit.find((r) => r.verdict === 'other'), 'intent survives the submit (open) transition unchanged');
+  }, { viewport: { width: 1280, height: 1000 } });
+
+  // ---- Security: an injected ask/Intent-shaped payload never executes and always normalizes. ----
+  const { id: xssId } = await seedPaste(ctx.serverUrl, fixture('doc-endings-xss.md'), { cookie: ctx.ownerCookie, forwardedFor: nextFf() });
+  await withContext(ctx, async (context) => {
+    const xssFf = nextFf();
+    await context.route('**/api/doc?action=feedback*', (route) => route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': xssFf } }));
+    const page = await openOwner(ctx, context, `/v/${xssId}`);
+    await page.waitForFunction(() => document.getElementById('content')?.textContent.includes('TEXT-AFTER-ENDINGS-PROBE'), null, { timeout: 5000 });
+    await page.waitForTimeout(300);
+    const r = await page.evaluate(() => ({
+      xss: window.__docEndingsXss,
+      scripts: document.querySelectorAll('#content script, #content [onerror]').length,
+      intent: document.querySelector('.md-question')?.getAttribute('data-question-intent'),
+    }));
+    ok(r.xss === undefined && r.scripts === 0, `the hostile prompt/choice/Intent never executes (${JSON.stringify(r)})`);
+    ok(r.intent === 'other', `an unrecognised/hostile Intent: value normalizes to 'other' (got ${JSON.stringify(r)})`);
+
+    await page.click('.md-question .mq-choice:has-text("Yes")');
+    await page.waitForTimeout(150);
+    const row = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === xssId && f.kind === 'answer');
+    ok(!!row && row.verdict === 'other', `the server independently normalizes the same hostile Intent: value to 'other' (got ${JSON.stringify(row)})`);
+    if (ctx.proofPath) await page.screenshot({ path: ctx.proofPath, fullPage: true });
+  });
+}
+
 const RUNNERS = {
   'home-page': runHomePage,
   'create-paste-ui': runCreatePasteUi,
@@ -7082,6 +7276,7 @@ const RUNNERS = {
   'shelf-search-filters': runShelfSearchFilters,
   'style-metadata': runStyleMetadata,
   'rules-flow': runRulesFlow,
+  'doc-endings': runDocEndings,
 };
 
 async function main() {

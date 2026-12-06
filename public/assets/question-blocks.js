@@ -63,6 +63,22 @@
   // means the label a reader picks is ALWAYS exactly what gets stored and matched back.
   var MAX_CHOICE_LABEL_CHARS = 200;
 
+  // Dynamic document endings (2026-12-06, "ask + agent-written questions"): a question block's
+  // OWN optional `Intent: <id>` line -- dynamic wording, fixed intent, so corrections stay
+  // aggregatable later (rules.js) the same way quick-label ids already are. MUST match
+  // api/_lib/labels.js's INTENT_IDS exactly -- tests/intent-docs-drift.test.mjs reads both files
+  // as text and fails if they ever disagree (the same docs-drift-style pattern
+  // MAX_ANSWER_CHOICES/MAX_CHOICE_LABEL_CHARS above already follow). An unrecognised or missing
+  // value always normalizes to 'other' here too (never thrown, never passed through raw) -- this
+  // is cosmetic/early-display only, the SAME validation activity.js performs server-side (the
+  // real authority) on every answer POST.
+  var INTENT_IDS = ['decision', 'improve', 'understanding', 'depth', 'rating', 'other'];
+  var INTENT_RE = /^\s*intent\s*:\s*(.*?)\s*$/i;
+  function normalizeIntent(raw) {
+    var v = String(raw == null ? '' : raw).trim().toLowerCase();
+    return INTENT_IDS.indexOf(v) !== -1 ? v : 'other';
+  }
+
   // Code-point-safe cap (never cuts inside an emoji): simplified sliceText.
   function capPrompt(prompt) {
     var chars = Array.from(String(prompt == null ? '' : prompt));
@@ -201,6 +217,7 @@
     var lastChoiceIndex = -1;
     var recommendation = null;
     var recommendationLine = false;
+    var intentRaw = null; // dynamic document endings: the raw text of an `Intent: <id>` line, if any
 
     for (var i = 0; i < lines.length; i++) {
       var line = lines[i];
@@ -219,6 +236,12 @@
         if (csplit.description) c.description = csplit.description;
         choices.push(c);
         lastChoiceIndex = choices.length - 1;
+        continue;
+      }
+      var intentMatch = line.match(INTENT_RE);
+      if (intentMatch) {
+        intentRaw = intentMatch[1];
+        lastChoiceIndex = -1;
         continue;
       }
       var recMatch = line.match(RECOMMENDED_RE) || line.match(ARROW_RE);
@@ -312,6 +335,12 @@
       prompt: prompt,
       promptLine: promptLine,
       choices: kind === 'text' ? [] : choices,
+      // Dynamic document endings (2026-12-06): always set, defaulting to 'other' when the block
+      // has no `Intent:` line at all or an unrecognised value -- see INTENT_IDS/normalizeIntent
+      // above. The server (api/_lib/activity.js's validateAnswer()) re-derives this itself from
+      // the SAME line on every answer POST; this is only for immediate client-side display
+      // (e.g. a future "group by intent" UI) before that round-trip.
+      intent: normalizeIntent(intentRaw),
     };
 
     // Recommendation resolution.
@@ -407,6 +436,8 @@
 
   var api = {
     KINDS: KINDS,
+    INTENT_IDS: INTENT_IDS,
+    normalizeIntent: normalizeIntent,
     isQuestionDirectiveKind: isQuestionDirectiveKind,
     normalizeQuestionText: normalizeQuestionText,
     questionKey: questionKey,

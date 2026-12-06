@@ -88,13 +88,17 @@
     // existed, so the submit bar/dock's own "has a draft" check saw 0 and never showed a submit
     // control at all -- deterministic, silent, and the core promise of the whole feature (see
     // the review's H2 for the exact repro numbers).
-    function postAnswer(key, prompt, answerBody) {
+    function postAnswer(key, prompt, answerBody, intent) {
       return fetch('/api/doc?action=feedback', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
         // R3 (2026-12-03, submit flow): every answer saves as a DRAFT -- nothing is lost as the
         // owner taps through cards, but it is not "sent to Kit" until the submit bar's own
         // request (POST {submit:true, doc}, loop.js) flips every draft of this doc to open.
-        body: JSON.stringify({ id: D.id, kind: 'answer', question_key: key, answer: answerBody, quote: prompt, draft: true }),
+        // `intent` (dynamic document endings, 2026-12-06): the card's own declared Intent
+        // (data-question-intent, set by render.js from the block's `Intent:` line, already
+        // normalized to one of the fixed ids there) -- re-validated server-side, never trusted
+        // (api/_lib/activity.js's validateAnswer()); omitted entirely becomes 'other' there too.
+        body: JSON.stringify({ id: D.id, kind: 'answer', question_key: key, answer: answerBody, quote: prompt, draft: true, intent: intent }),
       }).then(function (r) {
         if (!r.ok) {
           // L3 (review fix, 2026-12-03): surface a failed POST to the owner -- it used to be a
@@ -347,7 +351,8 @@
       syncFooter(card, key);
       saveLocal(answers);
       updatePill();
-      var write = keep ? postAnswer(key, prompt, a) : (hadPrev ? postAnswer(key, prompt, { cleared: true }) : null);
+      var intent = card.getAttribute('data-question-intent') || 'other';
+      var write = keep ? postAnswer(key, prompt, a, intent) : (hadPrev ? postAnswer(key, prompt, { cleared: true }, intent) : null);
       // H2 (adversarial review fix, 2026-12-03): dispatch `mdshare:answers-changed` only AFTER
       // the write settles, not synchronously right after the fetch starts. Before this fix
       // loop.js's own listener (loadFeedback(), a GET) raced this POST and almost always read

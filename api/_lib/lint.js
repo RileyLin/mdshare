@@ -7,6 +7,21 @@
 
 export const DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tabs', 'note', 'tip', 'warning', 'important', 'caution', 'table'];
 
+// Dynamic document endings (2026-12-06): these two are recognised as known blocks too, but kept
+// OUT of DIRECTIVES itself -- tests/lint.test.mjs pins DIRECTIVES byte-for-byte against
+// render.js's own (separate) DIRECTIVES array, and render.js deliberately keeps `:::question*`
+// out of that array as well (its own QUESTION_DIRECTIVES, a render-time concern: it needs the
+// RAW body, not marked's HTML-rendered tokens -- see that file's comment). `:::verdict` is a
+// bare single-line marker (no body, no closing fence -- render.js's extractVerdictMarker()
+// strips it before marked ever sees it), so it is tracked differently below: `QUESTION_WORD`
+// blocks open/close like any DIRECTIVES entry (an unclosed one still warns); `VERDICT_WORD`
+// never opens anything to close (a bare `:::verdict` line is already complete).
+// Before this fix, lint.js had no idea either of these existed and reported BOTH as
+// 'unknown-block' ('"will show as plain text"') even though :::question renders as a real card
+// and :::verdict is silently and intentionally stripped -- the exact bug the task named.
+const QUESTION_WORD = 'question';
+const VERDICT_WORD = 'verdict';
+
 const MERMAID_TYPES = /^(graph|flowchart|sequenceDiagram|classDiagram|stateDiagram(-v2)?|erDiagram|journey|gantt|pie|quadrantChart|requirementDiagram|gitGraph|mindmap|timeline|sankey(-beta)?|xychart(-beta)?|block(-beta)?|packet(-beta)?|kanban|architecture(-beta)?|radar(-beta)?|treemap(-beta)?|C4(Context|Container|Component|Dynamic|Deployment)|zenuml|%%)/;
 const REDACTED = /__OPENCLAW_REDACTED__|\[REDACTED\]|Bearer \*\*\*|<redacted>/i;
 const STRIPPED_HTML = /<\s*(script|iframe|style|object|embed|form|input|button|link|meta)\b|\son[a-z]+\s*=\s*["']/i;
@@ -88,11 +103,14 @@ export function lintMarkdown(markdown) {
 
     const dm = /^:::([a-z]+)\b/.exec(raw);
     if (dm) {
-      if (DIRECTIVES.includes(dm[1])) {
+      if (dm[1] === VERDICT_WORD) {
+        // A bare, self-closing marker (render.js's extractVerdictMarker(): no body, no closing
+        // fence to track) -- known, recognised, nothing to warn about either way.
+      } else if (DIRECTIVES.includes(dm[1]) || dm[1] === QUESTION_WORD) {
         if (directive) add('unclosed-block', 'warn', directive.line, `:::${directive.name} (line ${directive.line}) is not closed before :::${dm[1]} opens; add a line with just ::: after it.`);
         directive = { name: dm[1], line: n };
       } else {
-        add('unknown-block', 'info', n, `:::${dm[1]} is not a block mdshare knows (${DIRECTIVES.join(', ')}); it will show as plain text.`);
+        add('unknown-block', 'info', n, `:::${dm[1]} is not a block mdshare knows (${DIRECTIVES.join(', ')}, question, question-multi, question-text, verdict); it will show as plain text.`);
       }
       continue;
     }

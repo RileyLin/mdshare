@@ -647,6 +647,11 @@ mark.fb-mark[data-color="info"] { background: var(--info-soft); box-shadow: inse
    padding just below now provides directly -- this margin only needs to be a calm breathing gap
    underneath the bar itself, not a hand-tuned pill-clearance budget. */
 .verdict-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: var(--measure); margin: 32px auto 32px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+/* Dynamic document endings (2026-12-06): the faint "这片想要：<ask>" / "This wants: <ask>"
+   note render.js's askNote() appends at the very end of #content for every viewer. Small and
+   muted (--ink-3, already contrast-checked per-skin/per-theme the same way every other --ink-3
+   use on this page is) so it reads as metadata, not another piece of body copy. */
+.md-ask-note { max-width: var(--measure); margin: 10px auto 0; font-size: .82em; color: var(--ink-3); }
 /* The task's own explicit requirement: body content gets bottom padding equal to the dock
    height, so the last paragraph and the verdict bar (its last sibling) can scroll fully above
    it. Scoped to the owner's doc article column only (where the dock -- and the verdict bar --

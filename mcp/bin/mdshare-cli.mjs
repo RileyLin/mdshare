@@ -20,7 +20,7 @@
 //   mdshare-cli create <kind> <file> [--ttl SECONDS] [--title TITLE]   (kind: paste|diagram|archify)
 //   mdshare-cli publish <id> --kind K --public true|false
 //   mdshare-cli create paste <file> --keep --parent ID --origin SESSION [--strict]
-//               [--lang zh|en] [--translation-of ID] [--collection SLUG]
+//               [--lang zh|en] [--translation-of ID] [--collection SLUG] [--ask LABEL]
 //   mdshare-cli translate <id> --of <original id> [--lang zh|en]  |  translate <id> --unlink
 //   mdshare-cli collection <id> <slug> | collection <id> --none | collections [<slug>] [--json]
 //   mdshare-cli feedback [<doc id>] [--status S] | resolve <fb_id>... --in <id> | reads [ids] | versions <id>
@@ -273,6 +273,23 @@ async function cmdRead(positional, flags) {
   process.stdout.write(text.endsWith('\n') ? text : text + '\n');
 }
 
+// Dynamic document endings (2026-12-06): writes/merges a frontmatter `ask:` line into the
+// paste's own content for `--ask <label>` -- same helper shape as mcp/src/tools.ts's
+// applyAskFrontmatter (duplicated, not imported: this file is deliberately zero-dependency and
+// does not import from mcp/src/, matching its own "zero npm dependencies" convention stated at
+// the top of mcp/src/tools.ts). tests/intent-docs-drift.test.mjs does not cover this copy (it is
+// a convenience, not a validator the server also trusts), but tests/cli-loop.test.mjs exercises
+// it directly.
+const ASK_RE = /^[\w-]{1,32}$/;
+function applyAskFrontmatter(markdown, ask) {
+  if (typeof ask !== 'string' || !ASK_RE.test(ask)) fail(`--ask must be 1-32 letters, digits, _ or -, got ${JSON.stringify(ask)}`);
+  const m = /^---[ \t]*\r?\n([\s\S]{0,600}?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(markdown);
+  if (!m) return `---\nask: ${ask}\n---\n${markdown}`;
+  const lines = m[1].split(/\r?\n/).filter((l) => l.trim() && !/^\s*ask\s*:/.test(l));
+  lines.push(`ask: ${ask}`);
+  return `---\n${lines.join('\n')}\n---\n${markdown.slice(m[0].length)}`;
+}
+
 async function cmdCreate(positional, flags) {
   const [kind, file] = positional;
   const path = READ_WRITE_PATH[kind];
@@ -281,7 +298,7 @@ async function cmdCreate(positional, flags) {
   try { content = readFileSync(file, 'utf8'); } catch (e) { fail(`could not read file: ${file} (${e.code || e.message})`); }
 
   const body = {};
-  if (kind === 'paste') body.markdown = content;
+  if (kind === 'paste') body.markdown = typeof flags.ask === 'string' ? applyAskFrontmatter(content, flags.ask) : content;
   if (kind === 'diagram') { body.svg = content; if (flags.title) body.title = flags.title; }
   if (kind === 'archify') fail('create for kind=archify requires html+kind+ir fields not expressible as a single file via this CLI; use the MCP tools or POST /api/archify directly');
   if (flags.ttl) body.ttl = Number(flags.ttl);
@@ -546,5 +563,5 @@ export {
   parseArgs, resolveToken, authHeaders, readHiddenPassword,
   cmdLogin, cmdStatus, cmdSearch, cmdFullTextSearch, cmdRead, parseReadTarget, cmdCreate, cmdPublish, cmdFeedback, cmdResolve, cmdReads, cmdVersions,
   cmdTranslate, cmdCollection, cmdCollections, cmdSetup, mcpToolNames, SETUP_AGENTS, main,
-  DEFAULT_TOKEN_FILE, CliError,
+  DEFAULT_TOKEN_FILE, CliError, applyAskFrontmatter,
 };

@@ -364,6 +364,29 @@
     '<span class="vb-status" id="vb-status" hidden></span>' +
     '<button type="button" class="vb-hint" id="vb-hint" hidden></button>';
   if (content && content.parentNode) content.parentNode.insertBefore(verdictBar, content.nextSibling);
+  // Dynamic document endings (2026-12-06): the verdict bar now shows ONLY when the document
+  // declares `ask: decide` or contains a `:::verdict` marker -- every other document gets its
+  // ask-specific built-in fallback ending (or its own :::question cards) instead, never this bar
+  // (see render.js). Computed straight from `D.content` (the raw markdown already embedded in
+  // the page) via window.MDShareRender's own splitFrontmatter()/extractVerdictMarker(), rather
+  // than depending on render()'s returned docMeta -- THIS script's own top-level code runs
+  // SYNCHRONOUSLY as the browser parses it (no DOMContentLoaded gate), which is BEFORE app.js's
+  // renderDoc() (deferred to DOMContentLoaded) ever executes on first load, so docMeta would
+  // still be its initial `{}` the first time this ran. The element is always created either way
+  // (every other piece of code in this section already assumes it exists via `$('vb-status')`
+  // etc. -- `$` is a plain `document.getElementById`, which only finds elements actually in the
+  // DOM) -- only its `hidden` state changes, so nothing downstream needs a null-check added.
+  function computeShowVerdict() {
+    var R = window.MDShareRender;
+    if (!R || !R.splitFrontmatter) return true; // renderer somehow missing: fail open, same as before this feature
+    var fm = R.splitFrontmatter(D.content || '');
+    var ask = fm.meta.ask || 'review';
+    var vm = R.extractVerdictMarker ? R.extractVerdictMarker(fm.body) : { hasMarker: false };
+    return ask === 'decide' || !!vm.hasMarker;
+  }
+  function syncVerdictVisibility() { verdictBar.hidden = !computeShowVerdict(); }
+  syncVerdictVisibility();
+
   // Floating-stack polish (owner screenshot review, 2026-12-03): see mdshare.css's own comment on
   // `.verdict-bar`'s bottom margin -- an earlier version of this fix hid the Feedback/Restyle/
   // reading-modes pills via an IntersectionObserver-driven `body.vb-in-view` class the instant
@@ -754,6 +777,9 @@
   document.addEventListener('mdshare:content-rerendered', function () {
     highlighted = {};
     loadFeedback();
+    // Dynamic document endings (2026-12-06): an edit-save may have changed the document's own
+    // `ask`/`:::verdict` declaration -- re-check every time, not just once at load.
+    syncVerdictVisibility();
   });
 
   // ---------- 3. What changed (version diff) ----------

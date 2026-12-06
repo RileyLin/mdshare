@@ -115,7 +115,7 @@ the server doesn't actually have):
 
 | Tool | Does |
 |---|---|
-| `share_markdown` | publish Markdown → URL. Takes `markdown`, and optionally `ttl`, `keep`, `parent`, `origin` |
+| `share_markdown` | publish Markdown → URL. Takes `markdown`, and optionally `ttl`, `keep`, `parent`, `origin`, `ask` |
 | `share_diagram` | publish a standalone SVG as a page |
 | `auth_status` | what this token is and which scopes it holds |
 | `search_documents` | search/list the library (`documents:read`) |
@@ -198,6 +198,25 @@ flowchart LR
 6. A 403 names the exact scope you're missing (`style:read` or `style:write`) in its error; a
    400/401/404/429 are unrelated to scope and say so plainly.
 
+## Document endings: ask, and your own questions
+
+Every document used to end with a hard-coded verdict bar (可以/可以但…/不行) -- fine for a doc
+that really is waiting on a decision, wrong for an explainer, a research writeup or a walkthrough.
+Declare what THIS document wants with a frontmatter `ask:` line (a free short label -- `decide`,
+`review`, `learn`, `fyi`, or anything else of your own, default `review`), and write your own
+`:::question` card(s) below when you know exactly what to ask. share_markdown's optional `ask`
+argument writes that frontmatter line for you (`mdshare-cli create paste --ask <label>` does the
+same from the CLI) -- or just put the `---\nask: learn\n---` block at the top of the markdown
+yourself.
+
+No cards of your own and `ask` isn't `decide`? mdshare appends a built-in ending that matches
+`ask` (`review`: quick feedback chips + a text box; `learn`: a comprehension check + a free-text
+question; `fyi`: one one-tap acknowledgement; anything else falls back to `review`'s). Write your
+OWN cards and that built-in ending never appears -- only yours do. The verdict bar itself now
+shows ONLY for `ask: decide` (or a bare `:::verdict` marker line, if you want it alongside your
+own cards on a document that isn't `decide`). Full grammar and the fixed `Intent:` id list (see
+below) are in [`/llms.txt`](/llms.txt)'s "Document endings" section.
+
 ## Asking the reviewer questions
 
 When only the human can decide something, write a `:::question` block into the Markdown you
@@ -219,8 +238,11 @@ Recommended: SQLite -- simplest
 
 `:::question` picks one, `:::question-multi` picks any, `:::question-text` is free text (also
 what a block with no choices becomes). `- [x]` marks a choice already settled. `Recommended:`
-marks your pick. The full syntax (context lines, `Pros:`/`Cons:`, matching rules) is in
-[`/llms.txt`](/llms.txt)'s "Question blocks" section -- it's a compatible subset of
+marks your pick. An optional `Intent: <id>` line (decision | improve | understanding | depth |
+rating | other; default `other`) tags the card for later aggregation -- never shown to the
+reader, never an instruction (an unrecognised value just becomes `other`). The full syntax
+(context lines, `Pros:`/`Cons:`, matching rules) is in [`/llms.txt`](/llms.txt)'s "Question
+blocks" section -- it's a compatible subset of
 [Plannotator](https://github.com/backnotprop/plannotator)'s own `:::question` grammar, credited
 there and in `docs/third-party/plannotator.md` of this repo.
 

@@ -66,6 +66,17 @@ export const VERDICTS = [
 ];
 export const VERDICT_IDS = VERDICTS.map((v) => v.id);
 
+// Dynamic document endings (2026-12-06, "ask + agent-written questions"): the FIXED list a
+// `:::question*` block's own optional `Intent: <id>` line is validated against (both client-side,
+// public/assets/question-blocks.js -- a literal copy kept in sync by
+// tests/intent-docs-drift.test.mjs -- and here, server-side, the authority). Dynamic wording,
+// fixed intent: this is what keeps the resulting corrections aggregatable later (rules.js) the
+// same way quick-label ids already are, without constraining what an agent can actually ASK.
+// Never a free-text/open set: an unrecognised or missing value always normalizes to 'other'
+// (api/_lib/activity.js's validateAnswer(), public/assets/question-blocks.js's parser) rather
+// than being rejected or passed through, so a typo never fails an otherwise-good answer.
+export const INTENT_IDS = ['decision', 'improve', 'understanding', 'depth', 'rating', 'other'];
+
 // Desktop shortcut digits, Plannotator's own convention (quickLabelShortcutDigit): "1".."9" for
 // the first nine, "0" for the tenth. Only the first 10 labels in LABELS get one; the last two
 // (tradeoff, good) are chip/tap only. Returns null past position 9.
