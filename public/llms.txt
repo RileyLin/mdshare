@@ -76,7 +76,8 @@ GET /api/doc?action=search&q=<text>&limit=20&offset=0      full-text search (doc
      Retry-After (seconds) and {"retry_after"}.
 Token scopes: documents:read, documents:write, documents:publish (own docs), documents:publish:any,
 activity:read (read receipts + feedback), activity:write (resolve feedback), style:read,
-style:write, rules:read (the owner's active rules), rules:propose (create a rule proposal only).
+style:write, rules:read (the owner's active rules), rules:propose (create a rule proposal only),
+corrections:write (record a correction said in chat -- create-only, see "Chat corrections" below).
 To publish (make public): PATCH /api/pin {"id", "kind": "paste", "is_public": true, "keep": true}.
 
 ## Your own account (beta)
@@ -507,6 +508,30 @@ POST /api/doc?action=rules {"propose": true}   requires rules:propose. Groups th
      that question card (through their browser, never a token) can do that.
 
 MCP tool (mcp/src/tools.ts): get_rules({doc_type?, project?}) -- requires rules:read.
+
+## Chat corrections (a correction said in chat, not on a page -- counted the same way)
+
+Most corrections happen in chat with you, not as a page label. POST /api/doc?action=correction
+{"label", "note", "agent_session", "quote"?, "task_type"?, "doc_id"?} -- requires
+corrections:write. `label` must be one of labels.js's catalog ids; `note` (<=1000 chars) is the
+correction in the owner's own words; `agent_session` (<=200 chars) is REQUIRED -- your current
+chat/session id, so repeated corrections from the SAME conversation don't each count as a
+separate "document" toward the >=2-evidence rule a page label already has to clear (see
+"Rules" above: a chat correction counts as its own evidence unit, keyed by this field, never by
+`doc_id`). `quote` (<=600 chars) is what you had actually said, if quotable. `doc_id`, if given,
+must be a document you created or the owner's own; omit it for a correction with no specific
+document (the common case) -- it is then filed under the owner's own private "Chat corrections"
+document, created automatically. Creates the exact same row shape a page quick-label produces
+(kind:'label', status:'open' immediately -- there is no draft/submit step for something already
+said out loud), `source:'chat'`. 30/hour per token. This scope can ONLY create that one row: it
+has no path to read feedback/rules back, trigger a proposal (needs rules:propose), or
+activate/retire anything (the owner's own tap on the resulting question card is still the only
+way).
+
+MCP tool (mcp/src/tools.ts): record_correction({label, note, agent_session, quote?, task_type?,
+doc_id?}) -- requires corrections:write. CLI: mdshare-cli correction --label <id> --note <text>
+--session <id> [--quote TEXT] [--task-type T] [--doc ID].
+
 ## Charts (```mermaid; drawn in the page colours, readable on a phone)
 
 Pick the chart for the reader's question; put the numbers in the text too.

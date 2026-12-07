@@ -56,6 +56,7 @@ Pick only the scopes your agent actually needs — none are implied by any other
 | `style:write` | change a document's style, generate/save a skin — **and delete any of the account's saved skins**, not just ones this token made |
 | `rules:read` | read the owner's active, synced writing/communication rules |
 | `rules:propose` | trigger a rule proposal from existing feedback — create-only, never activates/retires a rule |
+| `corrections:write` | record a correction said in chat (not on a page) — create-only, counts toward a rule proposal alongside page feedback |
 
 A token with nothing checked still creates (always private) and can read back only its own rows.
 Full details: `https://<your-instance>/agents` and `https://<your-instance>/llms.txt`.
@@ -96,6 +97,7 @@ main mdshare repo fails the build if this table and the server's real tool list 
 | `save_skin` | save a custom skin (yours, or a kept `generate_skin` result) (`style:write`) |
 | `list_skins` | list this account's saved skins, in full (`style:read`) |
 | `get_rules` | the owner's active, approved writing/communication rules (`rules:read`) |
+| `record_correction` | record a correction said in CHAT (not on a page) about how you wrote or behaved — counts toward a rule proposal alongside page feedback (`corrections:write`) |
 
 Every tool that can fail with a 403 is refused with the exact missing scope named in the error;
 any other failure (400/401/404/429) says so plainly instead.

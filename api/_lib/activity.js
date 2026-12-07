@@ -659,6 +659,121 @@ export async function createFeedback(me, value, docRow) {
   return { ...out, intent: feedbackIntent(out) };
 }
 
+// ---------- Chat corrections (corrections:write scope; mdshare NORTH-STAR.md "capture chat
+// corrections", 2026-12-07) ----------
+// Riley speaks a correction to Kit in chat ("太抽象了", "别下结论，问他") instead of tapping a
+// label chip on a page. This is the SAME quick-label engine as every page label (LABEL_IDS,
+// activityWrite(), this exact row shape) -- never a second one: a chat correction becomes an
+// ordinary mdshare_feedback row, kind:'label', source:'chat', status:'open' directly (no
+// draft/submit step for speech -- Riley already said it, there is nothing left to "submit").
+// It is picked up by api/_lib/rules.js's proposeRules() exactly like a page label, with one
+// deliberate difference that module implements (not this one): a chat correction counts as its
+// own "document" -- really, its own chat SESSION -- for the >=2-evidence rule, so
+// `agent_session` below is required, not optional metadata (see rules.js's
+// groupFeedbackForProposals()).
+export const MAX_CORRECTION_QUOTE_CHARS = 600;
+export const MAX_CORRECTION_NOTE_CHARS = 1000;
+export function validateCorrection(body) {
+  const b = body || {};
+  if (!LABEL_IDS.includes(b.label)) return { error: `label must be one of ${LABEL_IDS.join(', ')}` };
+  const note = clip(b.note, MAX_CORRECTION_NOTE_CHARS);
+  if (!(note && note.trim())) return { error: "note is required (the correction, in the owner's own words)" };
+  const agentSession = clip(b.agent_session, 200);
+  if (!(agentSession && agentSession.trim())) return { error: 'agent_session is required (your current chat/session id) -- repeated corrections from the SAME session must not each count as a separate session toward a rule proposal' };
+  if (b.doc_id !== undefined && b.doc_id !== null && b.doc_id !== '' && !isValidId(b.doc_id)) return { error: 'doc_id must be a valid document id' };
+  return {
+    value: {
+      label: b.label,
+      quote: clip(b.quote, MAX_CORRECTION_QUOTE_CHARS) || null,
+      note,
+      task_type: clip(b.task_type, 60) || null,
+      client: clip(b.client, 60) || 'kit',
+      agent_session: agentSession,
+      doc_id: isValidId(b.doc_id) ? b.doc_id : null,
+    },
+  };
+}
+
+// The reserved origin namespace for the owner's own, server-written "Chat corrections"
+// container -- the SAME pattern api/_lib/rules.js's RESERVED_ORIGIN_PREFIX/isReservedOrigin()
+// already set for its "Rule proposals" document (including that feature's own adversarial-review
+// lesson, F2, 2026-12-04): no token or cookie create may ever set an origin in this namespace
+// (api/share.js's cleanOrigin() refuses it, mirroring that exact fix) -- otherwise a
+// documents:write token could publish a look-alike "Chat corrections" document and have
+// ensureChatCorrectionsDoc() below adopt it as every future correction's container, putting
+// attacker-chosen content in a doc the owner may later open and read.
+export const CORRECTIONS_DOC_ORIGIN = 'agent:corrections:chat';
+export const RESERVED_CORRECTIONS_ORIGIN_PREFIX = 'agent:corrections:';
+export function isReservedCorrectionsOrigin(origin) {
+  return typeof origin === 'string' && origin.startsWith(RESERVED_CORRECTIONS_ORIGIN_PREFIX);
+}
+
+// PLAN.md decision 1: mdshare_feedback.doc_id is NOT NULL (migration 009, never relaxed) and
+// this feature ships with NO migration at all -- rather than loosen that constraint for every
+// row in the table, a chat correction with no doc_id of its own is filed under ONE private,
+// never-expiring document per owner, created lazily here, the exact "same create path every
+// document goes through" precedent rules.js's publishProposalsDoc() already set. Never shown to
+// anyone but the owner (is_public: false); found again by its RESERVED origin plus
+// `created_by_token=is.null` (never by title, which any create can forge) -- same two-part guard
+// as rules.js's own latestProposalsDoc().
+async function latestChatCorrectionsDoc(me) {
+  const rows = await selectOwned('mdshare_pastes', me, `origin=eq.${encodeURIComponent(CORRECTIONS_DOC_ORIGIN)}&created_by_token=is.null&select=id&order=created_at.asc&limit=1`);
+  return rows[0] || null;
+}
+async function ensureChatCorrectionsDoc(me) {
+  const existing = await latestChatCorrectionsDoc(me);
+  if (existing) return existing;
+  const id = `ccd_${randomBytes(9).toString('base64url').slice(0, 12)}`;
+  // Benign, accepted race (documented in PLAN.md decision 1): no DB-level uniqueness backstop
+  // here, unlike rules.js's migration-027 unique index -- this ships with no migration. Two
+  // concurrent FIRST-EVER corrections for the same owner can each create their own hidden
+  // document; a later correction lands on whichever this function's own next SELECT finds first
+  // (oldest, by this query's own order=created_at.asc). Every write still succeeds, every
+  // correction still carries its own source/agent_session for counting, and nothing
+  // security-relevant depends on there being exactly one.
+  await insertOwned('mdshare_pastes', me, {
+    id, content: '# Chat corrections\n\nKit 在这里记录你在聊天里说的纠正（不是贴在页面上的反馈），用来一起统计规矩提案。',
+    title: 'Chat corrections', expires_at: null, pinned: true, is_public: false,
+    created_by_token: null, parent_id: null, root_id: null, version_no: null,
+    origin: CORRECTIONS_DOC_ORIGIN, lang: 'zh', translation_of: null, collection: null, doc_kind: null,
+  });
+  return { id };
+}
+
+// Writes through the exact same activityWrite()/OPTIONAL_FEEDBACK_COLUMNS/degradeFeedbackRow
+// path createFeedback() above uses -- this is NOT a second writer of mdshare_feedback (invariant
+// "activity-writes-allowlist" stays satisfied: still exactly this one module, still only through
+// activityWrite()). { error } on a bad/foreign doc_id, otherwise the stored row (+ `intent`,
+// same shape createFeedback() returns).
+export async function createCorrection(me, value) {
+  let docId = value.doc_id;
+  if (docId) {
+    const { row, dbError } = await readOwned('mdshare_pastes', me, docId, 'id');
+    if (dbError) return { error: 'Temporarily unavailable' };
+    if (!row) return { error: 'doc_id not found, expired, or not your own document' };
+  } else {
+    docId = (await ensureChatCorrectionsDoc(me)).id;
+  }
+  const id = `fb_${randomBytes(9).toString('base64url').slice(0, 12)}`;
+  const row = {
+    id, doc_id: docId, kind: 'label', quote: value.quote, note: value.note, context: {}, status: 'open', created_at: nowIso(),
+    label: value.label,
+    label_tip: labelTip(value.label),
+    verdict: null,
+    question_key: null,
+    answer: null,
+    card_intent: null,
+    source: 'chat',
+    client: value.client,
+    agent_host: null,
+    agent_session: value.agent_session,
+    task_type: value.task_type,
+  };
+  const stored = (await activityWrite('mdshare_feedback', me, 'POST', '', row, OPTIONAL_FEEDBACK_COLUMNS, degradeFeedbackRow))[0];
+  const out = stored || { id };
+  return { ...out, intent: feedbackIntent(out) };
+}
+
 export async function listFeedback(me, { docId, status, excludeDrafts }) {
   const filters = [];
   // R3 (2026-12-03): any non-cookie caller (an agent token, via MCP list_feedback or a direct

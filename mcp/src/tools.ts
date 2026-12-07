@@ -443,6 +443,48 @@ export const TOOLS = [
       },
     },
   },
+  // Chat corrections ("capture chat corrections", 2026-12-07, NORTH-STAR.md): a thin wrapper
+  // over POST /api/doc?action=correction (api/_lib/activity.js validateCorrection/
+  // createCorrection). Deliberately a SEPARATE scope from rules:read/rules:propose -- this tool
+  // can only ever CREATE an ordinary feedback row (the same shape a page quick-label already
+  // produces); it has no way to read feedback/rules back or trigger/approve a proposal.
+  {
+    name: "record_correction",
+    description:
+      "Record a correction the user just gave you IN CHAT about how you wrote or behaved -- not an ordinary task instruction. Use this when they explicitly correct your writing, behaviour or quality (e.g. 'too abstract, give an example', 'don't conclude -- ask them first', 'that's too long'), never for a plain request to do something. Counts toward mdshare's rulebook alongside page feedback: after 3+ similar corrections (across >=2 distinct docs or chat sessions) the owner gets a proposal card to turn it into a standing rule they can approve -- this tool can never approve one itself. Call get_rules first and skip recording if an ACTIVE rule already covers this correction. Requires the corrections:write scope.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        label: {
+          type: "string",
+          description:
+            "The closest matching id from mdshare's quick-label catalog (ask, lead, source, example, verify, unclear, wrong, expand, long, offtopic, tradeoff, good) -- validated server-side against the real catalog, never a free-text category.",
+        },
+        note: {
+          type: "string",
+          description: "The correction, in the owner's own words (required, capped server-side to 1000 characters).",
+        },
+        agent_session: {
+          type: "string",
+          description:
+            "Your current chat/session id (the same convention as share_markdown's `origin`). Required: repeated corrections from the SAME conversation must not each count as a separate 'session' toward the proposal threshold.",
+        },
+        quote: {
+          type: "string",
+          description: "What you (the agent) had actually said or done that they corrected, if you can quote it (optional, capped server-side to 600 characters).",
+        },
+        task_type: {
+          type: "string",
+          description: "The kind of task this came up in (e.g. brief, meeting-prep, research) -- optional; groups this correction with others of the same kind for the proposal.",
+        },
+        doc_id: {
+          type: "string",
+          description: "An mdshare document id this correction is about, if any -- must be a document you created or the owner's own. Omit for a correction with no specific document (most chat corrections); it is then filed under the owner's own private 'Chat corrections' record.",
+        },
+      },
+      required: ["label", "note", "agent_session"],
+    },
+  },
 ];
 
 // L7 (adversarial review, 2026-12-02): neither the error path nor the success path had any size
@@ -672,6 +714,22 @@ export async function callTool(toolName: string, args: Record<string, any>) {
     if (args.doc_type) params.set("doc_type", args.doc_type);
     if (args.project) params.set("project", args.project);
     const data = await fetchJson(`${MDSHARE_DOC_API}?${params.toString()}`, { headers: authHeaders() }, "mdshare get_rules error. Requires the rules:read scope");
+    return jsonContent(data);
+  }
+
+  if (toolName === "record_correction") {
+    if (!args.label || typeof args.label !== "string") throw new Error("label is required and must be a string");
+    if (!args.note || typeof args.note !== "string") throw new Error("note is required and must be a string");
+    if (!args.agent_session || typeof args.agent_session !== "string") throw new Error("agent_session is required and must be a string");
+    const body: Record<string, any> = { label: args.label, note: args.note, agent_session: args.agent_session, client: "mcp" };
+    if (typeof args.quote === "string") body.quote = args.quote;
+    if (typeof args.task_type === "string") body.task_type = args.task_type;
+    if (typeof args.doc_id === "string") body.doc_id = args.doc_id;
+    const data = await fetchJson(
+      `${MDSHARE_DOC_API}?action=correction`,
+      { method: "POST", headers: authHeaders(), body: JSON.stringify(body) },
+      "mdshare record_correction error. Requires the corrections:write scope"
+    );
     return jsonContent(data);
   }
 

@@ -66,7 +66,16 @@ export function isValidTokenId(id) {
 // it the ability to rewrite content, or vice versa. Neither style scope is ever implied by any
 // other scope, and no other scope is ever implied by either of these: hasScope() below checks one
 // exact string, so there is no scope-implication code path that a future scope could get wrong.
-export const ALLOWED_SCOPES = ['documents:read', 'documents:write', 'documents:publish', 'documents:publish:any', 'activity:read', 'activity:write', 'style:read', 'style:write', 'rules:read', 'rules:propose'];
+// corrections:write (added 2026-12-07, "capture chat corrections" -- mdshare NORTH-STAR.md):
+// a deliberately separate scope family from rules:read/rules:propose, the same way style:*/
+// activity:* are separate from documents:* (see the comment above). A token holding ONLY
+// corrections:write can create an ordinary mdshare_feedback row (kind:'label', source:'chat',
+// status:'open' -- the exact shape a page label already produces, api/_lib/activity.js's
+// createCorrection()); it can never call proposeRules() (needs rules:propose), read
+// feedback/rules/inbox back (needs activity:read/rules:read), or activate/retire anything
+// (owner cookie session only -- no scope reaches that at all, see rules.js's `rules` POST
+// handler).
+export const ALLOWED_SCOPES = ['documents:read', 'documents:write', 'documents:publish', 'documents:publish:any', 'activity:read', 'activity:write', 'style:read', 'style:write', 'rules:read', 'rules:propose', 'corrections:write'];
 
 // UI metadata for the Settings -> API tokens panel (api/dashboard.js) and its client-side
 // createToken() payload builder (public/assets/library.js) -- co-located with ALLOWED_SCOPES,
@@ -89,6 +98,7 @@ export const SCOPE_UI = {
   'style:write': { id: 'scope-style-write', label: 'restyle a document, generate/save/delete a skin', hint: 'Includes deleting ANY of this account\u2019s saved skins, not just ones this token made -- that can un-skin a document that referenced it.' },
   'rules:read': { id: 'scope-rules-read', label: 'read active, synced rules', hint: 'GET ?action=rules / the get_rules MCP tool -- active writing/communication rules only; process/work rules and anything still proposed never leave the server for a token (api/_lib/rules.js).' },
   'rules:propose': { id: 'scope-rules-propose', label: 'trigger a rule proposal (create-only)', hint: 'Can only CREATE a proposed rule from existing feedback; can never activate, retire or edit one -- only the owner\u2019s own answer to its question card can do that.' },
+  'corrections:write': { id: 'scope-corrections-write', label: 'record a chat correction (create-only)', hint: 'Lets this token file a correction you said in chat (not on a page) as feedback, counted the same way as page labels toward a rule proposal (api/_lib/activity.js, the record_correction MCP tool / correction CLI command). Can never read feedback/rules back, trigger a proposal, or activate/retire anything.' },
   'documents:publish:any': { id: 'scope-publish-any', label: 'share any document', advanced: true, danger: true, hint: 'Lets this token change public/private on ANY document, not just ones it created.' },
 };
 

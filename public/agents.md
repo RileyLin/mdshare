@@ -24,6 +24,7 @@ create; checking boxes adds capability:
 | `style:write` | change a document's style, generate/save a skin -- **also lets this token delete any of this account's saved skins** (not just ones it created), which drops that skin from any document that referenced it |
 | `rules:read` | read the owner's active, synced writing/communication rules (`get_rules`) |
 | `rules:propose` | trigger a rule proposal from existing feedback -- create-only, can never activate/retire a rule |
+| `corrections:write` | record a correction said in chat (not on a page) -- create-only, counts toward a rule proposal alongside page feedback (`record_correction`) |
 
 :::tip
 A reasonable agent token: `documents:write`, `documents:read`, `activity:read`, `activity:write`.
@@ -133,9 +134,10 @@ the server doesn't actually have):
 | `save_skin` | save a custom skin (yours, or a kept generate_skin result) (`style:write`) |
 | `list_skins` | list this account's saved skins (`style:read`) |
 | `get_rules` | the owner's active, approved writing/communication rules -- call before publishing (`rules:read`) |
+| `record_correction` | record a correction said in CHAT (not on a page) about how you wrote or behaved -- counts toward a rule proposal alongside page feedback (`corrections:write`) |
 
 No MCP client? `mdshare-cli` covers the same ground: `create`, `search`, `read`, `publish`,
-`feedback`, `ack`, `resolve`, `versions`, `setup`.
+`feedback`, `ack`, `resolve`, `versions`, `correction`, `setup`.
 
 ## The 30-second loop
 
@@ -281,6 +283,24 @@ matching WITHOUT `quote`, e.g. from stored data that predates this fix), `card_i
 Other/free-text answer is "revise"; every other `card_intent`, or an empty/skipped answer, is
 "inform"). A malformed block just shows as a plain note (its own content, no title); it never
 breaks the page.
+
+## Chat corrections: capture a correction said in chat, not only on a page
+
+Most of the owner's corrections happen in chat with you, not as a page label -- mdshare's
+"corrections become rules" loop only ever saw page feedback until now. Call `record_correction`
+when the owner explicitly corrects how YOU wrote or behaved (not an ordinary task request):
+
+```
+record_correction({ label: "example", note: "太抽象了，举个例子", agent_session: "<this chat/session id>" })
+```
+
+It creates the exact same kind of feedback row a page quick-label chip already produces
+(`kind: "label", source: "chat", status: "open"`), and counts toward the SAME 3-corrections
+proposal threshold `get_rules` eventually reflects -- a chat correction just counts as its own
+"document" (really: its own `agent_session`), so `agent_session` is required, never optional.
+This tool can only ever CREATE that one row: it cannot read feedback/rules back, trigger a
+proposal, or activate/retire anything -- only the owner's own tap on the resulting question card
+does that. Requires the `corrections:write` scope.
 
 ## Privacy and secrets
 

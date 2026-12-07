@@ -36,7 +36,7 @@ test('TOOLS lists exactly the tools this server implements (no drift)', () => {
     [
       'auth_status', 'generate_skin', 'get_document_style', 'get_rules', 'get_style_contract', 'list_feedback',
       'list_skins', 'publish_document', 'read_document', 'resolve_feedback', 'save_skin',
-      'search_documents', 'set_document_style', 'share_diagram', 'share_markdown', 'ack_feedback',
+      'search_documents', 'set_document_style', 'share_diagram', 'share_markdown', 'ack_feedback', 'record_correction',
     ].sort(),
   );
   for (const t of mcp.TOOLS) {
@@ -141,6 +141,29 @@ test('list_feedback / resolve_feedback / ack_feedback surface the API error text
   await assert.rejects(mcp.callTool('resolve_feedback', { ids: ['fb_1'] }), /activity:write scope/);
   mockFetch({ status: 403, statusText: 'Forbidden', body: { error: 'This token needs the activity:write scope' } });
   await assert.rejects(mcp.callTool('ack_feedback', { ids: ['fb_1'] }), /activity:write scope/);
+});
+
+test('record_correction POSTs label/note/agent_session (+ optional quote/task_type/doc_id) to /api/doc?action=correction and requires label/note/agent_session', async () => {
+  const calls = mockFetch({ status: 200, body: { ok: true, feedback: { id: 'fb_c1', label: 'example' } } });
+  const r = await mcp.callTool('record_correction', { label: 'example', note: '太抽象了', agent_session: 'tg:123', quote: 'said this', task_type: 'brief', doc_id: 'doc_1' });
+  const u = new URL(calls[0].url);
+  assert.equal(u.searchParams.get('action'), 'correction');
+  assert.equal(calls[0].opts.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[0].opts.body), { label: 'example', note: '太抽象了', agent_session: 'tg:123', client: 'mcp', quote: 'said this', task_type: 'brief', doc_id: 'doc_1' });
+  assert.equal(calls[0].opts.headers.Authorization, 'Bearer mds_test_token_value');
+  assert.deepEqual(JSON.parse(r.content[0].text), { ok: true, feedback: { id: 'fb_c1', label: 'example' } });
+  await assert.rejects(mcp.callTool('record_correction', { note: 'x', agent_session: 's' }), /label is required/);
+  await assert.rejects(mcp.callTool('record_correction', { label: 'example', agent_session: 's' }), /note is required/);
+  await assert.rejects(mcp.callTool('record_correction', { label: 'example', note: 'x' }), /agent_session is required/);
+});
+test('record_correction omits quote/task_type/doc_id entirely when not given', async () => {
+  const calls = mockFetch({ status: 200, body: { ok: true, feedback: { id: 'fb_c2' } } });
+  await mcp.callTool('record_correction', { label: 'wrong', note: 'y', agent_session: 's1' });
+  assert.deepEqual(JSON.parse(calls[0].opts.body), { label: 'wrong', note: 'y', agent_session: 's1', client: 'mcp' });
+});
+test('record_correction surfaces the API error text and scope hint on failure', async () => {
+  mockFetch({ status: 403, statusText: 'Forbidden', body: { error: 'This token needs the corrections:write scope' } });
+  await assert.rejects(mcp.callTool('record_correction', { label: 'example', note: 'x', agent_session: 's' }), /corrections:write scope/);
 });
 
 // ============================================================================

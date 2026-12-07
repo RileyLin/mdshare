@@ -26,6 +26,22 @@
 //                          draft) feedback picked up: ack_at/ack_note (migration 029). The
 //                          owner's open page shows an inline "Kit 正在改…" chip for it, polling
 //                          for the change without a reload.
+//   POST ?action=correction  owner | corrections:write. {label, note, agent_session, quote?,
+//                          task_type?, doc_id?} -- a correction said in CHAT (not on a page),
+//                          2026-12-07 "capture chat corrections" (NORTH-STAR.md). Creates an
+//                          ordinary kind:'label', source:'chat', status:'open' mdshare_feedback
+//                          row through the SAME activityWrite() path a page label uses -- never
+//                          a draft (there is nothing to submit; the owner already said it).
+//                          `doc_id` is optional and, when given, must be one of the caller's own
+//                          documents; omitted, it files under the owner's private, server-made
+//                          "Chat corrections" document (api/_lib/activity.js
+//                          createCorrection()/ensureChatCorrectionsDoc() -- no migration, no
+//                          nullable doc_id; see PLAN.md decision 1). Counted by
+//                          api/_lib/rules.js's proposeRules() exactly like a page label, except
+//                          a chat correction counts as its own "document" (its agent_session) for
+//                          the >=2-evidence rule. 30/hour per credential. corrections:write can
+//                          only ever create this one shape of row -- it has no path to read
+//                          feedback/rules back, trigger a proposal, or activate/retire anything.
 //   GET  ?action=versions  owner | documents:read. ?id=<doc> -> oldest..newest chain
 //   GET  ?action=search    owner | documents:read. ?q=<text>&limit&offset -> titles + snippets
 //                          (api/_lib/search.js: one rpc call, the text never enters a filter string)
@@ -93,7 +109,7 @@ import {
   allowed, recordRead, listReads, validateFeedback, createFeedback, listFeedback, resolveFeedback, ackFeedback, versionChain, FEEDBACK_STATUSES,
   submitFeedback, deleteDraftFeedback, editDraftFeedback,
   canLinkTranslation, translationFields, translationRoot, parseLang, buildInbox, markDone, markDoneBulk, archiveByRule, parseArchiveRule, DONE_BULK_LIMIT, parseOrigin,
-  validateQuizResult, createQuizResult,
+  validateQuizResult, createQuizResult, validateCorrection, createCorrection,
 } from './_lib/activity.js';
 import { parseCollection, SLUG_HINT, canEditMeta, familyFilter, patchMeta, listCollections, collectionToc } from './_lib/collections.js';
 import { validatePromptInput, validateSaveInput, generateSkin, listSkins, saveSkin, deleteSkin, BASES } from './_lib/skins.js';
@@ -144,6 +160,15 @@ const styleLimiter = writeLimiter('style updates');
 // reads up to 1,000 feedback rows; proven with 120 sequential rules:propose POSTs in one minute,
 // all 200. Same writeRateLimited() shape as skinsave/skindelete/style/feedback.
 const rulesProposeLimiter = writeLimiter('rule proposals');
+// Chat corrections (corrections:write, mdshare NORTH-STAR.md "capture chat corrections",
+// 2026-12-07): its own hourly window, not the per-minute writeLimiter() shape every other POST
+// here uses -- a human (or Kit on their behalf) saying corrections in chat is naturally much
+// less chatty than a UI click, but each one still costs a real write (createCorrection() may
+// also create the owner's hidden "Chat corrections" document the first time), so it still gets
+// a real cap rather than none at all. 30/hour per credential (writeRateLimited()'s own
+// token:<id> / user:<uid> key, unchanged).
+export const CORRECTIONS_RATE_LIMIT = 30;
+const correctionsLimiter = { what: 'chat corrections', ...rateLimiter({ limit: CORRECTIONS_RATE_LIMIT, windowMs: 60 * 60 * 1000 }) };
 // M3 (review fix, 2026-12-03): the feedback POST (quick labels, the verdict bar, question-card
 // answers) had NO rate limit at all -- proven with a real flood (300 label POSTs from one cookie
 // in 141ms, 0 refused). A POST only gets handler()'s automatic check for GET actions, so this
@@ -292,6 +317,28 @@ const ACTIONS = {
     async run({ body, me }) {
       const r = await ackFeedback(me, { ids: body.ids || body.id, note: body.note });
       return r.error ? [400, { error: r.error }] : [200, { ok: true, ...r }];
+    },
+  },
+  // Chat corrections (corrections:write, mdshare NORTH-STAR.md "capture chat corrections",
+  // 2026-12-07): a deliberately SEPARATE scope family from documents:*/activity:*/rules:* --
+  // corrections:write never implies reading feedback/rules/inbox back (no other action's `auth`
+  // string names this scope), and it never reaches proposeRules()/setRuleStatus() (neither is
+  // reachable from here; `rules:propose`/the owner's own cookie session are the only paths to
+  // either, both unchanged by this action). {label, note, agent_session, quote?, task_type?,
+  // doc_id?} -> {ok, feedback} -- the EXACT createFeedback()/activityWrite() row shape a page
+  // quick label already produces (kind:'label', status:'open' immediately -- a spoken
+  // correction has no draft/submit step), just with source:'chat' and no parent document read
+  // (api/_lib/activity.js's createCorrection() files it under the owner's own hidden "Chat
+  // corrections" document when doc_id is omitted; PLAN.md decision 1).
+  correction: {
+    auth: 'owner|corrections:write', httpMethod: 'POST',
+    async run({ body, req, res, agentAuth, me }) {
+      const limited = writeRateLimited(correctionsLimiter, req, res, agentAuth, me);
+      if (limited) return limited;
+      const v = validateCorrection(body);
+      if (v.error) return [400, { error: v.error }];
+      const r = await createCorrection(me, v.value);
+      return r.error ? [400, { error: r.error }] : [200, { ok: true, feedback: r }];
     },
   },
   inbox: {

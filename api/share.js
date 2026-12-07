@@ -14,7 +14,7 @@ import { wantsKeep, expiryFields, baseUrl, guideUrl, FORMAT_GUIDE_PATH, CREATES_
 import { withErrors } from './_lib/events.js';
 import { lintMarkdown } from './_lib/lint.js';
 import { isReservedOrigin } from './_lib/rules.js';
-import { canUseParent, canLinkTranslation, versionFields, translationFields, parseLang, detectLang } from './_lib/activity.js';
+import { canUseParent, canLinkTranslation, versionFields, translationFields, parseLang, detectLang, isReservedCorrectionsOrigin } from './_lib/activity.js';
 import { sanitizeStyleMeta } from './_lib/style.js';
 import { parseCollection, SLUG_HINT } from './_lib/collections.js';
 import { creatorOf, ownerOf, sessionOwner, insertOwned, patchOwned, deleteOwned } from './_lib/tenant.js';
@@ -93,11 +93,13 @@ async function supabaseSet(me, id, content, ttlSeconds, createdByToken, keep, li
 // cookie session (adversarial review F2, 2026-12-04, api/_lib/rules.js's own
 // RESERVED_ORIGIN_PREFIX comment): that origin identifies the server's own "Rule proposals"
 // document, never anything a create request asked for, so neither credential may ever plant a
-// look-alike under it.
+// look-alike under it. The `agent:corrections:` namespace (api/_lib/activity.js's
+// CORRECTIONS_DOC_ORIGIN, 2026-12-07) is reserved the same way, for the same reason, for the
+// owner's own hidden "Chat corrections" document.
 function cleanOrigin(v) {
   if (typeof v !== 'string') return null;
   const s = v.trim().slice(0, 200);
-  if (isReservedOrigin(s)) return null;
+  if (isReservedOrigin(s) || isReservedCorrectionsOrigin(s)) return null;
   return /^[\w:.@/#+-]{1,200}$/.test(s) ? s : null;
 }
 

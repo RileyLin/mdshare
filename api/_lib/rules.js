@@ -203,13 +203,31 @@ function proposalChoices(taskType) {
 
 // ---------- Grouping (pure, unit-testable without a database) ----------
 // `items`: feedback rows shaped like api/_lib/activity.js's listFeedback() output (id, doc_id,
-// kind, label, task_type, status). Only SUBMITTED (status !== 'draft') quick-label rows whose
-// intent is 'revise' (feedbackIntent(), api/_lib/activity.js -- excludes the inform-only "good"
-// label the exact same way the Inbox already does) ever enter a group; everything else is
-// ignored here rather than upstream, so this function's own behaviour is provable without
-// needing a second "did the caller already filter drafts" test.
+// kind, label, task_type, status, source, agent_session). Only SUBMITTED (status !== 'draft')
+// quick-label rows whose intent is 'revise' (feedbackIntent(), api/_lib/activity.js -- excludes
+// the inform-only "good" label the exact same way the Inbox already does) ever enter a group;
+// everything else is ignored here rather than upstream, so this function's own behaviour is
+// provable without needing a second "did the caller already filter drafts" test.
 export const PROPOSAL_MIN_COUNT = 3;
 export const PROPOSAL_MIN_DOCS = 2;
+// "capture chat corrections" (2026-12-07, NORTH-STAR.md): the north star's own instruction is
+// that a chat correction (api/_lib/activity.js's createCorrection(), source:'chat') counts
+// toward a proposal "together with page labels", but counts as its OWN "document" for the
+// >=2-evidence rule -- really, its own chat SESSION, since many chat corrections can (and often
+// do) share one physical doc_id, the owner's hidden "Chat corrections" container
+// (ensureChatCorrectionsDoc()). evidenceUnit() is the one place that decides what counts as one
+// unit of evidence: a page-sourced row keeps using its real doc_id (unchanged behaviour, proven
+// by every existing grouping test in tests/rules.test.mjs); a chat-sourced row uses its
+// `agent_session` instead -- never its doc_id, which for a chat correction is usually the SAME
+// shared container across many unrelated conversations and would otherwise collapse every chat
+// correction an owner ever makes into "1 document", never clearing minDocs on its own. A chat
+// row with no agent_session (shouldn't happen -- api/_lib/activity.js's validateCorrection()
+// requires it) falls back to its own feedback id, so it still counts as exactly one unit rather
+// than silently joining every other session-less row into one.
+function evidenceUnit(f) {
+  if (f.source === 'chat') return `chat:${(f.agent_session && String(f.agent_session).trim()) || f.id}`;
+  return `doc:${f.doc_id}`;
+}
 export function groupFeedbackForProposals(items, { minCount = PROPOSAL_MIN_COUNT, minDocs = PROPOSAL_MIN_DOCS } = {}) {
   const groups = new Map();
   for (const f of items || []) {
@@ -221,7 +239,10 @@ export function groupFeedbackForProposals(items, { minCount = PROPOSAL_MIN_COUNT
     if (!groups.has(key)) groups.set(key, { label: f.label, taskType, ids: [], docs: new Set(), quotes: [] });
     const g = groups.get(key);
     g.ids.push(f.id);
-    g.docs.add(f.doc_id);
+    // `docs` keeps its name (tests/rules.test.mjs already asserts the output field `docCount`)
+    // but its MEMBERSHIP is now "distinct evidence units" (evidenceUnit(), above), not literally
+    // always a doc_id -- see that function's own comment.
+    g.docs.add(evidenceUnit(f));
     if (f.quote && typeof f.quote === 'string' && g.quotes.length < 3) g.quotes.push(f.quote);
   }
   const out = [];
@@ -248,7 +269,7 @@ export function groupFeedbackForProposals(items, { minCount = PROPOSAL_MIN_COUNT
 // 027's (owner_id, source_question_key) UNIQUE index is the real backstop; a 23505 from the
 // insert itself is treated exactly like the pre-check finding an existing row.
 export const PROPOSAL_WINDOW_DAYS = 30;
-const FEEDBACK_SELECT = 'id,doc_id,kind,label,task_type,status,quote';
+const FEEDBACK_SELECT = 'id,doc_id,kind,label,task_type,status,quote,source,agent_session';
 
 async function existingRuleForKey(me, key) {
   const rows = await selectOwned('mdshare_rules', me, `source_question_key=eq.${encodeURIComponent(key)}&select=id&limit=1`);
@@ -346,11 +367,50 @@ async function promptAndChoicesForRule(me, rule) {
   return { prompt: rule.text.slice(0, 200), choices: proposalChoices(null) };
 }
 
+// Evidence, labelled by origin ("capture chat corrections", 2026-12-07, NORTH-STAR.md decision
+// 3): re-reads up to 3 of this rule's own source_feedback_ids (same precedent as
+// promptAndChoicesForRule()'s own re-read of the first one, just above) to show the owner WHERE
+// each piece of evidence came from -- "来自聊天" (said in chat, api/_lib/activity.js's
+// createCorrection(), source:'chat') vs "来自文档 <title>" (a page label on one of the owner's own
+// documents) -- never decided by doc_id alone, since a chat correction's doc_id is usually the
+// owner's own shared, hidden "Chat corrections" container, not a document with a title worth
+// showing. Quotes go through the SAME sanitizeForCard() the F3 fix already requires for every
+// quote embedded in a card (adversarial review, 2026-12-04) -- this is new SURFACE in the card
+// (evidence lines, not just buildRuleText()'s own inline excerpt), so it gets the same
+// treatment rather than assuming F3's existing test already covers it.
+// `allChat: true` only when there IS evidence and EVERY piece of it is chat-sourced -- a
+// proposal with no document backing it at all, which the card marks visibly distinct
+// (buildProposalsMarkdown() below) so the owner can tell at a glance before approving.
+async function evidenceForRule(me, rule) {
+  const ids = (Array.isArray(rule.source_feedback_ids) ? rule.source_feedback_ids : []).slice(0, 3);
+  if (!ids.length) return { items: [], allChat: false };
+  const rows = await selectOwned('mdshare_feedback', me, `id=in.${inList(ids)}&select=id,quote,source,doc_id&limit=${ids.length}`);
+  const pageDocIds = [...new Set(rows.filter((r) => r.source !== 'chat' && r.doc_id).map((r) => r.doc_id))];
+  const titleByDoc = new Map();
+  if (pageDocIds.length) {
+    const docs = await selectOwned('mdshare_pastes', me, `id=in.${inList(pageDocIds)}&select=id,title`);
+    for (const d of docs) titleByDoc.set(d.id, d.title || 'Untitled');
+  }
+  const withQuote = rows.filter((r) => r.quote && String(r.quote).trim());
+  const items = withQuote.map((r) => ({
+    quote: clip(sanitizeForCard(r.quote), 160),
+    label: r.source === 'chat' ? '来自聊天' : `来自文档 ${titleByDoc.get(r.doc_id) || 'Untitled'}`,
+  }));
+  return { items, allChat: rows.length > 0 && rows.every((r) => r.source === 'chat') };
+}
+
 async function buildProposalsMarkdown(me, rules) {
   const lines = ['# Rule proposals', '', '你最近的几类纠正达到了可以定规矩的次数。逐条看一下：'];
   for (const r of rules) {
     const { prompt, choices } = await promptAndChoicesForRule(me, r);
-    lines.push('', ':::question', prompt, '', r.text, '');
+    const evidence = await evidenceForRule(me, r);
+    lines.push('', ':::question', prompt, '');
+    // Decision 3: a proposal backed ONLY by chat evidence (no document at all) is visually
+    // distinct, so the owner never mistakes it for a document-backed proposal before approving.
+    if (evidence.allChat) lines.push('⚠️ 仅来自聊天记录，暂无文档证据', '');
+    lines.push(r.text, '');
+    for (const it of evidence.items) lines.push(`${it.label}：“${it.quote}”`);
+    if (evidence.items.length) lines.push('');
     for (const c of choices) lines.push(`- [ ] ${c}`);
     lines.push('', 'Recommended: 采纳，全局', ':::');
   }

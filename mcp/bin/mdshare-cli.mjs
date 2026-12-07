@@ -24,6 +24,8 @@
 //   mdshare-cli translate <id> --of <original id> [--lang zh|en]  |  translate <id> --unlink
 //   mdshare-cli collection <id> <slug> | collection <id> --none | collections [<slug>] [--json]
 //   mdshare-cli feedback [<doc id>] [--status S] | resolve <fb_id>... --in <id> | reads [ids] | versions <id>
+//   mdshare-cli correction --label <id> --note <text> [--quote <text>] [--task-type <t>]
+//               [--doc <id>] [--session <id>]   ("capture chat corrections", 2026-12-07)
 //
 // Token resolution (first match wins): MDSHARE_AGENT_TOKEN env var, then MDSHARE_AGENT_TOKEN_FILE
 // env var, then --token-file <path> flag, then DEFAULT_TOKEN_FILE (~/.mdshare/token, the file
@@ -379,6 +381,20 @@ async function cmdAck(positional, flags) {
   if (typeof flags.note === 'string') body.note = flags.note;
   printJson(await docApi(flags, 'POST', { action: 'ack' }, body));
 }
+// `correction` ("capture chat corrections", 2026-12-07, NORTH-STAR.md): record a correction said
+// in CHAT (not on a page) -- counts toward proposeRules() exactly like a page quick label,
+// except it counts as its own "document" (its --session) for the >=2-evidence rule. Needs
+// corrections:write, same auth path (authHeaders()/docApi()) every other subcommand uses -- no
+// new token-reading code. `--session` defaults to a stable per-host id so a human running this
+// by hand still gets session-distinctness for free; an agent should pass its own chat/session id.
+async function cmdCorrection(positional, flags) {
+  if (typeof flags.label !== 'string' || typeof flags.note !== 'string') fail('usage: mdshare-cli correction --label <id> --note <text> [--quote <text>] [--task-type <t>] [--doc <id>] [--session <id>]');
+  const body = { label: flags.label, note: flags.note, agent_session: typeof flags.session === 'string' ? flags.session : `cli:${hostname()}`, client: 'mdshare-cli' };
+  if (typeof flags.quote === 'string') body.quote = flags.quote;
+  if (typeof flags['task-type'] === 'string') body.task_type = flags['task-type'];
+  if (typeof flags.doc === 'string') body.doc_id = flags.doc;
+  printJson(await docApi(flags, 'POST', { action: 'correction' }, body));
+}
 async function cmdReads(positional, flags) {
   const q = positional.length ? { action: 'reads', ids: positional.join(',') } : { action: 'reads', unread: '1', days: String(flags.days || 7) };
   printJson(await docApi(flags, 'GET', q));
@@ -526,6 +542,7 @@ async function main() {
     case 'setup': return cmdSetup(positional, flags);
     case 'feedback': return cmdFeedback(positional, flags);
     case 'ack': return cmdAck(positional, flags);
+    case 'correction': return cmdCorrection(positional, flags);
     case 'resolve': return cmdResolve(positional, flags);
     case 'reads': return cmdReads(positional, flags);
     case 'versions': return cmdVersions(positional, flags);
@@ -559,6 +576,8 @@ async function main() {
         '  collections [<slug>] [--json]   list collections, or one collection\'s contents',
         '  feedback [<doc id>] [--status open|resolved|dismissed]   (default: all open feedback)',
         '  ack <fb_id>... [--note TEXT]   mark a submitted item picked up (shows live on the owner\'s page)',
+        '  correction --label <id> --note <text> [--quote TEXT] [--task-type T] [--doc ID] [--session ID]',
+        '      record a correction said in CHAT (not on a page) -- counts toward a rule proposal (corrections:write)',
         '  resolve <fb_id>... [--in <new doc id>] [--status resolved|dismissed|open] [--reply TEXT]',
         '  reads [<doc id>...] [--days N]   (no ids: documents the owner has not opened yet)',
         '  versions <id>',
@@ -597,7 +616,7 @@ if (isDirectRun) {
 
 export {
   parseArgs, resolveToken, authHeaders, readHiddenPassword,
-  cmdLogin, cmdStatus, cmdSearch, cmdFullTextSearch, cmdRead, parseReadTarget, cmdCreate, cmdPublish, cmdFeedback, cmdAck, cmdResolve, cmdReads, cmdVersions,
+  cmdLogin, cmdStatus, cmdSearch, cmdFullTextSearch, cmdRead, parseReadTarget, cmdCreate, cmdPublish, cmdFeedback, cmdAck, cmdCorrection, cmdResolve, cmdReads, cmdVersions,
   cmdTranslate, cmdCollection, cmdCollections, cmdSetup, mcpToolNames, SETUP_AGENTS, main,
   DEFAULT_TOKEN_FILE, CliError, applyAskFrontmatter,
 };
