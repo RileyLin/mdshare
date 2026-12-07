@@ -1,6 +1,7 @@
 /* mdshare reading loop (owner pages only; api/render.js loads this only when the owner views a
- * document). Four jobs, none of which touch the rendered document in #content except to lay a
- * <mark> over an already-quoted passage (job 2b):
+ * document). Five jobs, none of which touch the rendered document in #content except to lay a
+ * <mark> over an already-quoted passage (job 2b) or an inline status chip/card right after it
+ * (job 2c):
  *  1. Read receipts: one beacon on open, then scroll depth + active seconds every 30 s and when
  *     the page is hidden. POST /api/doc?action=read.
  *  2. Feedback: select text in the document -> a row of quick-label chips (R1 of "corrections
@@ -16,7 +17,14 @@
  *     per-document Label Summary (e.g. "🙋×2 📊×1") and lists every item, including verdicts.
  *  2b. Verdict bar: at the end of the document, 可以 / 可以但… / 不行 -- {id, verdict, note?} to the
  *     SAME action, shows the current verdict and lets it be changed.
- *  3. Versions: the server renders the version line / banner; this adds the "What changed" diff.
+ *  2c. Live feedback loop (2026-12-06, "mdshare live feedback" PRD): a toast on submit, a small
+ *     "Kit 正在改…" chip once an agent acks a submitted item (POST ?action=ack, migration 029),
+ *     and a reply card ("Kit：<reply>" + "看新版 →") once it resolves -- all without a reload,
+ *     via a visibility-aware poll (15 s, backing off to 60 s after 10 minutes, stopped entirely
+ *     once nothing is open). See renderInlineStatus()/schedulePoll() below.
+ *  3. Versions: the server renders the version line / banner; this adds the "What changed" diff,
+ *     and (2026-12-06) a best-effort jump to the revised section when arriving via a resolved
+ *     item's own "看新版" link.
  *
  * Forked in part from Plannotator (github.com/backnotprop/plannotator, commit 05d1429,
  * packages/ui/components/AnnotationToolbar.tsx's touch placement, packages/ui/utils/
@@ -34,8 +42,8 @@
   var content = $('content');
   var zh = ((D.content || '').match(/[\u3400-\u9fff]/g) || []).length > 30;
   var T = zh
-    ? { note: '写一句…', sent: '已记下，Kit 会处理', fail: '没发出去：', notePh: '想让 Kit 怎么改？', send: '发送', cancel: '取消', fb: '反馈', none: '还没有反馈。选中文字就能反馈。', open: '待处理', draft: '草稿', resolved: '已处理', dismissed: '已忽略', inVer: '新版', diffTitle: '和上一版相比', same: '两版内容一样。', loading: '加载中…', close: '关闭', verdictLabel: '这篇文档：', verdictNotePh: '可以但…想说点什么？', verdictSaved: '已记下你的看法', verdictCurrent: '当前：', verdictHintDefault: '已记下，还没发送 · 点"发送"发出', verdictHintNamed: '已记下，还没发送 · 点"发给 %s"发出', answerLabel: '回答', annotations: '标注', edit: '编辑', save: '保存', delete: '删除', deleted: '已删除', editSaved: '已保存', submitMarked: '已标 %n 处', submitAnswered: '已答 %a/%t', submitBtnDefault: '发送', submitBtnNamed: '发给 %s', submitDone: '已发给 %s ✓', submitDoneDefault: '已发送 ✓', submitFail: '没发出去，再试一次：', handled: '%s 已处理', dock: '文档操作栏' }
-    : { note: 'Note…', sent: 'Sent to the author', fail: 'Not sent: ', notePh: 'What should change?', send: 'Send', cancel: 'Cancel', fb: 'Feedback', none: 'No feedback yet. Select text to leave some.', open: 'Open', draft: 'Draft', resolved: 'Resolved', dismissed: 'Dismissed', inVer: 'new version', diffTitle: 'Changes from the previous version', same: 'Both versions are identical.', loading: 'Loading…', close: 'Close', verdictLabel: 'This document:', verdictNotePh: 'Approved, but what should change?', verdictSaved: 'Your verdict is saved', verdictCurrent: 'Current:', verdictHintDefault: 'Saved, not sent yet \u00b7 Tap "Send" to send', verdictHintNamed: 'Saved, not sent yet \u00b7 Tap "Send to %s" to send', answerLabel: 'Answer', annotations: 'Annotations', edit: 'Edit', save: 'Save', delete: 'Delete', deleted: 'Deleted', editSaved: 'Saved', submitMarked: '%n marked', submitAnswered: '%a/%t answered', submitBtnDefault: 'Send', submitBtnNamed: 'Send to %s', submitDone: 'Sent to %s ✓', submitDoneDefault: 'Sent ✓', submitFail: 'Not sent, try again: ', handled: '%s handled this', dock: 'Document actions' };
+    ? { note: '写一句…', sent: '已记下，Kit 会处理', fail: '没发出去：', notePh: '想让 Kit 怎么改？', send: '发送', cancel: '取消', fb: '反馈', none: '还没有反馈。选中文字就能反馈。', open: '待处理', draft: '草稿', resolved: '已处理', dismissed: '已忽略', inVer: '新版', diffTitle: '和上一版相比', same: '两版内容一样。', loading: '加载中…', close: '关闭', verdictLabel: '这篇文档：', verdictNotePh: '可以但…想说点什么？', verdictSaved: '已记下你的看法', verdictCurrent: '当前：', verdictHintDefault: '已记下，还没发送 · 点"发送"发出', verdictHintNamed: '已记下，还没发送 · 点"发给 %s"发出', answerLabel: '回答', annotations: '标注', edit: '编辑', save: '保存', delete: '删除', deleted: '已删除', editSaved: '已保存', submitMarked: '已标 %n 处', submitAnswered: '已答 %a/%t', submitBtnDefault: '发送', submitBtnNamed: '发给 %s', submitDone: '已发给 %s ✓', submitDoneDefault: '已发送 ✓', submitFail: '没发出去，再试一次：', handled: '%s 已处理', dock: '文档操作栏', sentToKitDefault: '已发给 Kit，一般 2 分钟内开始处理', sentToKitNamed: '已发给 %s，一般 2 分钟内开始处理', ackChip: 'Kit 正在改…', ackChipNamed: '%s 正在改…', replyPrefix: 'Kit：', replyPrefixNamed: '%s：', resolvedShort: '已改好', viewNewVersion: '看新版 →' }
+    : { note: 'Note…', sent: 'Sent to the author', fail: 'Not sent: ', notePh: 'What should change?', send: 'Send', cancel: 'Cancel', fb: 'Feedback', none: 'No feedback yet. Select text to leave some.', open: 'Open', draft: 'Draft', resolved: 'Resolved', dismissed: 'Dismissed', inVer: 'new version', diffTitle: 'Changes from the previous version', same: 'Both versions are identical.', loading: 'Loading…', close: 'Close', verdictLabel: 'This document:', verdictNotePh: 'Approved, but what should change?', verdictSaved: 'Your verdict is saved', verdictCurrent: 'Current:', verdictHintDefault: 'Saved, not sent yet \u00b7 Tap "Send" to send', verdictHintNamed: 'Saved, not sent yet \u00b7 Tap "Send to %s" to send', answerLabel: 'Answer', annotations: 'Annotations', edit: 'Edit', save: 'Save', delete: 'Delete', deleted: 'Deleted', editSaved: 'Saved', submitMarked: '%n marked', submitAnswered: '%a/%t answered', submitBtnDefault: 'Send', submitBtnNamed: 'Send to %s', submitDone: 'Sent to %s ✓', submitDoneDefault: 'Sent ✓', submitFail: 'Not sent, try again: ', handled: '%s handled this', dock: 'Document actions', sentToKitDefault: 'Sent to Kit, usually picked up within 2 minutes', sentToKitNamed: 'Sent to %s, usually picked up within 2 minutes', ackChip: 'Kit is working on it…', ackChipNamed: '%s is working on it…', replyPrefix: 'Kit: ', replyPrefixNamed: '%s: ', resolvedShort: 'Fixed', viewNewVersion: 'See the new version →' };
   var fmt = function (s, repl) { return Object.keys(repl).reduce(function (acc, k) { return acc.split('%' + k).join(repl[k]); }, s); };
   // Legacy kinds whose buttons loop.js has always shown; 'label'/'verdict'/'answer' are new
   // storage kinds (api/_lib/activity.js FEEDBACK_KINDS), never rendered as their own button here.
@@ -344,10 +352,13 @@
   function pulse(el) {
     if (!el) return;
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    el.classList.remove('fb-pulse');
+    // A heading (jumpToRevisedSection(), 2026-12-06) gets its own background-flash class --
+    // mdshare.css's box-shadow ring reads oddly on a full-measure block of text.
+    var cls = /^H[1-4]$/.test(el.tagName) ? 'fb-heading-pulse' : 'fb-pulse';
+    el.classList.remove(cls);
     void el.offsetWidth;
-    el.classList.add('fb-pulse');
-    setTimeout(function () { el.classList.remove('fb-pulse'); }, 1000);
+    el.classList.add(cls);
+    setTimeout(function () { el.classList.remove(cls); }, 1500);
   }
   function jumpToItem(f) {
     if (f.kind === 'verdict') { pulse(verdictBar); return; }
@@ -582,6 +593,11 @@
       // same truth the DOM already shows.
       renderSeq++;
       cachedItems = cachedItems.map(function (f) { return f.status === 'draft' ? Object.assign({}, f, { status: 'open' }) : f; });
+      // Live feedback loop (2026-12-06 PRD): a distinct confirmation toast on SUBMIT itself (not
+      // the quick per-tap "已记下" draft toast above) -- names when to expect the FIRST visible
+      // sign of progress (the ack chip this same page now polls for), closing the "did that even
+      // go anywhere?" gap the dock bar's own quieter inline text doesn't fully answer.
+      toast(D.agentLabel ? fmt(T.sentToKitNamed, { s: D.agentLabel }) : T.sentToKitDefault);
       submitBar.classList.add('submit-done');
       submitCount.textContent = D.agentLabel ? fmt(T.submitDone, { s: D.agentLabel }) : T.submitDoneDefault;
       submitBtn.textContent = submitButtonLabel(0);
@@ -608,6 +624,80 @@
     }
   }
   submitBtn.addEventListener('click', submitAll);
+
+  // ---------- Live feedback loop (2026-12-06, "mdshare live feedback" PRD): close the silent
+  // gap between submit and resolve (Riley's own measured report: ~4 minutes of nothing visible
+  // on the open page). Two parts:
+  //  a. Inline status under a highlighted passage (renderInlineStatus, called from
+  //     renderFeedbackUI below): a small "Kit 正在改…" chip once an agent acks an open item
+  //     (migration 029's ack_at/ack_note, POST ?action=ack), and a reply card ("Kit：<reply>" +
+  //     "看新版 →", or "已改好 · 看新版 →" with no reply) once it resolves -- only for an item
+  //     that is actually highlighted (has a label + a quote this page could anchor a mark to); a
+  //     plain note with no quote has nothing on the page to attach inline status to, same as
+  //     jumpToItem()'s own no-op case above.
+  //  b. Polling (schedulePoll/loadFeedback below): while the tab is VISIBLE and this document has
+  //     at least one item still 'open' (not yet acked, or acked but not yet resolved -- both read
+  //     the same `status: 'open'`), re-GET feedback every POLL_FAST_MS so an ack chip or a
+  //     resolved reply appears with NO reload; backs off to POLL_SLOW_MS after
+  //     POLL_BACKOFF_AFTER_MS of continuous polling, and stops entirely the instant nothing is
+  //     open (pollStartedAt resets to 0, so a LATER new open item starts fresh at the fast
+  //     interval, not wherever the backoff had drifted to). Hidden tabs never poll -- the
+  //     existing beacon/read-receipt code above already treats `document.hidden` the same way --
+  //     and polling resumes immediately on `visibilitychange` back to visible. This is the SAME
+  //     GET ?action=feedback loadFeedback() already calls (one credential, one rate limit,
+  //     READ_RATE_LIMIT 60/min -- a poll every 15s is nowhere near it), never a second endpoint.
+  var POLL_FAST_MS = 15000, POLL_SLOW_MS = 60000, POLL_BACKOFF_AFTER_MS = 10 * 60000;
+  var pollTimer = null, pollStartedAt = 0;
+  function hasPendingFeedback(items) { return (items || []).some(function (f) { return f.status === 'open'; }); }
+  function stopPolling() { if (pollTimer) { clearTimeout(pollTimer); pollTimer = null; } }
+  function schedulePoll() {
+    stopPolling();
+    if (document.visibilityState !== 'visible') return; // resumed by the visibilitychange listener below
+    if (!hasPendingFeedback(cachedItems)) { pollStartedAt = 0; return; }
+    if (!pollStartedAt) pollStartedAt = Date.now();
+    var delay = (Date.now() - pollStartedAt) > POLL_BACKOFF_AFTER_MS ? POLL_SLOW_MS : POLL_FAST_MS;
+    pollTimer = setTimeout(function () { loadFeedback(); }, delay);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') schedulePoll(); else stopPolling();
+  });
+  addEventListener('pagehide', stopPolling);
+
+  // Under a highlighted passage: an ack chip while an agent is working on it, or a reply card
+  // once it resolves. Fully owned elements (class `fb-inline`), cleared and rebuilt on every
+  // render -- cheap at this scale, and simpler than diffing against the previous pass.
+  function clearInlineStatus() {
+    if (!content) return;
+    var old = content.querySelectorAll('.fb-inline');
+    for (var i = 0; i < old.length; i++) old[i].parentNode.removeChild(old[i]);
+  }
+  function ackChipText(f) {
+    var base = D.agentLabel ? fmt(T.ackChipNamed, { s: D.agentLabel }) : T.ackChip;
+    return f.ack_note ? base + '\uff08' + f.ack_note + '\uff09' : base;
+  }
+  function replyPrefixText() { return D.agentLabel ? fmt(T.replyPrefixNamed, { s: D.agentLabel }) : T.replyPrefix; }
+  function renderInlineStatus(items) {
+    clearInlineStatus();
+    if (!content) return;
+    items.forEach(function (f) {
+      if (f.kind === 'verdict' || !f.quote) return;
+      var mark = content.querySelector('mark.fb-mark[data-fb-id="' + f.id + '"]');
+      if (!mark) return;
+      var el = document.createElement('span');
+      el.setAttribute('data-fb-inline-id', f.id);
+      if (f.status === 'resolved') {
+        el.className = 'fb-inline fb-inline-resolved';
+        var link = f.resolved_in ? (' <a href="/v/' + esc(f.resolved_in) + '#fb-' + esc(f.id) + '">' + esc(T.viewNewVersion) + '</a>') : '';
+        el.innerHTML = (f.reply ? ('<b>' + esc(replyPrefixText()) + '</b>' + esc(f.reply)) : esc(T.resolvedShort)) + link;
+      } else if (f.status === 'open' && f.ack_at) {
+        el.className = 'fb-inline fb-inline-ack';
+        el.textContent = ackChipText(f);
+      } else {
+        return; // nothing to show inline yet (no ack, not resolved)
+      }
+      mark.insertAdjacentElement('afterend', el);
+    });
+  }
 
   // ---------- Feedback pill + panel (lists quick labels, notes and the verdict) ----------
   // The dock's LEFT zone (R3 dock redesign) -- same element id/class, just appended to #mdock
@@ -727,7 +817,7 @@
       if (renderSeq !== mySeq) return;
       cachedItems = items;
       renderFeedbackUI(items);
-    } catch (e) { /* the panel is optional */ }
+    } catch (e) { schedulePoll(); /* the panel is optional; still retry on the usual schedule */ }
   }
   // CI fix (2026-12-04): the body of loadFeedback() used to run only after its own fetch
   // resolved -- factored out so applyLocalFeedback()/deleteDraftItem()/editDraftItem() (above)
@@ -756,6 +846,7 @@
         '</div>';
     }).join('') : '<div class="fb-empty">' + esc(T.none) + '</div>');
     highlightAll(annotations);
+    renderInlineStatus(annotations);
     // The most recent verdict (items are newest-first) decides the bar's picked state.
     renderVerdict(items.filter(function (f) { return f.kind === 'verdict'; })[0] || null);
     renderSubmitBar(items);
@@ -764,6 +855,9 @@
     // before `cachedItems` held anything; this is what actually restores the bar for an existing
     // verdict once the real list (or this tab's own optimistic patch) is known.
     syncVerdictVisibility();
+    // Live feedback loop (2026-12-06): every render decision re-evaluates whether to keep
+    // polling -- see schedulePoll()'s own comment above.
+    schedulePoll();
   }
   loadFeedback();
 
@@ -853,5 +947,34 @@
     } catch (e) { $('diff-body').textContent = T.fail + e.message; }
   });
 
-  window.MDShareLoop = { diff: diff, beacon: beacon };
+  // ---------- 4. New version: best-effort jump to the revised section (2026-12-06 PRD) ----------
+  // Arriving via a resolved item's inline "看新版 →" link (#fb-<id>, set by renderInlineStatus
+  // above): the OLD document's feedback row named a section heading at the time it was filed
+  // (context.heading, selectionInfo()); this best-effort matches that same heading text in the
+  // NEW version's own rendered headings and scrolls/pulses it, so the reader lands on the
+  // revised passage instead of just the top of the new page. Looked up from D.parentId (the
+  // version this page replaces, already embedded for the existing "What changed" diff above) --
+  // never a second write, read-only, and simply does nothing when the heading can't be matched
+  // (a heavily restructured revision, or the item was never a labelled/quoted one to begin with).
+  (function jumpToRevisedSection() {
+    var m = /^#fb-(fb_[A-Za-z0-9_-]{1,40})$/.exec(location.hash);
+    if (!m || !D.parentId || !content) return;
+    fetch('/api/doc?action=feedback&id=' + encodeURIComponent(D.parentId), { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var item = j && (j.items || []).filter(function (f) { return f.id === m[1]; })[0];
+        var heading = item && item.context && item.context.heading;
+        if (!heading) return;
+        var hs = content.querySelectorAll('h1, h2, h3, h4');
+        for (var i = 0; i < hs.length; i++) {
+          if (headingText(hs[i]) === heading) { pulse(hs[i]); return; }
+        }
+      })
+      .catch(function () { /* best effort only */ });
+  })();
+
+  // `poll` (e2e instrumentation, 2026-12-06): forces an immediate feedback re-fetch without
+  // waiting for schedulePoll()'s own timer -- e2e/run.mjs's live-feedback test calls this
+  // instead of waiting out a real 15s interval; production code never calls it directly.
+  window.MDShareLoop = { diff: diff, beacon: beacon, poll: loadFeedback };
 })();

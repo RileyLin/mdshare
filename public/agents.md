@@ -122,7 +122,8 @@ the server doesn't actually have):
 | `read_document` | read a document's raw content back by id + kind |
 | `publish_document` | flip a document public/private (`documents:publish`, own rows only) |
 | `list_feedback` | the reader's feedback: paragraph notes, quick labels (+ label_tip), the document verdict, and :::question-card answers; open by default (`activity:read`). Never a draft: the reader's interactive page session saves taps as drafts as they happen, and you only ever see one once the reader explicitly submits it. |
-| `resolve_feedback` | mark feedback resolved/dismissed, optionally linking the revision (`activity:write`) |
+| `resolve_feedback` | mark feedback resolved/dismissed, optionally linking the revision and an inline `reply` shown under the passage (`activity:write`) |
+| `ack_feedback` | mark a submitted item picked up before you've finished the fix -- the owner's open page shows it live, no reload (`activity:write`) |
 | `get_style_contract` | the customization contract: built-in skins, your saved skins, every variant axis + allowed values + when to use each (`style:read`) |
 | `get_document_style` | a document's current style metadata (`style:read`) |
 | `set_document_style` | merge-patch a document's style metadata, no new version, `null` clears an axis (`style:write`) |
@@ -132,7 +133,7 @@ the server doesn't actually have):
 | `get_rules` | the owner's active, approved writing/communication rules -- call before publishing (`rules:read`) |
 
 No MCP client? `mdshare-cli` covers the same ground: `create`, `search`, `read`, `publish`,
-`feedback`, `resolve`, `versions`, `setup`.
+`feedback`, `ack`, `resolve`, `versions`, `setup`.
 
 ## The 30-second loop
 
@@ -153,11 +154,16 @@ flowchart LR
 3. **Check feedback**: later (next turn, or when asked "what did you think"), call
    `list_feedback` (or `mdshare-cli feedback`). Each item has a `quote`, a `note`, and `context`
    (the surrounding paragraph) so you know exactly what to change.
+3a. **Ack (optional, closes the silent gap)**: as soon as you start on an item, call
+   `ack_feedback` (or `mdshare-cli ack <fb_id>...`). The reader's still-open page shows "Kit 正在
+   改…" right under the passage within seconds, instead of staying silent until you resolve it.
 4. **Revise**: publish the fix with `share_markdown`'s `parent` set to the original id (or
    `mdshare-cli create paste file.md --parent <old-id>`). The old page then shows "a newer version
    exists"; the new one gets "What changed".
 5. **Resolve**: call `resolve_feedback` with the feedback ids and `resolved_in` set to the new
-   document's id (or `mdshare-cli resolve <fb_id>... --in <new-id>`).
+   document's id (or `mdshare-cli resolve <fb_id>... --in <new-id>`). Pass `reply` (or
+   `--reply "text"`) to show a short answer inline, right under the passage, instead of only a
+   link to the new version.
 
 ## Customizing how a document looks
 
@@ -282,5 +288,5 @@ breaks the page.
 
 ## 要点回顾
 - One token, one env var, one `npx -y -p mdshare mdshare-cli setup <agent>` away from every agent here.
-- Publish → send the link → check feedback → revise with `parent` → resolve. Repeat.
+- Publish → send the link → check feedback → ack → revise with `parent` → resolve (with `reply`). Repeat.
 - Private by default; the token never appears in chat, a commit, or a CLI argument.

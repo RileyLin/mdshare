@@ -99,7 +99,11 @@ GET  /api/doc?action=reads&unread=1&days=7   documents the owner hasn't opened y
 GET  /api/doc?action=reads&ids=a,b          opens, last opened, max scroll %, active seconds
 GET  /api/doc?action=feedback&status=open   open feedback: {id, doc_id, doc_title, origin, kind,
      quote, note, context: {heading, before, after}, label, label_tip, verdict, question_key,
-     answer, card_intent, source, client, agent_host, agent_session, task_type, intent}. kind: example |
+     answer, card_intent, source, client, agent_host, agent_session, task_type, intent, ack_at,
+     ack_note, reply, replied_at}. ack_at/ack_note (set by POST ?action=ack) and reply/replied_at
+     (set by POST ?action=resolve's `reply`) are migration 029 (2026-12-06, "live feedback
+     loop"): absent, not null, on a database that hasn't run that migration yet (the same
+     OPTIONAL_FEEDBACK_COLUMNS fallback every other optional column here already uses). kind: example |
      unclear | wrong | expand | note | label | verdict | answer (R1, 2026-12-03: quick labels +
      the whole-document verdict bar -- "corrections become rules"). `intent` (M4 review fix,
      2026-12-03; F2 adversarial review fix, 2026-12-06) is "revise" or "inform", derived
@@ -182,8 +186,16 @@ POST /api/doc?action=feedback {"id", "label": "<one of the 12 ids above>", "quot
      Any of the above with `"draft": true` saves as a draft instead of open (owner session page
      UI only; a CLI/agent caller normally omits this). {"submit": true, "doc": "<id>"} flips every
      draft of the owner's, for that one document, to open in one request (owner session only).
-POST /api/doc?action=resolve {"ids": ["fb_..."], "status": "resolved", "resolved_in": "<new id>"}
-     after you publish the fix as a new version (activity:write).
+POST /api/doc?action=resolve {"ids": ["fb_..."], "status": "resolved", "resolved_in": "<new id>",
+     "reply"?: "<text, capped>"} after you publish the fix as a new version (activity:write).
+     `reply` is optional: shown inline, right under the quoted passage, on the owner's OPEN page
+     the moment it resolves ("Kit：<reply>"); without it the owner only sees a link to the new
+     version. Stored with `replied_at`.
+POST /api/doc?action=ack {"ids": ["fb_..."], "note"?: "<text, capped 200>"} marks an already
+     SUBMITTED (not draft, not already resolved/dismissed) item picked up (activity:write).
+     Stamps `ack_at` (+ `ack_note`); the owner's open page shows a small inline "Kit 正在改…" chip
+     under the passage within seconds, polling without a reload -- call this as soon as you start
+     on an item, well before you have a fix to resolve() with.
 GET  /api/doc?action=versions&id=<id>        the version chain, oldest first (documents:read).
 
 ## Translations and collections (link or file existing documents)

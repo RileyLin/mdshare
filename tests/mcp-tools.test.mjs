@@ -36,7 +36,7 @@ test('TOOLS lists exactly the tools this server implements (no drift)', () => {
     [
       'auth_status', 'generate_skin', 'get_document_style', 'get_rules', 'get_style_contract', 'list_feedback',
       'list_skins', 'publish_document', 'read_document', 'resolve_feedback', 'save_skin',
-      'search_documents', 'set_document_style', 'share_diagram', 'share_markdown',
+      'search_documents', 'set_document_style', 'share_diagram', 'share_markdown', 'ack_feedback',
     ].sort(),
   );
   for (const t of mcp.TOOLS) {
@@ -106,11 +106,41 @@ test('resolve_feedback defaults resolved_in to null and requires a non-empty ids
   await assert.rejects(mcp.callTool('resolve_feedback', { ids: [] }), /ids \(a non-empty array/);
 });
 
-test('list_feedback / resolve_feedback surface the API error text and scope hint on failure', async () => {
+test('resolve_feedback forwards an optional reply, omitting it entirely when not given', async () => {
+  const calls = mockFetch({ status: 200, body: { ok: true, updated: ['fb_4'] } });
+  await mcp.callTool('resolve_feedback', { ids: ['fb_4'], reply: '改好了，谢谢' });
+  assert.deepEqual(JSON.parse(calls[0].opts.body), { ids: ['fb_4'], status: 'resolved', resolved_in: null, reply: '改好了，谢谢' });
+  const calls2 = mockFetch({ status: 200, body: { ok: true, updated: ['fb_5'] } });
+  await mcp.callTool('resolve_feedback', { ids: ['fb_5'] });
+  assert.deepEqual(JSON.parse(calls2[0].opts.body), { ids: ['fb_5'], status: 'resolved', resolved_in: null });
+  assert.equal('reply' in JSON.parse(calls2[0].opts.body), false, 'reply must be omitted, not sent as null/undefined, when the caller never passed one');
+});
+
+test('ack_feedback POSTs ids/note to /api/doc?action=ack and requires a non-empty ids array', async () => {
+  const calls = mockFetch({ status: 200, body: { ok: true, acked: ['fb_1'] } });
+  const r = await mcp.callTool('ack_feedback', { ids: ['fb_1'], note: '看一下' });
+  const u = new URL(calls[0].url);
+  assert.equal(u.searchParams.get('action'), 'ack');
+  assert.equal(calls[0].opts.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[0].opts.body), { ids: ['fb_1'], note: '看一下' });
+  assert.equal(calls[0].opts.headers.Authorization, 'Bearer mds_test_token_value');
+  assert.deepEqual(JSON.parse(r.content[0].text), { ok: true, acked: ['fb_1'] });
+  await assert.rejects(mcp.callTool('ack_feedback', {}), /ids \(a non-empty array/);
+  await assert.rejects(mcp.callTool('ack_feedback', { ids: [] }), /ids \(a non-empty array/);
+});
+test('ack_feedback omits note entirely when not given', async () => {
+  const calls = mockFetch({ status: 200, body: { ok: true, acked: ['fb_2'] } });
+  await mcp.callTool('ack_feedback', { ids: ['fb_2'] });
+  assert.deepEqual(JSON.parse(calls[0].opts.body), { ids: ['fb_2'] });
+});
+
+test('list_feedback / resolve_feedback / ack_feedback surface the API error text and scope hint on failure', async () => {
   mockFetch({ status: 403, statusText: 'Forbidden', body: { error: 'This token needs the activity:read scope' } });
   await assert.rejects(mcp.callTool('list_feedback', {}), /activity:read scope/);
   mockFetch({ status: 403, statusText: 'Forbidden', body: { error: 'This token needs the activity:write scope' } });
   await assert.rejects(mcp.callTool('resolve_feedback', { ids: ['fb_1'] }), /activity:write scope/);
+  mockFetch({ status: 403, statusText: 'Forbidden', body: { error: 'This token needs the activity:write scope' } });
+  await assert.rejects(mcp.callTool('ack_feedback', { ids: ['fb_1'] }), /activity:write scope/);
 });
 
 // ============================================================================

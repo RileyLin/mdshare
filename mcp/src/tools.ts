@@ -281,13 +281,27 @@ export const TOOLS = [
   {
     name: "resolve_feedback",
     description:
-      "Mark one or more feedback items resolved (or dismissed) after you've published a revision that addresses them. Pass `resolved_in` with the id of the new document from share_markdown (ideally one published with `parent` set to the original) so the reader can see what changed. Requires the activity:write scope (or the owner session).",
+      "Mark one or more feedback items resolved (or dismissed) after you've published a revision that addresses them. Pass `resolved_in` with the id of the new document from share_markdown (ideally one published with `parent` set to the original) so the reader can see what changed. Pass `reply` (optional, capped text) to show a short answer inline, right under the passage, on the owner's OPEN page the moment they resolve it (\"Kit\uff1a<reply>\") -- without this the owner only sees a link to the new version. Requires the activity:write scope (or the owner session).",
     inputSchema: {
       type: "object",
       properties: {
         ids: { type: "array", items: { type: "string" }, description: "Feedback item ids (from list_feedback's results, each item's `id`)" },
         status: { type: "string", enum: ["resolved", "dismissed", "open"], description: "New status (default: resolved)" },
         resolved_in: { type: "string", description: "Id of the new/revised document this feedback was addressed in (optional, recommended)" },
+        reply: { type: "string", description: "A short answer shown inline under the passage on the owner's page (optional, capped server-side)" },
+      },
+      required: ["ids"],
+    },
+  },
+  {
+    name: "ack_feedback",
+    description:
+      "Mark one or more already-SUBMITTED feedback items as picked up, before you've finished a revision -- the owner's OPEN page then shows a small inline \"Kit \u6b63\u5728\u6539\u2026\" chip under the highlighted passage (with your `note` if given), without a reload. Call this as soon as you start working on an item (list_feedback's results), then resolve_feedback once the fix is published -- it closes the ~minutes-long silence between submit and resolve. Only affects a submitted (not draft, not already resolved/dismissed) item. Requires the activity:write scope (or the owner session).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        ids: { type: "array", items: { type: "string" }, description: "Feedback item ids (from list_feedback's results, each item's `id`)" },
+        note: { type: "string", description: "A short note on what you're doing (optional, capped server-side, e.g. \"\u770b\u4e00\u4e0b\")" },
       },
       required: ["ids"],
     },
@@ -561,11 +575,24 @@ export async function callTool(toolName: string, args: Record<string, any>) {
 
   if (toolName === "resolve_feedback") {
     if (!Array.isArray(args.ids) || args.ids.length === 0) throw new Error("ids (a non-empty array of feedback ids) is required");
-    const body = { ids: args.ids, status: args.status || "resolved", resolved_in: args.resolved_in ?? null };
+    const body: Record<string, unknown> = { ids: args.ids, status: args.status || "resolved", resolved_in: args.resolved_in ?? null };
+    if (typeof args.reply === "string") body.reply = args.reply;
     const data = await fetchJson(
       `${MDSHARE_DOC_API}?action=resolve`,
       { method: "POST", headers: authHeaders(), body: JSON.stringify(body) },
       "mdshare resolve_feedback error. Requires the activity:write scope"
+    );
+    return jsonContent(data);
+  }
+
+  if (toolName === "ack_feedback") {
+    if (!Array.isArray(args.ids) || args.ids.length === 0) throw new Error("ids (a non-empty array of feedback ids) is required");
+    const body: Record<string, unknown> = { ids: args.ids };
+    if (typeof args.note === "string") body.note = args.note;
+    const data = await fetchJson(
+      `${MDSHARE_DOC_API}?action=ack`,
+      { method: "POST", headers: authHeaders(), body: JSON.stringify(body) },
+      "mdshare ack_feedback error. Requires the activity:write scope"
     );
     return jsonContent(data);
   }

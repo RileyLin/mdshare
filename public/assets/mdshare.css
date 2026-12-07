@@ -633,6 +633,23 @@ mark.fb-mark[data-color="info"] { background: var(--info-soft); box-shadow: inse
 .fb-mark.fb-pulse, .verdict-bar.fb-pulse { animation: fb-pulse-ring .9s var(--ease); }
 @keyframes fb-pulse-ring { 0% { box-shadow: 0 0 0 0 var(--accent-line); } 60% { box-shadow: 0 0 0 6px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
 @media (prefers-reduced-motion: reduce) { .fb-mark.fb-pulse, .verdict-bar.fb-pulse { animation: none; } }
+/* A heading (h1-h4) pulsed by loop.js's jumpToRevisedSection() (2026-12-06 live-feedback PRD):
+   a box-shadow ring reads oddly on a block of text that spans the full measure, so headings get
+   their own background-flash variant of the same "calm pulse, never a hard cut" rule. */
+.fb-heading-pulse { animation: fb-heading-flash 1.4s var(--ease); border-radius: 4px; }
+@keyframes fb-heading-flash { 0% { background: var(--accent-soft); } 100% { background: transparent; } }
+@media (prefers-reduced-motion: reduce) { .fb-heading-pulse { animation: none; } }
+/* Live feedback loop (2026-12-06, "mdshare live feedback" PRD): inline status right after a
+   highlighted (mark.fb-mark) passage -- loop.js's renderInlineStatus(). Inline-block so it sits
+   in the text flow immediately after the mark, never a separate floating element; wraps onto
+   its own line naturally at 390px the same way any inline content does, with no overflow. */
+.fb-inline { display: inline-block; margin-left: 2px; padding: 1px 8px; border-radius: 999px; font: 500 12px var(--sans); white-space: normal; vertical-align: middle; }
+.fb-inline b { font-weight: 700; }
+.fb-inline a { color: inherit; text-decoration: underline; text-decoration-color: currentColor; text-underline-offset: 2px; }
+.fb-inline-ack { background: var(--warn-soft); color: var(--warn); box-shadow: inset 0 -2px 0 0 var(--warn-line); }
+.fb-inline-resolved { background: var(--ok-soft); color: var(--ok); box-shadow: inset 0 -2px 0 0 var(--ok-line); }
+:root[data-theme="dark"] .fb-inline-ack { color: color-mix(in oklab, var(--warn) 85%, white 15%); }
+:root[data-theme="dark"] .fb-inline-resolved { color: color-mix(in oklab, var(--ok) 85%, white 15%); }
 /* Verdict bar (R1, 2026-12-03): 可以 / 可以但… / 不行, at the end of the document (loop.js inserts
    it right after #content). Buttons are a plain 44px tall -- there is room here, unlike the
    compact header chrome the touch hit-slop rule below exists for, so no ::before trick is needed. */

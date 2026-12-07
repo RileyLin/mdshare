@@ -1228,14 +1228,37 @@
       "390px and 1280px, light and dark"
     ],
     "assertions": [
-      "review (default): a question-multi chips card plus a question-text box render, both Intent: improve; NO verdict bar; the faint '\u8fd9\u7bc7\u60f3\u8981\uff1areview' note shows at the end",
+      "review (default): a question-multi chips card plus a question-text box render, both Intent: improve; NO verdict bar; the faint '这篇想要：review' note shows at the end",
       "learn: a single-choice comprehension card (Intent: understanding) plus a text card (Intent: depth) render; NO verdict bar",
       "decide: the verdict bar shows; NO synthetic question card is injected",
       "a document with its own cards gets ONLY those cards (no fallback appended) plus the dock; no verdict bar (ask is review, no :::verdict marker)",
       "a :::verdict marker forces the verdict bar even when ask is not decide",
-      "answers to the custom cards save as DRAFTS on the real server with the right `intent` (stored on the row, read back via GET ?action=feedback) and submit through the SAME dock '\u53d1\u7ed9' button",
+      "answers to the custom cards save as DRAFTS on the real server with the right `intent` (stored on the row, read back via GET ?action=feedback) and submit through the SAME dock '发给' button",
       "an injected ask value and an injected Intent: line never render as anything but the fixed, escaped/normalized forms",
       "no sideways scroll at 390px in light or dark; the fallback cards use the exact same .md-question/.mq-* components real cards do"
+    ]
+  },
+  {
+    "id": "live-feedback",
+    "name": "Live feedback loop: submit toast, ack chip ('Kit 正在改…'), reply card ('Kit：...' + '看新版 →'), poll without reload, jump to revised section",
+    "path": "/v/:id -> /api/doc?action=ack|resolve",
+    "steps": [
+      "owner selects text, taps a quick-label chip, taps the dock's submit button",
+      "an agent token acks the item with a note (POST ?action=ack)",
+      "the still-open page polls (forced via the e2e instrumentation hook, no reload) and shows the ack chip",
+      "the agent token resolves the item with a reply and resolved_in (POST ?action=resolve)",
+      "the still-open page polls again and shows the reply card with a link to the new version",
+      "opening the new version at the link's #fb-<id> hash scrolls to and pulses the revised section",
+      "the same flow at 390px"
+    ],
+    "assertions": [
+      "submitting shows a distinct 'sent to Kit, ~2 minutes' toast, not just the dock's own quieter inline text",
+      "after ack, the open page shows an inline 'Kit 正在改…' chip (with the ack note) right under the highlighted passage, with NO page reload",
+      "after resolve with a reply, the inline chip is replaced by a reply card ('Kit：<reply>' + a link to the new version), again with NO reload",
+      "a resolve with no reply shows '已改好 · 看新版 →' instead",
+      "the reply card's link, followed with its #fb-<id> hash, scrolls to and pulses the matching heading on the new version's page",
+      "both states render correctly at 390px and 1280px, light and dark, with no sideways scroll",
+      "an agent token without activity:write cannot ack or resolve"
     ]
   }
 ]

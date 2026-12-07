@@ -46,6 +46,18 @@ test('feedback, resolve, reads, versions hit /api/doc with the right action', as
   await capture(() => cli.cmdResolve(['fb_1', 'fb_2'], { in: 'new1' }));
   assert.equal(calls[0].opts.method, 'POST');
   assert.deepEqual(JSON.parse(calls[0].opts.body), { ids: ['fb_1', 'fb_2'], status: 'resolved', resolved_in: 'new1' });
+  calls = mockFetch({ status: 200, body: { ok: true, updated: ['fb_3'] } });
+  await capture(() => cli.cmdResolve(['fb_3'], { in: 'new2', reply: '改好了，谢谢' }));
+  assert.deepEqual(JSON.parse(calls[0].opts.body), { ids: ['fb_3'], status: 'resolved', resolved_in: 'new2', reply: '改好了，谢谢' });
+  calls = mockFetch({ status: 200, body: { ok: true, acked: ['fb_1'] } });
+  await capture(() => cli.cmdAck(['fb_1'], { note: '看一下' }));
+  assert.match(calls[0].url, /\/api\/doc\?action=ack$/);
+  assert.equal(calls[0].opts.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[0].opts.body), { ids: ['fb_1'], note: '看一下' });
+  calls = mockFetch({ status: 200, body: { ok: true, acked: ['fb_2'] } });
+  await capture(() => cli.cmdAck(['fb_2'], {}));
+  assert.deepEqual(JSON.parse(calls[0].opts.body), { ids: ['fb_2'] }, 'note is omitted entirely when not given');
+  await assert.rejects(capture(() => cli.cmdAck([], {})), /usage: mdshare-cli ack/);
   calls = mockFetch({ status: 200, body: { items: [] } });
   await capture(() => cli.cmdReads([], { days: 3 }));
   assert.match(calls[0].url, /action=reads&unread=1&days=3$/);

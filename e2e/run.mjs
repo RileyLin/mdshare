@@ -3430,10 +3430,11 @@ async function runTableReadability(ctx, ok) {
 
 // ===== Reading loop (2026-11-25): publish checks, read receipts, feedback, versions, preview =====
 
-async function createAs(ctx, body, { cookie, bearer } = {}) {
+async function createAs(ctx, body, { cookie, bearer, forwardedFor } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (cookie) headers.cookie = cookie;
   if (bearer) headers.Authorization = 'Bearer ' + bearer;
+  if (forwardedFor) headers['x-forwarded-for'] = forwardedFor;
   const r = await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers, body: JSON.stringify(body) });
   return { status: r.status, json: await r.json().catch(() => null) };
 }
@@ -7249,6 +7250,145 @@ async function runDocEndings(ctx, ok) {
   });
 }
 
+// Live feedback loop (2026-12-06, "mdshare live feedback" PRD): closes the silent gap Riley
+// measured between a reader's submitted feedback and the agent's fix ("~4 minutes of silence").
+// Exercises the real server actions (ack, resolve's `reply`) through an agent token, then proves
+// the OWNER'S ALREADY-OPEN page picks each one up with NO reload -- window.MDShareLoop.poll()
+// (loop.js) forces the same GET ?action=feedback schedulePoll() would otherwise fire on its own
+// 15s/60s timer, so this test is deterministic and fast rather than waiting out a real interval.
+async function runLiveFeedback(ctx, ok) {
+  async function mintToken(name, scopes) {
+    return (await ownerApi(ctx, 'POST', '/api/auth', { action: 'create_token', name, scopes, expires_in_days: 1 })).json.token;
+  }
+  const writeTok = await mintToken('e2e-live-fb-write', ['documents:read', 'documents:write', 'activity:read', 'activity:write']);
+  const readTok = await mintToken('e2e-live-fb-read', ['activity:read']);
+  const authHeaders = (t) => ({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + t });
+
+  // ---------- Desktop (1280): submit -> ack -> chip (no reload) -> resolve+reply -> card (no
+  // reload) -> dark theme -> jump to the revised section on the new version's own page. ----------
+  const LIVE_FB_FF = '10.90.6';
+  const { json: d1 } = await createAs(ctx, { markdown: fixture('live-feedback.md'), origin: 'agent:main:telegram:group:-1' }, { cookie: ctx.ownerCookie, forwardedFor: `${LIVE_FB_FF}.1` });
+  let fb1Id, v2Id;
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${d1.id}`);
+    await waitRendered(page);
+    const quote = await selectText(page, 'LIVEFBMARK', 20);
+    ok(quote && quote.startsWith('LIVEFBMARK'), `selecting the marked passage works ("${quote}")`);
+    await page.waitForSelector('#fb-bar:not([hidden])', { timeout: 3000 });
+    await page.click('#fb-bar [data-label="ask"]');
+    await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+    const [submitResp] = await Promise.all([
+      page.waitForResponse((r) => r.url().includes('action=feedback') && r.request().method() === 'POST'),
+      page.click('#submit-bar .submit-btn'),
+    ]);
+    ok(submitResp.ok(), 'the submit POST succeeds');
+    await page.waitForFunction(() => document.getElementById('toast').classList.contains('show'), null, { timeout: 3000 });
+    const toastText = await page.textContent('#toast');
+    ok(/已发给 Kit/.test(toastText) && /2 分钟/.test(toastText), `submit shows a distinct "sent to Kit, ~2 minutes" toast (got "${toastText}")`);
+
+    const row = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === d1.id && f.status === 'open');
+    ok(!!row, 'the submitted item is open server-side');
+    fb1Id = row.id;
+
+    // An activity:read-only token may never ack or resolve.
+    const refused = await fetch(`${ctx.serverUrl}/api/doc?action=ack`, { method: 'POST', headers: authHeaders(readTok), body: JSON.stringify({ ids: [fb1Id] }) });
+    ok(refused.status === 403, `an activity:read-only token cannot ack (got ${refused.status})`);
+
+    // The agent acks it -- this is the ONLY write on this item so far; the open page has not
+    // reloaded and does not yet know about it.
+    const ackRes = await fetch(`${ctx.serverUrl}/api/doc?action=ack`, { method: 'POST', headers: authHeaders(writeTok), body: JSON.stringify({ ids: [fb1Id], note: '看一下' }) });
+    const ackJson = await ackRes.json();
+    ok(ackRes.ok && ackJson.acked && ackJson.acked.includes(fb1Id), `ack succeeds (${JSON.stringify(ackJson)})`);
+
+    await page.evaluate(() => window.MDShareLoop.poll());
+    await page.waitForSelector('.fb-inline-ack', { timeout: 3000 });
+    const chipText = await page.textContent('.fb-inline-ack');
+    ok(/Kit 正在改/.test(chipText) && chipText.includes('看一下'), `the ack chip shows, with the ack note, with NO reload (got "${chipText}")`);
+    ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0, 'no sideways scroll with the chip visible');
+    await page.evaluate(() => document.getElementById('toast').classList.remove('show'));
+    await page.waitForTimeout(350); // let the opacity transition finish before the proof screenshot
+    await page.screenshot({ path: ctx.proofPath });
+
+    // The fix: a new version, then resolve with an inline reply.
+    const v2 = await createAs(ctx, { markdown: fixture('live-feedback.md').replace('LIVEFBMARK 这里有一段需要修改的文字', '这里已经改好的文字'), parent: d1.id }, { bearer: writeTok, forwardedFor: `${LIVE_FB_FF}.2` });
+    ok(v2.status === 200, `the new version is published (${JSON.stringify(v2.json)})`);
+    v2Id = v2.json.id;
+    const resolveRes = await fetch(`${ctx.serverUrl}/api/doc?action=resolve`, { method: 'POST', headers: authHeaders(writeTok), body: JSON.stringify({ ids: [fb1Id], status: 'resolved', resolved_in: v2Id, reply: '改好了，谢谢提醒' }) });
+    ok(resolveRes.ok, `resolve with a reply succeeds (${resolveRes.status})`);
+
+    await page.evaluate(() => window.MDShareLoop.poll());
+    await page.waitForSelector('.fb-inline-resolved', { timeout: 3000 });
+    const cardText = await page.textContent('.fb-inline-resolved');
+    ok(cardText.includes('Kit') && cardText.includes('改好了，谢谢提醒'), `the reply card replaces the chip, with NO reload (got "${cardText}")`);
+    ok((await page.$(`.fb-inline-resolved a[href="/v/${v2Id}#fb-${fb1Id}"]`)) !== null, 'the card links to the new version at #fb-<id>');
+    ok((await page.$('.fb-inline-ack')) === null, 'the ack chip is gone once resolved');
+    await page.evaluate(() => document.getElementById('toast').classList.remove('show'));
+    await page.waitForTimeout(350); // let the opacity transition finish before the proof screenshot
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-card-1280.png') });
+
+    // Dark theme: both inline states still read clearly (same contrast posture as every other
+    // feedback UI piece in this file).
+    await page.click('#btn-aa');
+    await page.click('#theme-seg [data-v="dark"]');
+    await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'dark', null, { timeout: 3000 });
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#aa-pop[hidden]', { timeout: 3000 }).catch(() => {});
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-card-1280-dark.png') });
+  }, { viewport: { width: 1280, height: 860 } });
+
+  // ---------- Jump to the revised section on the new version's own page (best effort, by
+  // heading) -- arriving via the reply card's own #fb-<id> link. ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${v2Id}#fb-${fb1Id}`);
+    await waitRendered(page);
+    await page.waitForTimeout(600); // the heading-match fetch + scrollIntoView is async, best effort
+    const r = await page.evaluate(() => {
+      const hs = Array.from(document.querySelectorAll('#content h1, #content h2'));
+      const h = hs.find((x) => x.textContent.includes('第一部分'));
+      if (!h) return null;
+      const rect = h.getBoundingClientRect();
+      return { top: rect.top, mid: Math.abs(rect.top + rect.height / 2 - innerHeight / 2), vh: innerHeight };
+    });
+    ok(!!r, 'the matching heading exists on the new version');
+    ok(!!r && r.mid < r.vh * 0.45, `the matching heading is scrolled near the viewport centre (got top=${r && r.top})`);
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-jump-1280.png') });
+  }, { viewport: { width: 1280, height: 860 } });
+
+  // ---------- Phone (390): the same chip -> card transition, this time with NO reply (the
+  // "已改好 · 看新版 →" branch), to cover both resolve shapes across the two widths. ----------
+  const { json: d2 } = await createAs(ctx, { markdown: fixture('live-feedback.md'), origin: 'agent:main:telegram:group:-1' }, { cookie: ctx.ownerCookie, forwardedFor: `${LIVE_FB_FF}.3` });
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${d2.id}`);
+    await waitRendered(page);
+    await selectText(page, 'LIVEFBMARK', 20);
+    await page.waitForSelector('#fb-bar:not([hidden])', { timeout: 3000 });
+    await page.click('#fb-bar [data-label="ask"]');
+    await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('action=feedback') && r.request().method() === 'POST'),
+      page.click('#submit-bar .submit-btn'),
+    ]);
+    const row2 = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === d2.id && f.status === 'open');
+    const fb2Id = row2.id;
+    await fetch(`${ctx.serverUrl}/api/doc?action=ack`, { method: 'POST', headers: authHeaders(writeTok), body: JSON.stringify({ ids: [fb2Id], note: '正在改' }) });
+    await page.evaluate(() => window.MDShareLoop.poll());
+    await page.waitForSelector('.fb-inline-ack', { timeout: 3000 });
+    ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0, 'no sideways scroll on a phone with the chip visible');
+    await page.evaluate(() => document.getElementById('toast').classList.remove('show'));
+    await page.waitForTimeout(350); // let the opacity transition finish before the proof screenshot
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-chip-390.png') });
+
+    const v2b = await createAs(ctx, { markdown: fixture('live-feedback.md'), parent: d2.id }, { bearer: writeTok, forwardedFor: `${LIVE_FB_FF}.4` });
+    await fetch(`${ctx.serverUrl}/api/doc?action=resolve`, { method: 'POST', headers: authHeaders(writeTok), body: JSON.stringify({ ids: [fb2Id], status: 'resolved', resolved_in: v2b.json.id }) });
+    await page.evaluate(() => window.MDShareLoop.poll());
+    await page.waitForSelector('.fb-inline-resolved', { timeout: 3000 });
+    const cardText2 = await page.textContent('.fb-inline-resolved');
+    ok(/已改好/.test(cardText2) && /看新版/.test(cardText2), `a resolve with NO reply shows "已改好 · 看新版" (got "${cardText2}")`);
+    ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0, 'no sideways scroll on a phone with the card visible');
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-card-390.png') });
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+}
+
 const RUNNERS = {
   'home-page': runHomePage,
   'create-paste-ui': runCreatePasteUi,
@@ -7323,6 +7463,7 @@ const RUNNERS = {
   'style-metadata': runStyleMetadata,
   'rules-flow': runRulesFlow,
   'doc-endings': runDocEndings,
+  'live-feedback': runLiveFeedback,
 };
 
 async function main() {

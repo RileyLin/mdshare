@@ -84,7 +84,8 @@ main mdshare repo fails the build if this table and the server's real tool list 
 | `read_document` | read a document's raw content back by id + kind |
 | `publish_document` | flip a document public/private (`documents:publish`, own rows only) |
 | `list_feedback` | the reader's paragraph feedback, open by default (`activity:read`) |
-| `resolve_feedback` | mark feedback resolved/dismissed, optionally linking the revision (`activity:write`) |
+| `resolve_feedback` | mark feedback resolved/dismissed, optionally linking the revision and an inline `reply` (`activity:write`) |
+| `ack_feedback` | mark a submitted item picked up, before the fix is published -- the owner's open page shows it live (`activity:write`) |
 | `get_style_contract` | the customization contract: built-in skins, this account's saved skins, every variant axis + allowed values (`style:read`) |
 | `get_document_style` | a document's current style metadata (`style:read`) |
 | `set_document_style` | merge-patch a document's style metadata, no new version, `null` clears an axis (`style:write`) |
@@ -99,7 +100,7 @@ any other failure (400/401/404/429) says so plainly instead.
 ## mdshare-cli
 
 A dependency-free CLI covering the same ground without an MCP client: `mdshare-cli login|status|
-search|read|create|publish|feedback|resolve|versions|setup`. Run `npx -y -p mdshare mdshare-cli`
+search|read|create|publish|feedback|ack|resolve|versions|setup`. Run `npx -y -p mdshare mdshare-cli`
 with no arguments for the full command list. The token is **never** a CLI argument — only
 `MDSHARE_AGENT_TOKEN`, `MDSHARE_AGENT_TOKEN_FILE`, or `--token-file <path>`.
 

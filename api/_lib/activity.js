@@ -36,7 +36,14 @@ export const FEEDBACK_STATUSES = ['draft', 'open', 'resolved', 'dismissed'];
 // `verdict IS NULL OR verdict IN ('approved','approved-with-notes','denied')` CHECK rejects
 // every other value on production, so every answer with no Intent: line, or any Intent other
 // than one that happens to collide with a verdict id, 500ed).
-const OPTIONAL_FEEDBACK_COLUMNS = ['label', 'label_tip', 'verdict', 'question_key', 'answer', 'source', 'client', 'agent_host', 'agent_session', 'task_type', 'card_intent'];
+// `ack_at`/`ack_note`/`reply`/`replied_at` (migration 029, 2026-12-06, "live feedback loop"
+// PRD): an agent (or the owner) picking a submitted item up, and resolve()'s optional inline
+// reply -- see ackFeedback()/resolveFeedback() below. Added to the SAME optional-column list so
+// the GET side degrades the same way every other optional column here already does; the two new
+// WRITE actions (ack, and resolve's `reply`) are brand-new surface with nothing to preserve, so
+// unlike `card_intent` above they are not given a matching write-side column-strip retry --
+// migration 029 is applied before this code ships (see that migration file's own header).
+const OPTIONAL_FEEDBACK_COLUMNS = ['label', 'label_tip', 'verdict', 'question_key', 'answer', 'source', 'client', 'agent_host', 'agent_session', 'task_type', 'card_intent', 'ack_at', 'ack_note', 'reply', 'replied_at'];
 const FEEDBACK_SELECT_CORE = 'id,doc_id,kind,quote,note,context,status,resolved_in,created_at,resolved_at';
 const FEEDBACK_SELECT_LABELS = OPTIONAL_FEEDBACK_COLUMNS.join(',');
 
@@ -686,11 +693,12 @@ export async function listFeedback(me, { docId, status, excludeDrafts }) {
   return items.map((f) => ({ ...f, doc_title: byId.get(f.doc_id)?.title || null, origin: byId.get(f.doc_id)?.origin || null, intent: feedbackIntent(f) }));
 }
 
-export async function resolveFeedback(me, { ids, status, resolvedIn }) {
+export async function resolveFeedback(me, { ids, status, resolvedIn, reply }) {
   const list = (Array.isArray(ids) ? ids : [ids]).filter((x) => typeof x === 'string' && /^fb_[A-Za-z0-9_-]{6,20}$/.test(x)).slice(0, 50);
   if (!list.length) return { error: 'Missing feedback id(s)' };
   if (!['resolved', 'dismissed', 'open'].includes(status)) return { error: 'status must be resolved, dismissed or open' };
   if (resolvedIn != null && !isValidId(resolvedIn)) return { error: 'Invalid resolved_in id' };
+  if (reply !== undefined && reply !== null && typeof reply !== 'string') return { error: 'reply must be a string' };
   // F5 (adversarial review, 2026-12-04): `status=neq.draft` -- a draft is the owner's own, unsent
   // tap (R3, 2026-12-03, this function's own header comment already says so); without this
   // filter, an activity:write token could resolve() a draft's id straight to 'open', and
@@ -698,10 +706,44 @@ export async function resolveFeedback(me, { ids, status, resolvedIn }) {
   // rule it never actually submitted. The id is random and not returned to any token-visible
   // endpoint today, so this is defence-in-depth, not a currently reachable exploit -- the same
   // posture as every other belt-and-suspenders check in this module.
-  const rows = await activityWrite('mdshare_feedback', me, 'PATCH', `id=in.${inList(list)}&status=neq.draft`, {
+  const patch = {
     status, resolved_in: status === 'open' ? null : (resolvedIn || null), resolved_at: status === 'open' ? null : nowIso(),
-  });
+  };
+  // `reply` (migration 029, 2026-12-06, "live feedback loop" PRD): optional, capped -- shown
+  // right under the passage on the owner's page ("Kit：<reply>") instead of only a resolved_in
+  // link elsewhere. Only touched when the caller actually sent one (an omitted `reply` leaves
+  // whatever this row already carries untouched, the same "send a key to change it" rule every
+  // other PATCH-shaped action in this file already follows); an explicit empty string clears it.
+  if (reply !== undefined) {
+    const clipped = clip(reply, MAX_REPLY_CHARS);
+    patch.reply = clipped || null;
+    patch.replied_at = clipped ? nowIso() : null;
+  }
+  const rows = await activityWrite('mdshare_feedback', me, 'PATCH', `id=in.${inList(list)}&status=neq.draft`, patch);
   return { updated: rows.map((r) => r.id) };
+}
+
+// ---------- Ack (migration 029, 2026-12-06, "live feedback loop" PRD) ----------
+// Riley's own gap report (2026-12-06 20:28 PST): ~4 minutes of silence between a reader's
+// feedback and the agent's fix, with nothing on the page showing the agent is even working on
+// it. `ack` is the agent's (or the owner's) explicit "I've picked this up": it stamps `ack_at`
+// (+ an optional short `ack_note`, e.g. "看一下"), which the owner's open page (loop.js) then
+// shows as a small inline "Kit 正在改…" chip under the highlighted passage -- no reload needed,
+// the page polls for it (see loop.js's own comment).
+export const MAX_ACK_NOTE_CHARS = 200;
+export const MAX_REPLY_CHARS = 2000;
+export async function ackFeedback(me, { ids, note }) {
+  const list = (Array.isArray(ids) ? ids : [ids]).filter((x) => typeof x === 'string' && /^fb_[A-Za-z0-9_-]{6,20}$/.test(x)).slice(0, 50);
+  if (!list.length) return { error: 'Missing feedback id(s)' };
+  if (note !== undefined && note !== null && typeof note !== 'string') return { error: 'note must be a string' };
+  // Only a submitted, still-open item: never a draft (the owner's own, unsent tap -- same
+  // posture as resolveFeedback's F5 filter above) and never something already resolved/
+  // dismissed -- acking something already finished would be a confusing "正在改" on a row the
+  // owner already sees as done.
+  const rows = await activityWrite('mdshare_feedback', me, 'PATCH', `id=in.${inList(list)}&status=eq.open`, {
+    ack_at: nowIso(), ack_note: clip(note, MAX_ACK_NOTE_CHARS) || null,
+  });
+  return { acked: rows.map((r) => r.id) };
 }
 
 // ---------- Submit flow (R3, 2026-12-03): drafts -> open, in one request ----------

@@ -18,7 +18,14 @@
 //                          dismissed -- a non-cookie caller (an agent token) never sees a draft,
 //                          with or without an explicit status=draft (agents only ever see
 //                          submitted feedback).
-//   POST ?action=resolve   owner | activity:write. {ids, status, resolved_in}
+//   POST ?action=resolve   owner | activity:write. {ids, status, resolved_in, reply?} -- `reply`
+//                          (migration 029, 2026-12-06, "live feedback loop" PRD) is optional,
+//                          capped text shown inline under the passage on the owner's page
+//                          ("Kit：<reply>"), stored with `replied_at`.
+//   POST ?action=ack       owner | activity:write. {ids, note?} -- marks already-submitted (not
+//                          draft) feedback picked up: ack_at/ack_note (migration 029). The
+//                          owner's open page shows an inline "Kit 正在改…" chip for it, polling
+//                          for the change without a reload.
 //   GET  ?action=versions  owner | documents:read. ?id=<doc> -> oldest..newest chain
 //   GET  ?action=search    owner | documents:read. ?q=<text>&limit&offset -> titles + snippets
 //                          (api/_lib/search.js: one rpc call, the text never enters a filter string)
@@ -83,7 +90,7 @@ import { validateSearch, searchDocs } from './_lib/search.js';
 import { refusalHint, authHint, HINTS } from './_lib/raw.js';
 import { rateLimiter, clientIp } from './_lib/rate-limit.js';
 import {
-  allowed, recordRead, listReads, validateFeedback, createFeedback, listFeedback, resolveFeedback, versionChain, FEEDBACK_STATUSES,
+  allowed, recordRead, listReads, validateFeedback, createFeedback, listFeedback, resolveFeedback, ackFeedback, versionChain, FEEDBACK_STATUSES,
   submitFeedback, deleteDraftFeedback, editDraftFeedback,
   canLinkTranslation, translationFields, translationRoot, parseLang, buildInbox, markDone, markDoneBulk, archiveByRule, parseArchiveRule, DONE_BULK_LIMIT, parseOrigin,
   validateQuizResult, createQuizResult,
@@ -271,7 +278,19 @@ const ACTIONS = {
   resolve: {
     auth: 'owner|activity:write', httpMethod: 'POST',
     async run({ body, me }) {
-      const r = await resolveFeedback(me, { ids: body.ids || body.id, status: body.status || 'resolved', resolvedIn: body.resolved_in ?? null });
+      const r = await resolveFeedback(me, { ids: body.ids || body.id, status: body.status || 'resolved', resolvedIn: body.resolved_in ?? null, reply: body.reply });
+      return r.error ? [400, { error: r.error }] : [200, { ok: true, ...r }];
+    },
+  },
+  // Live feedback loop (migration 029, 2026-12-06, "live feedback loop" PRD): an agent (or the
+  // owner) marking a submitted item picked up, so the owner's open page can show "Kit 正在改…"
+  // without a reload (loop.js polls GET ?action=feedback while any item is open). Same scope
+  // family as resolve (activity:write) -- acking is the same actor's "I'm on it" before resolve's
+  // "done".
+  ack: {
+    auth: 'owner|activity:write', httpMethod: 'POST',
+    async run({ body, me }) {
+      const r = await ackFeedback(me, { ids: body.ids || body.id, note: body.note });
       return r.error ? [400, { error: r.error }] : [200, { ok: true, ...r }];
     },
   },

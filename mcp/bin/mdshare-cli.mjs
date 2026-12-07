@@ -365,8 +365,19 @@ async function cmdFeedback(positional, flags) {
   printJson(await docApi(flags, 'GET', q));
 }
 async function cmdResolve(positional, flags) {
-  if (!positional.length) fail('usage: mdshare-cli resolve <fb_id> [<fb_id> ...] [--in <new doc id>] [--status resolved|dismissed|open]');
-  printJson(await docApi(flags, 'POST', { action: 'resolve' }, { ids: positional, status: typeof flags.status === 'string' ? flags.status : 'resolved', resolved_in: typeof flags.in === 'string' ? flags.in : null }));
+  if (!positional.length) fail('usage: mdshare-cli resolve <fb_id> [<fb_id> ...] [--in <new doc id>] [--status resolved|dismissed|open] [--reply TEXT]');
+  const body = { ids: positional, status: typeof flags.status === 'string' ? flags.status : 'resolved', resolved_in: typeof flags.in === 'string' ? flags.in : null };
+  if (typeof flags.reply === 'string') body.reply = flags.reply;
+  printJson(await docApi(flags, 'POST', { action: 'resolve' }, body));
+}
+// `ack` (migration 029, 2026-12-06, "live feedback loop" PRD): mark an already-submitted item
+// picked up, before you have a fix -- the owner's open page shows "Kit 正在改…" within seconds,
+// polling without a reload. Needs activity:write, same as resolve.
+async function cmdAck(positional, flags) {
+  if (!positional.length) fail('usage: mdshare-cli ack <fb_id> [<fb_id> ...] [--note TEXT]');
+  const body = { ids: positional };
+  if (typeof flags.note === 'string') body.note = flags.note;
+  printJson(await docApi(flags, 'POST', { action: 'ack' }, body));
 }
 async function cmdReads(positional, flags) {
   const q = positional.length ? { action: 'reads', ids: positional.join(',') } : { action: 'reads', unread: '1', days: String(flags.days || 7) };
@@ -434,7 +445,7 @@ async function cmdPublish(positional, flags) {
 const SETUP_AGENTS = ['claude-code', 'codex', 'cursor', 'openclaw', 'curl'];
 
 async function mcpToolNames() {
-  const fallback = ['share_markdown', 'share_diagram', 'auth_status', 'search_documents', 'read_document', 'publish_document', 'list_feedback', 'resolve_feedback'];
+  const fallback = ['share_markdown', 'share_diagram', 'auth_status', 'search_documents', 'read_document', 'publish_document', 'list_feedback', 'resolve_feedback', 'ack_feedback'];
   try {
     const mod = await import(new URL('../dist/tools.js', import.meta.url).href);
     return Array.isArray(mod.TOOLS) ? mod.TOOLS.map((t) => t.name) : fallback;
@@ -514,6 +525,7 @@ async function main() {
     case 'publish': return cmdPublish(positional, flags);
     case 'setup': return cmdSetup(positional, flags);
     case 'feedback': return cmdFeedback(positional, flags);
+    case 'ack': return cmdAck(positional, flags);
     case 'resolve': return cmdResolve(positional, flags);
     case 'reads': return cmdReads(positional, flags);
     case 'versions': return cmdVersions(positional, flags);
@@ -546,7 +558,8 @@ async function main() {
         '  collection <id> <slug>  |  collection <id> --none   (the whole version family)',
         '  collections [<slug>] [--json]   list collections, or one collection\'s contents',
         '  feedback [<doc id>] [--status open|resolved|dismissed]   (default: all open feedback)',
-        '  resolve <fb_id>... [--in <new doc id>] [--status resolved|dismissed|open]',
+        '  ack <fb_id>... [--note TEXT]   mark a submitted item picked up (shows live on the owner\'s page)',
+        '  resolve <fb_id>... [--in <new doc id>] [--status resolved|dismissed|open] [--reply TEXT]',
         '  reads [<doc id>...] [--days N]   (no ids: documents the owner has not opened yet)',
         '  versions <id>',
         '  publish <id> --kind K --public true|false',
@@ -584,7 +597,7 @@ if (isDirectRun) {
 
 export {
   parseArgs, resolveToken, authHeaders, readHiddenPassword,
-  cmdLogin, cmdStatus, cmdSearch, cmdFullTextSearch, cmdRead, parseReadTarget, cmdCreate, cmdPublish, cmdFeedback, cmdResolve, cmdReads, cmdVersions,
+  cmdLogin, cmdStatus, cmdSearch, cmdFullTextSearch, cmdRead, parseReadTarget, cmdCreate, cmdPublish, cmdFeedback, cmdAck, cmdResolve, cmdReads, cmdVersions,
   cmdTranslate, cmdCollection, cmdCollections, cmdSetup, mcpToolNames, SETUP_AGENTS, main,
   DEFAULT_TOKEN_FILE, CliError, applyAskFrontmatter,
 };
