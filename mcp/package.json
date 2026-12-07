@@ -1,7 +1,7 @@
 {
   "name": "mdshare",
   "version": "1.2.0",
-  "description": "The output layer for AI agents — turn any markdown into a beautiful shareable link. MCP server for Claude Desktop & AI assistants.",
+  "description": "One rulebook for all your AI agents: turn corrections into rules you approve, delivered to every agent you use. MCP server for Claude Code, Codex, Cursor, OpenClaw and other MCP clients.",
   "type": "module",
   "bin": {
     "mdshare": "./dist/index.js",

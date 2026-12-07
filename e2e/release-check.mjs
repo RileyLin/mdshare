@@ -49,7 +49,7 @@ if (EXPECT) check('health: the released commit is live', health && health.commit
 
 // 2. Public pages and assets.
 for (const [p, marker, type] of [
-  ['/', 'Long answers', 'text/html'], ['/guide', 'Formatting guide', 'text/html'], ['/guide.md', '# Formatting guide', 'markdown'],
+  ['/', 'One rulebook', 'text/html'], ['/guide', 'Formatting guide', 'text/html'], ['/guide.md', '# Formatting guide', 'markdown'],
   ['/llms.txt', 'guide for AI agents', 'text/plain'], ['/assets/render.js', 'Retrofit contract', 'javascript'], ['/assets/app.js', 'MDShareState', 'javascript'],
   ['/assets/errors.js', 'client_error', 'javascript'], ['/assets/mdshare.css', 'design system', 'css'], ['/vendor/marked-12.0.2.min.js', 'marked v12.0.2', 'javascript'],
   ['/vendor/purify-3.4.18.min.js', 'DOMPurify', 'javascript'],

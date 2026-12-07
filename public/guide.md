@@ -1,7 +1,7 @@
 # Formatting guide
 
 ## TL;DR
-Write ordinary Markdown and mdshare formats it for you. When you want more, a few extra blocks add callouts, number cards, comparisons, timelines and tabs. Everything here still reads fine as plain text, on GitHub, or anywhere else.
+Write ordinary Markdown and mdshare formats it for you. When you want more, a few extra blocks add callouts, number cards, comparisons, timelines and tabs. Everything here still reads fine as plain text, on GitHub, or anywhere else. Labels, cards and the corrections a reader leaves on a page like this one are also how mdshare builds its rulebook — see `get_rules` in [`/llms.txt`](/llms.txt).
 
 ## Automatic formatting
 

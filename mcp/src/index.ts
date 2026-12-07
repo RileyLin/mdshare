@@ -24,6 +24,11 @@ const server = new Server(
     capabilities: {
       tools: {},
     },
+    instructions:
+      "mdshare: one rulebook for all your AI agents. Call get_rules (rules:read) before writing " +
+      "and follow any ACTIVE rule it returns -- these are the owner's own approved corrections, " +
+      "not suggestions. share_markdown/share_diagram publish readable pages where the owner can " +
+      "leave the next correction; list_feedback/resolve_feedback close that loop.",
   }
 );
 

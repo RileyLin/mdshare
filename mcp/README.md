@@ -1,7 +1,10 @@
 # mdshare MCP server
 
-The [mdshare](https://mdshare-rileylins-projects.vercel.app) agent toolkit: turn Markdown into a
-beautifully rendered, shareable page, read back reader feedback, and restyle how a document
+The [mdshare](https://mdshare-rileylins-projects.vercel.app) agent toolkit: one rulebook for all
+your AI agents. Correct an agent once (a label, a card, an ending, or just say it in chat) and
+mdshare turns the correction into a rule you approve once; `get_rules` delivers it to every agent
+you use from here on. The rules live on top of mdshare's reading/sharing surface: publish
+Markdown as a beautifully rendered page, read back reader feedback, and restyle how a document
 looks — all from an MCP client (Claude Code, Codex, Cursor, OpenClaw, ...) or the bundled
 `mdshare-cli`.
 

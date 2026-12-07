@@ -4,6 +4,8 @@
 Mint a scoped token (Settings → API tokens), give it to your agent as an env var, and it can
 publish Markdown, send you the link, read back the paragraph feedback you leave, and publish a
 revision that resolves it — without ever putting the token in a chat message or a committed file.
+The same token can call `get_rules` first and follow the rules you've approved from past
+corrections — one rulebook every connected agent (Claude Code, Codex, Cursor, OpenClaw...) reads.
 
 ## 1. Get a token
 

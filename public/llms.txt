@@ -3,6 +3,8 @@
 mdshare turns Markdown into a clean, readable web page. You POST Markdown, you get a URL.
 New documents are PRIVATE: only the owner can open them until the owner (or a token with a
 publish scope) makes them public. Unkept documents expire (default 24 hours, max 7 days).
+Before you write, call `get_rules` (see "Rules" below) — it returns the owner's own corrections,
+approved once and turned into standing rules every agent reads before writing again.
 
 ## Publish
 

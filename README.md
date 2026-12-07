@@ -1,6 +1,10 @@
 # mdshare
 
-**Turn any markdown into a shareable link — instantly.**
+**One rulebook for all your AI agents.**
+
+Correct an agent once. mdshare turns the correction into a rule you approve, and every agent
+you use (Claude Code, Codex, Cursor, OpenClaw...) follows it. Corrections happen right on the
+readable, shareable pages your agents already publish through mdshare.
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FRileyLin%2Fmdshare)
 [![License: FSL-1.1-MIT](https://img.shields.io/badge/App%20License-FSL--1.1--MIT-blue.svg)](LICENSE)

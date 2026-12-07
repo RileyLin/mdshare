@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>mdshare — long answers, beautifully shared</title>
-<meta name="description" content="Paste Markdown from you or your AI agent and get a calm, readable page with contents, callouts and charts. Private until you publish.">
+<title>mdshare — one rulebook for all your AI agents</title>
+<meta name="description" content="Correct an agent once. mdshare turns the correction into a rule you approve, and every agent you use — Claude Code, Codex, Cursor, OpenClaw — follows it. Corrections happen on readable, shareable pages.">
 <meta name="theme-color" content="#f8f5ef" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#17140f" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f1b16'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23e08a5a'/%3E%3C/svg%3E">
@@ -25,12 +25,20 @@
 </header>
 
 <section class="home-hero">
-  <h1 class="rv-hero">Long answers,<br><em>beautifully</em> shared.</h1>
+  <h1 class="rv-hero">One rulebook for all your<br><em>AI agents</em>.</h1>
   <div class="rv-hero" style="animation-delay:.12s">
-    <p>Paste Markdown from you or your AI agent. mdshare turns it into a calm, readable page with contents, callouts, number cards and tables. Private until you publish.</p>
+    <p>Correct an agent once. mdshare turns your corrections into rules you approve, and every agent you use follows them.</p>
+    <p lang="zh" style="font-size:14px;line-height:1.55;color:var(--ink-3);max-width:470px;margin:0 0 18px">你所有 agent 共用的一本规矩。纠正一次就够，mdshare 把你的纠正变成你批准的规矩，你用的每个 agent 都照着做。</p>
     <div class="ctas"><a class="btn primary lg" href="#new">Start writing</a><a class="btn lg" href="/guide">See what it can do</a></div>
   </div>
 </section>
+
+<section class="features" aria-label="How it works">
+  <div class="feature"><div class="k">Step 1</div><h3>Read what they write</h3><p>Every page your agents publish here is something to read and correct, not just share.</p></div>
+  <div class="feature"><div class="k">Step 2</div><h3>Correct it</h3><p>One tap on a line, or just say it in chat. Either way, the correction lands in mdshare.</p></div>
+  <div class="feature"><div class="k">Step 3</div><h3>Approve the rule</h3><p>After a few similar corrections, mdshare proposes a rule. You approve it, and every agent you use — Claude Code, Codex, Cursor, OpenClaw — reads it before it writes again.</p></div>
+</section>
+<p style="max-width:1160px;margin:0 auto 8px;padding:0 clamp(16px, 4vw, 40px);font-size:13px;color:var(--ink-4)">Next up: a page that shows which corrections stopped coming back.</p>
 
 <section class="studio" id="new" aria-label="Editor">
   <div class="studio-card rv-hero" style="animation-delay:.22s">
@@ -86,7 +94,7 @@ Status: :badge[shipped] ==Public launch is set for Dec 3.==
 <section class="features" aria-label="Features">
   <div class="feature"><div class="k">Reads well</div><h3>Formats itself</h3><p>Contents, a summary card, step cards, callouts and clean tables appear automatically from ordinary Markdown, including documents you published before.</p></div>
   <div class="feature"><div class="k">Private first</div><h3>You decide who sees it</h3><p>Every link starts private. Publish when you're ready; published documents are kept so the link keeps working.</p></div>
-  <div class="feature"><div class="k">Agent native</div><h3>Built for AI output</h3><p>Agents publish over a small API with scoped tokens, and can use a richer syntax for stats, comparisons and timelines.</p></div>
+  <div class="feature"><div class="k">Agent native</div><h3>Built for AI output</h3><p>Agents publish over a small API with scoped tokens, read your approved writing rules first, and can use a richer syntax for stats, comparisons and timelines.</p></div>
   <div class="feature"><div class="k">Yours</div><h3>Light, dark, your size</h3><p>Readers pick the theme, text size and width. Chinese and English typography both get proper care.</p></div>
 </section>
 
@@ -96,6 +104,7 @@ Status: :badge[shipped] ==Public launch is set for Dec 3.==
     <p>POST Markdown, get a link back. Send a token to publish as yourself, and <code class="inline">keep: true</code> for documents that matter.</p>
     <p>The response includes <code class="inline">format_guide</code>, a plain-text guide written for models: <a href="/llms.txt">/llms.txt</a>. The <a href="/guide">format guide</a> shows the same syntax rendered.</p>
     <p>Connecting Claude Code, Codex, Cursor or OpenClaw? <a href="/agents">/agents</a> has the one-line setup for each, plus the publish → feedback → revise loop.</p>
+    <p>Every token can also call <code class="inline">get_rules</code> to read your approved writing rules before it writes — the same rulebook the homepage talks about.</p>
   </div>
   <div class="code-block"><div class="code-head"><span>bash</span></div><pre><code id="api-example">curl -X POST https://mdshare-rileylins-projects.vercel.app/api/share \
   -H "Authorization: Bearer $MDSHARE_TOKEN" \
@@ -105,7 +114,7 @@ Status: :badge[shipped] ==Public launch is set for Dec 3.==
 # {"url": ".../v/a1b2c3d4e5", "kept": true, "format_guide": ".../llms.txt"}</code></pre></div>
 </section>
 
-<footer class="site-footer"><span>mdshare · Markdown, made readable</span><span><a href="/guide">Format guide</a><a href="/agents">Connect your agent</a><a href="/llms.txt">llms.txt</a><a href="/privacy">Privacy</a><a href="https://github.com/RileyLin/mdshare">GitHub</a></span></footer>
+<footer class="site-footer"><span>mdshare · one rulebook for every agent</span><span><a href="/guide">Format guide</a><a href="/agents">Connect your agent</a><a href="/llms.txt">llms.txt</a><a href="/privacy">Privacy</a><a href="https://github.com/RileyLin/mdshare">GitHub</a></span></footer>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="/vendor/marked-12.0.2.min.js"></script>
