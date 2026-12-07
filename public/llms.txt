@@ -188,16 +188,24 @@ POST /api/doc?action=feedback {"id", "label": "<one of the 12 ids above>", "quot
      Any of the above with `"draft": true` saves as a draft instead of open (owner session page
      UI only; a CLI/agent caller normally omits this). {"submit": true, "doc": "<id>"} flips every
      draft of the owner's, for that one document, to open in one request (owner session only).
-POST /api/doc?action=resolve {"ids": ["fb_..."], "status": "resolved", "resolved_in": "<new id>",
-     "reply"?: "<text, capped>"} after you publish the fix as a new version (activity:write).
-     `reply` is optional: shown inline, right under the quoted passage, on the owner's OPEN page
-     the moment it resolves ("Kit：<reply>"); without it the owner only sees a link to the new
-     version. Stored with `replied_at`.
+POST /api/doc?action=resolve {"ids": ["fb_..."], "status": "resolved", "resolved_in"?: "<new id>",
+     "reply"?: "<text, capped>"} (activity:write). `resolved_in` is optional -- send it after you
+     publish a fix as a new version; omit it for an item that needed no new version at all (a
+     verdict, an approved/good label, a record/decision-only card answer -- `reply` with no
+     `resolved_in` is exactly how to answer those, never leave them unresolved and unreplied).
+     `reply` is optional too, but should almost always be sent: shown inline, right under the
+     quoted passage (or under the card/verdict bar for a quote-less item), on the owner's OPEN
+     page the moment it resolves ("Kit：<reply>"); without it the owner only sees a link to the
+     new version, or nothing at all when there is no new version. Stored with `replied_at`.
 POST /api/doc?action=ack {"ids": ["fb_..."], "note"?: "<text, capped 200>"} marks an already
      SUBMITTED (not draft, not already resolved/dismissed) item picked up (activity:write).
-     Stamps `ack_at` (+ `ack_note`); the owner's open page shows a small inline "Kit 正在改…" chip
-     under the passage within seconds, polling without a reload -- call this as soon as you start
-     on an item, well before you have a fix to resolve() with.
+     Stamps `ack_at` (+ `ack_note`); the owner's open page shows a small inline "<agent> 收到了 ·
+     <time>" chip under the passage (or card/verdict bar) within seconds, polling without a
+     reload -- call this as soon as you start on an item, well before you have a fix to
+     resolve() with. 2026-12-07 fix: this receipt (and resolve's reply card) now renders under
+     EVERY kind of submitted item -- a :::question-card answer, the whole-document verdict, and a
+     quote-less note -- not only a quote-highlighted label as before; ack and reply every
+     submitted item, including ones that are only records/decisions with no revision needed.
 GET  /api/doc?action=versions&id=<id>        the version chain, oldest first (documents:read).
 
 ## Translations and collections (link or file existing documents)

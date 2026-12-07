@@ -7303,7 +7303,10 @@ async function runLiveFeedback(ctx, ok) {
     await page.evaluate(() => window.MDShareLoop.poll());
     await page.waitForSelector('.fb-inline-ack', { timeout: 3000 });
     const chipText = await page.textContent('.fb-inline-ack');
-    ok(/Kit 正在改/.test(chipText) && chipText.includes('看一下'), `the ack chip shows, with the ack note, with NO reload (got "${chipText}")`);
+    // 2026-12-07 receipts fix: the ack chip's copy changed from "Kit 正在改…" to "<agent> 收到了 ·
+    // <time>" (states 1-3 of the task's own receipt spec) -- updating this literal match, not
+    // weakening it (still requires the agent name, "收到了", AND the ack note).
+    ok(/Kit 收到了/.test(chipText) && chipText.includes('看一下'), `the ack chip shows "Kit 收到了", with the ack note, with NO reload (got "${chipText}")`);
     ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0, 'no sideways scroll with the chip visible');
     await page.evaluate(() => document.getElementById('toast').classList.remove('show'));
     await page.waitForTimeout(350); // let the opacity transition finish before the proof screenshot
@@ -7389,6 +7392,298 @@ async function runLiveFeedback(ctx, ok) {
   }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 }
 
+
+// Receipts (2026-12-07 fix, "every submitted item gets a visible receipt where it was given"):
+// the live-feedback-loop UI (runLiveFeedback above) only ever rendered an ack chip/reply card
+// under a highlighted QUOTE. Riley answered 3 decision cards/verdicts, Kit acked+replied within
+// minutes, and his page showed nothing -- this proves the fix covers a :::question-card answer
+// (under its own card), the whole-document verdict (under the verdict bar), and a quote-less
+// note (in the Feedback panel, the one place it can show at all), plus the dock's reply-count
+// badge, the >5-minute "not picked up yet" stuck signal, token-origin expectation text on the
+// submit toast, and XSS safety in `reply`/`ack_note`.
+async function runReceipts(ctx, ok) {
+  async function mintToken(name, scopes) {
+    return (await ownerApi(ctx, 'POST', '/api/auth', { action: 'create_token', name, scopes, expires_in_days: 1 })).json.token;
+  }
+  const writeTok = await mintToken('e2e-receipts-write', ['documents:read', 'documents:write', 'activity:read', 'activity:write']);
+  const authHeaders = (t) => ({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + t });
+  const FF = '10.90.7';
+  let ffN = 0;
+  const nextFf = () => { ffN++; return `${FF}.${ffN}`; };
+  // Isolates this feature's ?action=feedback GETs onto their own x-forwarded-for bucket (the
+  // r12-review-fixes precedent above) -- this test polls window.MDShareLoop.poll() many times
+  // across 5 separate browser contexts, which would otherwise share ONE 60/min owner:clientIp
+  // budget with every OTHER feature's owner page views/polls in the same full-suite run
+  // (observed directly: passes every time alone, 429s partway through only in the full 75-
+  // feature run, right after live-feedback's own several polls had already spent most of it).
+  async function isolateReads(context, ip) {
+    await context.route('**/api/doc?action=feedback*', (route) => route.continue({ headers: { ...route.request().headers(), 'x-forwarded-for': ip } }));
+  }
+
+  // ---------- A (1280px): card answer + verdict, both ack -> reply (with resolved_in), the
+  // dock's reply-count badge, and the Replies panel section's jump-to. ----------
+  const { json: d1 } = await createAs(ctx, { markdown: fixture('receipts.md'), origin: 'agent:main:telegram:group:-1' }, { cookie: ctx.ownerCookie, forwardedFor: nextFf() });
+  let fbCardId, fbVerdictId, v2Id;
+  await withContext(ctx, async (context) => {
+    await isolateReads(context, `${FF}.100`);
+    const page = await openOwner(ctx, context, `/v/${d1.id}`);
+    await waitRendered(page);
+    await page.waitForSelector('.md-question', { timeout: 5000 });
+    await page.click('.md-question .mq-choice[data-choice-index="0"]');
+    await page.waitForSelector('#verdict-bar:not([hidden])', { timeout: 5000 });
+    await page.click('#verdict-bar [data-verdict="approved"]');
+    await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+    await Promise.all([
+      // Filtered on the submit POST's own body (not just "any action=feedback POST") -- the
+      // card tap and the verdict tap each fire their OWN fire-and-forget draft POST first, and
+      // either one can still be in flight when this Promise.all starts, racing a plain
+      // url/method filter and resolving on the wrong response (observed directly while building
+      // this test).
+      page.waitForResponse((r) => r.url().includes('action=feedback') && r.request().method() === 'POST' && (r.request().postData() || '').includes('"submit":true')),
+      page.click('#submit-bar .submit-btn'),
+    ]);
+
+    const cardRow = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === d1.id && f.kind === 'answer' && f.status === 'open');
+    const verdictRow = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === d1.id && f.kind === 'verdict' && f.status === 'open');
+    ok(!!cardRow && !!verdictRow, `both the card answer and the verdict are open server-side (got card=${!!cardRow} verdict=${!!verdictRow})`);
+    fbCardId = cardRow.id; fbVerdictId = verdictRow.id;
+
+    // GAP check, part 1: before any ack, the CARD itself (it lives INSIDE #content, part of
+    // the document's own rendered subtree) shows NOTHING new yet -- the existing "feedback never
+    // changes #content" invariant (tests/.../feedback-loop, checked seconds after a plain submit)
+    // still holds exactly as it always did for a quote-anchored label. The verdict bar, by
+    // contrast, is a SIBLING of #content (never inside it), so IT shows the plain "已发送" state
+    // immediately -- it is also the verdict's ONLY receipt location before an ack, since the
+    // panel deliberately never lists a verdict row (computeShowVerdict()'s own long-standing
+    // design: the bar IS the verdict's UI).
+    await page.evaluate(() => window.MDShareLoop.poll());
+    await page.waitForFunction(() => { const v = document.getElementById('vb-receipt'); return v && !v.hidden && v.textContent.includes('已发送'); }, null, { timeout: 3000 });
+    ok(await page.evaluate(() => document.querySelector('.fb-card-receipt') == null), 'before any ack, the card itself shows no receipt yet (never mutates #content for a plain submit)');
+    // GAP check, part 2: the Feedback panel -- outside #content -- is where the card answer's
+    // own plain "已发送" state shows, so even the card is never TOTALLY silent before an ack.
+    await page.waitForSelector('#fb-pill:not([hidden])', { timeout: 3000 });
+    await page.click('#fb-pill');
+    const sentPanelText = await page.textContent('.fb-panel-body');
+    ok((sentPanelText.match(/已发送/g) || []).length === 1, `the panel shows "已发送" for the card answer before any ack (got "${sentPanelText.replace(/\s+/g, ' ').slice(0, 300)}")`);
+    await page.evaluate(() => document.getElementById('toast').classList.remove('show'));
+    await page.waitForTimeout(350); // let the opacity transition finish before the settled-state screenshot (ui-taste-pass)
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-card-sent-1280.png') });
+    await page.click('#fb-pill');
+
+    const ack1 = await fetch(`${ctx.serverUrl}/api/doc?action=ack`, { method: 'POST', headers: authHeaders(writeTok), body: JSON.stringify({ ids: [fbCardId], note: '开始做' }) });
+    const ack2 = await fetch(`${ctx.serverUrl}/api/doc?action=ack`, { method: 'POST', headers: authHeaders(writeTok), body: JSON.stringify({ ids: [fbVerdictId] }) });
+    ok(ack1.ok && ack2.ok, `ack succeeds for both the card answer and the verdict (${ack1.status}, ${ack2.status})`);
+
+    await page.evaluate(() => window.MDShareLoop.poll());
+    await page.waitForFunction(() => document.querySelector('.fb-card-receipt.fb-receipt-ack') != null, null, { timeout: 3000 });
+    const cardAckText = await page.textContent('.fb-card-receipt');
+    ok(/\u6536\u5230\u4e86/.test(cardAckText) && cardAckText.includes('开始做'), `the card's own receipt shows "<agent> 收到了" with the ack note, with NO reload (got "${cardAckText}")`);
+    await page.waitForSelector('#vb-receipt.fb-receipt-ack', { timeout: 3000 });
+    const vbAckText = await page.textContent('#vb-receipt');
+    ok(/\u6536\u5230\u4e86/.test(vbAckText), `the verdict bar's own receipt shows "<agent> 收到了" too (got "${vbAckText}")`);
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-card-received-1280.png') });
+
+    const v2 = await createAs(ctx, { markdown: fixture('receipts.md'), parent: d1.id }, { bearer: writeTok, forwardedFor: nextFf() });
+    ok(v2.status === 200, `the new version publishes (${JSON.stringify(v2.json)})`);
+    v2Id = v2.json.id;
+    const resolve1 = await fetch(`${ctx.serverUrl}/api/doc?action=resolve`, { method: 'POST', headers: authHeaders(writeTok), body: JSON.stringify({ ids: [fbCardId], status: 'resolved', resolved_in: v2Id, reply: '定了，继续现在的方向' }) });
+    // The verdict needed no new version at all -- a reply with NO resolved_in, exactly what
+    // agents.md's own ":::tip" now tells an agent to send for a record/decision-only item.
+    const resolve2 = await fetch(`${ctx.serverUrl}/api/doc?action=resolve`, { method: 'POST', headers: authHeaders(writeTok), body: JSON.stringify({ ids: [fbVerdictId], status: 'resolved', reply: '收到，已记为批准' }) });
+    ok(resolve1.ok && resolve2.ok, `resolve succeeds for both (${resolve1.status}, ${resolve2.status})`);
+
+    await page.evaluate(() => window.MDShareLoop.poll());
+    await page.waitForFunction(() => document.querySelector('.fb-card-receipt.fb-receipt-resolved') != null, null, { timeout: 3000 });
+    const cardReplyText = await page.textContent('.fb-card-receipt');
+    ok(cardReplyText.includes('继续现在的方向') && (await page.$(`.fb-card-receipt a[href="/v/${v2Id}#fb-${fbCardId}"]`)) !== null, `the card's receipt becomes the reply card, with a link to the new version (got "${cardReplyText}")`);
+    await page.waitForSelector('#vb-receipt.fb-receipt-resolved', { timeout: 3000 });
+    const vbReplyText = await page.textContent('#vb-receipt');
+    ok(vbReplyText.includes('已记为批准') && (await page.$('#vb-receipt a')) === null, `the verdict's receipt shows the reply with NO link (it needed no new version) (got "${vbReplyText}")`);
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-card-replied-1280.png') });
+
+    // Dock reply-count badge: 2 items on this doc now have a reply.
+    await page.waitForFunction(() => { const p = document.getElementById('fb-pill'); return p && /\u56de\u590d 2/.test(p.textContent); }, null, { timeout: 3000 });
+    await page.click('#fb-pill');
+    await page.waitForSelector('.fb-replies', { timeout: 3000 });
+    const replyRows = await page.locator('.fb-reply-row').count();
+    ok(replyRows === 2, `the panel's Replies section lists both replies, newest first (got ${replyRows})`);
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-dock-badge-1280.png') });
+
+    // Jump-to: clicking the verdict's own reply row pulses the verdict bar.
+    const verdictRowLocator = page.locator('.fb-reply-row', { hasText: '批准' });
+    await verdictRowLocator.click();
+    const pulsed = await page.evaluate(() => document.getElementById('verdict-bar').classList.contains('fb-pulse'));
+    ok(pulsed, 'clicking the verdict reply row in the panel jumps to (pulses) the verdict bar');
+  }, { viewport: { width: 1280, height: 1000 } });
+
+  // ---------- B: a quote-less note (no highlighted passage at all) -- the ONLY place it ever
+  // gets a receipt is the Feedback panel, since there is no <mark> to attach an inline one to. ----------
+  const { json: d2 } = await createAs(ctx, { markdown: fixture('receipts.md'), origin: 'agent:main:telegram:group:-1' }, { cookie: ctx.ownerCookie, forwardedFor: nextFf() });
+  await withContext(ctx, async (context) => {
+    await isolateReads(context, `${FF}.101`);
+    const page = await openOwner(ctx, context, `/v/${d2.id}`);
+    await waitRendered(page);
+    const noteRes = await fetch(`${ctx.serverUrl}/api/doc?action=feedback`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: ctx.ownerCookie }, body: JSON.stringify({ id: d2.id, kind: 'note', note: '这是一条没有选中文字的备注' }) });
+    const noteJson = await noteRes.json();
+    ok(noteRes.ok && noteJson.feedback && noteJson.feedback.status === 'open', `a quote-less note (no "quote" field at all) is accepted and opens immediately (${JSON.stringify(noteJson)})`);
+    const noteId = noteJson.feedback.id;
+
+    await fetch(`${ctx.serverUrl}/api/doc?action=ack`, { method: 'POST', headers: authHeaders(writeTok), body: JSON.stringify({ ids: [noteId], note: '看一下' }) });
+    await page.evaluate(() => window.MDShareLoop.poll());
+    await page.waitForSelector('#fb-pill:not([hidden])', { timeout: 3000 });
+    await page.click('#fb-pill');
+    await page.waitForFunction((id) => { const el = document.querySelector(`.fb-item[data-fb-id="${id}"] .fb-receipt`); return el && el.textContent.includes('收到了'); }, noteId, { timeout: 3000 });
+
+    await fetch(`${ctx.serverUrl}/api/doc?action=resolve`, { method: 'POST', headers: authHeaders(writeTok), body: JSON.stringify({ ids: [noteId], status: 'resolved', reply: '已经记下了' }) });
+    await page.evaluate(() => window.MDShareLoop.poll());
+    await page.waitForFunction((id) => { const el = document.querySelector(`.fb-item[data-fb-id="${id}"] .fb-receipt`); return el && el.textContent.includes('已经记下了'); }, noteId, { timeout: 3000 });
+    const inlineCount = await page.locator('.fb-inline').count();
+    ok(inlineCount === 0, 'a quote-less note never gets an inline (under-the-text) receipt -- the panel is the only place it can show');
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-note-panel-390-or-1280.png') });
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- C: the stuck signal (>5 min, no ack) -- informational only, keeps polling. ----------
+  const { json: d3 } = await createAs(ctx, { markdown: fixture('receipts.md'), origin: 'agent:main:telegram:group:-1' }, { cookie: ctx.ownerCookie, forwardedFor: nextFf() });
+  const stuckId = `fb_stuck${Math.random().toString(36).slice(2, 8)}`;
+  ctx.sb.seed('mdshare_feedback', { id: stuckId, owner_id: 1, doc_id: d3.id, kind: 'label', label: 'wrong', quote: 'RECEIPTSMARK 这里有一段文字', note: null, context: {}, status: 'open', created_at: new Date(Date.now() - 6 * 60000).toISOString() });
+  await withContext(ctx, async (context) => {
+    await isolateReads(context, `${FF}.102`);
+    const page = await openOwner(ctx, context, `/v/${d3.id}`);
+    await waitRendered(page);
+    await page.waitForSelector('.fb-inline-stuck', { timeout: 3000 });
+    const stuckText = await page.textContent('.fb-inline-stuck');
+    ok(/\u8fd8\u6ca1\u63a5\u5230/.test(stuckText) && /\u5df2\u7b49 \d+ \u5206\u949f/.test(stuckText), `an item unacked for >5 min shows the muted stuck warning with elapsed minutes (got "${stuckText}")`);
+    const stillPolling = await page.evaluate(() => window.MDShareLoop !== undefined);
+    ok(stillPolling, 'the stuck warning is informational only -- MDShareLoop.poll is still reachable (polling never stopped)');
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-stuck-1280.png') });
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- D: token-origin expectation text ("等 <agent> 下次开工时处理" instead of "一般 2
+  // 分钟内开始处理") on a document with no OpenClaw-session origin at all. ----------
+  const tokenOnlyTok = await mintToken('Receipts E2E Agent', ['documents:write', 'documents:read', 'activity:read', 'activity:write']);
+  const { json: d4 } = await createAs(ctx, { markdown: fixture('receipts.md') }, { bearer: tokenOnlyTok, forwardedFor: nextFf() });
+  await withContext(ctx, async (context) => {
+    await isolateReads(context, `${FF}.103`);
+    const page = await openOwner(ctx, context, `/v/${d4.id}`);
+    await waitRendered(page);
+    const label = await page.evaluate(() => window.MDShareState && window.MDShareState.agentLabel);
+    const tokenOrigin = await page.evaluate(() => window.MDShareState && window.MDShareState.agentTokenOrigin);
+    ok(label === 'Receipts E2E Agent' && tokenOrigin === true, `the page embeds the token's own name and marks it token-origin (got label=${JSON.stringify(label)} tokenOrigin=${JSON.stringify(tokenOrigin)})`);
+    const quote = await selectText(page, 'RECEIPTSMARK', 12);
+    ok(!!quote, 'selecting text on a token-origin document works');
+    await page.waitForSelector('#fb-bar:not([hidden])', { timeout: 3000 });
+    await page.click('#fb-bar [data-label="ask"]');
+    await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+    await page.click('#submit-bar .submit-btn');
+    // The label-pick toast ("ὤb 用问的") fires first and shares the SAME #toast
+    // element/'show' class as the submit confirmation -- waiting on the class alone can resolve
+    // on that EARLIER toast's own 'show' state before the submit's own toast() call has updated
+    // the text, so wait on the actual expected CONTENT instead.
+    await page.waitForFunction(() => /\u4e0b\u6b21\u5f00\u5de5\u65f6\u5904\u7406/.test(document.getElementById('toast').textContent), null, { timeout: 3000 });
+    const toastText = await page.textContent('#toast');
+    ok(toastText.includes('Receipts E2E Agent') && !/2 \u5206\u949f/.test(toastText), `a token-origin document's submit toast says "等 <agent> 下次开工时处理", not "一般 2 分钟内" (got "${toastText}")`);
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+
+  // ---------- E: XSS safety in reply/ack_note (card, verdict and panel-note receipts). ----------
+  const { json: d5 } = await createAs(ctx, { markdown: fixture('receipts.md'), origin: 'agent:main:telegram:group:-1' }, { cookie: ctx.ownerCookie, forwardedFor: nextFf() });
+  const XSS_REPLY = '<img src=x onerror="window.__receiptsXss=1">';
+  const XSS_NOTE = '<script>window.__receiptsXss=2</script>';
+  await withContext(ctx, async (context) => {
+    await isolateReads(context, `${FF}.104`);
+    const page = await openOwner(ctx, context, `/v/${d5.id}`);
+    await waitRendered(page);
+    await page.waitForSelector('.md-question', { timeout: 5000 });
+    await page.click('.md-question .mq-choice[data-choice-index="0"]');
+    await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('action=feedback') && r.request().method() === 'POST' && (r.request().postData() || '').includes('"submit":true')),
+      page.click('#submit-bar .submit-btn'),
+    ]);
+    const row = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === d5.id && f.kind === 'answer' && f.status === 'open');
+    await fetch(`${ctx.serverUrl}/api/doc?action=ack`, { method: 'POST', headers: authHeaders(writeTok), body: JSON.stringify({ ids: [row.id], note: XSS_NOTE }) });
+    await page.evaluate(() => window.MDShareLoop.poll());
+    await page.waitForFunction(() => document.querySelector('.fb-card-receipt.fb-receipt-ack') != null, null, { timeout: 3000 });
+    let xssFired = await page.evaluate(() => window.__receiptsXss);
+    ok(xssFired === undefined, `a hostile ack_note never executes (got window.__receiptsXss=${xssFired})`);
+    ok(await page.evaluate(() => document.querySelector('.fb-card-receipt script') == null), 'no <script> element exists inside the card receipt');
+    const ackHtml = await page.$eval('.fb-card-receipt', (el) => el.innerHTML);
+    ok(ackHtml.includes('&lt;script&gt;'), 'the hostile ack_note shows as literal escaped text, not markup');
+
+    await fetch(`${ctx.serverUrl}/api/doc?action=resolve`, { method: 'POST', headers: authHeaders(writeTok), body: JSON.stringify({ ids: [row.id], status: 'resolved', reply: XSS_REPLY }) });
+    await page.evaluate(() => window.MDShareLoop.poll());
+    await page.waitForFunction(() => document.querySelector('.fb-card-receipt.fb-receipt-resolved') != null, null, { timeout: 3000 });
+    xssFired = await page.evaluate(() => window.__receiptsXss);
+    ok(xssFired === undefined, `a hostile reply never executes either (got window.__receiptsXss=${xssFired})`);
+    ok(await page.evaluate(() => document.querySelector('.fb-card-receipt img') == null), 'no <img> element exists inside the resolved card receipt (onerror never had a chance to fire)');
+    const replyHtml = await page.$eval('.fb-card-receipt', (el) => el.innerHTML);
+    ok(replyHtml.includes('&lt;img'), 'the hostile reply shows as literal escaped text too');
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- F (390px): the same card sent/received/replied + verdict-replied + dock-badge
+  // states, at phone width -- Riley's own explicit ask ("I want to SEE examples"), one clean set
+  // of screenshots per state. ----------
+  const { json: d6 } = await createAs(ctx, { markdown: fixture('receipts.md'), origin: 'agent:main:telegram:group:-1' }, { cookie: ctx.ownerCookie, forwardedFor: nextFf() });
+  await withContext(ctx, async (context) => {
+    await isolateReads(context, `${FF}.105`);
+    const page = await openOwner(ctx, context, `/v/${d6.id}`);
+    await waitRendered(page);
+    await page.waitForSelector('.md-question', { timeout: 5000 });
+    await page.click('.md-question .mq-choice[data-choice-index="0"]');
+    await page.waitForSelector('#verdict-bar:not([hidden])', { timeout: 5000 });
+    await page.click('#verdict-bar [data-verdict="approved"]');
+    await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+    await Promise.all([
+      page.waitForResponse((r) => r.url().includes('action=feedback') && r.request().method() === 'POST' && (r.request().postData() || '').includes('"submit":true')),
+      page.click('#submit-bar .submit-btn'),
+    ]);
+    const cardRow6 = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === d6.id && f.kind === 'answer' && f.status === 'open');
+    const verdictRow6 = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === d6.id && f.kind === 'verdict' && f.status === 'open');
+    ok(!!cardRow6 && !!verdictRow6, '390px: both the card answer and the verdict are open server-side');
+
+    // State 1 (sent): the verdict bar's own receipt + the panel's "已发送" for the card.
+    await page.evaluate(() => window.MDShareLoop.poll());
+    await page.waitForFunction(() => { const v = document.getElementById('vb-receipt'); return v && !v.hidden && v.textContent.includes('已发送'); }, null, { timeout: 3000 });
+    await page.waitForSelector('#fb-pill:not([hidden])', { timeout: 3000 });
+    await page.click('#fb-pill');
+    await page.waitForFunction(() => (document.querySelector('.fb-panel-body') || {}).textContent?.includes('已发送'), null, { timeout: 3000 });
+    await page.evaluate(() => document.getElementById('toast').classList.remove('show'));
+    await page.waitForTimeout(350); // let the opacity transition finish before the settled-state screenshot (ui-taste-pass)
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-card-sent-390.png') });
+    // The dock (and its #fb-pill) is deliberately hidden while the phone bottom-sheet panel is
+    // open (mdshare.css: `body:has(#fb-panel:not([hidden])) .mdock { display: none; }`) -- close
+    // via the panel's own × button, not a second pill click (the existing dock-layout/
+    // submit-flow precedent for this exact phone-width shape).
+    await page.click('.fb-panel-close');
+
+    // State 2 (ack/received): both the card and the verdict bar.
+    const ack6a = await fetch(`${ctx.serverUrl}/api/doc?action=ack`, { method: 'POST', headers: authHeaders(writeTok), body: JSON.stringify({ ids: [cardRow6.id], note: '开始做' }) });
+    const ack6b = await fetch(`${ctx.serverUrl}/api/doc?action=ack`, { method: 'POST', headers: authHeaders(writeTok), body: JSON.stringify({ ids: [verdictRow6.id] }) });
+    ok(ack6a.ok && ack6b.ok, '390px: ack succeeds for both');
+    await page.evaluate(() => window.MDShareLoop.poll());
+    await page.waitForFunction(() => document.querySelector('.fb-card-receipt.fb-receipt-ack') != null, null, { timeout: 3000 });
+    await page.waitForSelector('#vb-receipt.fb-receipt-ack', { timeout: 3000 });
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-card-received-390.png') });
+
+    // State 3 (resolved/replied): the card gets a link to the new version; the verdict gets a
+    // plain reply (no new version needed) -- then the dock badge + Replies panel.
+    const v6 = await createAs(ctx, { markdown: fixture('receipts.md'), parent: d6.id }, { bearer: writeTok, forwardedFor: nextFf() });
+    const resolve6a = await fetch(`${ctx.serverUrl}/api/doc?action=resolve`, { method: 'POST', headers: authHeaders(writeTok), body: JSON.stringify({ ids: [cardRow6.id], status: 'resolved', resolved_in: v6.json.id, reply: '定了，继续现在的方向' }) });
+    const resolve6b = await fetch(`${ctx.serverUrl}/api/doc?action=resolve`, { method: 'POST', headers: authHeaders(writeTok), body: JSON.stringify({ ids: [verdictRow6.id], status: 'resolved', reply: '收到，已记为批准' }) });
+    ok(resolve6a.ok && resolve6b.ok, '390px: resolve succeeds for both');
+    await page.evaluate(() => window.MDShareLoop.poll());
+    await page.waitForFunction(() => document.querySelector('.fb-card-receipt.fb-receipt-resolved') != null, null, { timeout: 3000 });
+    await page.waitForSelector('#vb-receipt.fb-receipt-resolved', { timeout: 3000 });
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-card-replied-390.png') });
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-verdict-replied-390.png') });
+
+    await page.waitForFunction(() => { const p = document.getElementById('fb-pill'); return p && /\u56de\u590d 2/.test(p.textContent); }, null, { timeout: 3000 });
+    await page.click('#fb-pill');
+    await page.waitForSelector('.fb-replies', { timeout: 3000 });
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-dock-badge-390.png') });
+    ok((await page.locator('.fb-reply-row').count()) === 2, '390px: the Replies panel lists both');
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+}
+
 const RUNNERS = {
   'home-page': runHomePage,
   'create-paste-ui': runCreatePasteUi,
@@ -7464,6 +7759,7 @@ const RUNNERS = {
   'rules-flow': runRulesFlow,
   'doc-endings': runDocEndings,
   'live-feedback': runLiveFeedback,
+  'receipts': runReceipts,
 };
 
 async function main() {

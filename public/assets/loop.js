@@ -42,8 +42,8 @@
   var content = $('content');
   var zh = ((D.content || '').match(/[\u3400-\u9fff]/g) || []).length > 30;
   var T = zh
-    ? { note: '写一句…', sent: '已记下，Kit 会处理', fail: '没发出去：', notePh: '想让 Kit 怎么改？', send: '发送', cancel: '取消', fb: '反馈', none: '还没有反馈。选中文字就能反馈。', open: '待处理', draft: '草稿', resolved: '已处理', dismissed: '已忽略', inVer: '新版', diffTitle: '和上一版相比', same: '两版内容一样。', loading: '加载中…', close: '关闭', verdictLabel: '这篇文档：', verdictNotePh: '可以但…想说点什么？', verdictSaved: '已记下你的看法', verdictCurrent: '当前：', verdictHintDefault: '已记下，还没发送 · 点"发送"发出', verdictHintNamed: '已记下，还没发送 · 点"发给 %s"发出', answerLabel: '回答', annotations: '标注', edit: '编辑', save: '保存', delete: '删除', deleted: '已删除', editSaved: '已保存', submitMarked: '已标 %n 处', submitAnswered: '已答 %a/%t', submitBtnDefault: '发送', submitBtnNamed: '发给 %s', submitDone: '已发给 %s ✓', submitDoneDefault: '已发送 ✓', submitFail: '没发出去，再试一次：', handled: '%s 已处理', dock: '文档操作栏', sentToKitDefault: '已发给 Kit，一般 2 分钟内开始处理', sentToKitNamed: '已发给 %s，一般 2 分钟内开始处理', ackChip: 'Kit 正在改…', ackChipNamed: '%s 正在改…', replyPrefix: 'Kit：', replyPrefixNamed: '%s：', resolvedShort: '已改好', viewNewVersion: '看新版 →' }
-    : { note: 'Note…', sent: 'Sent to the author', fail: 'Not sent: ', notePh: 'What should change?', send: 'Send', cancel: 'Cancel', fb: 'Feedback', none: 'No feedback yet. Select text to leave some.', open: 'Open', draft: 'Draft', resolved: 'Resolved', dismissed: 'Dismissed', inVer: 'new version', diffTitle: 'Changes from the previous version', same: 'Both versions are identical.', loading: 'Loading…', close: 'Close', verdictLabel: 'This document:', verdictNotePh: 'Approved, but what should change?', verdictSaved: 'Your verdict is saved', verdictCurrent: 'Current:', verdictHintDefault: 'Saved, not sent yet \u00b7 Tap "Send" to send', verdictHintNamed: 'Saved, not sent yet \u00b7 Tap "Send to %s" to send', answerLabel: 'Answer', annotations: 'Annotations', edit: 'Edit', save: 'Save', delete: 'Delete', deleted: 'Deleted', editSaved: 'Saved', submitMarked: '%n marked', submitAnswered: '%a/%t answered', submitBtnDefault: 'Send', submitBtnNamed: 'Send to %s', submitDone: 'Sent to %s ✓', submitDoneDefault: 'Sent ✓', submitFail: 'Not sent, try again: ', handled: '%s handled this', dock: 'Document actions', sentToKitDefault: 'Sent to Kit, usually picked up within 2 minutes', sentToKitNamed: 'Sent to %s, usually picked up within 2 minutes', ackChip: 'Kit is working on it…', ackChipNamed: '%s is working on it…', replyPrefix: 'Kit: ', replyPrefixNamed: '%s: ', resolvedShort: 'Fixed', viewNewVersion: 'See the new version →' };
+    ? { note: '写一句…', sent: '已记下，Kit 会处理', fail: '没发出去：', notePh: '想让 Kit 怎么改？', send: '发送', cancel: '取消', fb: '反馈', none: '还没有反馈。选中文字就能反馈。', open: '待处理', draft: '草稿', resolved: '已处理', dismissed: '已忽略', inVer: '新版', diffTitle: '和上一版相比', same: '两版内容一样。', loading: '加载中…', close: '关闭', verdictLabel: '这篇文档：', verdictNotePh: '可以但…想说点什么？', verdictSaved: '已记下你的看法', verdictCurrent: '当前：', verdictHintDefault: '已记下，还没发送 · 点"发送"发出', verdictHintNamed: '已记下，还没发送 · 点"发给 %s"发出', answerLabel: '回答', annotations: '标注', edit: '编辑', save: '保存', delete: '删除', deleted: '已删除', editSaved: '已保存', submitMarked: '已标 %n 处', submitAnswered: '已答 %a/%t', submitBtnDefault: '发送', submitBtnNamed: '发给 %s', submitDone: '已发给 %s ✓', submitDoneDefault: '已发送 ✓', submitFail: '没发出去，再试一次：', handled: '%s 已处理', dock: '文档操作栏', sentToKitDefault: '已发给 Kit，一般 2 分钟内开始处理', sentToKitNamed: '已发给 %s，一般 2 分钟内开始处理', sentToKitToken: '已发给 %s，等 %s 下次开工时处理', replyPrefix: 'Kit：', replyPrefixNamed: '%s：', resolvedShort: '已改好', viewNewVersion: '看新版 →', sentState: '已发送', stuck: '还没接到 · 已等 %n 分钟', ackLineDefault: 'Kit 收到了 · %t', ackLineNamed: '%s 收到了 · %t', repliesBadge: '回复 %n', repliesHead: '回复 (%n)' }
+    : { note: 'Note…', sent: 'Sent to the author', fail: 'Not sent: ', notePh: 'What should change?', send: 'Send', cancel: 'Cancel', fb: 'Feedback', none: 'No feedback yet. Select text to leave some.', open: 'Open', draft: 'Draft', resolved: 'Resolved', dismissed: 'Dismissed', inVer: 'new version', diffTitle: 'Changes from the previous version', same: 'Both versions are identical.', loading: 'Loading…', close: 'Close', verdictLabel: 'This document:', verdictNotePh: 'Approved, but what should change?', verdictSaved: 'Your verdict is saved', verdictCurrent: 'Current:', verdictHintDefault: 'Saved, not sent yet \u00b7 Tap "Send" to send', verdictHintNamed: 'Saved, not sent yet \u00b7 Tap "Send to %s" to send', answerLabel: 'Answer', annotations: 'Annotations', edit: 'Edit', save: 'Save', delete: 'Delete', deleted: 'Deleted', editSaved: 'Saved', submitMarked: '%n marked', submitAnswered: '%a/%t answered', submitBtnDefault: 'Send', submitBtnNamed: 'Send to %s', submitDone: 'Sent to %s ✓', submitDoneDefault: 'Sent ✓', submitFail: 'Not sent, try again: ', handled: '%s handled this', dock: 'Document actions', sentToKitDefault: 'Sent to Kit, usually picked up within 2 minutes', sentToKitNamed: 'Sent to %s, usually picked up within 2 minutes', sentToKitToken: 'Sent to %s, picked up next time %s starts working', replyPrefix: 'Kit: ', replyPrefixNamed: '%s: ', resolvedShort: 'Fixed', viewNewVersion: 'See the new version →', sentState: 'Sent', stuck: 'Not picked up yet \u00b7 waited %n min', ackLineDefault: 'Kit received it \u00b7 %t', ackLineNamed: '%s received it \u00b7 %t', repliesBadge: '%n replied', repliesHead: 'Replies (%n)' };
   var fmt = function (s, repl) { return Object.keys(repl).reduce(function (acc, k) { return acc.split('%' + k).join(repl[k]); }, s); };
   // Legacy kinds whose buttons loop.js has always shown; 'label'/'verdict'/'answer' are new
   // storage kinds (api/_lib/activity.js FEEDBACK_KINDS), never rendered as their own button here.
@@ -362,6 +362,16 @@
   }
   function jumpToItem(f) {
     if (f.kind === 'verdict') { pulse(verdictBar); return; }
+    // The Replies summary (2026-12-07 receipts fix) can jump to a question-card answer too --
+    // a card has no highlighted <mark> of its own (it isn't selected text), so this matches by
+    // the card's own data-question-key instead (SAFE_QUESTION_KEY, defined with the receipt
+    // helpers further down -- re-checked here even though the server already constrains the
+    // charset, same defensive posture as renderCardReceipts()).
+    if (f.kind === 'answer' && f.question_key && SAFE_QUESTION_KEY.test(f.question_key)) {
+      var card = content && content.querySelector('.md-question[data-question-key="' + f.question_key + '"]');
+      if (card) pulse(card);
+      return;
+    }
     var mark = content && content.querySelector('mark.fb-mark[data-fb-id="' + f.id + '"]');
     if (mark) pulse(mark);
   }
@@ -373,7 +383,13 @@
     LBL.VERDICTS.map(function (v) { return '<button type="button" data-verdict="' + esc(v.id) + '">' + esc(verdictText(v)) + '</button>'; }).join('') +
     '<form class="vb-note" hidden><textarea rows="2" maxlength="2000" placeholder="' + esc(T.verdictNotePh) + '"></textarea><div><button type="button" data-act="cancel">' + esc(T.cancel) + '</button><button type="submit" class="primary">' + esc(T.send) + '</button></div></form>' +
     '<span class="vb-status" id="vb-status" hidden></span>' +
-    '<button type="button" class="vb-hint" id="vb-hint" hidden></button>';
+    '<button type="button" class="vb-hint" id="vb-hint" hidden></button>' +
+    // Live feedback loop receipts (2026-12-07 fix): a verdict is a whole-document submission with
+    // no quote to anchor an inline chip/reply card to (renderInlineStatus below only ever attaches
+    // to a highlighted <mark>) -- Riley answered 3 decision cards/verdicts on 2026-12-07 and Kit's
+    // reply never showed anywhere on the page. This is the verdict's own receipt slot, filled by
+    // renderVerdictReceipt() from the SAME sent/ack/resolved state every other receipt uses.
+    '<span class="vb-receipt fb-receipt" id="vb-receipt" hidden></span>';
   if (content && content.parentNode) content.parentNode.insertBefore(verdictBar, content.nextSibling);
   // Dynamic document endings (2026-12-06): the verdict bar now shows ONLY when the document
   // declares `ask: decide` or contains a `:::verdict` marker -- every other document gets its
@@ -597,7 +613,11 @@
       // the quick per-tap "已记下" draft toast above) -- names when to expect the FIRST visible
       // sign of progress (the ack chip this same page now polls for), closing the "did that even
       // go anywhere?" gap the dock bar's own quieter inline text doesn't fully answer.
-      toast(D.agentLabel ? fmt(T.sentToKitNamed, { s: D.agentLabel }) : T.sentToKitDefault);
+      // Token-origin expectation (2026-12-07 receipts fix): a document created by a token with
+      // no OpenClaw-session origin (Claude Code, Codex -- D.agentTokenOrigin, api/render.js
+      // resolveAgentLabel()) has no background run that will "usually start within 2 minutes";
+      // it only picks feedback up the next time a human starts that agent working.
+      toast(D.agentTokenOrigin && D.agentLabel ? fmt(T.sentToKitToken, { s: D.agentLabel }) : (D.agentLabel ? fmt(T.sentToKitNamed, { s: D.agentLabel }) : T.sentToKitDefault));
       submitBar.classList.add('submit-done');
       submitCount.textContent = D.agentLabel ? fmt(T.submitDone, { s: D.agentLabel }) : T.submitDoneDefault;
       submitBtn.textContent = submitButtonLabel(0);
@@ -663,40 +683,156 @@
   });
   addEventListener('pagehide', stopPolling);
 
-  // Under a highlighted passage: an ack chip while an agent is working on it, or a reply card
-  // once it resolves. Fully owned elements (class `fb-inline`), cleared and rebuilt on every
-  // render -- cheap at this scale, and simpler than diffing against the previous pass.
+  // Receipts (2026-12-07 fix, Riley's own bug report: he answered 3 decision cards/verdicts,
+  // Kit replied within minutes, and the page showed nothing -- he had no way to tell anyone was
+  // even working on it). ONE state machine, ONE set of helpers, rendered in FOUR places: under a
+  // highlighted passage (renderInlineStatus, quote-anchored items only), under its own question
+  // card (renderCardReceipts, kind:'answer'), under the verdict bar (renderVerdictReceipt), and
+  // inside every Feedback-panel item (renderFeedbackUI's own panelBody build, below) -- the one
+  // place a quote-less note (no highlight to attach to) ever gets a receipt at all. States, in
+  // order (an item only ever shows the most advanced one it has reached):
+  //   1. sent      status 'open', no ack_at yet                  -- T.sentState ("已发送")
+  //   2. stuck     sent, but STILL no ack after STUCK_AFTER_MIN  -- T.stuck (muted warning,
+  //                informational only -- polling never stops because of it)
+  //   3. ack       ack_at set, not yet resolved                  -- "<agent> 收到了 · <time>"
+  //                (+ ack_note in parens, e.g. "开始做：…")
+  //   4. resolved  status 'resolved'                             -- "<agent>：<reply>" + a
+  //                "看新版 →" link when resolved_in is set, or just "已改好 · 看新版 →" with no
+  //                reply. A 'dismissed' item gets no receipt here (its panel status chip already
+  //                says so); a 'draft' item never reaches createFeedback()'s submitted state at
+  //                all, so it never gets a receipt either -- consistent with every other
+  //                submit-gated UI piece in this file.
+  // Elapsed time is measured from `created_at` (no new column -- migration 029 already added
+  // everything this feature needs; `created_at` is set once, at the ORIGINAL tap, which is at
+  // most a few seconds to a minute before the dock's own submit in the normal flow, close enough
+  // for a minute-granularity "how long has this been waiting" signal).
+  var STUCK_AFTER_MIN = 5;
+  function minutesSince(iso) { return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 60000)); }
+  function hhmm(iso) {
+    var d = new Date(iso); var h = d.getHours(), m = d.getMinutes();
+    return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m;
+  }
+  function replyPrefixText() { return D.agentLabel ? fmt(T.replyPrefixNamed, { s: D.agentLabel }) : T.replyPrefix; }
+  function ackLineText(f) {
+    var base = D.agentLabel ? fmt(T.ackLineNamed, { s: D.agentLabel, t: hhmm(f.ack_at) }) : fmt(T.ackLineDefault, { t: hhmm(f.ack_at) });
+    return f.ack_note ? base + '\uff08' + f.ack_note + '\uff09' : base;
+  }
+  // HTML (not textContent): the agent prefix is bold and a resolved item may carry a link -- the
+  // only two receipt states that are ever more than plain text. `f.reply`/`f.ack_note` are
+  // agent-authored text, always run through esc() here, never trusted as markup (same posture as
+  // every other reader-/agent-authored string this file renders, e.g. labelText/verdictText).
+  function replyCardInner(f) {
+    var link = f.resolved_in ? (' <a href="/v/' + esc(f.resolved_in) + '#fb-' + esc(f.id) + '">' + esc(T.viewNewVersion) + '</a>') : '';
+    return (f.reply ? ('<b>' + esc(replyPrefixText()) + '</b>' + esc(f.reply)) : esc(T.resolvedShort)) + link;
+  }
+  // The CSS state suffix (shared by the inline `fb-inline-*` and block `fb-receipt-*` variants --
+  // mdshare.css keys both off the same four suffixes) and the escaped inner HTML for one item;
+  // '' from receiptHtml() means "nothing to show" (a draft or dismissed item).
+  function receiptStateClass(f) {
+    if (f.status === 'resolved') return 'resolved';
+    if (f.ack_at) return 'ack';
+    return minutesSince(f.created_at) >= STUCK_AFTER_MIN ? 'stuck' : 'sent';
+  }
+  function receiptHtml(f) {
+    if (!f || f.status === 'draft' || f.status === 'dismissed') return '';
+    if (f.status === 'resolved') return replyCardInner(f);
+    if (f.status !== 'open') return '';
+    if (f.ack_at) return esc(ackLineText(f));
+    var mins = minutesSince(f.created_at);
+    return mins >= STUCK_AFTER_MIN ? esc(fmt(T.stuck, { n: mins })) : esc(T.sentState);
+  }
+  // The three in-document locations (inline mark, question card, verdict bar) all live INSIDE
+  // or right beside #content, and this project pins an existing invariant there (e2e
+  // 'feedback-loop': "the rendered document text is unchanged by feedback", checked seconds
+  // after a plain submit, long before any ack) -- a merely SUBMITTED item with nothing to show
+  // yet must insert NO new text there. Only once an agent has actually responded (ack/resolved)
+  // -- or gone quiet long enough to need the stuck warning -- does new text belong next to the
+  // reader's own words; that is exactly the same bar the ORIGINAL ack-chip-only version of this
+  // feature already held itself to (nothing rendered for a plain 'open, no ack' item). The plain
+  // "已发送" state is therefore shown ONLY in the Feedback panel (receiptHtml() above,
+  // used there directly) -- which is a document.body-level overlay, outside #content, so showing
+  // it there was never in tension with that invariant.
+  function respondedReceiptHtml(f) {
+    if (f && f.status === 'open' && !f.ack_at && minutesSince(f.created_at) < STUCK_AFTER_MIN) return '';
+    return receiptHtml(f);
+  }
+
+  // 1. Under a highlighted passage (quote-anchored items only -- kind:'answer' and 'verdict' get
+  // their own receipt slot below; a plain note/label with no quote has no mark to attach to, and
+  // gets its receipt only in the Feedback panel). Fully owned elements (class `fb-inline`),
+  // cleared and rebuilt on every render -- cheap at this scale, and simpler than diffing against
+  // the previous pass.
   function clearInlineStatus() {
     if (!content) return;
     var old = content.querySelectorAll('.fb-inline');
     for (var i = 0; i < old.length; i++) old[i].parentNode.removeChild(old[i]);
   }
-  function ackChipText(f) {
-    var base = D.agentLabel ? fmt(T.ackChipNamed, { s: D.agentLabel }) : T.ackChip;
-    return f.ack_note ? base + '\uff08' + f.ack_note + '\uff09' : base;
-  }
-  function replyPrefixText() { return D.agentLabel ? fmt(T.replyPrefixNamed, { s: D.agentLabel }) : T.replyPrefix; }
   function renderInlineStatus(items) {
     clearInlineStatus();
     if (!content) return;
     items.forEach(function (f) {
-      if (f.kind === 'verdict' || !f.quote) return;
+      if (f.kind === 'verdict' || f.kind === 'answer' || !f.quote) return;
+      var html = respondedReceiptHtml(f);
+      if (!html) return;
       var mark = content.querySelector('mark.fb-mark[data-fb-id="' + f.id + '"]');
       if (!mark) return;
       var el = document.createElement('span');
       el.setAttribute('data-fb-inline-id', f.id);
-      if (f.status === 'resolved') {
-        el.className = 'fb-inline fb-inline-resolved';
-        var link = f.resolved_in ? (' <a href="/v/' + esc(f.resolved_in) + '#fb-' + esc(f.id) + '">' + esc(T.viewNewVersion) + '</a>') : '';
-        el.innerHTML = (f.reply ? ('<b>' + esc(replyPrefixText()) + '</b>' + esc(f.reply)) : esc(T.resolvedShort)) + link;
-      } else if (f.status === 'open' && f.ack_at) {
-        el.className = 'fb-inline fb-inline-ack';
-        el.textContent = ackChipText(f);
-      } else {
-        return; // nothing to show inline yet (no ack, not resolved)
-      }
+      el.className = 'fb-inline fb-inline-' + receiptStateClass(f);
+      el.innerHTML = html;
       mark.insertAdjacentElement('afterend', el);
     });
+  }
+
+  // 2. Under its own question card (the GAP Riley actually hit: a :::question-card answer showed
+  // NO ack and NO reply anywhere). `question_key` only ever contains the charset QUESTION_KEY_RE
+  // allows server-side (letters, digits, _, -), so it is always safe to interpolate directly into
+  // an attribute-value selector -- re-checked here anyway, defensively, rather than trusting that
+  // invariant never changes. Appended as the card's last child (after its footer, when the owner
+  // has one) -- a block element, not inline, since a card is never running text.
+  var SAFE_QUESTION_KEY = /^[A-Za-z0-9_-]{1,100}(-[0-9]+)?$/;
+  function clearCardReceipts() {
+    if (!content) return;
+    var old = content.querySelectorAll('.fb-card-receipt');
+    for (var i = 0; i < old.length; i++) old[i].parentNode.removeChild(old[i]);
+  }
+  function renderCardReceipts(items) {
+    clearCardReceipts();
+    if (!content) return;
+    items.forEach(function (f) {
+      if (f.kind !== 'answer' || !f.question_key || !SAFE_QUESTION_KEY.test(f.question_key)) return;
+      var html = respondedReceiptHtml(f);
+      if (!html) return;
+      var card = content.querySelector('.md-question[data-question-key="' + f.question_key + '"]');
+      if (!card) return;
+      var el = document.createElement('div');
+      el.className = 'fb-card-receipt fb-receipt fb-receipt-' + receiptStateClass(f);
+      el.setAttribute('data-fb-receipt-id', f.id);
+      el.innerHTML = html;
+      card.appendChild(el);
+    });
+  }
+
+  // 3. Under the verdict bar (#vb-receipt, built into verdictBar's own innerHTML above) -- the
+  // document-level verdict has exactly one "current" row (the newest, same as renderVerdict()
+  // right above this call site), so this is a plain show/hide + content swap, not a list.
+  function renderVerdictReceipt(item) {
+    var r = $('vb-receipt');
+    if (!r) return;
+    // The verdict bar is a SIBLING of #content (inserted via content.parentNode.insertBefore,
+    // above), never a descendant of it -- unlike the inline-mark and question-card receipts,
+    // showing the plain "sent" state here does NOT touch #content.textContent, so it is exempt
+    // from the "feedback never changes #content" invariant those two are deliberately held to
+    // (respondedReceiptHtml()'s own comment). The full state machine, including "已发送",
+    // applies here from the moment the verdict is submitted -- which also matters because the
+    // Feedback panel deliberately never lists a verdict row at all (see computeShowVerdict()'s
+    // own long-standing comment: the verdict bar IS the UI for a verdict), so this is the verdict's
+    // ONLY visible receipt location before it is acked.
+    var html = item ? receiptHtml(item) : '';
+    if (!html) { r.hidden = true; r.innerHTML = ''; r.className = 'vb-receipt fb-receipt'; return; }
+    r.hidden = false;
+    r.className = 'vb-receipt fb-receipt fb-receipt-' + receiptStateClass(item);
+    r.innerHTML = html;
   }
 
   // ---------- Feedback pill + panel (lists quick labels, notes and the verdict) ----------
@@ -780,6 +916,14 @@
     } catch (e) { toast(T.fail + e.message, true); }
   }
   panelBody.addEventListener('click', function (e) {
+    // Replies summary (2026-12-07 receipts fix): a reply row lives OUTSIDE any .fb-item (its own
+    // section above the main list), so it needs its own check before the .fb-item lookup below.
+    var replyRow = e.target.closest('.fb-reply-row');
+    if (replyRow) {
+      var rf = itemsById[replyRow.getAttribute('data-fb-id')];
+      if (rf) jumpToItem(rf);
+      return;
+    }
     var item = e.target.closest('.fb-item'); if (!item) return;
     var id = item.getAttribute('data-fb-id');
     if (e.target.closest('[data-act="delete"]')) { deleteDraftItem(id); return; }
@@ -825,30 +969,57 @@
   // `cachedItems`, the instant a write this tab just made settles, without waiting for this GET
   // to come back round-trip. loadFeedback() itself (the authoritative GET) still calls this too,
   // and remains the only thing that can ever pick up another device's concurrent write.
+  // Replies summary (2026-12-07 receipts fix): every item that has EVER been replied to
+  // (`f.reply` truthy -- only ever set by resolveFeedback()'s `reply`), newest reply first. Feeds
+  // both the dock pill's own count badge ("回复 N") and the panel's own "Replies" section
+  // (jump-to reuses the existing jumpToItem(), the same one a plain annotation row already uses).
+  function repliedItems(annotations) {
+    return annotations.filter(function (f) { return !!f.reply; })
+      .sort(function (a, b) { return new Date(b.replied_at || b.created_at) - new Date(a.replied_at || a.created_at); });
+  }
   function renderFeedbackUI(items) {
     itemsById = {};
     items.forEach(function (f) { itemsById[f.id] = f; });
     var annotations = items.filter(function (f) { return f.kind !== 'verdict'; });
     var open = annotations.filter(function (f) { return f.status === 'open'; }).length;
     var summary = labelSummary(annotations);
+    // Every item with a reply, including a VERDICT -- `annotations` deliberately excludes
+    // verdict-kind rows (the panel's main list is for quote-anchored labels/notes/answers; the
+    // verdict bar is its own UI for a verdict, see this file's own long-standing comment on
+    // computeShowVerdict()), but a verdict can be replied to too (its own #vb-receipt, above) and
+    // the replies SUMMARY -- the badge and the panel's own "Replies" section -- counts every kind.
+    var replied = repliedItems(items);
     pill.hidden = items.length === 0;
-    pill.textContent = T.fb + (open ? ' · ' + open + ' ' + T.open : ' · ' + annotations.length) + (summary ? ' · ' + summary : '');
+    pill.textContent = T.fb + (open ? ' · ' + open + ' ' + T.open : ' · ' + annotations.length) + (summary ? ' · ' + summary : '') + (replied.length ? ' · ' + fmt(T.repliesBadge, { n: replied.length }) : '');
+    pill.title = pill.textContent;
     pill.classList.toggle('has-open', open > 0);
     syncDockVisibility();
     panelHead.querySelector('.fb-panel-title').textContent = T.annotations + ' ' + items.length;
-    panelBody.innerHTML = (summary ? '<div class="fb-summary">' + esc(summary) + '</div>' : '') + (annotations.length ? annotations.map(function (f) {
+    var repliesHtml = replied.length ? ('<div class="fb-replies"><div class="fb-replies-head">' + esc(fmt(T.repliesHead, { n: replied.length })) + '</div>' +
+      replied.map(function (f) { return '<button type="button" class="fb-reply-row" data-fb-id="' + esc(f.id) + '"><b>' + esc(replyPrefixText()) + '</b>' + esc(f.reply) + '</button>'; }).join('') + '</div>') : '';
+    panelBody.innerHTML = repliesHtml + (summary ? '<div class="fb-summary">' + esc(summary) + '</div>' : '') + (annotations.length ? annotations.map(function (f) {
       var isDraft = f.status === 'draft';
+      // Every submitted item's own receipt (sent/stuck/ack/resolved) is ALSO shown here, in the
+      // panel -- the ONLY place a quote-less note or label (no highlighted passage to attach an
+      // inline chip to) ever gets one at all; quote-anchored items and card answers are
+      // redundant with their own inline/card receipt, which is fine (the panel is already a full
+      // summary of every item's current status, not a second, competing source of truth).
+      var receipt = isDraft ? '' : receiptHtml(f);
       return '<div class="fb-item" data-status="' + esc(f.status) + '" data-fb-id="' + esc(f.id) + '"><div class="fb-head"><b>' + esc(itemKindText(f)) + '</b><span class="fb-status">' + esc(statusText(f)) +
         (f.resolved_in ? ' · <a href="/v/' + esc(f.resolved_in) + '">' + esc(T.inVer) + '</a>' : '') + '</span></div>' +
         (f.quote ? '<blockquote>' + esc(f.quote) + '</blockquote>' : '') + (f.note ? '<p>' + esc(f.note) + '</p>' : '') +
+        (receipt ? '<div class="fb-receipt fb-receipt-' + receiptStateClass(f) + '">' + receipt + '</div>' : '') +
         (isDraft ? '<div class="fb-item-actions"><button type="button" data-act="edit">' + esc(T.edit) + '</button><button type="button" data-act="delete">' + esc(T.delete) + '</button></div>' +
           '<form class="fb-edit-form" hidden><textarea rows="2" maxlength="2000">' + esc(f.note || '') + '</textarea><div><button type="button" data-act="cancel">' + esc(T.cancel) + '</button><button type="submit" class="primary">' + esc(T.save) + '</button></div></form>' : '') +
         '</div>';
     }).join('') : '<div class="fb-empty">' + esc(T.none) + '</div>');
     highlightAll(annotations);
     renderInlineStatus(annotations);
+    renderCardReceipts(annotations);
     // The most recent verdict (items are newest-first) decides the bar's picked state.
-    renderVerdict(items.filter(function (f) { return f.kind === 'verdict'; })[0] || null);
+    var verdictItem = items.filter(function (f) { return f.kind === 'verdict'; })[0] || null;
+    renderVerdict(verdictItem);
+    renderVerdictReceipt(verdictItem);
     renderSubmitBar(items);
     // F5 (adversarial review fix, 2026-12-06): re-check the bar's own visibility every time the
     // merged list changes -- the FIRST computeShowVerdict() call (above, at script load) ran

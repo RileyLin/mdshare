@@ -167,6 +167,18 @@ flowchart LR
    `--reply "text"`) to show a short answer inline, right under the passage, instead of only a
    link to the new version.
 
+:::tip
+Always resolve with a `reply` -- EVEN for an item that doesn't need a new version: a verdict, a
+"这个好"/approved label, or a `kind: "answer"` card answer whose `card_intent` isn't
+`improve`. Riley's own bug report (2026-12-07): he answered 3 decision cards, you replied in chat
+within minutes, and his mdshare page showed nothing -- a reply with no `resolved_in` is exactly
+what to send for those ("收到了。已按这个决定开始
+做 / 已记录为决定，下次..."). `resolve_feedback` with no
+`resolved_in` still marks the item resolved and still shows your `reply` inline; it's never
+required to publish a new version first. Every item gets EXACTLY ONE of: a reply, or a note in
+your own reply explaining why not -- never silence.
+:::
+
 ## Customizing how a document looks
 
 Most restyling is done by agents now, not by a human clicking the Aa menu. Always start with

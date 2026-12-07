@@ -1260,5 +1260,31 @@
       "both states render correctly at 390px and 1280px, light and dark, with no sideways scroll",
       "an agent token without activity:write cannot ack or resolve"
     ]
+  },
+  {
+    "id": "receipts",
+    "name": "Receipts for every submission: card answers, verdicts, quote-less notes, replies badge, stuck signal, token-origin expectation",
+    "path": "/v/:id -> /api/doc?action=ack|resolve|feedback",
+    "steps": [
+      "answer a :::question card and submit, tap a verdict and submit, on the same document",
+      "an agent token acks both (POST ?action=ack with a note on the card)",
+      "the open page polls (forced via the e2e instrumentation hook) and shows a receipt under the card AND under the verdict bar",
+      "the agent token resolves the card with a reply + resolved_in, and the verdict with a reply and NO resolved_in",
+      "the open page polls again: both receipts become reply cards; the dock pill shows a 回复 2 badge; the panel's Replies section lists both newest-first with jump-to",
+      "a quote-less note (POST ?action=feedback with no quote at all) is acked and resolved the same way",
+      "an item seeded 6 minutes old with no ack shows the muted stuck warning",
+      "a document created by a named token with no OpenClaw-session origin shows token-origin expectation text on the submit toast",
+      "XSS probes in ack_note and reply"
+    ],
+    "assertions": [
+      "before any ack, both the card and the verdict show the plain 已发送 (sent) state, never nothing",
+      "after ack, the card's own receipt and the verdict bar's own receipt each show \"<agent> 收到了 · <time>\" (+ the ack note), with NO reload",
+      "after resolve, each becomes a reply card (\"<agent>：<reply>\"); the card's links to the new version at #fb-<id>, the verdict's (no resolved_in) has no link",
+      "the dock's left pill shows a 回复 N count once any item on the doc has a reply, and the panel's Replies section lists them newest-first with a working jump-to (pulses the verdict bar)",
+      "a quote-less note gets its receipt ONLY in the Feedback panel (never an inline chip, since there is no highlighted passage to attach one to)",
+      "an item open for more than 5 minutes with no ack shows a muted \"还没接到 · 已等 N 分钟\" warning and polling continues regardless",
+      "a token-origin document (no OpenClaw-session origin) shows \"等 <agent> 下次开工时处理\" on the submit toast instead of \"一般 2 分钟内开始处理\"",
+      "a hostile ack_note/reply never executes and always renders as literal escaped text in every receipt location"
+    ]
   }
 ]

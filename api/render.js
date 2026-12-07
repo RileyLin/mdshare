@@ -43,14 +43,21 @@ const MAX_AGENT_LABEL_CHARS = 40;
 // its owner (tokenNameById -- never another owner's token, never a revoked/expired one's name
 // blocked, since this is read-only display text, not an auth decision). `null` when neither
 // resolves to anything -- the client (loop.js) itself falls back to a plain "发送"/"Send".
+// `tokenOrigin` (live feedback loop, 2026-12-07 receipts fix): true when the label came from the
+// CREATING TOKEN's own name rather than an OpenClaw-session-shaped `origin` -- i.e. an MCP client
+// with no agent/cron/telegram/subagent/main session behind it (Claude Code, Codex: these only
+// ever pull feedback when a human starts them working, there is no background run that will see
+// a submit "within 2 minutes" the way an OpenClaw cron/telegram/subagent run would). The client
+// (loop.js) uses this to pick the right expectation text on the submit toast -- never a second
+// origin parser, just the one flag this function already has everything it needs to set.
 async function resolveAgentLabel(me, row) {
   const fromOrigin = parseOrigin(row.origin).agentLabel;
-  if (fromOrigin) return fromOrigin.slice(0, MAX_AGENT_LABEL_CHARS);
+  if (fromOrigin) return { label: fromOrigin.slice(0, MAX_AGENT_LABEL_CHARS), tokenOrigin: false };
   if (row.created_by_token) {
     const name = await tokenNameById(me, row.created_by_token).catch(() => null);
-    if (name) return name.slice(0, MAX_AGENT_LABEL_CHARS);
+    if (name) return { label: name.slice(0, MAX_AGENT_LABEL_CHARS), tokenOrigin: true };
   }
-  return null;
+  return { label: null, tokenOrigin: false };
 }
 
 // Version line (owner: "v3 · Previous version · What changed") and the newer-version banner
@@ -80,7 +87,7 @@ function langSwitchHtml({ owner, version }) {
   return `<nav class="lang-switch" id="lang-switch" aria-label="${version.lang === 'zh' ? '语言' : 'Language'}">${items}</nav>`;
 }
 
-function docPage({ id, title, markdown, owner, row, version, structure, docStyle, agentLabel }) {
+function docPage({ id, title, markdown, owner, row, version, structure, docStyle, agentLabel, agentTokenOrigin }) {
   const crumbs = owner
     ? `<a href="/dashboard">Library</a><span class="sep">›</span><b id="crumb-title">${esc(title)}</b>`
     : `<b id="crumb-title">${esc(title)}</b>`;
@@ -120,6 +127,11 @@ function docPage({ id, title, markdown, owner, row, version, structure, docStyle
     // label, "发给 <agent>" -- owner-only (the button itself only ever renders for the owner,
     // loop.js); resolveAgentLabel() computes this above, server-side, length-capped.
     agentLabel,
+    // Live feedback loop receipts (2026-12-07): true only when `agentLabel` came from a created
+    // TOKEN's own name, not an OpenClaw-session origin -- loop.js uses this to say "等 <agent> 下
+    // 次开工时处理" instead of "一般 2 分钟内开始处理" on the submit toast, since a token-only
+    // client (Claude Code/Codex) has no background run that will pick this up within minutes.
+    agentTokenOrigin: !!agentTokenOrigin,
   };
   // Only reached after isVisible(): the viewer may read /raw/:id, so advertising it leaks nothing.
   return `${head({ title: `${title} — mdshare`, alternate: `/raw/${encodeURIComponent(id)}` })}
@@ -194,7 +206,11 @@ async function handler(req, res) {
     withTimeout(resolveDocStyleForRender(row).catch(() => ({ style: {}, skin: null })), OPTIONAL_LOOKUP_TIMEOUT_MS, { style: {}, skin: null }),
     owner ? resolveAgentLabel(sessionOwner(req, res), row) : null,
   ]);
-  return res.status(200).send(docPage({ id, title, markdown, owner, row, version, structure, docStyle, agentLabel }));
+  // `agentLabel` above is the whole resolveAgentLabel() result ({label, tokenOrigin} | null) --
+  // kept as ONE destructured slot (not two) so this Promise.all block's own text stays identical
+  // to what tests/style-render.test.mjs's L1 mutation proof matches literally; unpacked into the
+  // two page-data fields docPage() actually needs right where it's used, one line down.
+  return res.status(200).send(docPage({ id, title, markdown, owner, row, version, structure, docStyle, agentLabel: agentLabel ? agentLabel.label : null, agentTokenOrigin: agentLabel ? agentLabel.tokenOrigin : false }));
 }
 
 export default withErrors('render', handler);
