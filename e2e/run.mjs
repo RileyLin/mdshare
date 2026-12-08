@@ -2295,6 +2295,170 @@ async function runXssSafety(ctx, ok) {
   }
 }
 
+// Blocks P1 (2026-12-08, projects/mdshare/blocks-2026-12-08): the 3 showcase blocks
+// (:::scrolly/:::stat/:::before-after, public/assets/blocks.js + blocks.css). Covers: both
+// widths, the real interaction each block promises (scrolly step activation + media swap/
+// fallback, stat count-up to its exact final text, before-after drag + keyboard + clamping),
+// prefers-reduced-motion (every block shows its final state with no animation), a malformed
+// variant of each block (degrades to a plain readable div, never blank -- e2e/fixtures/
+// blocks.md's own second half), XSS inside block content (same DOMPurify pipeline as any other
+// directive -- no bypass), and a perf budget (no long task while scrolling, no layout shift
+// while the blocks lazily hydrate).
+const BLOCKS_PERF_SPY = () => {
+  window.__perf = { longtasks: [], shifts: [] };
+  try { new PerformanceObserver((list) => { list.getEntries().forEach((e) => window.__perf.longtasks.push(e.duration)); }).observe({ entryTypes: ['longtask'] }); } catch (e) { /* not supported on this engine */ }
+  try { new PerformanceObserver((list) => { list.getEntries().forEach((e) => { if (!e.hadRecentInput) window.__perf.shifts.push(e.value); }); }).observe({ entryTypes: ['layout-shift'] }); } catch (e) { /* not supported on this engine */ }
+};
+const BLOCKS_COUNT_SPY = () => {
+  window.__counts = [];
+  new MutationObserver((ms) => { for (const m of ms) { const t = m.target; if (t.nodeType === 1 && t.classList.contains('mds-count')) window.__counts.push(t.textContent); } }).observe(document, { subtree: true, childList: true, characterData: true });
+};
+
+async function blocksStructure(page) {
+  return page.evaluate(() => ({
+    scrolly: document.querySelectorAll('mdshare-scrolly').length,
+    stat: document.querySelectorAll('mdshare-stat-row').length,
+    ba: document.querySelectorAll('mdshare-before-after').length,
+    malformedScrolly: document.querySelectorAll('.md-dir[data-dir="scrolly"]').length,
+    malformedStat: document.querySelectorAll('.md-dir[data-dir="stat"]').length,
+    malformedBa: document.querySelectorAll('.md-dir[data-dir="before-after"]').length,
+    malformedText: document.getElementById('content').textContent,
+  }));
+}
+
+async function runBlocksShowcase(ctx, ok) {
+  const { id } = await seedPaste(ctx.serverUrl, fixture('blocks.md'));
+
+  for (const width of [390, 1280]) {
+    await withContext(ctx, async (context) => {
+      await context.addInitScript(BLOCKS_COUNT_SPY);
+      const page = await openOwner(ctx, context, `/v/${id}`);
+      await waitRendered(page);
+      await page.waitForTimeout(200);
+
+      const s = await blocksStructure(page);
+      ok(s.scrolly === 1 && s.stat === 1 && s.ba === 1, `${width}px: the 3 well-formed blocks each upgrade to their real custom element (${JSON.stringify(s)})`);
+      ok(s.malformedScrolly === 1 && s.malformedStat === 1 && s.malformedBa === 1, `${width}px: the 3 malformed variants stay plain .md-dir boxes, not upgraded (${JSON.stringify(s)})`);
+      ok(s.malformedText.includes('Only one section, no ### heading') && s.malformedText.includes('Not a valid comparison'), `${width}px: a malformed block is still readable plain text, never blank`);
+
+      // ---------- stat: counts up to its exact original text (checked BEFORE the scrolly
+      // walk-through below -- hydrate() is one-shot per element (see blocks.js's registry()),
+      // and the stat row sits right after the scrolly block, so scrolling through the scrolly
+      // steps first brings it within the shared IO's 200px rootMargin and finishes its count
+      // well before this test would get to reset window.__counts) ----------
+      const earlySeen0 = await page.evaluate(() => window.__counts.slice());
+      ok(earlySeen0.length === 0, `${width}px: nothing has counted yet before the stat row is scrolled to (sanity check, got ${JSON.stringify(earlySeen0)})`);
+      await page.locator('mdshare-stat-row').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(80);
+      const earlySeen = await page.evaluate(() => window.__counts.slice());
+      await page.waitForTimeout(1200);
+      const vals = await page.evaluate(() => [...document.querySelectorAll('mdshare-stat-row .mds-count')].map((v) => v.textContent));
+      ok(JSON.stringify(vals) === '["76s","2,400"]', `${width}px: stats finish counting at their exact values (got ${JSON.stringify(vals)})`);
+      ok(earlySeen.length > 0 && earlySeen.some((t) => t !== '76s' && /^\d/.test(t)), `${width}px: the value actually counts up from 0, not an instant jump (early frames: ${JSON.stringify(earlySeen)})`);
+
+      // ---------- scrolly: step activation + media swap/fallback ----------
+      const steps = page.locator('mdshare-scrolly .mds-step');
+      ok((await steps.count()) === 3, `${width}px: scrolly has 3 steps`);
+      const shownLayer = () => page.evaluate(() => [...document.querySelectorAll('mdshare-scrolly .mds-media')].findIndex((l) => l.classList.contains('is-shown')));
+      const activeIdx = () => page.evaluate(() => [...document.querySelectorAll('mdshare-scrolly .mds-step')].findIndex((s2) => s2.classList.contains('is-active')));
+      for (const i of [0, 1, 2]) {
+        await page.evaluate((idx) => { document.querySelectorAll('mdshare-scrolly .mds-step')[idx].scrollIntoView({ block: 'center' }); }, i);
+        await page.waitForTimeout(350);
+        const active = await activeIdx(), layer = await shownLayer();
+        if (i === 0) ok(active === 0 && layer === 0, `${width}px: step 1 active shows the lead image (active=${active} layer=${layer})`);
+        if (i === 1) ok(active === 1 && layer === 2, `${width}px: step 2 active shows its OWN image, layer 2 (active=${active} layer=${layer})`);
+        if (i === 2) ok(active === 2 && layer === 2, `${width}px: step 3 (no own image) keeps step 2's image showing, not a blank box (active=${active} layer=${layer})`);
+      }
+
+      // ---------- before-after: drag, keyboard, clamping, labels ----------
+      const ba = page.locator('mdshare-before-after');
+      await ba.scrollIntoViewIfNeeded();
+      const labels = await page.evaluate(() => [document.querySelector('.mds-ba-label-a').textContent, document.querySelector('.mds-ba-label-b').textContent]);
+      ok(JSON.stringify(labels) === '["Before","After"]', `${width}px: before-after pane labels come from the ### headings (${JSON.stringify(labels)})`);
+      const box = await ba.boundingBox();
+      const handle = page.locator('mdshare-before-after .mds-ba-handle');
+      const hb = await handle.boundingBox();
+      await page.mouse.move(hb.x + hb.width / 2, hb.y + hb.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width * 0.3, hb.y + hb.height / 2, { steps: 5 });
+      await page.mouse.up();
+      const posAfterDrag = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('mdshare-before-after')).getPropertyValue('--mds-ba-pos')));
+      ok(posAfterDrag > 20 && posAfterDrag < 40, `${width}px: dragging the handle to ~30% moves --mds-ba-pos there (got ${posAfterDrag}%)`);
+      await handle.focus();
+      await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+      const posAfterKeys = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('mdshare-before-after')).getPropertyValue('--mds-ba-pos')));
+      ok(posAfterKeys > posAfterDrag, `${width}px: ArrowRight on the focused handle moves it further right (${posAfterDrag}% -> ${posAfterKeys}%)`);
+      await page.keyboard.press('Home');
+      const posHome = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('mdshare-before-after')).getPropertyValue('--mds-ba-pos')));
+      await page.keyboard.press('End'); await page.keyboard.press('ArrowRight');
+      const posEnd = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('mdshare-before-after')).getPropertyValue('--mds-ba-pos')));
+      ok(posHome === 0 && posEnd === 100, `${width}px: Home/End jump to 0/100 and clamp there even after a further ArrowRight (home=${posHome} end=${posEnd})`);
+
+      await page.screenshot({ path: ctx.proofPath, fullPage: true });
+    }, { viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600 });
+  }
+
+  // ---------- prefers-reduced-motion: every block shows its final state, no animation ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${id}`);
+    await waitRendered(page);
+    await page.locator('mdshare-stat-row').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(80); // well under the 1000ms lively count-up duration, were one running
+    const r = await page.evaluate(() => {
+      const handle = document.querySelector('mdshare-before-after .mds-ba-handle');
+      return {
+        motionOk: document.documentElement.classList.contains('motion-ok'),
+        vals: [...document.querySelectorAll('mdshare-stat-row .mds-count')].map((v) => v.textContent),
+        baTransition: getComputedStyle(handle).transitionDuration,
+      };
+    });
+    ok(!r.motionOk, 'prefers-reduced-motion: motion-ok is never set');
+    ok(JSON.stringify(r.vals) === '["76s","2,400"]', `prefers-reduced-motion: stat values are already final, instantly, no count-up (${JSON.stringify(r.vals)})`);
+    ok(r.baTransition === '0s', `prefers-reduced-motion: the before-after handle has no transition (got ${r.baTransition})`);
+  }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+
+  // ---------- without JavaScript: readable plain text, nothing blank ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${id}`);
+    const text = (await page.textContent('#content')) || '';
+    ok(text.includes('76s') && text.includes('Step one') && text.includes('Before') && text.includes('After'), 'without JavaScript, every block still shows its content as plain readable text');
+  }, { javaScriptEnabled: false });
+
+  // ---------- XSS inside block content: same sanitizer, no bypass ----------
+  const hostile = `# Hostile blocks\n\n:::stat\n76s | <img src=x onerror="window.__xss='stat'">label | delta: from 336s {up}\n:::\n\n:::scrolly\n![x](x)\n\n### <script>window.__xss='scrolly'</script>Step one\n<svg onload="window.__xss='svg'"></svg>text\n\n### Step two\ntext\n:::\n\n:::before-after\n### <img src=x onerror="window.__xss='ba'">Before\ntext\n### After\ntext\n:::\n\nTEXT-AFTER-BLOCKS-PROBE\n`;
+  const hostileDoc = await seedPaste(ctx.serverUrl, hostile);
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${hostileDoc.id}`);
+    await page.waitForFunction(() => document.getElementById('content')?.textContent.includes('TEXT-AFTER-BLOCKS-PROBE'), null, { timeout: 5000 });
+    await page.waitForTimeout(300);
+    const r = await page.evaluate(() => ({
+      xss: window.__xss,
+      onhandlers: document.querySelectorAll('#content [onerror], #content [onload]').length,
+      scripts: document.querySelectorAll('#content script, #content iframe').length,
+    }));
+    ok(r.xss === undefined && r.onhandlers === 0 && r.scripts === 0, `hostile markdown inside scrolly/stat/before-after is neutralised (${JSON.stringify(r)})`);
+  });
+
+  // ---------- perf: no long task while scrolling, no layout shift while blocks hydrate ----------
+  await withContext(ctx, async (context) => {
+    await context.addInitScript(BLOCKS_PERF_SPY);
+    const page = await openOwner(ctx, context, `/v/${id}`);
+    await waitRendered(page);
+    await page.waitForTimeout(300);
+    await page.evaluate(() => { window.__perf.longtasks = []; window.__perf.shifts = []; }); // isolate from webfont/initial-paint noise -- this is a BLOCKS perf budget, not a whole-page one
+    const height = await page.evaluate(() => document.documentElement.scrollHeight);
+    for (let i = 0; i <= 10; i++) {
+      await page.evaluate((y) => window.scrollTo(0, y), Math.round((height - 900) * (i / 10)));
+      await page.waitForTimeout(150);
+    }
+    await page.waitForTimeout(300);
+    const perf = await page.evaluate(() => window.__perf);
+    ok(perf.longtasks.length === 0, `no long task (>=50ms) while scrolling the blocks demo (got ${JSON.stringify(perf.longtasks)})`);
+    const cls = perf.shifts.reduce((a, b) => a + b, 0);
+    ok(cls < 0.05, `negligible layout shift while the blocks lazily hydrate (cumulative score ${cls}, shifts: ${JSON.stringify(perf.shifts)})`);
+  }, { viewport: { width: 390, height: 900 } });
+}
+
 async function runReadingSettings(ctx, ok) {
   const { id } = await seedPaste(ctx.serverUrl, fixture('zh-explainer.md'));
   await withContext(ctx, async (context) => {
@@ -8064,6 +8228,7 @@ const RUNNERS = {
   'live-feedback': runLiveFeedback,
   'receipts': runReceipts,
   'inline-cards': runInlineCards,
+  'blocks-showcase': runBlocksShowcase,
 };
 
 async function main() {

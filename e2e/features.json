@@ -1341,5 +1341,28 @@
       "explain is owner-cookie-only: any agent token is 403, anonymous is 401",
       "no sideways scroll at 390px, in either the toolbar or an answered card"
     ]
+  },
+  {
+    "id": "blocks-showcase",
+    "name": "Blocks P1: scrolly, stat, before-after (interaction, reduced motion, malformed input, XSS, perf)",
+    "path": "/v/:id",
+    "steps": [
+      "seed a document with all 3 showcase blocks + 3 malformed variants",
+      "open at 390 and 1280, scroll through it",
+      "drag/keyboard the before-after divider",
+      "reload with prefers-reduced-motion: reduce",
+      "seed a second document with hostile content inside each block",
+      "collect PerformanceObserver longtask + layout-shift entries while scrolling"
+    ],
+    "assertions": [
+      "each block upgrades from a plain .md-dir box into its real custom element",
+      "a malformed scrolly/stat/before-after stays a plain readable div, never blank",
+      "scrolling activates the right scrolly step and swaps the sticky image only when a step owns one, otherwise keeps the previous image",
+      "a :::stat value counts up to its exact original text",
+      "the before-after divider moves with a drag and with the arrow keys, and clamps to 0/100",
+      "with prefers-reduced-motion: reduce, every block shows its final state instantly, with no transition/animation",
+      "hostile markdown inside any of the 3 blocks is neutralised, same as the rest of the page",
+      "no long task over 50ms while scrolling the demo, and no layout shift while the blocks lazily hydrate"
+    ]
   }
 ]
