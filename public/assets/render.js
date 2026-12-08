@@ -9,7 +9,14 @@
 (function () {
   'use strict';
   var CJK = '\u3400-\u9fff\uf900-\ufaff';
-  var DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tabs', 'note', 'tip', 'warning', 'important', 'caution', 'table'];
+  var DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tabs', 'note', 'tip', 'warning', 'important', 'caution', 'table', 'scrolly', 'stat', 'before-after'];
+  // Blocks P1 (2026-12-08, projects/mdshare/blocks-2026-12-08): 'scrolly'/'before-after' fall
+  // straight through buildDirectives() unchanged (same as an unhandled name today -- a plain
+  // readable .md-dir[data-dir="..."] box of fully-rendered markdown, images/headings/code and
+  // all); public/assets/blocks.js upgrades that already-sanitized DOM into the real custom
+  // elements from enhance() (see the window.MDShareBlocks hook near the end of this file).
+  // 'stat' gets its own renderer branch below (next to the existing 'stats' one) because each
+  // line is pipe-delimited DATA, not markdown prose -- the exact reason 'stats' already has one.
   // :::question / :::question-multi / :::question-text (Plannotator-compatible subset, see
   // public/assets/question-blocks.js and docs/third-party/plannotator.md): kept out of DIRECTIVES
   // itself since its renderer branch below needs the RAW body text, never the HTML-rendered
@@ -26,6 +33,13 @@
   var FRONT_KEYS = {
     accent: /^(amber|terracotta|teal|indigo)$/, toc: /^(true|false)$/, layout: /^(wide|standard)$/, tables: /^(auto|table|cards|compact)$/, skin: /^(warm|studio|editorial|terminal|notion|digest|origin|linear|raft)$/,
     titleVariant: /^(auto|plain|cover|boot)$/, summaryVariant: /^(auto|box|chips|quote)$/,
+    // `motion` (blocks P1, 2026-12-08): the showcase blocks' (scrolly/stat/before-after) default
+    // choreography level, contract-axis-backed exactly like titleVariant/summaryVariant above
+    // (api/_lib/contract.js VARIANT_AXES.motion; frontKeyRegex() below prefers the live contract
+    // when it has loaded, this literal regex is only the fallback). The reader's own Aa-panel
+    // choice (app.js PREFS.motionLevel) overrides this per-device, same precedent as `skin`; the
+    // existing on/off Motion switch and prefers-reduced-motion both still win over everything.
+    motion: /^(calm|lively|off)$/,
     // `ask` (dynamic document endings, 2026-12-06): a FREE short label the writing agent chooses
     // (decide | review | learn | fyi | anything else), not a fixed enum like the axes above --
     // the regex only sanitizes (letters/digits/_/- only, max 32 chars; the same character class
@@ -187,6 +201,43 @@
               (lab ? '<span class="l">' + marked.parseInline(lab) + '</span>' : '') + '</div>';
           });
           return (t.arg ? '<div class="md-block-title">' + esc(t.arg) + '</div>' : '') + '<div class="md-stats">' + cells.join('') + '</div>\n';
+        }
+        // Blocks P1 (2026-12-08): ":::stat" -- the showcase "big numbers" block (north star table's
+        // "stat", Stripe reference), deliberately a SEPARATE directive/class namespace from the
+        // existing ":::stats" above (a compact inline mini-dashboard row) rather than widening it,
+        // because blocks.js upgrades it into its OWN custom element (<mdshare-stat-row>) with a
+        // richer per-line shape (an optional delta pill + an optional source footnote) that
+        // ":::stats"' simpler {tone}-only callers never asked for and shouldn't have to carry.
+        // One line per stat: "VALUE | LABEL" plus optional "| delta: TEXT" / "| source: TEXT"
+        // fields in either order, and the SAME trailing "{up|down|accent}" tone suffix ":::stats"
+        // already uses (applies to the delta pill, not the value, since the value itself never
+        // changes color here). The fallback markup (no JS, or blocks.js fails to load) is plain
+        // readable text -- never blank, never raw "{...}"/"|" syntax.
+        if (t.name === 'stat') {
+          var rows = t.body.split(/\n/).map(function (l) { return l.trim(); }).filter(Boolean).map(function (l) {
+            var tone = '';
+            l = l.replace(/\s*\{(up|down|accent)\}\s*$/, function (_, x) { tone = x; return ''; });
+            var parts = l.split('|').map(function (s) { return s.trim(); });
+            var value = parts.shift() || '';
+            var label = '', delta = '', source = '';
+            parts.forEach(function (p) {
+              var m = /^(delta|source)\s*:\s*(.*)$/i.exec(p);
+              if (m) { if (m[1].toLowerCase() === 'delta') delta = m[2].trim(); else source = m[2].trim(); }
+              else if (!label) label = p;
+            });
+            // Delta/source are plain text (esc()), never markdown-rendered -- blocks.js reads them
+            // straight off these attributes AND the mirrored textContent spans below, safe either
+            // way. `label` CAN legitimately contain inline markdown (a link, `**bold**`), so it is
+            // rendered into a real, already-sanitized <span> child, never a data-attribute string
+            // blocks.js would have to innerHTML back in (see blocks.js's own comment on this).
+            return '<div class="md-stat-raw' + (tone ? ' ' + tone : '') + '"' +
+              (delta ? ' data-delta="' + esc(delta) + '"' : '') + (source ? ' data-source="' + esc(source) + '"' : '') + '>' +
+              '<p><strong class="md-stat-value">' + esc(value) + '</strong>' +
+              (label ? '<span class="md-stat-label">' + marked.parseInline(label) + '</span>' : '') +
+              (delta ? '<span class="md-stat-delta">' + esc(delta) + '</span>' : '') + '</p>' +
+              (source ? '<p class="md-stat-source">' + esc(source) + '</p>' : '') + '</div>';
+          });
+          return '<div class="md-dir" data-dir="stat" data-arg="' + esc(t.arg) + '">' + rows.join('') + '</div>\n';
         }
         return '<div class="md-dir" data-dir="' + t.name + '" data-arg="' + esc(t.arg) + '">' + inner + '</div>\n';
       },
@@ -1805,6 +1856,14 @@
     opts = opts || {};
     if (termPop && !termPop.term.isConnected) closeTermPop(false);
     buildDirectives(root);
+    // Blocks P1 (2026-12-08, projects/mdshare/blocks-2026-12-08): upgrades the already-sanitized
+    // .md-dir[data-dir="scrolly|stat|before-after"] boxes buildDirectives() left untouched above
+    // into the real custom elements (public/assets/blocks.js), by moving/wrapping existing DOM
+    // nodes only -- it never receives a raw string to innerHTML. Optional-global hook, same
+    // pattern as MDShareMotion/MDShareQuestionBlocks/mermaidRun: a page that never loaded
+    // blocks.js (or a future page that doesn't need it) renders these boxes exactly as any other
+    // unhandled directive name always has -- a plain, fully readable div.
+    if (window.MDShareBlocks) window.MDShareBlocks.build(root, opts);
     callouts(root);
     subheads(root);
     summaryCard(root);

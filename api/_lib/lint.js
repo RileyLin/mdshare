@@ -5,7 +5,7 @@
 // tests/lint.test.mjs has a firing and a must-not-fire case for every rule; the directive list is
 // checked against public/assets/render.js so the two can't drift.
 
-export const DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tabs', 'note', 'tip', 'warning', 'important', 'caution', 'table'];
+export const DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tabs', 'note', 'tip', 'warning', 'important', 'caution', 'table', 'scrolly', 'stat', 'before-after'];
 
 // Dynamic document endings (2026-12-06): these two are recognised as known blocks too, but kept
 // OUT of DIRECTIVES itself -- tests/lint.test.mjs pins DIRECTIVES byte-for-byte against
@@ -13,13 +13,19 @@ export const DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tab
 // out of that array as well (its own QUESTION_DIRECTIVES, a render-time concern: it needs the
 // RAW body, not marked's HTML-rendered tokens -- see that file's comment). `:::verdict` is a
 // bare single-line marker (no body, no closing fence -- render.js's extractVerdictMarker()
-// strips it before marked ever sees it), so it is tracked differently below: `QUESTION_WORD`
+// strips it before marked ever sees it), so it is tracked differently below: `QUESTION_WORDS`
 // blocks open/close like any DIRECTIVES entry (an unclosed one still warns); `VERDICT_WORD`
 // never opens anything to close (a bare `:::verdict` line is already complete).
 // Before this fix, lint.js had no idea either of these existed and reported BOTH as
 // 'unknown-block' ('"will show as plain text"') even though :::question renders as a real card
 // and :::verdict is silently and intentionally stripped -- the exact bug the task named.
-const QUESTION_WORD = 'question';
+// Blocks P1 (2026-12-08): lint.js's directive-name regex used to be `/^:::([a-z]+)\b/`, which
+// stopped at the first hyphen -- so ":::question-multi"/":::question-text" were (by accident)
+// ALWAYS truncated down to "question" and matched a single QUESTION_WORD. Fixing that regex to
+// allow hyphens (needed for ":::before-after") stopped truncating these too, so they now need to
+// be matched by their own full, real names -- the same 3 render.js's QUESTION_DIRECTIVES already
+// recognises (public/assets/render.js).
+const QUESTION_WORDS = ['question', 'question-multi', 'question-text'];
 const VERDICT_WORD = 'verdict';
 // F8 (adversarial review fix, 2026-12-06): the marker must be a BARE `:::verdict` line -- no
 // trailing text, no trailing colon -- to match render.js's own VERDICT_MARKER_RE
@@ -33,6 +39,28 @@ const VERDICT_WORD = 'verdict';
 // and gets no verdict bar: lint's own "will show as plain text" promise silently failing for
 // exactly the one case F8 named.
 const VERDICT_MARKER_FULL_RE = /^:::verdict[ \t]*$/;
+
+// Blocks P1 (2026-12-08): the 3 showcase blocks each have a "shape" an agent can get wrong in a
+// way that still parses (no unclosed-block/unknown-block warning), but renders badly -- an empty
+// :::stat row, a :::stat line with no "|" at all, a :::before-after with the wrong number of
+// ###-level sections. checkBlockShape() below runs once per closed block of these 3 names,
+// reading the body lines the main loop accumulated for it (BLOCK_SHAPE_NAMES).
+const BLOCK_SHAPE_NAMES = ['scrolly', 'stat', 'before-after'];
+function checkBlockShape(directive, add) {
+  const body = directive.body || [];
+  if (directive.name === 'stat') {
+    const dataLines = body.map((l) => l.trim()).filter((l) => l && !FENCE.test(l));
+    if (!dataLines.length) { add('stat-empty', 'warn', directive.line, ':::stat has no value | label lines; it will render as an empty row.'); return; }
+    dataLines.forEach((l) => {
+      const stripped = l.replace(/\s*\{(up|down|accent)\}\s*$/, '');
+      if (!stripped.includes('|')) add('stat-shape', 'info', directive.line, `:::stat line "${l.slice(0, 40)}" has no "|"; it needs at least "VALUE | LABEL" (the whole line will show as the value, with no label).`);
+    });
+    return;
+  }
+  const headingCount = body.filter((l) => /^#{2,4}\s+\S/.test(l)).length;
+  if (directive.name === 'scrolly' && headingCount < 2) add('scrolly-steps', 'info', directive.line, `:::scrolly has ${headingCount} step heading(s) (###); it needs at least 2 to scroll through.`);
+  if (directive.name === 'before-after' && headingCount !== 2) add('before-after-sections', 'warn', directive.line, `:::before-after has ${headingCount} section heading(s) (###); it needs exactly 2 ("Before"/"After") to show a draggable comparison.`);
+}
 
 const MERMAID_TYPES = /^(graph|flowchart|sequenceDiagram|classDiagram|stateDiagram(-v2)?|erDiagram|journey|gantt|pie|quadrantChart|requirementDiagram|gitGraph|mindmap|timeline|sankey(-beta)?|xychart(-beta)?|block(-beta)?|packet(-beta)?|kanban|architecture(-beta)?|radar(-beta)?|treemap(-beta)?|C4(Context|Container|Component|Dynamic|Deployment)|zenuml|%%)/;
 const REDACTED = /__OPENCLAW_REDACTED__|\[REDACTED\]|Bearer \*\*\*|<redacted>/i;
@@ -85,13 +113,17 @@ export function lintMarkdown(markdown) {
   }
 
   let fence = null; // { marker, line, lang, body: [] }
-  let directive = null; // { name, line }
+  let directive = null; // { name, line, body: [] }
   let hasH1 = false;
   const prose = [];
 
   for (let i = start; i < lines.length; i++) {
     const raw = lines[i];
     const n = i + 1;
+    // Accumulate body lines for a currently-open shape-checked block (above), before any of the
+    // fence/table/directive-close handling below `continue`s past this point -- a :::before-after
+    // whose panes are fenced code blocks must still have those lines counted.
+    if (directive && BLOCK_SHAPE_NAMES.includes(directive.name) && !/^:::\s*$/.test(raw)) directive.body.push(raw);
     const f = FENCE.exec(raw);
     if (fence) {
       if (f && f[1][0] === fence.marker[0] && f[1].length >= fence.marker.length && f[2].trim() === '') {
@@ -113,7 +145,11 @@ export function lintMarkdown(markdown) {
       continue;
     }
 
-    const dm = /^:::([a-z]+)\b/.exec(raw);
+    // Blocks P1 (2026-12-08): `[a-z][a-z-]*` (not `[a-z]+`) to match render.js's own tokenizer
+    // regex exactly -- "before-after" has a hyphen, and the old `[a-z]+\b` stopped at it
+    // (`\b` matches between "e" and "-" just fine), capturing only "before" and then wrongly
+    // flagging a well-formed `:::before-after` as an unknown block.
+    const dm = /^:::([a-z][a-z-]*)\b/.exec(raw);
     if (dm) {
       if (dm[1] === VERDICT_WORD) {
         // F8: a bare `:::verdict` line (render.js's extractVerdictMarker(): no body, no closing
@@ -122,15 +158,21 @@ export function lintMarkdown(markdown) {
         // render.js actually recognises -- it renders as literal text with no verdict bar, so
         // warn the same way an unknown block would, instead of silently saying nothing.
         if (!VERDICT_MARKER_FULL_RE.test(raw)) add('verdict-marker', 'warn', n, 'This line starts with ":::verdict" but is not exactly that on its own line; the renderer only recognises a bare ":::verdict" marker (nothing after it), so this will show as plain text with no verdict bar.');
-      } else if (DIRECTIVES.includes(dm[1]) || dm[1] === QUESTION_WORD) {
-        if (directive) add('unclosed-block', 'warn', directive.line, `:::${directive.name} (line ${directive.line}) is not closed before :::${dm[1]} opens; add a line with just ::: after it.`);
-        directive = { name: dm[1], line: n };
+      } else if (DIRECTIVES.includes(dm[1]) || QUESTION_WORDS.includes(dm[1])) {
+        if (directive) {
+          add('unclosed-block', 'warn', directive.line, `:::${directive.name} (line ${directive.line}) is not closed before :::${dm[1]} opens; add a line with just ::: after it.`);
+          if (BLOCK_SHAPE_NAMES.includes(directive.name)) checkBlockShape(directive, add);
+        }
+        directive = { name: dm[1], line: n, body: [] };
       } else {
         add('unknown-block', 'info', n, `:::${dm[1]} is not a block mdshare knows (${DIRECTIVES.join(', ')}, question, question-multi, question-text, verdict); it will show as plain text.`);
       }
       continue;
     }
-    if (/^:::\s*$/.test(raw)) { directive = null; continue; }
+    if (/^:::\s*$/.test(raw)) {
+      if (directive && BLOCK_SHAPE_NAMES.includes(directive.name)) checkBlockShape(directive, add);
+      directive = null; continue;
+    }
 
     if (/^#\s+\S/.test(raw)) hasH1 = true;
     if (/^#{1,6}\s+\S/.test(raw)) stats.headings++;

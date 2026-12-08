@@ -2,7 +2,7 @@
 // card, and message pages. Visual styles live in /assets/mdshare.css; behaviour in /assets/app.js.
 // Underscore directory: not a Vercel function.
 
-export const ASSET_V = '20261202p1';
+export const ASSET_V = '20261208p1';
 
 export function esc(s) {
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -115,6 +115,7 @@ ${alternate ? `<link rel="alternate" type="text/markdown" href="${esc(alternate)
 <link rel="stylesheet" href="/assets/reading-modes.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/inline-cards.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/variants.css?v=${ASSET_V}">
+<link rel="stylesheet" href="/assets/blocks.css?v=${ASSET_V}">
 ${extraHead}
 <script>${PREFS_BOOT}</script>
 <script src="/assets/errors.js?v=${ASSET_V}"></script>
@@ -156,6 +157,11 @@ export function scripts(list) {
     // same way loop.js already gates itself (window.MDShareState.authed) -- the "Explain here"
     // selection-toolbar row. Loaded for every doc viewer, same list position as 'modes'.
     cards: `/assets/inline-cards.js?v=${ASSET_V}`,
+    // Blocks P1 (2026-12-08, projects/mdshare/blocks-2026-12-08): the showcase blocks
+    // (:::scrolly/:::stat/:::before-after), an optional-global hook render.js's enhance() calls
+    // (`window.MDShareBlocks`) -- loaded AFTER 'render' (it upgrades render.js's output) and
+    // after 'app' (it reads app.js's motion-level attributes), same relative order 'skins' has.
+    blocks: `/assets/blocks.js?v=${ASSET_V}`,
   };
   return list.map((k) => `<script src="${map[k]}"></script>`).join('\n');
 }
@@ -187,7 +193,8 @@ export function aaControl({ settingsLink = false } = {}) {
   <div class="aa-group"><div class="aa-label">Line spacing</div><div class="seg" id="leading-seg"><button type="button" data-v="compact">Compact</button><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="loose">Loose</button></div></div>
   <div class="aa-group"><div class="aa-label">Layout</div><div class="aa-row"><div class="seg" id="width-seg"><button type="button" data-v="standard">Standard</button><button type="button" data-v="wide">Wide</button></div><div class="seg" id="font-seg"><button type="button" data-v="sans">Sans</button><button type="button" data-v="serif">Serif</button></div></div></div>
   <div class="aa-group"><div class="aa-label">Tables</div><div class="seg" id="tables-seg"><button type="button" data-v="auto">Auto</button><button type="button" data-v="table">Table</button><button type="button" data-v="cards">Cards</button></div></div>
-  <div class="aa-group"><div class="aa-row"><label class="lbl" for="motion-toggle">Motion<small id="motion-note">Gentle fade-ins and count-ups</small></label><label class="switch"><input type="checkbox" id="motion-toggle" checked><span></span></label></div></div>
+  <div class="aa-group"><div class="aa-row"><label class="lbl" for="motion-toggle">Motion<small id="motion-note">Gentle fade-ins and count-ups</small></label><label class="switch"><input type="checkbox" id="motion-toggle" checked><span></span></label></div>
+  <div class="aa-row" id="motion-level-row"><span class="lbl sm">Motion style<small>How lively scrolly/stat/before-after blocks are</small></span><div class="seg" id="motion-level-seg"><button type="button" data-v="auto">Auto</button><button type="button" data-v="calm">Calm</button><button type="button" data-v="lively">Lively</button></div></div></div>
   <div class="aa-group"><div class="aa-row"><label class="lbl" for="gloss-toggle">Term hints<small>Show 术语（解释） as hover hints</small></label><label class="switch"><input type="checkbox" id="gloss-toggle"><span></span></label></div></div>
   ${settingsLink ? '<a class="aa-more" id="aa-more" href="/settings#reading">More reading settings<span aria-hidden="true">→</span></a>' : ''}
 </div></div>`;

@@ -334,8 +334,10 @@ export const TOOLS = [
       "Read mdshare's customization contract: every built-in skin, THIS ACCOUNT's saved skins " +
       "(every skin saved by any token or the owner's own browser -- requires the style:read " +
       "scope, or this call itself is refused with a 403), every variant axis (title/summary " +
-      "block style, etc.) with " +
-      "its allowed values and a one-line 'when to use', and the rules that never change (no raw " +
+      "block style, motion level, etc.) with " +
+      "its allowed values and a one-line 'when to use', the content blocks you can use in a " +
+      "document's markdown (:::scrolly/:::stat/:::before-after today, each with a copy-pasteable " +
+      "one-line example -- 'blocks') and the rules that never change (no raw " +
       "CSS/JS from a prompt ever reaches the page, no external URLs, contrast is enforced not " +
       "advisory). ALWAYS call this BEFORE get_document_style / set_document_style / " +
       "generate_skin / save_skin -- it is the only source of truth for which values are " +

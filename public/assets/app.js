@@ -47,6 +47,15 @@
     tables: ['mdshare-tables', 'auto', ['auto', 'table', 'cards']],
     leading: ['mdshare-leading', 'comfortable', ['compact', 'comfortable', 'loose']],
     motion: ['mdshare-motion', 'on', ['on', 'off']],
+    // Blocks P1 (2026-12-08): a SEPARATE, additive axis from `motion` above -- that switch stays
+    // the global on/off kill switch exactly as it always has (e2e/run.mjs's reader-motion/
+    // settings-reading/reading-settings features assert its checkbox shape byte-for-byte).
+    // `motionLevel` only decides HOW lively the showcase blocks' (:::scrolly/:::stat/
+    // :::before-after) own choreography is once motion is already on: 'auto' follows the
+    // document's `motion:` frontmatter/style_meta (api/_lib/contract.js VARIANT_AXES.motion,
+    // default 'lively' — see resolveMotionLevel() below), an explicit reader choice overrides
+    // every document, same precedent as `skin`'s 'auto'.
+    motionLevel: ['mdshare-motion-level', 'auto', ['auto', 'calm', 'lively']],
     gloss: ['mdshare-gloss', 'off', ['on', 'off']],
     // Auto: follow the document's `skin:` page setting (warm if it has none). An explicit choice
     // here always wins over the document, on every document, like every other reading preference.
@@ -85,6 +94,23 @@
     }
   }
   if (reducedMq && reducedMq.addEventListener) reducedMq.addEventListener('change', applyMotion);
+  // Blocks P1 (2026-12-08): the showcase blocks' own choreography intensity, read by
+  // public/assets/blocks.js off `html[data-motion-level="calm"]` (absent = 'lively', the
+  // default, same "default value gets no attribute" convention every other axis here follows).
+  // Never touches `html.motion-ok` / `data-motion="off"` -- those two keep meaning exactly what
+  // they always have; a block still checks `motion-ok` first (off entirely when that's absent)
+  // and only consults `data-motion-level` to decide calm vs. the full lively treatment.
+  function resolveMotionLevel() {
+    var v = pref('motionLevel');
+    if (v !== 'auto') return v;
+    return (docMeta && docMeta.motion) || 'lively';
+  }
+  function applyMotionLevel() {
+    if (motionAllowed() && resolveMotionLevel() === 'calm') root.setAttribute('data-motion-level', 'calm');
+    else root.removeAttribute('data-motion-level');
+    setSeg('motion-level-seg', pref('motionLevel'));
+  }
+  window.MDShareMotionLevel = { resolve: resolveMotionLevel };
   // A visible switch (theme, Table/Cards, tabs, and since the review fixes of 2026-12-01, every
   // live Restyle switch too — see previewSkin() below) cross-fades with the View Transitions API
   // when motion is on and the browser has it; a clean Web-Animations cross-fade of the whole page
@@ -271,8 +297,10 @@
     if (g) g.checked = pref('gloss') === 'on';
     if (once(g)) g.addEventListener('change', function () { store.set('mdshare-gloss', g.checked ? 'on' : 'off'); rerender(); });
     var m = $('motion-toggle');
-    if (once(m)) m.addEventListener('change', function () { store.set('mdshare-motion', m.checked ? 'on' : 'off'); applyMotion(); });
+    if (once(m)) m.addEventListener('change', function () { store.set('mdshare-motion', m.checked ? 'on' : 'off'); applyMotion(); applyMotionLevel(); });
     applyMotion();
+    bindSeg('motion-level-seg', 'motionLevel', applyMotionLevel);
+    applyMotionLevel();
   }
   // Settings → Reading → Reset: every reading preference back to its default on this device.
   function resetPrefs() {
@@ -624,6 +652,7 @@
       var mob = chrome.mob || $('toc-mobile'); if (mob && meta.parentNode) meta.parentNode.insertBefore(mob, meta.nextSibling);
     }
     applySkin(pref('skin'));
+    applyMotionLevel();
     buildToc(c);
     layoutTables(c);
   }

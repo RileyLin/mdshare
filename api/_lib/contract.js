@@ -80,7 +80,48 @@ export const VARIANT_AXES = {
       quote: 'an unboxed pull-quote — one punchy one-liner, magazine-style',
     },
   },
+  // Blocks P1 (2026-12-08, projects/mdshare/blocks-2026-12-08): the showcase blocks'
+  // (:::scrolly/:::stat/:::before-after) choreography level. A document sets it in frontmatter
+  // (`motion: calm`) or an agent sets it per-document over set_document_style, exactly like
+  // titleVariant/summaryVariant above -- VARIANT_AXES is the one list both read from. The
+  // reader's own Aa-panel "Motion style" choice (app.js PREFS.motionLevel) overrides this per
+  // device; the existing on/off Motion switch and prefers-reduced-motion both still always win
+  // (public/assets/app.js resolveMotionLevel()). `off` here matches the reader's switch being
+  // off, not a 4th separate state.
+  motion: {
+    values: ['calm', 'lively', 'off'],
+    default: 'lively',
+    whenToUse: {
+      calm: 'a simple fade/count, no sticky-pin travel or staggered entrance on scrolly/stat/before-after — dense technical docs, or an accessibility-conscious audience',
+      lively: 'the full choreography on scrolly/stat/before-after — the default for most docs',
+      off: 'no entrance motion or count-up at all on these blocks (same as the reader turning Motion off)',
+    },
+  },
   // P2 adds calloutVariant / tableVariant / tocVariant here, same shape.
+};
+
+// Blocks P1 (2026-12-08): the showcase blocks implemented so far, one entry per `:::name`
+// directive, each with a short description and a copy-pasteable one-line (newlines as `\n`)
+// markdown example -- what get_style_contract (api/doc.js's `contract` action) surfaces to an
+// agent so it can use a block without re-deriving its syntax from llms.txt/guide.md. Kept here
+// (not duplicated into render.js/lint.js) because this is the one "what can an agent use, and
+// how" surface; render.js's own DIRECTIVES array (public/assets/render.js, mirrored in
+// api/_lib/lint.js) is the actual parser allow-list and is checked against this list's ids by
+// tests/contract.test.mjs (every BLOCKS id must be a real DIRECTIVES entry, so this can never
+// name a block the renderer doesn't actually implement).
+export const BLOCKS = {
+  scrolly: {
+    summary: 'A sticky media/diagram pane with steps that scroll past; the active step highlights, and a step with its own image swaps the pinned one. Stacks (media above each step) on a phone.',
+    example: ':::scrolly\n![Overview](diagram.png)\n\n### Step one\nProse for step one.\n\n### Step two\n![Diagram for step two](diagram2.png)\nProse — this step\u2019s own image replaces the pinned one.\n:::',
+  },
+  stat: {
+    summary: 'Big numbers that count up when scrolled into view, each with a label and an optional delta/source line. One line per stat: "VALUE | LABEL" plus optional "| delta: TEXT" / "| source: TEXT" (either order), and an optional trailing {up|down|accent} tone on the delta.',
+    example: ':::stat\n76s | end-to-end benchmark | delta: from 336s {down}\n2,400 | lines of code\n$230 | Claude API spend | source: usage dashboard\n:::',
+  },
+  'before-after': {
+    summary: 'A draggable divider comparing two panes (text, code or images), keyboard-accessible with the arrow keys. Needs exactly two ###-level sections; their heading text becomes the pane labels.',
+    example: ':::before-after\n### Before\n```python\nfor i in range(n):\n    out[i] = a[i] + b[i]\n```\n### After\n```python\nout = a + b  # vectorized\n```\n:::',
+  },
 };
 
 // The rules every surface that touches style must never cross — the exact checklist a future
@@ -128,6 +169,7 @@ deepFreeze(SKIN_BASE_INFO);
 deepFreeze(SKIN_AXES);
 deepFreeze(VARIANT_AXES);
 deepFreeze(NEVER_TOUCH);
+deepFreeze(BLOCKS);
 
 export function isValidVariantValue(axis, value) {
   return !!VARIANT_AXES[axis] && VARIANT_AXES[axis].values.includes(value);
@@ -229,6 +271,7 @@ export function buildContract({ savedSkins = [] } = {}) {
     skinAxes: SKIN_AXES,
     variantAxes: VARIANT_AXES,
     neverTouch: NEVER_TOUCH,
+    blocks: BLOCKS,
   });
 }
 

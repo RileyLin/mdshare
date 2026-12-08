@@ -164,6 +164,19 @@ window.MDShareContract = {
         "chips": "a row of pills — the summary is naturally 2-5 short items/numbers",
         "quote": "an unboxed pull-quote — one punchy one-liner, magazine-style"
       }
+    },
+    "motion": {
+      "values": [
+        "calm",
+        "lively",
+        "off"
+      ],
+      "default": "lively",
+      "whenToUse": {
+        "calm": "a simple fade/count, no sticky-pin travel or staggered entrance on scrolly/stat/before-after — dense technical docs, or an accessibility-conscious audience",
+        "lively": "the full choreography on scrolly/stat/before-after — the default for most docs",
+        "off": "no entrance motion or count-up at all on these blocks (same as the reader turning Motion off)"
+      }
     }
   },
   "neverTouch": [
@@ -172,6 +185,20 @@ window.MDShareContract = {
     "No external URLs — every font is one of the server-hosted FONT_STACKS/CJK_HEAD_STACKS; backdrops are pure CSS; nothing here ever fetches a model- or token-supplied URL.",
     "Contrast is enforced, not advisory — ink/paper >= 7:1, ink2/paper >= 4.5:1, chrome tokens >= 4.5:1 against card (skins.js ensureContrast())."
   ],
+  "blocks": {
+    "scrolly": {
+      "summary": "A sticky media/diagram pane with steps that scroll past; the active step highlights, and a step with its own image swaps the pinned one. Stacks (media above each step) on a phone.",
+      "example": ":::scrolly\n![Overview](diagram.png)\n\n### Step one\nProse for step one.\n\n### Step two\n![Diagram for step two](diagram2.png)\nProse — this step’s own image replaces the pinned one.\n:::"
+    },
+    "stat": {
+      "summary": "Big numbers that count up when scrolled into view, each with a label and an optional delta/source line. One line per stat: \"VALUE | LABEL\" plus optional \"| delta: TEXT\" / \"| source: TEXT\" (either order), and an optional trailing {up|down|accent} tone on the delta.",
+      "example": ":::stat\n76s | end-to-end benchmark | delta: from 336s {down}\n2,400 | lines of code\n$230 | Claude API spend | source: usage dashboard\n:::"
+    },
+    "before-after": {
+      "summary": "A draggable divider comparing two panes (text, code or images), keyboard-accessible with the arrow keys. Needs exactly two ###-level sections; their heading text becomes the pane labels.",
+      "example": ":::before-after\n### Before\n```python\nfor i in range(n):\n    out[i] = a[i] + b[i]\n```\n### After\n```python\nout = a + b  # vectorized\n```\n:::"
+    }
+  },
   "builtInSkins": [
     {
       "id": "warm",

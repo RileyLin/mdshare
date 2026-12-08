@@ -1,0 +1,164 @@
+/* mdshare "blocks" library, phase 1 (2026-12-08) — visual styles for the 3 showcase custom
+ * elements (mdshare-scrolly, mdshare-stat-row, mdshare-before-after). Skin-token-only: every
+ * color/radius/shadow/font below is one of the existing CSS custom properties mdshare.css/
+ * skins.css already define per skin (--paper/--card/--ink/--accent/--line/--shadow-*/--radius/
+ * --sans/--serif/--mono/--ease) — never a hardcoded hex — so every block looks right in every
+ * skin (warm/studio/editorial/terminal/notion/digest/origin/linear/raft) and in dark mode with
+ * zero extra rules here.
+ *
+ * Motion gating (3 tiers, read from <html>'s live attributes — see public/assets/app.js):
+ *   - no `.motion-ok`                      -> off:    every transition/animation below is a flat
+ *                                                      `transition: none` / final state only.
+ *   - `.motion-ok`, no [data-motion-level]  -> lively (default): full choreography.
+ *   - `.motion-ok`, [data-motion-level="calm"] -> calm: shorter/simpler (no translate, no scale).
+ * `prefers-reduced-motion: reduce` is handled one level up already (app.js never sets
+ * `.motion-ok` at all when the OS asks for it), so nothing here needs its own media query for
+ * that case — but one is still included (belt + suspenders, matches the rest of this codebase's
+ * posture of never trusting a single signal) for the vanishingly rare case a page's own CSS is
+ * read standalone (e2e snapshot tooling, a future static export) without app.js having run yet.
+ */
+
+/* ---------- shared ---------- */
+.md-dir[data-dir="scrolly"], .md-dir[data-dir="stat"], .md-dir[data-dir="before-after"] {
+  /* Visible for exactly one frame (or forever, if blocks.js never loaded/malformed input left it
+   * alone) — the no-JS / graceful-degrade case: plain readable markdown, same as any other
+   * directive box, never styled as broken. */
+  display: block;
+}
+
+mdshare-scrolly, mdshare-stat-row, mdshare-before-after {
+  display: block;
+  margin: 2em 0;
+  max-width: min(100%, calc(var(--measure, 720px) * 1.15));
+}
+
+/* ======================================================================
+   :::scrolly
+   ====================================================================== */
+mdshare-scrolly { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+mdshare-scrolly .mds-sticky {
+  position: sticky; top: max(16px, calc(var(--mdock-h, 0px) + 16px)); align-self: start;
+  order: 2; aspect-ratio: 4 / 3; border-radius: var(--radius); overflow: hidden;
+  background: var(--card-2); border: 1px solid var(--line); box-shadow: var(--shadow-1);
+}
+mdshare-scrolly .mds-media {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  opacity: 0; transition: opacity .32s var(--ease);
+}
+mdshare-scrolly .mds-media.is-shown { opacity: 1; }
+mdshare-scrolly .mds-media:empty { background: linear-gradient(135deg, var(--card-2), var(--paper-2)); }
+mdshare-scrolly .mds-media img, mdshare-scrolly .mds-media svg { width: 100%; height: 100%; object-fit: contain; }
+mdshare-scrolly .mds-steps { order: 1; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 46vh; padding-bottom: 10vh; }
+mdshare-scrolly .mds-steps .mds-step:first-child { margin-top: 0; }
+mdshare-scrolly .mds-step {
+  padding: 20px 22px; border-radius: var(--radius); border: 1px solid transparent;
+  opacity: .55; transform: translateY(0); transition: opacity .3s var(--ease), background .3s var(--ease), border-color .3s var(--ease);
+}
+mdshare-scrolly .mds-step.is-active { opacity: 1; background: var(--card); border-color: var(--line); box-shadow: var(--shadow-1); }
+mdshare-scrolly .mds-step-title { margin: 0 0 .5em; font: 600 1.05em/1.3 var(--head); color: var(--ink); }
+mdshare-scrolly .mds-step p:last-child { margin-bottom: 0; }
+
+@media (max-width: 640px) {
+  mdshare-scrolly { grid-template-columns: 1fr; gap: 14px; }
+  mdshare-scrolly .mds-sticky { position: static; order: 1; aspect-ratio: 16 / 10; }
+  mdshare-scrolly .mds-steps { order: 2; gap: 14px; padding-bottom: 0; }
+  mdshare-scrolly .mds-step { opacity: 1; } /* every step readable without relying on scroll-spy on a phone */
+}
+@media print {
+  mdshare-scrolly { grid-template-columns: 1fr; }
+  mdshare-scrolly .mds-sticky { position: static; }
+  mdshare-scrolly .mds-media { position: static; opacity: 1; display: none; }
+  mdshare-scrolly .mds-media:first-child { display: flex; }
+  mdshare-scrolly .mds-step { opacity: 1; }
+}
+
+/* ======================================================================
+   :::stat
+   ====================================================================== */
+mdshare-stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px 28px; }
+.mds-stat { min-width: 0; }
+.mds-stat .mds-value { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.mds-stat .mds-count {
+  font: 600 clamp(32px, 7vw, 52px)/1.05 var(--sans); letter-spacing: -.02em; color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.mds-stat .mds-delta { font: 500 14px var(--sans); color: var(--ink-3); padding: 2px 8px; border-radius: 999px; background: var(--card-2); }
+.mds-stat.up .mds-count, .mds-stat.up .mds-delta { color: var(--ok); }
+.mds-stat.up .mds-delta { background: var(--ok-soft); }
+.mds-stat.down .mds-count, .mds-stat.down .mds-delta { color: var(--bad); }
+.mds-stat.down .mds-delta { background: var(--bad-soft); }
+.mds-stat.accent .mds-count, .mds-stat.accent .mds-delta { color: var(--accent-ink); }
+.mds-stat.accent .mds-delta { background: var(--accent-soft); }
+.mds-stat .mds-label { display: block; margin-top: 6px; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
+.mds-stat .mds-source { display: block; margin-top: 4px; font-size: 12px; color: var(--ink-4); }
+
+/* A staggered row (default "lively"): each stat fades/rises in slightly after the one before it,
+ * the SAME --rv-d stagger var render.js's generic .rv-group reveal already uses on --mds-i, kept
+ * local to this file (no dependency on that mechanism actually firing — these are also plain
+ * .rv-k-eligible children of #content, so it fires too; this is the block's OWN entrance for
+ * when a reader has that generic reveal off but motion-ok is still on, e.g. inside a nested
+ * block a future scrolly step might embed one in). */
+html.motion-ok mdshare-stat-row:not([data-mds-done]) .mds-stat {
+  animation: mds-stat-in .5s var(--ease) backwards;
+  animation-delay: calc(var(--mds-i, 0) * 70ms);
+}
+html.motion-ok[data-motion-level="calm"] mdshare-stat-row:not([data-mds-done]) .mds-stat { animation-duration: .3s; animation-delay: 0ms; }
+@keyframes mds-stat-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 640px) { mdshare-stat-row { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px 20px; } }
+
+/* ======================================================================
+   :::before-after
+   ====================================================================== */
+mdshare-before-after {
+  position: relative; display: block; overflow: hidden; border-radius: var(--radius);
+  border: 1px solid var(--line); background: var(--card); box-shadow: var(--shadow-1);
+  min-height: 160px; --mds-ba-pos: 50%; touch-action: none; user-select: none;
+}
+mdshare-before-after .mds-ba-pane { position: relative; padding: 20px 22px 24px; }
+mdshare-before-after .mds-ba-b {
+  position: absolute; inset: 0; background: var(--card);
+  clip-path: inset(0 0 0 var(--mds-ba-pos));
+}
+mdshare-before-after .mds-ba-label {
+  font: 600 11.5px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3);
+  margin-bottom: .6em;
+}
+mdshare-before-after .mds-ba-body :first-child { margin-top: 0; }
+mdshare-before-after .mds-ba-body :last-child { margin-bottom: 0; }
+mdshare-before-after .mds-ba-body pre { margin: 0; }
+mdshare-before-after .mds-ba-body img { display: block; max-width: 100%; border-radius: calc(var(--radius) - 4px); }
+mdshare-before-after .mds-ba-handle {
+  position: absolute; top: 0; bottom: 0; left: var(--mds-ba-pos); width: 40px; margin-left: -20px;
+  display: flex; align-items: center; justify-content: center; border: 0; padding: 0; cursor: ew-resize;
+  background: transparent; color: var(--ink); z-index: 2;
+}
+mdshare-before-after .mds-ba-handle::before {
+  content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; background: var(--accent);
+  transform: translateX(-1px);
+}
+mdshare-before-after .mds-ba-handle span {
+  position: relative; display: flex; align-items: center; justify-content: center; width: 34px; height: 34px;
+  border-radius: 999px; background: var(--accent); color: var(--paper); font-size: 14px; box-shadow: var(--shadow-2);
+}
+mdshare-before-after .mds-ba-handle:focus-visible span { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
+html.motion-ok mdshare-before-after .mds-ba-handle, html.motion-ok mdshare-before-after .mds-ba-b { transition: none; }
+html.motion-ok mdshare-before-after:not(:active) .mds-ba-handle { transition: left .15s var(--ease); }
+html.motion-ok mdshare-before-after:not(:active) .mds-ba-b { transition: clip-path .15s var(--ease); }
+
+@media (max-width: 640px) {
+  mdshare-before-after .mds-ba-pane { padding: 16px 16px 20px; }
+  mdshare-before-after { min-height: 220px; }
+}
+@media print {
+  mdshare-before-after .mds-ba-b { position: static; clip-path: none; border-top: 1px dashed var(--line); }
+  mdshare-before-after .mds-ba-handle { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  mdshare-scrolly .mds-media, mdshare-scrolly .mds-step, mdshare-before-after .mds-ba-handle, mdshare-before-after .mds-ba-b,
+  mdshare-stat-row .mds-stat { transition: none !important; animation: none !important; }
+}
+[data-motion="off"] mdshare-scrolly .mds-media, [data-motion="off"] mdshare-scrolly .mds-step,
+[data-motion="off"] mdshare-before-after .mds-ba-handle, [data-motion="off"] mdshare-before-after .mds-ba-b,
+[data-motion="off"] mdshare-stat-row .mds-stat { transition: none !important; animation: none !important; }
