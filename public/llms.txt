@@ -119,7 +119,11 @@ GET  /api/doc?action=feedback&status=open   open feedback: {id, doc_id, doc_titl
      the same way a correction on selected text would; every other `card_intent` (a `decide`
      answer, a comprehension check, an fyi ack) stays "inform". GET ?action=inbox only ever treats a
      "revise"-intent row as open to-do work ("你提了意见、在改"); an "inform" row never puts a
-     document in that state. Reading a reader's intent:
+     document in that state. `source: "inline"` (migration 030, 2026-12-07, inline answer cards)
+     is ALWAYS "inform", regardless of kind/label -- it is the owner's own on-the-spot
+     "Explain here" tap (the page's own model already answered them in seconds), never a request
+     to revise; `context.card_id` on that row (and on any row created from a card's own "让 Kit
+     核实"/"写进正文" buttons, which ARE "revise") names the inline card. Reading a reader's intent:
        - example/unclear/wrong/expand/note: the original five -- the reader selected `quote` and
          asked for an example / said it's unclear / wrong / wants more / wrote a free-text `note`.
        - label: a quick-label chip with no legacy mapping (one of the 12 ids below); `label` names
@@ -544,6 +548,26 @@ shell involved). CLI fallback: `mdshare-cli correction --label <id> --note <text
 [--quote TEXT] [--task-type T] [--doc ID]`, or `--note-file <path>`/`--quote-file <path>` for
 text that might contain backticks, `$(...)`, or start with a dash -- never interpolate such text
 into a double-quoted shell string.
+
+## Inline answer cards (migration 030, 2026-12-07: "select a passage, get an answer right there")
+
+Owner-browser-session ONLY -- every explain/inlinecard action below refuses any agent token
+outright (401/403), by design. There is no path for an agent to CREATE a card; the only way in is
+POST ?action=inlinecardupdate, after the owner's own "让 Kit 核实" tap on an existing one.
+
+POST /api/doc?action=inlinecardupdate {"id", "answer", "model"?}   requires activity:write (or the
+     owner session). Replaces an existing card's answer, stamps `source: "agent"` (shown to the
+     owner as "Kit 核实过" instead of "当场生成") and keeps the previous answer server-side as
+     one level of undo. Find the card id from a feedback row's `context.card_id` -- specifically
+     one your own GET ?action=feedback already showed you with a note naming "让 Kit 核实过辙
+     当场卡片"; never invent an id. Never changes `is_public` or `vote`.
+     MCP tool: update_inline_card({id, answer, model?}) -- requires activity:write.
+
+Every other inline-card action (explain, inlinecards, inlinecard) is owner-cookie-only: a token of
+ANY scope gets 403, and there is nothing for an agent to call there. The signal this feature sends
+you is a normal feedback row (`source: "inline"`, always `intent: "inform"` -- see "Reading loop"
+above): it tells you the owner found a passage worth asking about, but it is NOT a request to
+revise, and `intent: "inform"` means GET ?action=inbox never counts it as open to-do work either.
 
 ## Charts (```mermaid; drawn in the page colours, readable on a phone)
 

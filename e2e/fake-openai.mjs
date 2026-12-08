@@ -114,6 +114,38 @@ export async function startFakeOpenAI({ port = 0 } = {}) {
     // reshape the quiz (contains "面试") answers with a shorter, differently-worded quiz so the
     // e2e assertion that a reshape actually changed something has something real to check.
     const sysMsg = (body.messages || []).find((m) => m.role === 'system');
+    // Inline answer cards (migration 030, 2026-12-07, api/_lib/inline-cards.js): detected by the
+    // system prompt's own stable marker (INLINE_MARKER there), never by model name alone -- same
+    // posture as the reading-mode-structure branch just below. Unlike every other branch in this
+    // file, the real client never JSON.stringifies this reply: it is plain markdown TEXT, so the
+    // fake must answer with that text directly, not `JSON.stringify(...)` of an object. Content is
+    // deterministic from the user message's own "Task:"/"Selected passage:" text so an e2e
+    // assertion can check exactly what came back.
+    if (sysMsg && /mdshare inline answer card/.test(sysMsg.content || '')) {
+      if (/FORCE_EXPLAIN_EMPTY/.test(prompt)) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ choices: [{ message: { content: '' } }] }));
+        return;
+      }
+      const qm = /Selected passage: "([^"]*)"/.exec(prompt);
+      const quote = qm ? qm[1] : '';
+      const kindM = /Task: ([^\n]*)/.exec(prompt);
+      const askM = /Reader's question: ([^\n]*)/.exec(prompt);
+      // "再具体点" (regenerate, api/_lib/inline-cards.js regenerateCard()) asks the SAME
+      // kind again but adds this exact instruction to the prompt -- answered with visibly
+      // DIFFERENT deterministic text so an e2e assertion can tell a regenerate actually changed
+      // the card, not just repeated the first answer.
+      const isRegenerate = /Be MORE specific and concrete than this previous answer/.test(prompt);
+      let answer;
+      if (isRegenerate) answer = `更具体地说：“${quote}”这一步具体占用了大约 40GB/s 的带宽，比之前简单的说法更精确。`;
+      else if (askM) answer = `关于“${quote}”：${askM[1]}\n\n这是针对你的问题给出的、扎根于文档本身内容的简短回答。`;
+      else if (/example/i.test(kindM ? kindM[0] : '')) answer = `举个具体例子：就像“${quote}”描述的那样，编译器生成的注意力算子会先花 1.0 毫秒转置 KV cache 的内存布局，这一步本身不参与矩阵乘法，纯粹是搬数据。`;
+      else if (/rephrase|plainer/i.test(kindM ? kindM[0] : '')) answer = `换句话说：“${quote}”说的其实就是用更简单的方式解释同一件事，没有引入新信息。`;
+      else answer = `展开讲讲：“${quote}”背后还有一些值得补充的背景和细节，综合文档上下文来看是这样的。`;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ message: { content: answer } }] }));
+      return;
+    }
     if (sysMsg && /mdshare reading-mode structure extractor/.test(sysMsg.content || '')) {
       const reshape = /\u9762\u8bd5|interview/i.test(prompt);
       const noEvents = /NO_TIMELINE/.test(prompt);

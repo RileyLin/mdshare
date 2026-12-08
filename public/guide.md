@@ -456,6 +456,19 @@ Select any text in a document and a row of emoji quick-label chips appears — �
 
 Every answer, verdict and note shows its own receipt, right where you gave it (under the card, under the verdict bar, or in the Feedback panel for a quote-less note): **已发送** once it's sent, then **"&lt;agent&gt; 收到了 · &lt;time&gt;"** once the agent picks it up, then **"&lt;agent&gt;：&lt;reply&gt;"** (with a link to the new version, when there is one) once it's answered — all without reloading the page. If nothing's been picked up after 5 minutes the receipt says **"还没接到 · 已等 N 分钟"** so silence is never ambiguous (this is only informational — mdshare keeps checking in the background). Once anything on a document has a reply, the **Feedback** pill picks up a **回复 N** count and the panel lists every reply, newest first, with a tap back to where it was given.
 
+The same selection also shows a second row, **Explain here**: 举个例子 / 换个说法 / 展开讲 / 问一句
+(your own question). Tap one and a card appears under the passage within a few seconds —
+written on the spot by the page's own model, grounded in the surrounding section and your
+approved writing/communication rules, with no tools and no browsing. The card stays there after
+you reload, and follows the passage across new versions (it moves into a 旧卡片 “old cards”
+list if the passage is ever removed). Vote 有用/不对, ask for 再具体点 (regenerate, keeping the
+previous answer one step back — 撤销 undoes the most recent regenerate), hand it to the writing agent to verify (让 Kit 核实, which
+updates the same card and tags it “Kit 核实过”) or fold it into the body (写进正文, which does
+publish a new version — the only path here that does). Each card defaults to visible to you only;
+toggle 公开/仅自己 to let a public document's readers see that one card. This is separate from
+“Kit 改原文” (the quick-label chips above): that always asks for a new version; Explain here
+never does on its own.
+
 Setting up an agent to publish here, read this feedback back and revise? See [/agents](/agents).
 
 ## Question cards

@@ -306,6 +306,20 @@ export const TOOLS = [
       required: ["ids"],
     },
   },
+  {
+    name: "update_inline_card",
+    description:
+      "Update an inline answer card (migration 030, 2026-12-07) after the owner tapped \"\u8ba9 Kit \u6838\u5b9e\" on it (that action creates a normal feedback row -- list_feedback's `context.card_id` names the card). Replaces the card's `answer` and always stamps `source: \"agent\"` (the card then shows \"Kit \u6838\u5b9e\u8fc7\" instead of \"\u5f53\u573a\u751f\u6210\") -- the previous answer is kept server-side as one level of undo. Requires the activity:write scope (or the owner session); never changes is_public or vote.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "The inline card id (list_feedback's `context.card_id` on the feedback row \"\u8ba9 Kit \u6838\u5b9e\" created)" },
+        answer: { type: "string", description: "The verified/updated answer, plain Markdown (length-capped server-side)" },
+        model: { type: "string", description: "Optional: the name of whatever you used to verify this (free text, e.g. \"claude-opus\")" },
+      },
+      required: ["id", "answer"],
+    },
+  },
   // Style (contract/PLAN.md §5, C2c, 2026-12-02): thin wrappers over the existing
   // GET/POST /api/doc?action=contract|style|skingenerate|skinsave|skinlist HTTP actions (C2a,
   // already live). Deliberately hold NO local copy of allowed axis/value lists -- that would be
@@ -635,6 +649,19 @@ export async function callTool(toolName: string, args: Record<string, any>) {
       `${MDSHARE_DOC_API}?action=ack`,
       { method: "POST", headers: authHeaders(), body: JSON.stringify(body) },
       "mdshare ack_feedback error. Requires the activity:write scope"
+    );
+    return jsonContent(data);
+  }
+
+  if (toolName === "update_inline_card") {
+    if (typeof args.id !== "string" || !args.id) throw new Error("id (the inline card id) is required");
+    if (typeof args.answer !== "string" || !args.answer) throw new Error("answer is required");
+    const body: Record<string, unknown> = { id: args.id, answer: args.answer };
+    if (typeof args.model === "string") body.model = args.model;
+    const data = await fetchJson(
+      `${MDSHARE_DOC_API}?action=inlinecardupdate`,
+      { method: "POST", headers: authHeaders(), body: JSON.stringify(body) },
+      "mdshare update_inline_card error. Requires the activity:write scope"
     );
     return jsonContent(data);
   }

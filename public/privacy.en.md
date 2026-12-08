@@ -24,6 +24,10 @@ which ones. Export and deletion aren't self-serve yet; see the end of this page.
   make on a single document.
 - **Reading-mode results.** A cached concept-map/quiz for a document once you generate one, and
   your own quiz attempt history (score and answers) if you use that reading mode.
+- **Inline answer cards.** The card created when you select a passage and tap “Example/Rephrase/
+  Expand/Ask” — the selected passage, your question (if any), the written answer, who wrote it
+  (the page's own built-in model, or Kit once verified), your Useful/Not-right vote, and whether
+  that one card is public. Private to you by default; you can make any single card public.
 - **A search helper, not readable text.** To help you find your own documents again, mdshare
   stores a numeric "embedding" (a list of ~1,500 numbers) derived from each document's title,
   headings and the start of its text. It isn't readable text and nobody but the matching code
@@ -80,6 +84,10 @@ A few actions send a limited slice of what you typed to **OpenAI** for processin
 - **Translation.** There's no automatic translation today. A document only gets linked as
   another's zh/en translation when you or your agent explicitly write both and link them —
   nothing is auto-translated or sent anywhere for that purpose.
+- **Inline explanations.** Tapping “Example/Rephrase/Expand/Ask” sends the selected passage, a
+  capped amount of surrounding context from its section, the document title, your question (if
+  any), and your approved writing/communication rules — never the whole document, and never a
+  rule you haven't synced. This model has no tools and no browsing.
 
 All of the above is **sent to OpenAI for processing**. We don't have anything in our code or our
 agreement with OpenAI that lets us promise it is, or isn't, used to train their models — so we
@@ -103,4 +111,4 @@ tied to your account by hand.
 
 ## Last updated
 
-December 4, 2026.
+December 7, 2026 (added: inline answer cards).

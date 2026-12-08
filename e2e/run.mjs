@@ -7487,7 +7487,6 @@ async function runLiveFeedback(ctx, ok) {
   }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 }
 
-
 // Receipts (2026-12-07 fix, "every submitted item gets a visible receipt where it was given"):
 // the live-feedback-loop UI (runLiveFeedback above) only ever rendered an ack chip/reply card
 // under a highlighted QUOTE. Riley answered 3 decision cards/verdicts, Kit acked+replied within
@@ -7779,6 +7778,160 @@ async function runReceipts(ctx, ok) {
   }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 }
 
+// ===== Inline answer cards ("select a passage, get an answer right there", migration 030,
+// 2026-12-07) — the built-in page model answers in seconds; fake-openai.mjs's own
+// "mdshare inline answer card" branch gives a deterministic answer per quote/kind so these
+// assertions can check exactly what came back. =====
+async function runInlineCards(ctx, ok) {
+  const XFF = '10.20.95.1';
+  const { json: d } = await createAs(ctx, { markdown: fixture('loop-doc.md') }, { cookie: ctx.ownerCookie, forwardedFor: XFF });
+
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${d.id}`);
+    await waitRendered(page);
+    const quote = await dragSelect(page, 'LOOPMARK', 20);
+    await page.waitForTimeout(300);
+    ok(quote && quote.startsWith('LOOPMARK'), `1280: dragging across text selects it ("${quote}")`);
+    await page.waitForSelector('.ic-bar:not([hidden])', { timeout: 3000 });
+    ok(await page.evaluate(() => { const b = document.querySelector('.ic-bar'); const r = b.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth; }), '1280: the "Explain here" row shows under the selection, fully on screen');
+
+    // 举个例子: loading skeleton appears instantly, then the real answer; persists after a reload.
+    await page.click('.ic-explain-btn[data-kind="example"]');
+    await page.waitForSelector('.ic-card .ic-skel-line', { timeout: 2000 });
+    ok(true, 'the loading skeleton appears right away, before the model answers');
+    await page.waitForSelector('.ic-card .ic-answer:not(.ic-skeleton)', { timeout: 5000 });
+    let answerText = await page.textContent('.ic-card .ic-answer');
+    ok(answerText.includes('KV cache'), `the deterministic fake-model example answer renders ("${answerText.slice(0, 40)}...")`);
+    ok(await page.evaluate(() => document.querySelector('.ic-card .ic-tag').textContent.includes('当场生成')), 'the card is tagged 当场生成 (builtin source)');
+    const cardRow = ctx.sb.tables.mdshare_inline_cards.find((c) => c.doc_id === d.id);
+    ok(!!cardRow && cardRow.kind === 'example' && cardRow.source === 'builtin', 'the card is really saved server-side');
+    const signalRow = ctx.sb.tables.mdshare_feedback.find((f) => f.doc_id === d.id && f.source === 'inline');
+    const { feedbackIntent } = await import('../api/_lib/activity.js');
+    ok(!!signalRow && feedbackIntent(signalRow) === 'inform', 'the explain request also recorded an INFORM-only signal row (never asks Kit to publish a new version)');
+    await page.waitForFunction(() => document.getElementById('fb-bar').hidden && document.querySelector('.ic-bar').hidden, null, { timeout: 3000 });
+    ok(true, 'both selection toolbars hide once the explain request is sent (the selection itself was cleared)');
+    await page.screenshot({ path: ctx.proofPath });
+
+    await gotoResilient(page, `${ctx.serverUrl}/v/${d.id}`, { waitUntil: 'load' });
+    await waitRendered(page);
+    await page.waitForSelector('.ic-card .ic-answer', { timeout: 3000 });
+    ok((await page.textContent('.ic-card .ic-answer')).includes('KV cache'), 'the card persists after a reload, anchored under the same passage');
+
+    // 再具体点 (regenerate): same card, server keeps the previous answer as one level of undo.
+    await page.click('.ic-more');
+    await page.waitForFunction(() => { const a = document.querySelector('.ic-card .ic-answer'); return a && !a.classList.contains('ic-skeleton') && a.textContent.includes('带宽'); }, null, { timeout: 5000 }).catch(() => {});
+    const regeneratedText = await page.textContent('.ic-card .ic-answer');
+    const after = ctx.sb.tables.mdshare_inline_cards.find((c) => c.doc_id === d.id);
+    ok(after.previous_answer && after.previous_answer.includes('KV cache'), 'regenerate keeps the previous answer server-side (one level of undo)');
+    ok(regeneratedText.includes('带宽'), `regenerate renders the new answer in the card ("${regeneratedText.slice(0, 30)}...")`);
+
+    // 有用 / 不对 (vote).
+    await page.click('.ic-up');
+    await page.waitForFunction(() => document.querySelector('.ic-up').classList.contains('ic-active'), null, { timeout: 3000 });
+    ok(ctx.sb.tables.mdshare_inline_cards.find((c) => c.doc_id === d.id).vote === 'up', 'voting 有用 is saved server-side');
+
+    // 公开/仅自己 toggle.
+    ok((await page.textContent('.ic-vis')).includes('仅自己'), 'a fresh card defaults to private (仅自己)');
+    await page.click('.ic-vis');
+    await page.waitForFunction(() => document.querySelector('.ic-vis').textContent.includes('公开'), null, { timeout: 3000 });
+    ok(ctx.sb.tables.mdshare_inline_cards.find((c) => c.doc_id === d.id).is_public === true, 'toggling public is saved server-side');
+  }, { viewport: { width: 1280, height: 860 } });
+
+  // ---------- Visibility: a public document shows only its is_public cards to an anonymous
+  // viewer; private cards (and private documents) never leak. ----------
+  const cardId = ctx.sb.tables.mdshare_inline_cards.find((c) => c.doc_id === d.id).id;
+  await ownerApi(ctx, 'PATCH', '/api/pin', { id: d.id, kind: 'paste', is_public: true });
+  await withContext(ctx, async (context) => {
+    const page = await openAnon(ctx, context, `/v/${d.id}`);
+    await waitRendered(page);
+    await page.waitForSelector('.ic-card', { timeout: 3000 });
+    ok((await page.locator('.ic-card').count()) === 1, 'an anonymous viewer of a public document sees exactly the one card the owner made public');
+    ok(!(await page.locator('.ic-explain-btn').count()), 'an anonymous viewer gets no "Explain here" toolbar (owner-only)');
+    ok(!(await page.locator('.ic-vote, .ic-vis, .ic-verify, .ic-fold, .ic-more').count()), 'an anonymous viewer gets no card mutation buttons');
+  });
+  await ownerApi(ctx, 'POST', '/api/doc?action=inlinecard', { id: cardId, op: 'visibility', value: false });
+  await withContext(ctx, async (context) => {
+    const page = await openAnon(ctx, context, `/v/${d.id}`);
+    await waitRendered(page);
+    await page.waitForTimeout(500);
+    ok((await page.locator('.ic-card').count()) === 0, 'once the owner sets it back to 仅自己, the anonymous viewer no longer sees it');
+  });
+
+  // ---------- A second, PRIVATE document: an anonymous viewer gets nothing at all, even if a
+  // card on it were somehow made public (the document's own privacy gate runs first). ----------
+  {
+    const priv = await createAs(ctx, { markdown: fixture('loop-doc.md') }, { cookie: ctx.ownerCookie, forwardedFor: XFF });
+    await withContext(ctx, async (context) => {
+      const page = await openAnon(ctx, context, `/v/${priv.json.id}`);
+      ok((await page.content()).length < 20000, 'a private document stays gated for an anonymous viewer regardless of cards');
+    });
+  }
+
+  // ---------- 旧卡片 (old cards): a new version with the anchored passage removed shows the
+  // card in the old-cards panel, not anchored under anything. ----------
+  const v2md = fixture('loop-doc.md').replace(/LOOPMARK[^\n]*\n\n/, '');
+  const { json: v2 } = await createAs(ctx, { markdown: v2md, parent: d.id }, { cookie: ctx.ownerCookie, forwardedFor: XFF });
+  await ownerApi(ctx, 'POST', '/api/doc?action=inlinecard', { id: cardId, op: 'visibility', value: false });
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${v2.id}`);
+    await waitRendered(page);
+    ok(!(await page.locator('.ic-card').count()), 'the removed passage has no card anchored anywhere on the new version');
+    await page.waitForSelector('.ic-old-pill', { timeout: 3000 });
+    ok((await page.textContent('.ic-old-pill')).includes('旧卡片'), 'the old-cards pill shows in the dock');
+    await page.click('.ic-old-pill');
+    await page.waitForSelector('.ic-old-panel:not([hidden])', { timeout: 3000 });
+    ok((await page.textContent('.ic-old-panel')).includes('LOOPMARK'), 'the old card still shows its original quote and answer in the panel');
+  }, { viewport: { width: 1280, height: 860 } });
+
+  // ---------- XSS: a model answer containing script-like markdown is neutralized by the SAME
+  // DOMPurify pipeline the document body uses. ----------
+  {
+    const xssDoc = await createAs(ctx, { markdown: '# XSS 测试\n\n这里有一段 XSSPASSAGE 文字用来测试。\n' }, { cookie: ctx.ownerCookie, forwardedFor: XFF });
+    const r = await ownerApi(ctx, 'POST', '/api/doc?action=explain', { id: xssDoc.json.id, quote: 'XSSPASSAGE 文字', kind: 'ask', question: '<script>window.__xss=1</script> please answer plainly' });
+    // fake-openai always answers deterministic text for the "ask" kind regardless of the
+    // question's own content -- the question itself is never executed either (it only ever
+    // reaches the model as plain text, and the client renders it with textContent).
+    ok(r.status === 200, `explain succeeded (${r.status}): ${JSON.stringify(r.json)}`);
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${xssDoc.json.id}`);
+      await waitRendered(page);
+      await page.waitForSelector('.ic-card', { timeout: 3000 });
+      const hasAlertFired = await page.evaluate(() => window.__xss === 1);
+      ok(!hasAlertFired, 'the question text never executes as script, even rendered via textContent in the toolbar/card');
+      await page.screenshot({ path: ctx.proofPath.replace('.png', '-xss.png') });
+    });
+  }
+
+  // ---------- Owner-only auth matrix on the write surface: a token (any scope, including
+  // activity:write) and an anonymous caller are both refused on explain. ----------
+  const tokRes = await ownerApi(ctx, 'POST', '/api/auth', { action: 'create_token', name: `E2E inline-cards ${rand()}`, scopes: ['documents:read', 'documents:write', 'activity:read', 'activity:write', 'rules:read'] });
+  const token = tokRes.json && tokRes.json.token;
+  ok(!!token, 'test token created');
+  const tokenExplain = await fetch(`${ctx.serverUrl}/api/doc?action=explain`, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ id: d.id, quote: 'LOOPMARK', kind: 'example' }) });
+  ok(tokenExplain.status === 403, `an agent token (even with activity:write) is refused on explain (${tokenExplain.status})`);
+  const anonExplain = await fetch(`${ctx.serverUrl}/api/doc?action=explain`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: d.id, quote: 'LOOPMARK', kind: 'example' }) });
+  ok(anonExplain.status === 401, `an anonymous caller is refused on explain (${anonExplain.status})`);
+
+  // ---------- 390px: a fresh document, select + explain, no sideways scroll, dock stays usable. ----------
+  const { json: m } = await createAs(ctx, { markdown: fixture('loop-doc.md') }, { cookie: ctx.ownerCookie, forwardedFor: XFF });
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${m.id}`);
+    await waitRendered(page);
+    await dragSelect(page, 'LOOPMARK', 20);
+    await page.waitForTimeout(300);
+    await page.waitForSelector('.ic-bar:not([hidden])', { timeout: 3000 });
+    const overflow390 = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(overflow390 <= 0, `390px: the Explain-here row introduces no sideways page scroll (${overflow390}px)`);
+    await page.click('.ic-explain-btn[data-kind="expand"]');
+    await page.waitForSelector('.ic-card .ic-answer:not(.ic-skeleton)', { timeout: 5000 });
+    await page.waitForFunction(() => document.getElementById('fb-bar').hidden, null, { timeout: 3000 });
+    const overflowAfter = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    ok(overflowAfter <= 0, `390px: the rendered card introduces no sideways page scroll (${overflowAfter}px)`);
+    ok(await page.evaluate(() => { const b = document.querySelector('.ic-foot'); const r = b.getBoundingClientRect(); return r.right <= innerWidth + 1; }), '390px: the card\'s button row stays inside the viewport');
+    await page.screenshot({ path: ctx.proofPath.replace('.png', '-390.png') });
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+}
+
 const RUNNERS = {
   'home-page': runHomePage,
   'create-paste-ui': runCreatePasteUi,
@@ -7856,6 +8009,7 @@ const RUNNERS = {
   'doc-endings': runDocEndings,
   'live-feedback': runLiveFeedback,
   'receipts': runReceipts,
+  'inline-cards': runInlineCards,
 };
 
 async function main() {

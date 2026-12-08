@@ -1307,5 +1307,37 @@
       "a token-origin document (no OpenClaw-session origin) shows \"等 <agent> 下次开工时处理\" on the submit toast instead of \"一般 2 分钟内开始处理\"",
       "a hostile ack_note/reply never executes and always renders as literal escaped text in every receipt location"
     ]
+  },
+  {
+    "id": "inline-cards",
+    "name": "Inline answer cards: select a passage, 'Explain here' answers in seconds and stays",
+    "path": "/v/:id -> /api/doc?action=explain|inlinecards|inlinecard",
+    "steps": [
+      "owner selects text, the 'Explain here' row appears under the selection toolbar",
+      "taps 举个例子: a loading skeleton appears instantly, then the deterministic fake-model answer",
+      "reload: the card persists, anchored under the same passage",
+      "再具体点 (regenerate), 有用/不对 (vote), 公开/仅自己 toggle",
+      "the owner makes the document public: an anonymous viewer sees only the public card, no toolbar, no mutation buttons",
+      "toggled back to 仅自己: the anonymous viewer no longer sees it; a private document stays gated regardless",
+      "a new version with the passage removed: the card shows in the 旧卡片 panel, not anchored anywhere",
+      "an answer/question containing script-like text is neutralized (textContent/DOMPurify, never executed)",
+      "an agent token (any scope) and an anonymous caller are both refused on POST ?action=explain",
+      "the same flow at 390px: no sideways scroll, the card's buttons stay inside the viewport"
+    ],
+    "assertions": [
+      "dragging text shows the 'Explain here' row fully on screen, under the selection toolbar",
+      "the loading skeleton renders before the model answers; the final answer matches the deterministic fake-model text",
+      "the card is really saved server-side (mdshare_inline_cards) and tagged 当场生成",
+      "the explain request also records an INFORM-only feedback signal row, never a revise -- Kit is never asked to publish a new version for it",
+      "the card persists after a reload",
+      "regenerate keeps the previous answer server-side (previous_answer, one level of undo)",
+      "vote and the public toggle are saved server-side and reflected in the UI",
+      "an anonymous viewer of a public document sees exactly the owner's public cards, with no toolbar and no mutation buttons",
+      "a private document (or a card set back to 仅自己) is never visible to an anonymous viewer",
+      "a card whose passage was removed in a later version shows in 旧卡片, never as an orphaned anchor",
+      "an XSS-shaped answer/question never executes",
+      "explain is owner-cookie-only: any agent token is 403, anonymous is 401",
+      "no sideways scroll at 390px, in either the toolbar or an answered card"
+    ]
   }
 ]

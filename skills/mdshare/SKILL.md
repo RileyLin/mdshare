@@ -49,6 +49,13 @@ revising) call `list_feedback({ status: "open" })` (or `mdshare-cli feedback`). 
 
 Revise the passage the feedback quotes — don't rewrite the whole document from scratch.
 
+A row with `source: "inline"` is the owner's own on-the-spot "Explain here" tap (inline answer
+cards): the page already answered them in seconds, so skip it when deciding what needs revising.
+If the owner tapped "让 Kit 核实" on one of those cards instead, it shows up as a normal feedback
+row with `context.card_id` set; once you've checked it, call
+`update_inline_card({ id: context.card_id, answer, model? })` to update that same card (it then
+shows "Kit 核实过") — this does not publish a new version and does not need resolve_feedback.
+
 ## Revising
 
 1. Publish the fix: `share_markdown({ markdown, parent: "<original id>" })` (or

@@ -117,13 +117,19 @@
       body.hidden = !collapsed ? true : false;
       collapseBtn.textContent = body.hidden ? T.expandCard : T.collapse;
     });
+    // Read the id from the DOM at click time (el.getAttribute('data-ic-id')), never captured in
+    // this closure: runExplain() below swaps a placeholder id for the real one once the server
+    // answers, by updating the element's attribute -- a closure over `card.id` here would keep
+    // firing every button against the never-real placeholder id forever (found via an actual
+    // "vote 400 Not found" repro: the card looked right on screen, but every button after the
+    // first explain call silently hit a row that doesn't exist).
     if (owner) {
-      el.querySelector('.ic-up').addEventListener('click', function () { doVote(card.id, el.querySelector('.ic-up').classList.contains('ic-active') ? null : 'up'); });
-      el.querySelector('.ic-down').addEventListener('click', function () { doVote(card.id, el.querySelector('.ic-down').classList.contains('ic-active') ? null : 'down'); });
-      el.querySelector('.ic-more').addEventListener('click', function () { doRegenerate(card.id); });
-      el.querySelector('.ic-verify').addEventListener('click', function () { doSimpleOp(card.id, 'verify', T.sentVerify); });
-      el.querySelector('.ic-fold').addEventListener('click', function () { doSimpleOp(card.id, 'fold', T.sentFold); });
-      el.querySelector('.ic-vis').addEventListener('click', function () { doVisibility(card.id, el.querySelector('.ic-vis').getAttribute('data-public') !== '1'); });
+      el.querySelector('.ic-up').addEventListener('click', function () { doVote(el.getAttribute('data-ic-id'), el.querySelector('.ic-up').classList.contains('ic-active') ? null : 'up'); });
+      el.querySelector('.ic-down').addEventListener('click', function () { doVote(el.getAttribute('data-ic-id'), el.querySelector('.ic-down').classList.contains('ic-active') ? null : 'down'); });
+      el.querySelector('.ic-more').addEventListener('click', function () { doRegenerate(el.getAttribute('data-ic-id')); });
+      el.querySelector('.ic-verify').addEventListener('click', function () { doSimpleOp(el.getAttribute('data-ic-id'), 'verify', T.sentVerify); });
+      el.querySelector('.ic-fold').addEventListener('click', function () { doSimpleOp(el.getAttribute('data-ic-id'), 'fold', T.sentFold); });
+      el.querySelector('.ic-vis').addEventListener('click', function () { doVisibility(el.getAttribute('data-ic-id'), el.querySelector('.ic-vis').getAttribute('data-public') !== '1'); });
     }
     cardsById[card.id] = { el: el, data: card };
     return el;
@@ -228,15 +234,24 @@
     }
   }
 
-  // ---------- Initial render: every embedded card, owner + public alike ----------
-  var cards = D.cards || { active: [], old: [] };
-  (cards.active || []).forEach(function (card) {
-    var block = findAnchorBlock(card.quote);
-    if (!block) return; // couldn't re-find the passage in THIS rendered DOM; the panel below still has it if the server called it "old"
-    insertCard(card, lastCardAfter(block));
-    renderCardContent(cardsById[card.id].el, card);
-  });
-  if (owner) buildOldPanel(cards.old || []);
+  // ---------- Initial render: every embedded card, owner + public alike. Deferred to
+  // DOMContentLoaded (same idiom app.js's boot()/reading-modes.js's init() already use): this
+  // script is loaded LAST, but app.js's own render()/enhance() pass (which turns the stored
+  // Markdown into the real #content DOM this file anchors against) is ITSELF deferred the exact
+  // same way when the parser reaches these bottom-of-body <script> tags before the document
+  // finishes parsing -- running this synchronously at top level found zero anchors on every
+  // reload (confirmed: #content was still unenhanced at that point). ----------
+  function renderInitialCards() {
+    var cards = D.cards || { active: [], old: [] };
+    (cards.active || []).forEach(function (card) {
+      var block = findAnchorBlock(card.quote);
+      if (!block) return; // couldn't re-find the passage in THIS rendered DOM; the panel below still has it if the server called it "old"
+      insertCard(card, lastCardAfter(block));
+      renderCardContent(cardsById[card.id].el, card);
+    });
+    if (owner) buildOldPanel(cards.old || []);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', renderInitialCards); else renderInitialCards();
 
   // ---------- Owner-only: the "Explain here" selection-toolbar row ----------
   if (!owner) return;
