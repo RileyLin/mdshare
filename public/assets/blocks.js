@@ -106,14 +106,14 @@
           if (i === active) return;
           active = i;
           steps.forEach(function (s, j) { s.classList.toggle('is-active', j === i); });
-          // Layer 0 is the lead/default media; layer (i+1), if present (the step has its own
-          // image), replaces it while that step is active — otherwise the previous visible
-          // layer (the lead, or an earlier step's own image) is simply left showing.
-          var want = layers[i + 1] ? i + 1 : null;
-          layers.forEach(function (l, j) {
-            if (j === 0) { l.classList.toggle('is-shown', want === null); return; }
-            l.classList.toggle('is-shown', j === want);
-          });
+          // Layer 0 is the lead/default media; layer k (1..N) is step (k-1)'s OWN image, when it
+          // has one. The step a reader is on shows its own image if it has one, otherwise
+          // whichever image is still the most recently shown one (an earlier step's own image, or
+          // the lead) stays visible — never an empty box just because THIS step didn't supply a
+          // new picture.
+          var want = 0;
+          for (var k = i + 1; k >= 1; k--) { if (layers[k] && layers[k].children.length) { want = k; break; } }
+          layers.forEach(function (l, j) { l.classList.toggle('is-shown', j === want); });
         };
         setActive(0);
         this.__stepIO = new IntersectionObserver(function (entries) {

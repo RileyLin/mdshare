@@ -1,7 +1,7 @@
 /* mdshare "blocks" library, phase 1 (2026-12-08) — visual styles for the 3 showcase custom
  * elements (mdshare-scrolly, mdshare-stat-row, mdshare-before-after). Skin-token-only: every
  * color/radius/shadow/font below is one of the existing CSS custom properties mdshare.css/
- * skins.css already define per skin (--paper/--card/--ink/--accent/--line/--shadow-*/--radius/
+ * skins.css already define per skin (--paper/--card/--ink/--accent/--line/--shadow-1/--radius/
  * --sans/--serif/--mono/--ease) — never a hardcoded hex — so every block looks right in every
  * skin (warm/studio/editorial/terminal/notion/digest/origin/linear/raft) and in dark mode with
  * zero extra rules here.
@@ -60,13 +60,13 @@ mdshare-scrolly .mds-step p:last-child { margin-bottom: 0; }
 
 @media (max-width: 640px) {
   mdshare-scrolly { grid-template-columns: 1fr; gap: 14px; }
-  mdshare-scrolly .mds-sticky { position: static; order: 1; aspect-ratio: 16 / 10; }
+  mdshare-scrolly .mds-sticky { position: relative; order: 1; aspect-ratio: 16 / 10; }
   mdshare-scrolly .mds-steps { order: 2; gap: 14px; padding-bottom: 0; }
   mdshare-scrolly .mds-step { opacity: 1; } /* every step readable without relying on scroll-spy on a phone */
 }
 @media print {
   mdshare-scrolly { grid-template-columns: 1fr; }
-  mdshare-scrolly .mds-sticky { position: static; }
+  mdshare-scrolly .mds-sticky { position: relative; }
   mdshare-scrolly .mds-media { position: static; opacity: 1; display: none; }
   mdshare-scrolly .mds-media:first-child { display: flex; }
   mdshare-scrolly .mds-step { opacity: 1; }

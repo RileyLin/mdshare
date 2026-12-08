@@ -346,7 +346,7 @@ optional delta pill and source line, meant to lead a section rather than sit in 
 One line per stat: "value | label" plus optional "| delta: text" / "| source: text" (either order),
 and the same trailing {up}/{down}/{accent} tone suffix `:::stats` uses (colors the delta pill):
 :::stat
-76s | end-to-end benchmark | delta: from 336s {down}
+76s | end-to-end benchmark | delta: from 336s {up}
 2,400 | lines of code
 $230 | Claude API spend | source: usage dashboard
 :::

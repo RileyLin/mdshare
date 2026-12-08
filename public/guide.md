@@ -240,14 +240,14 @@ optional `| delta: text` and `| source: text` in either order, and the same `{up
 
 ````markdown
 :::stat
-76s | end-to-end benchmark | delta: from 336s {down}
+76s | end-to-end benchmark | delta: from 336s {up}
 2,400 | lines of code
 $230 | Claude API spend | source: usage dashboard
 :::
 ````
 
 :::stat
-76s | end-to-end benchmark | delta: from 336s {down}
+76s | end-to-end benchmark | delta: from 336s {up}
 2,400 | lines of code
 $230 | Claude API spend | source: usage dashboard
 :::
