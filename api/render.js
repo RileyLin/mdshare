@@ -16,6 +16,7 @@ import { renderDiagram } from './_lib/diagram-page.js';
 import { renderCollection } from './_lib/collection-page.js';
 import { versionInfo, parseOrigin } from './_lib/activity.js';
 import { structureForPage } from './_lib/structure.js';
+import { cardsForFamily } from './_lib/inline-cards.js';
 import { resolveDocStyleForRender } from './_lib/style.js';
 import { tokenNameById } from './_lib/agent-tokens.js';
 import { withErrors } from './_lib/events.js';
@@ -87,7 +88,7 @@ function langSwitchHtml({ owner, version }) {
   return `<nav class="lang-switch" id="lang-switch" aria-label="${version.lang === 'zh' ? '语言' : 'Language'}">${items}</nav>`;
 }
 
-function docPage({ id, title, markdown, owner, row, version, structure, docStyle, agentLabel, agentTokenOrigin }) {
+function docPage({ id, title, markdown, owner, row, version, structure, docStyle, agentLabel, agentTokenOrigin, cards }) {
   const crumbs = owner
     ? `<a href="/dashboard">Library</a><span class="sep">›</span><b id="crumb-title">${esc(title)}</b>`
     : `<b id="crumb-title">${esc(title)}</b>`;
@@ -112,6 +113,13 @@ function docPage({ id, title, markdown, owner, row, version, structure, docStyle
     // reader" flag that hides every other owner-only control) so the client never renders a
     // generate affordance a non-owner viewer could not actually use.
     structure: structure || null, canGenerateModes: owner,
+    // Inline answer cards (migration 030, api/_lib/inline-cards.js): the owner sees every card
+    // for this version family (`active` anchored to the CURRENT content, `old` -- 旧卡片 -- a
+    // card whose passage no longer appears); a public reader of a public document sees only the
+    // `active`, `is_public: true` ones -- cardsForFamily() itself enforces this split (never a
+    // client-side-only filter), the same posture structureForPage()'s owner/public split has.
+    // `canExplain` mirrors `owner` exactly, same as `canGenerateModes` above.
+    cards: cards || { active: [], old: [] }, canExplain: owner,
     // C2b (contract/PLAN.md Section 2): per-document style metadata, re-validated on the way out
     // (api/_lib/style.js's resolveDocStyleForRender(), which itself calls sanitizeStyleMeta() --
     // the only validator) for ANY visible viewer, owner or a public reader including signed out --
@@ -153,7 +161,7 @@ ${owner ? `<div class="editor" id="editor"><div class="editor-pane"><div class="
 <button class="btn icon to-top" id="to-top" type="button" aria-label="Back to top">↑</button>
 ${toast()}
 ${dataBlock(data)}
-${scripts(owner ? ['marked', 'purify', 'hljs', 'contract', 'qblocks', 'render', 'app', 'skins', 'restyle', 'modes', 'labels', 'loop', 'qcards'] : ['marked', 'purify', 'hljs', 'contract', 'qblocks', 'render', 'app', 'skins', 'restyle', 'modes'])}
+${scripts(owner ? ['marked', 'purify', 'hljs', 'contract', 'qblocks', 'render', 'app', 'skins', 'restyle', 'modes', 'labels', 'loop', 'qcards', 'cards'] : ['marked', 'purify', 'hljs', 'contract', 'qblocks', 'render', 'app', 'skins', 'restyle', 'modes', 'cards'])}
 </body></html>`;
 }
 
@@ -200,17 +208,19 @@ async function handler(req, res) {
   // "no response after 3000ms" with the fix applied). versionInfo() is NOT wrapped: it has no
   // optional-degrade fallback today (a version-chain error is a real 500, unchanged by this fix).
   const owner = authed && req.query.as !== 'reader';
-  const [version, structure, docStyle, agentLabel] = await Promise.all([
+  const rootId = row.root_id || id;
+  const [version, structure, docStyle, agentLabel, cards] = await Promise.all([
     versionInfo(id, row, { owner }),
     withTimeout(structureForPage(row, id, { owner }).catch(() => null), OPTIONAL_LOOKUP_TIMEOUT_MS, null),
     withTimeout(resolveDocStyleForRender(row).catch(() => ({ style: {}, skin: null })), OPTIONAL_LOOKUP_TIMEOUT_MS, { style: {}, skin: null }),
     owner ? resolveAgentLabel(sessionOwner(req, res), row) : null,
+    withTimeout(cardsForFamily(row, rootId, { ownerView: owner }).catch(() => ({ active: [], old: [] })), OPTIONAL_LOOKUP_TIMEOUT_MS, { active: [], old: [] }),
   ]);
   // `agentLabel` above is the whole resolveAgentLabel() result ({label, tokenOrigin} | null) --
   // kept as ONE destructured slot (not two) so this Promise.all block's own text stays identical
   // to what tests/style-render.test.mjs's L1 mutation proof matches literally; unpacked into the
   // two page-data fields docPage() actually needs right where it's used, one line down.
-  return res.status(200).send(docPage({ id, title, markdown, owner, row, version, structure, docStyle, agentLabel: agentLabel ? agentLabel.label : null, agentTokenOrigin: agentLabel ? agentLabel.tokenOrigin : false }));
+  return res.status(200).send(docPage({ id, title, markdown, owner, row, version, structure, docStyle, agentLabel: agentLabel ? agentLabel.label : null, agentTokenOrigin: agentLabel ? agentLabel.tokenOrigin : false, cards }));
 }
 
 export default withErrors('render', handler);

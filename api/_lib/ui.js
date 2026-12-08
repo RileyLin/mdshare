@@ -113,6 +113,7 @@ ${alternate ? `<link rel="alternate" type="text/markdown" href="${esc(alternate)
 <link rel="stylesheet" href="/assets/cjk-fonts.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/skins2.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/reading-modes.css?v=${ASSET_V}">
+<link rel="stylesheet" href="/assets/inline-cards.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/variants.css?v=${ASSET_V}">
 ${extraHead}
 <script>${PREFS_BOOT}</script>
@@ -150,6 +151,11 @@ export function scripts(list) {
     qcards: `/assets/question-cards.js?v=${ASSET_V}`,
     inbox: `/assets/inbox.js?v=${ASSET_V}`,
     modes: `/assets/reading-modes.js?v=${ASSET_V}`,
+    // Inline answer cards (migration 030, 2026-12-07): renders every viewer's embedded `cards`
+    // data (owner: active + 旧卡片; reader: public-only active), and -- owner pages only, gated the
+    // same way loop.js already gates itself (window.MDShareState.authed) -- the "Explain here"
+    // selection-toolbar row. Loaded for every doc viewer, same list position as 'modes'.
+    cards: `/assets/inline-cards.js?v=${ASSET_V}`,
   };
   return list.map((k) => `<script src="${map[k]}"></script>`).join('\n');
 }

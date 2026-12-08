@@ -149,7 +149,7 @@ test('feedback: validated, stored with context, listed with doc title and origin
   assert.equal(stored.status, 'open', 'status from the request body is ignored');
   assert.equal(stored.quote.length, 1000);
   assert.equal(stored.note.length, 2000);
-  assert.deepEqual(stored.context, { heading: 'Intro', before: 'b', after: 'a' });
+  assert.deepEqual(stored.context, { heading: 'Intro', before: 'b', after: 'a', card_id: null });
 
   const list = await doc({ action: 'feedback', status: 'open' }, { headers: { cookie: COOKIE } });
   const item = list.body.items.find((f) => f.id === stored.id);
@@ -270,7 +270,8 @@ test('create: checks always present; origin only for trusted creators; ignored k
 // (migration 021, 2026-12-01) add exactly one more fixed query to every render.js page view (a
 // by-id lookup on mdshare_doc_structure, almost always zero rows) — still O(1), just a higher
 // constant, so the thresholds below moved from 2 to 3; see reading-modes-2026-12-01/REPORT.md
-// "cost per doc" for the tradeoff.
+// "cost per doc" for the tradeoff. Inline answer cards (migration 030, 2026-12-07) add exactly
+// one more (a scoped select on mdshare_inline_cards, almost always zero rows) -- 3 to 4.
 test('version lookups cost a fixed number of queries however long the chain is', async () => {
   const N = 30;
   const ids = [];
@@ -283,11 +284,11 @@ test('version lookups cost a fixed number of queries however long the chain is',
   const anonOld = await count(() => call(renderHandler, { query: { id: ids[0] } }));
   assert.equal(anonOld.r.statusCode, 200);
   assert.match(anonOld.r.body, new RegExp(`href="/v/${ids[N - 1]}"`), 'the oldest version points at the newest');
-  assert.ok(anonOld.n <= 3, `anonymous page view of the oldest version: ${anonOld.n} queries (row + family + structure)`);
+  assert.ok(anonOld.n <= 4, `anonymous page view of the oldest version: ${anonOld.n} queries (row + family + structure + cards)`);
 
   const ownerMid = await count(() => call(renderHandler, { query: { id: ids[12] }, headers: { cookie: COOKIE } }));
   assert.match(ownerMid.r.body, /v13/, 'owner sees the stored version number');
-  assert.ok(ownerMid.n <= 3, `owner page view in the middle of the chain: ${ownerMid.n} queries`);
+  assert.ok(ownerMid.n <= 4, `owner page view in the middle of the chain: ${ownerMid.n} queries`);
 
   const api = await count(() => doc({ action: 'versions', id: ids[12] }, { headers: { cookie: COOKIE } }));
   assert.equal(api.r.body.versions.length, N);
@@ -296,7 +297,7 @@ test('version lookups cost a fixed number of queries however long the chain is',
 
   const newest = await count(() => call(renderHandler, { query: { id: ids[N - 1] } }));
   assert.doesNotMatch(newest.r.body, /version-banner/, 'the newest version has no banner');
-  assert.ok(newest.n <= 3);
+  assert.ok(newest.n <= 4);
 });
 
 test('a branch (two versions of one parent) points the old version at the newest of them', async () => {

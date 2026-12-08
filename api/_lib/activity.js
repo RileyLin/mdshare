@@ -279,7 +279,6 @@ export async function listReads(me, { ids, unread, days }) {
 //   3. { id, label?, kind?, quote?, note?, context? } a quick label (or the original shape)
 // `label_tip` NEVER comes from the client -- it is looked up from api/_lib/labels.js by id, here,
 // the one place a label turns into the instruction text an agent reads.
-const SOURCES = ['page', 'chat', 'import', 'agent'];
 // F2 (adversarial review, 2026-12-07 "chat corrections"): `source:'chat'` is reserved for
 // createCorrection() below (POST ?action=correction) -- the OLD, generic feedback POST
 // (validateFeedback/parseFeedbackExtras, this function) never accepts it, even from the owner's
@@ -290,6 +289,18 @@ const SOURCES = ['page', 'chat', 'import', 'agent'];
 // exactly the >=2-evidence bypass PLAN.md decision 2 says must not exist. This path was
 // owner-cookie-only already (api/doc.js's `feedback` action is `auth: 'owner'`), so no token
 // could reach it; it is refused outright now rather than left reachable by a future token path.
+// 'inline' (inline answer cards, migration 030, 2026-12-07): a card-generation request records
+// its own inform-only signal row (api/_lib/inline-cards.js) through this SAME validator/writer --
+// never a second feedback mechanism. It is a distinct source from 'page' (the human's own
+// quick-label tap) for exactly one reason: feedbackIntent() below treats `source: 'inline'` as
+// ALWAYS 'inform', regardless of kind/label, because the owner already got their answer on the
+// page the instant they asked -- the task's own "Kit must NOT be asked to publish a new version
+// for these" requirement. A human tapping the identical 举个例子 chip directly on a passage
+// (source: 'page') keeps today's behavior unchanged (that IS a real correction, 'revise'). Both
+// 'chat' and 'inline' are real SOURCES values; 'inline' goes through the normal page-feedback
+// validator (PAGE_FEEDBACK_SOURCES below) while 'chat' is refused there and only reachable
+// through createCorrection().
+const SOURCES = ['page', 'chat', 'import', 'agent', 'inline'];
 const PAGE_FEEDBACK_SOURCES = SOURCES.filter((s) => s !== 'chat');
 // M3/L3 (review fixes, 2026-12-03): exported so the client-side cap (question-cards.js ticking,
 // question-blocks.js's choice-label parsing) can be pinned to the SAME number instead of each
@@ -437,7 +448,12 @@ export function validateFeedback(body) {
   if (!(quote && quote.trim()) && !(note && note.trim())) return { error: 'Select some text or write a note' };
   if (kind === 'note' && !(note && note.trim())) return { error: 'A note needs text' };
   const c = b.context && typeof b.context === 'object' ? b.context : {};
-  const context = { heading: clip(c.heading, 200), before: clip(c.before, 200), after: clip(c.after, 200) };
+  // `card_id` (migration 030, 2026-12-07): optional, validated like any other id -- links a
+  // feedback row to the inline answer card it was raised from ("让 Kit 核实"/"写进正文", and the
+  // inline-explain signal row itself), so an agent reading list_feedback/GET ?action=feedback
+  // can find the card without a second lookup mechanism. `null` for every feedback row that was
+  // never raised from a card (i.e. every row before this feature, and every ordinary chip tap).
+  const context = { heading: clip(c.heading, 200), before: clip(c.before, 200), after: clip(c.after, 200), card_id: isValidId(c.card_id) ? c.card_id : null };
   // label_tip is looked up here, from the catalog, by the validated id -- never from b.label_tip
   // (that key does not exist on the client at all; public/assets/labels.generated.js never ships
   // tip text, see scripts/build-labels-assets.mjs).
@@ -539,6 +555,10 @@ export function feedbackIntent(f) {
   // "capture chat corrections" (NORTH-STAR.md) would be pointless if marking a chat row 'inform'
   // here also silently dropped it out of api/_lib/rules.js's own grouping.
   if (f.source === 'chat') return 'inform';
+  // Inline answer cards (migration 030, 2026-12-07): a `source: 'inline'` row is ALWAYS inform,
+  // regardless of its kind/label -- see the SOURCES comment above for why this needs its own
+  // source value rather than reusing 'page'. Checked first, before any kind-specific rule below.
+  if (f.source === 'inline') return 'inform';
   if (f.kind === 'verdict') return INFORM_VERDICTS.includes(f.verdict) ? 'inform' : 'revise';
   if (f.kind === 'label') return INFORM_LABELS.includes(f.label) ? 'inform' : 'revise';
   if (f.kind === 'answer') return f.card_intent === 'improve' && answerHasContent(f) ? 'revise' : 'inform';

@@ -69,7 +69,7 @@ function uniqueConstraintViolation(table, newRows, existingRows) {
   }
   return null;
 }
-const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules'];
+const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates'];
 // mdshare_users (013) is the accounts table itself: no owner_id, ids from an identity.
 const KNOWN_TABLES = [...OWNER_TABLES, 'mdshare_users'];
 // User #1, the owner, as migrations 013 + 014 leave it (quotas NULL = unlimited, G2).
@@ -95,6 +95,8 @@ const TABLE_DEFAULTS = {
   mdshare_structure_generates: () => ({ owner_id: 1, created_at: new Date().toISOString() }),
   mdshare_quiz_results: () => ({ owner_id: 1, created_at: new Date().toISOString(), answers: [], prompt: null }),
   mdshare_rules: () => ({ owner_id: 1, created_at: new Date().toISOString(), scope: 'global', sync_to_agents: false, status: 'proposed', source_feedback_ids: [], source_question_key: null, approved_at: null, retired_at: null, last_read_at: null, read_count: 0, violation_count: 0 }),
+  mdshare_inline_cards: () => ({ owner_id: 1, anchor_heading: null, question: null, answer: null, previous_answer: null, source: 'builtin', model: null, status: 'ok', vote: null, is_public: false, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
+  mdshare_inline_card_generates: () => ({ owner_id: 1, created_at: new Date().toISOString() }),
   mdshare_users: () => ({ created_at: new Date().toISOString(), label: null, entry_hash: null, disabled: false, quota_docs_per_day: 200, quota_bytes: 524288, sessions_valid_after: null }),
 };
 
@@ -295,8 +297,9 @@ const DEFAULT_CHECKS = {
     // 025: the verdict bar's three buttons. NEVER an Intent id (F1's own bug) -- `card_intent`
     // (028) is its own column/check, never shares this one again.
     verdict: [null, 'approved', 'approved-with-notes', 'denied'],
-    // 025: the four feedback origins.
-    source: [null, 'page', 'chat', 'import', 'agent'],
+    // 025: the four feedback origins, widened by 030 to add 'inline' (the inline-answer-card
+    // signal row's own distinguishing value -- see api/_lib/activity.js's SOURCES comment).
+    source: [null, 'page', 'chat', 'import', 'agent', 'inline'],
     // 026: draft added to the original three.
     status: ['draft', 'open', 'resolved', 'dismissed'],
     // 028: a :::question card's own declared Intent -- additive, nullable, its own enum.
@@ -604,6 +607,25 @@ export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks:
         const used = tables.mdshare_structure_generates.filter((r) => r.owner_id === args.p_owner && new Date(r.created_at).getTime() >= since).length;
         if (used < args.p_max) {
           tables.mdshare_structure_generates.push({ id: args.p_id, owner_id: args.p_owner, created_at: new Date().toISOString() });
+          allowed = true;
+        }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(allowed));
+      return;
+    }
+    // migrations/030_inline_cards.sql mdshare_reserve_inline_card_generate(p_owner, p_max, p_id):
+    // the same shape as mdshare_reserve_skin_generate/mdshare_reserve_structure_generate above,
+    // over mdshare_inline_card_generates -- api/_lib/inline-cards.js's daily explain-request cap.
+    if (name === 'mdshare_reserve_inline_card_generate') {
+      let args;
+      try { args = JSON.parse((await readBody(req)) || '{}'); } catch { throw new UnsupportedQueryError('rpc body was not valid JSON'); }
+      let allowed = false;
+      if (Number.isInteger(args.p_owner) && Number.isInteger(args.p_max) && args.p_max > 0 && typeof args.p_id === 'string' && args.p_id) {
+        const since = Date.now() - 24 * 3600 * 1000;
+        const used = tables.mdshare_inline_card_generates.filter((r) => r.owner_id === args.p_owner && new Date(r.created_at).getTime() >= since).length;
+        if (used < args.p_max) {
+          tables.mdshare_inline_card_generates.push({ id: args.p_id, owner_id: args.p_owner, created_at: new Date().toISOString() });
           allowed = true;
         }
       }

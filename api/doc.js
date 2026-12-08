@@ -87,6 +87,25 @@
 //                          never a token of any scope: the Rules view's own retire/restore
 //                          buttons, refused on a still-`proposed` row (answer its question card
 //                          instead).
+//   POST ?action=explain   owner ONLY (cookie; tokens are refused outright). {id, quote, heading?,
+//                          kind: example|rephrase|expand|ask, question?} -> {ok, card}. Inline
+//                          answer cards (migration 030, api/_lib/inline-cards.js): the page's own
+//                          on-demand model answers in seconds, grounded in the section around the
+//                          quote and the owner's own ACTIVE writing/communication rules; no
+//                          tools. Also records an inform-intent feedback signal row (never a
+//                          revise -- Kit is never asked to publish a new version for one of
+//                          these).
+//   GET  ?action=inlinecards   owner ONLY (cookie). ?id=<doc> -> {ok, active, old}: this owner's
+//                          refresh path after a mutation (the public page gets its cards embedded
+//                          server-side by api/render.js instead, visibility-filtered there).
+//   POST ?action=inlinecard    owner ONLY (cookie). {id: <card id>, op: vote|visibility|verify|
+//                          fold|regenerate, value?} -- 有用/不对 (vote), 公开/仅自己 (visibility),
+//                          让 Kit 核实 / 写进正文 (verify/fold -- both a revise-intent feedback row
+//                          referencing the card), 再具体点 (regenerate -- same card, one level of
+//                          undo).
+//   POST ?action=inlinecardupdate  owner | activity:write. {id: <card id>, answer, model?} -- the
+//                          writing agent's own update after "让 Kit 核实" (v1.1): always stamps
+//                          source: 'agent' ("Kit 核实过").
 // Every action is declared in ACTIONS with its `auth`, and every GET action with its own `rate`
 // limiter (READ_RATE_LIMIT a minute per token, or per IP for the owner session -> 429, checked in
 // handler() after the auth check and before run()); scripts/check-invariants.mjs fails if one
@@ -119,6 +138,9 @@ import { listTopicsWithCounts, topicDocs, shelfData, retagDocument, editTopic, n
 import { augmentWithSemantic } from './_lib/embeddings.js';
 import { validateGenerateInput, generateStructure } from './_lib/structure.js';
 import { listRulesForOwner, listRulesForAgent, proposeRules, setRuleStatus, RULE_STATUSES, isValidRuleId } from './_lib/rules.js';
+import {
+  validateExplainInput, generateExplanation, listForOwner, voteCard, setCardVisibility, regenerateCard, requestVerify, requestFold, agentUpdateCard,
+} from './_lib/inline-cards.js';
 
 // Reads cost real queries (search: a LIKE scan over every row; collection: a 5000-row index scan or
 // a 3-query TOC) and documents:read / activity:read tokens go to third-party agents, so every GET
@@ -170,6 +192,12 @@ function ownerRateLimited(limiter, res, me) {
 const skinSaveLimiter = writeLimiter('skin saves');
 const skinDeleteLimiter = writeLimiter('skin deletes');
 const styleLimiter = writeLimiter('style updates');
+// Inline answer cards (migration 030): `explain` costs a real model call so it gets its own,
+// tighter-than-feedback limiter (interactive clicking, not a flood); `inlinecard` covers the
+// cheaper vote/visibility/verify/fold/regenerate mutations with the SAME shape as skinsave/
+// skindelete/style above.
+const explainLimiter = writeLimiter('explain requests');
+const inlineCardLimiter = writeLimiter('inline card actions');
 // F7 (adversarial review, 2026-12-04): `POST ?action=rules {propose:true}` had NO rate limit at
 // all -- api/doc.js only auto-checks handler()'s `rate` for GET actions, and each propose call
 // reads up to 1,000 feedback rows; proven with 120 sequential rules:propose POSTs in one minute,
@@ -636,6 +664,94 @@ const ACTIONS = {
       if (!isValidRuleId(body.id) || !['active', 'retired'].includes(body.setStatus)) return [400, { error: 'Send { id, setStatus: "active"|"retired" }' }];
       const r = await setRuleStatus(me, body.id, body.setStatus);
       return r.error ? [400, { error: r.error }] : [200, { ok: true, rule: r.rule }];
+    },
+  },
+  // Inline answer cards ("select a passage, get an answer right there", migration 030,
+  // api/_lib/inline-cards.js): owner ONLY (cookie) for every mutation -- tokens are refused
+  // outright per the approved design (flow.zh.md: "只有文档主人能点"), matching structuregenerate's
+  // own "no agent-token scope" posture just below. A public viewer's cards are embedded
+  // server-side by api/render.js instead of fetched through this file at all.
+  explain: {
+    auth: 'owner', httpMethod: 'POST',
+    async run({ body, me, req, res, agentAuth }) {
+      const limited = writeRateLimited(explainLimiter, req, res, agentAuth, me);
+      if (limited) return limited;
+      const v = validateExplainInput(body);
+      if (v.error) return [400, { error: v.error }];
+      const { row, dbError } = await readOwned('mdshare_pastes', me, v.value.id, 'id,content,root_id,origin,expires_at');
+      if (dbError) return [503, { error: 'Temporarily unavailable' }];
+      if (!row) return [404, { error: 'Not found or expired' }];
+      try {
+        const card = await generateExplanation(me, row, v.value);
+        return [200, { ok: true, card }];
+      } catch (e) {
+        if (e && e.kind) return [e.kind === 'timeout' ? 504 : e.kind === 'offline' ? 503 : 502, { error: e.message, kind: e.kind }];
+        if (e && e.status) return [e.status, { error: e.message, ...(e.retryAfter ? { retry_after: e.retryAfter } : {}) }];
+        throw e;
+      }
+    },
+  },
+  inlinecards: {
+    auth: 'owner', httpMethod: 'GET', rate: readLimiter('inline card lookups'),
+    async run({ query, me }) {
+      if (!isValidId(query.id)) return [400, { error: 'Missing or invalid id' }];
+      const r = await listForOwner(me, String(query.id));
+      if (r.error === 'db') return [503, { error: 'Temporarily unavailable' }];
+      if (r.error === 'not_found') return [404, { error: 'Not found or expired' }];
+      return [200, { ok: true, active: r.active, old: r.old }];
+    },
+  },
+  inlinecard: {
+    auth: 'owner', httpMethod: 'POST',
+    async run({ body, me, req, res, agentAuth }) {
+      const limited = writeRateLimited(inlineCardLimiter, req, res, agentAuth, me);
+      if (limited) return limited;
+      if (!isValidId(body.id)) return [400, { error: 'Missing or invalid id' }];
+      const ops = ['vote', 'visibility', 'verify', 'fold', 'regenerate'];
+      if (!ops.includes(body.op)) return [400, { error: `op must be one of ${ops.join(', ')}` }];
+      if (body.op === 'vote') {
+        const r = await voteCard(me, body.id, body.value === 'up' || body.value === 'down' ? body.value : null);
+        return r.error ? [400, { error: r.error }] : [200, { ok: true, card: r.card }];
+      }
+      if (body.op === 'visibility') {
+        const r = await setCardVisibility(me, body.id, body.value === true);
+        return r.error ? [400, { error: r.error }] : [200, { ok: true, card: r.card }];
+      }
+      // verify/fold/regenerate all need the owning document's current content.
+      const cardRows = await selectOwned('mdshare_inline_cards', me, `id=eq.${encodeURIComponent(body.id)}&select=doc_id&limit=1`).catch(() => []);
+      if (!cardRows.length) return [404, { error: 'Not found' }];
+      const { row, dbError } = await readOwned('mdshare_pastes', me, cardRows[0].doc_id, 'id,content,origin,expires_at');
+      if (dbError) return [503, { error: 'Temporarily unavailable' }];
+      if (!row) return [404, { error: 'Not found or expired' }];
+      if (body.op === 'verify') {
+        const r = await requestVerify(me, body.id, row);
+        return r.error ? [400, { error: r.error }] : [200, { ok: true, feedback: r.feedback }];
+      }
+      if (body.op === 'fold') {
+        const r = await requestFold(me, body.id, row);
+        return r.error ? [400, { error: r.error }] : [200, { ok: true, feedback: r.feedback }];
+      }
+      try {
+        const r = await regenerateCard(me, body.id, row);
+        return r.error ? [400, { error: r.error }] : [200, { ok: true, card: r.card }];
+      } catch (e) {
+        if (e && e.kind) return [e.kind === 'timeout' ? 504 : e.kind === 'offline' ? 503 : 502, { error: e.message, kind: e.kind }];
+        if (e && e.status) return [e.status, { error: e.message, ...(e.retryAfter ? { retry_after: e.retryAfter } : {}) }];
+        throw e;
+      }
+    },
+  },
+  // v1.1: the writing agent's own update to a card after "让 Kit 核实" -- owner|activity:write
+  // (the SAME scope family resolve/ack already use for "an agent acting on feedback it was
+  // handed"), never a new scope family of its own for one tiny write.
+  inlinecardupdate: {
+    auth: 'owner|activity:write', httpMethod: 'POST',
+    async run({ body, me, req, res, agentAuth }) {
+      const limited = writeRateLimited(inlineCardLimiter, req, res, agentAuth, me);
+      if (limited) return limited;
+      if (!isValidId(body.id)) return [400, { error: 'Missing or invalid id' }];
+      const r = await agentUpdateCard(me, body.id, { answer: body.answer, model: body.model });
+      return r.error ? [400, { error: r.error }] : [200, { ok: true, card: r.card }];
     },
   },
   // Reading modes (migration 021, api/_lib/structure.js): 概念图 (concept map) and 考考我 (quiz) as
