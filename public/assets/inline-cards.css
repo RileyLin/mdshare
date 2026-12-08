@@ -38,11 +38,9 @@
 .ic-answer p:last-child { margin-bottom: 0; }
 .ic-error-text { color: var(--bad); font: 500 13.5px var(--sans); }
 
-/* Loading skeleton -- three shimmering lines, no layout jump once the real answer replaces them. */
-.ic-skel-line { display: block; height: 13px; margin: 7px 0; border-radius: 6px; background: linear-gradient(90deg, var(--line) 25%, var(--line-2) 50%, var(--line) 75%); background-size: 200% 100%; animation: ic-shimmer 1.4s ease-in-out infinite; }
-.ic-skel-line.short { width: 60%; }
-@keyframes ic-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) { .ic-skel-line { animation: none; background: var(--line); } }
+/* The shimmer skeleton has been replaced by wow.css's .ic-thinking (three dots), Signature C,
+   2026-12-08 -- kept the .ic-skeleton STATE class (toggled by showLoading/renderCardContent) so
+   nothing else keyed off it needs to change; its old flat shimmer content is gone. */
 
 .ic-foot { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
 .ic-btn {

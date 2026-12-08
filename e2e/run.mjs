@@ -2464,6 +2464,104 @@ async function runBlocksShowcase(ctx, ok) {
   }, { viewport: { width: 390, height: 900 } });
 }
 
+// Wow restyle preview, Signature A (2026-12-08, agent/wow-restyle, NOT merged/shipped;
+// projects/mdshare/wow-restyle-2026-12-08): the opening choreography (public/assets/
+// wow-signature.js) -- the title's words rise line-by-line, the summary fades in, then the top
+// reading-progress bar draws once, left to right. Covers: it actually plays (every word settles,
+// the summary fades in, the one-time draw overlay cleans itself up), it plays only once (calling
+// the same entry point again is a no-op), it is skipped ENTIRELY under prefers-reduced-motion
+// (progressive enhancement -- the plain title is visible immediately, never hidden-then-shown),
+// and it causes no measurable layout shift (reuses BLOCKS_PERF_SPY's CLS observer).
+async function runWowSignatureA(ctx, ok) {
+  const md = `# 一个足够长、会在手机上换行两行的标题测试
+
+:::summary 结论
+这是用于验证开片编排的摘要卡片。
+:::
+
+## 正文
+
+普通段落。
+`;
+  const { id } = await seedDoc(ctx, md);
+  await withContext(ctx, async (context) => {
+    await context.addInitScript(BLOCKS_PERF_SPY);
+    const page = await openOwner(ctx, context, `/v/${id}`);
+    await waitRendered(page);
+    // Isolate from ordinary page-chrome settling (header/footer reflow as owner-only controls
+    // finish laying out, webfont swaps) -- same precedent as the blocks-showcase perf check: this
+    // is SIGNATURE A's own CLS budget, not a whole-page one. The choreography itself only starts
+    // once document.fonts.ready resolves (wow-signature.js), so resetting right after the DOM is
+    // rendered and waiting past that point isolates exactly the window the sequence runs in.
+    await page.waitForTimeout(350);
+    await page.evaluate(() => { window.__perf.shifts = []; });
+    await page.waitForTimeout(1900);
+    const r = await page.evaluate(() => {
+      const words = Array.prototype.slice.call(document.querySelectorAll('.wow-word'));
+      return {
+        armed: document.documentElement.classList.contains('wow-armed'),
+        wordCount: words.length,
+        allIn: words.length > 0 && words.every((w) => w.classList.contains('wow-in')),
+        summaryIn: !!document.querySelector('.wow-summary-target.wow-in'),
+        drawGone: !document.querySelector('.wow-bar-draw'),
+      };
+    });
+    ok(r.armed && r.wordCount > 0 && r.allIn, `signature A plays: the title's words all settle into view (${JSON.stringify(r)})`);
+    ok(r.summaryIn, 'the summary card fades in as part of the same sequence');
+    ok(r.drawGone, 'the one-time progress-bar draw overlay cleans itself up afterwards');
+    const perf = await page.evaluate(() => window.__perf);
+    const cls = (perf.shifts || []).reduce((a, b) => a + b, 0);
+    ok(cls < 0.05, `the opening choreography causes negligible layout shift (cumulative score ${cls})`);
+    const again = await page.evaluate(() => {
+      const before = document.querySelectorAll('.wow-word').length;
+      window.MDShareWow.openCeremony(document.getElementById('content'));
+      return { before, after: document.querySelectorAll('.wow-word').length, draw: document.querySelectorAll('.wow-bar-draw').length };
+    });
+    ok(again.before === again.after && again.draw === 0, `calling openCeremony again is a no-op -- it only ever plays once (${JSON.stringify(again)})`);
+    await page.screenshot({ path: ctx.proofPath });
+  }, { viewport: { width: 390, height: 844 } });
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${id}`);
+    await waitRendered(page);
+    await page.waitForTimeout(600);
+    const r = await page.evaluate(() => ({
+      armed: document.documentElement.classList.contains('wow-armed'),
+      words: document.querySelectorAll('.wow-word').length,
+      titleVisible: !!document.querySelector('#content h1') && document.querySelector('#content h1').getBoundingClientRect().width > 0,
+    }));
+    ok(!r.armed && r.words === 0 && r.titleVisible, `prefers-reduced-motion skips the choreography entirely -- the plain title shows immediately (${JSON.stringify(r)})`);
+  }, { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+}
+
+// Wow restyle preview, Signature C (2026-12-08): once a real answer arrives (the explain/
+// regenerate success paths ONLY -- never the initial page-load render of an already-answered
+// card), it streams in block-by-block, and a thin anchor line connects the card back to the
+// passage it answers, visible from the moment the card is placed (through the "thinking" stage,
+// before the answer itself arrives).
+async function runWowSignatureC(ctx, ok) {
+  const { json: d } = await createAs(ctx, { markdown: fixture('loop-doc.md') }, { cookie: ctx.ownerCookie, forwardedFor: '10.63.21.96' });
+  const id = d.id;
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${id}`);
+    await waitRendered(page);
+    const quote = await dragSelect(page, 'LOOPMARK', 20);
+    ok(quote && quote.startsWith('LOOPMARK'), `selecting text for the live-answer test ("${quote}")`);
+    await page.waitForSelector('.ic-bar:not([hidden])', { timeout: 3000 });
+    await page.click('.ic-explain-btn[data-kind="rephrase"]');
+    await page.waitForSelector('.ic-card .ic-thinking', { timeout: 2000 });
+    ok(true, 'the "thinking" indicator shows while the answer is pending (replaces the old flat shimmer)');
+    ok(await page.evaluate(() => !!document.querySelector('.ic-anchor-line')), 'the anchor line is drawn as soon as the card is placed, before the answer arrives');
+    await page.waitForSelector('.ic-card .ic-answer:not(.ic-skeleton)', { timeout: 5000 });
+    await page.waitForTimeout(900); // let the stagger-streamed answer settle before measuring
+    const r = await page.evaluate(() => {
+      const line = document.querySelector('.ic-anchor-line');
+      return { anchorHeight: line ? line.getBoundingClientRect().height : 0, hasAnchorClass: !!document.querySelector('.ic-card.ic-has-anchor') };
+    });
+    ok(r.hasAnchorClass && r.anchorHeight > 0, `the anchor line has a real measured height once the card has settled (${JSON.stringify(r)})`);
+    await page.screenshot({ path: ctx.proofPath });
+  }, { viewport: { width: 390, height: 844 } });
+}
+
 async function runReadingSettings(ctx, ok) {
   const { id } = await seedPaste(ctx.serverUrl, fixture('zh-explainer.md'));
   await withContext(ctx, async (context) => {
@@ -7964,10 +8062,12 @@ async function runInlineCards(ctx, ok) {
     await page.waitForSelector('.ic-bar:not([hidden])', { timeout: 3000 });
     ok(await page.evaluate(() => { const b = document.querySelector('.ic-bar'); const r = b.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth; }), '1280: the "Explain here" row shows under the selection, fully on screen');
 
-    // 举个例子: loading skeleton appears instantly, then the real answer; persists after a reload.
+    // 举个例子: a "thinking" indicator appears instantly (wow-restyle Signature C, 2026-12-08:
+    // replaces the old flat shimmer skeleton), then the real answer streams in; persists after a
+    // reload.
     await page.click('.ic-explain-btn[data-kind="example"]');
-    await page.waitForSelector('.ic-card .ic-skel-line', { timeout: 2000 });
-    ok(true, 'the loading skeleton appears right away, before the model answers');
+    await page.waitForSelector('.ic-card .ic-thinking', { timeout: 2000 });
+    ok(true, 'the "thinking" indicator appears right away, before the model answers');
     await page.waitForSelector('.ic-card .ic-answer:not(.ic-skeleton)', { timeout: 5000 });
     let answerText = await page.textContent('.ic-card .ic-answer');
     ok(answerText.includes('KV cache'), `the deterministic fake-model example answer renders ("${answerText.slice(0, 40)}...")`);
@@ -8234,6 +8334,8 @@ const RUNNERS = {
   'receipts': runReceipts,
   'inline-cards': runInlineCards,
   'blocks-showcase': runBlocksShowcase,
+  'wow-signature-a': runWowSignatureA,
+  'wow-signature-c': runWowSignatureC,
 };
 
 async function main() {

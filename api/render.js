@@ -161,7 +161,7 @@ ${owner ? `<div class="editor" id="editor"><div class="editor-pane"><div class="
 <button class="btn icon to-top" id="to-top" type="button" aria-label="Back to top">↑</button>
 ${toast()}
 ${dataBlock(data)}
-${scripts(owner ? ['marked', 'purify', 'hljs', 'contract', 'qblocks', 'render', 'app', 'skins', 'restyle', 'modes', 'labels', 'loop', 'qcards', 'cards', 'blocks'] : ['marked', 'purify', 'hljs', 'contract', 'qblocks', 'render', 'app', 'skins', 'restyle', 'modes', 'cards', 'blocks'])}
+${scripts(owner ? ['marked', 'purify', 'hljs', 'contract', 'qblocks', 'render', 'app', 'skins', 'restyle', 'modes', 'labels', 'loop', 'qcards', 'cards', 'blocks', 'wow'] : ['marked', 'purify', 'hljs', 'contract', 'qblocks', 'render', 'app', 'skins', 'restyle', 'modes', 'cards', 'blocks', 'wow'])}
 </body></html>`;
 }
 

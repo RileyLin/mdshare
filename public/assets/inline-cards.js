@@ -216,15 +216,42 @@
     if (up) up.classList.toggle('ic-active', vote === 'up');
     if (down) down.classList.toggle('ic-active', vote === 'down');
   }
-  function renderCardContent(el, card) {
+  // Signature C (wow restyle preview, 2026-12-08, agent/wow-restyle): once a real answer
+  // arrives, its rendered blocks (p/li/etc.) stream in one at a time instead of popping in as a
+  // single flat innerHTML swap -- same two-duration/one-stagger tokens (wow.css) as everything
+  // else, never a bespoke timing. `opts.stream` is true ONLY for the two live "an answer just
+  // arrived" call sites below (runExplain's success path, doRegenerate's success path) -- NEVER
+  // for the initial page-load render of an already-answered card (renderInitialCards) or any
+  // other mutation (vote/undo/visibility), so opening a document with existing cards never
+  // replays this motion for content the reader didn't just ask for.
+  function streamAnswerInto(ans, markdown) {
+    ans.innerHTML = renderAnswerHtml(markdown);
+    var kids = Array.prototype.slice.call(ans.children);
+    if (!kids.length || !document.documentElement.classList.contains('motion-ok')) return;
+    ans.classList.add('ic-streaming');
+    kids.forEach(function (k, i) { k.style.setProperty('--ic-i', i); });
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        kids.forEach(function (k) { k.classList.add('ic-shown'); });
+        setTimeout(function () {
+          ans.classList.remove('ic-streaming');
+          kids.forEach(function (k) { k.classList.remove('ic-shown'); k.style.removeProperty('--ic-i'); });
+        }, (kids.length - 1) * 80 + 700 + 60);
+      });
+    });
+  }
+  function renderCardContent(el, card, opts) {
+    opts = opts || {};
     el.querySelector('.ic-tag').textContent = sourceTagText(card);
     el.querySelector('.ic-tag').className = 'ic-tag ' + (card.source === 'agent' ? 'ic-tag-verified' : 'ic-tag-builtin');
     var ans = el.querySelector('.ic-answer');
-    ans.classList.remove('ic-skeleton');
+    ans.classList.remove('ic-skeleton', 'ic-thinking-wrap');
     if (card.status === 'error') {
       ans.innerHTML = '';
       var errSpan = document.createElement('span'); errSpan.className = 'ic-error-text'; errSpan.textContent = T.error + (card.errorMessage || '');
       ans.appendChild(errSpan);
+    } else if (opts.stream) {
+      streamAnswerInto(ans, card.answer);
     } else {
       ans.innerHTML = renderAnswerHtml(card.answer);
     }
@@ -237,14 +264,39 @@
     if (undoBtn) undoBtn.hidden = !card.previousAnswer;
     el.classList.toggle('ic-old', card.found === false);
   }
+  // Signature C, stage 1: "thinking" (three pulsing dots, wow.css's .ic-thinking), replacing the
+  // old plain shimmer skeleton -- the same visual used for the explain/ask row AND regenerate, so
+  // every "an answer is coming" moment in the app reads the same way.
   function showLoading(el) {
     var ans = el.querySelector('.ic-answer');
     ans.classList.add('ic-skeleton');
     ans.innerHTML = '';
-    for (var i = 0; i < 3; i++) {
-      var line = ce('span', 'ic-skel-line' + (i === 2 ? ' short' : ''));
-      ans.appendChild(line);
-    }
+    var wrap = ce('span', 'ic-thinking');
+    wrap.setAttribute('aria-label', T.loading);
+    for (var i = 0; i < 3; i++) wrap.appendChild(document.createElement('i'));
+    ans.appendChild(wrap);
+  }
+  // The thin anchor line connecting the card back to the passage it answers (wow.css's
+  // .ic-anchor-line, absolutely positioned inside #content -- see #content{position:relative} in
+  // wow.css). Drawn as soon as the card is placed (so it is visible through the whole "thinking"
+  // stage too, not only once the answer streams in); re-drawing (e.g. a regenerate on the same
+  // card) replaces the previous line rather than stacking a second one.
+  function drawAnchor(block, cardEl) {
+    if (!content || !block || !cardEl) return;
+    if (cardEl._icAnchorLine && cardEl._icAnchorLine.parentNode) cardEl._icAnchorLine.parentNode.removeChild(cardEl._icAnchorLine);
+    var cRect = content.getBoundingClientRect();
+    var bRect = block.getBoundingClientRect();
+    var top = Math.max(0, Math.round(bRect.bottom - cRect.top));
+    var height = Math.max(10, Math.round(cardEl.getBoundingClientRect().top - cRect.top - top));
+    var line = document.createElement('i');
+    line.className = 'ic-anchor-line';
+    line.style.top = top + 'px';
+    line.style.height = height + 'px';
+    content.appendChild(line);
+    cardEl.classList.add('ic-has-anchor');
+    cardEl._icAnchorLine = line;
+    requestAnimationFrame(function () { requestAnimationFrame(function () { line.classList.add('wow-in'); }); });
+    return line;
   }
   function insertCard(card, afterEl) {
     var el = buildCardSkeleton(card);
@@ -343,10 +395,14 @@
     } catch (e) { toast(e.message, true); }
   }
   async function doRegenerate(id) {
-    withCard(id, function (el) { showLoading(el); });
+    withCard(id, function (el, data) {
+      showLoading(el);
+      var block = findAnchorBlock(data.quote, data.heading, data.anchorIndex);
+      if (block) drawAnchor(block, el);
+    });
     try {
       var r = await post('inlinecard', { id: id, op: 'regenerate', docId: D.id });
-      withCard(id, function (el, data) { Object.assign(data, r.card); renderCardContent(el, data); });
+      withCard(id, function (el, data) { Object.assign(data, r.card); renderCardContent(el, data, { stream: true }); });
     } catch (e) {
       withCard(id, function (el, data) { data.status = 'error'; data.errorMessage = e.message; renderCardContent(el, data); });
     }
@@ -427,14 +483,14 @@
     var sel = getSelection(); if (sel) sel.removeAllRanges();
     var placeholderCard = { id: 'pending-' + Date.now(), quote: quote, heading: heading, kind: kind, question: question || null, answer: '', source: 'builtin', status: 'ok', vote: null, isPublic: false, found: true };
     var el = block ? insertCard(placeholderCard, lastCardAfter(block)) : null;
-    if (el) showLoading(el);
+    if (el) { showLoading(el); drawAnchor(block, el); }
     try {
       var r = await post('explain', { id: D.id, quote: quote, heading: heading, kind: kind, question: question });
       if (el) {
         el.setAttribute('data-ic-id', r.card.id);
         delete cardsById[placeholderCard.id];
         cardsById[r.card.id] = { el: el, data: r.card };
-        renderCardContent(el, r.card);
+        renderCardContent(el, r.card, { stream: true });
       }
     } catch (e) {
       if (el) {

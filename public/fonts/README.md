@@ -5,6 +5,12 @@ no multi-megabyte CJK webfont ships to anyone.
 
 - `inter-latin.woff2`, `inter-latin-ext.woff2` — Google Fonts `Inter` (variable, weights 400-700
   in one file per subset), SIL Open Font License 1.1. Used by the **studio** skin.
+- `newsreader-latin.woff2`, `newsreader-latin-ext.woff2` — Google Fonts `Newsreader` (variable,
+  weights 200-800 in one file per subset, upright only — no italic shipped, to keep the payload
+  small), SIL Open Font License 1.1, downloaded 2026-12-08 (wOF2 magic bytes verified). Used by
+  the **wow restyle preview** (`public/assets/wow.css`, `agent/wow-restyle`, NOT merged/shipped
+  as of this commit) as the default/warm skin's display serif (`--serif`/`--head`) — Riley's
+  "a serif display for headings" rule (`projects/mdshare/wow2-2026-12-08/wow2.zh.md`).
 - `fraunces-latin.woff2`, `fraunces-latin-ext.woff2` (upright) and `fraunces-italic-latin.woff2`,
   `fraunces-italic-latin-ext.woff2` (italic, used for the pull-quote treatment) — Google Fonts
   `Fraunces` (variable: weight + optical size axes in one file per subset/style), SIL Open Font

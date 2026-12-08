@@ -1364,5 +1364,37 @@
       "hostile markdown inside any of the 3 blocks is neutralised, same as the rest of the page",
       "no long task over 50ms while scrolling the demo, and no layout shift while the blocks lazily hydrate"
     ]
+  },
+  {
+    "id": "wow-signature-a",
+    "name": "Wow restyle preview: Signature A, the opening choreography (NOT merged/shipped -- agent/wow-restyle)",
+    "path": "/v/:id",
+    "steps": [
+      "seed a plain default-skin document with a two-line title and a :::summary block",
+      "open at 390px with normal motion, wait for the sequence to settle",
+      "call window.MDShareWow.openCeremony again manually",
+      "open the same document again under prefers-reduced-motion: reduce"
+    ],
+    "assertions": [
+      "every word of the title settles into view, the summary fades in, and the one-time progress-bar draw overlay removes itself afterwards",
+      "calling the entry point a second time is a no-op -- it plays only once",
+      "under prefers-reduced-motion, the choreography never runs at all -- the plain title is visible immediately, never hidden-then-revealed",
+      "cumulative layout shift stays under 0.05 while the sequence plays"
+    ]
+  },
+  {
+    "id": "wow-signature-c",
+    "name": "Wow restyle preview: Signature C, the AI-answer arrival (NOT merged/shipped -- agent/wow-restyle)",
+    "path": "/v/:id",
+    "steps": [
+      "select a real passage and click an Explain-here button (the existing local fake-model stack, never a real model call)",
+      "watch the card right after it is placed, before the answer arrives",
+      "wait for the answer to finish streaming in"
+    ],
+    "assertions": [
+      "a 'thinking' indicator shows while the answer is pending (replacing the old flat shimmer skeleton)",
+      "a thin anchor line is drawn from the passage to the card as soon as the card is placed",
+      "once the answer settles, the anchor line has a real measured height and the card carries ic-has-anchor"
+    ]
   }
 ]

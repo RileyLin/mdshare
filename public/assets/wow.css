@@ -1,0 +1,243 @@
+/* public/assets/wow.css — "wow restyle" preview (2026-12-08, agent/wow-restyle, NOT merged).
+ *
+ * Riley's brief (projects/mdshare/wow2-2026-12-08/wow2.zh.md, "mdshare 的设计规则草案"): one serif
+ * display face for headings + a plain sans body, a warm-off-white floor with one warm-grey scale
+ * and ONE accent used only for "current step"/the primary button, no tinted card boxes (hierarchy
+ * from type + space instead), one easing curve + two durations + an 80ms stagger, and two
+ * signature moments (A: opening choreography, C: the AI-answer arrival). References: Getty
+ * Tracing Art (one serif, grayscale UI, content supplies the colour), Linear/Stripe (strict
+ * system discipline: one curve, 4-6 colours, ~40-45ch measure), Floema (quiet centred headings,
+ * small asymmetric images, warm off-white).
+ *
+ * Scope: every rule below either (a) adds new, globally-safe TOKENS (--dur-ui/--dur-reveal/
+ * --stagger/--radius-sm/--radius-lg, plus a slightly refined --ease) that every existing skin is
+ * free to keep ignoring, or (b) is scoped to `:root:not([data-skin]), :root[data-skin="warm"]` —
+ * i.e. it only changes the look of a document that has NOT picked studio/editorial/terminal/
+ * notion/digest/origin/linear/raft/a custom Restyle skin. Nothing here edits skins.css/skins2.css
+ * or removes any existing skin's own box/colour treatment — "existing skins must still render"
+ * (task brief) is enforced by scoping, not by hoping nothing collides.
+ *
+ * Loaded in api/_lib/ui.js's head() right after skins2.css/variants.css (same position reading-
+ * modes.css/blocks.css already load in) — plain cascade, no new specificity tricks.
+ */
+
+/* =====================================================================================
+   Fonts: Newsreader (Latin display serif, self-hosted, same subsetting pattern as every
+   other webfont in public/fonts/ — see public/fonts/README.md). Variable font, weight
+   200-800, one file per subset (latin / latin-ext), downloaded as-is from fonts.gstatic.com
+   2026-12-08 (wOF2 magic bytes verified), SIL Open Font License 1.1 — same licence class as
+   Inter/Fraunces/JetBrains Mono. Chinese headings reuse the ALREADY self-hosted "Noto Serif SC
+   Display" subset (public/fonts/cjk/noto-serif-sc/, public/assets/cjk-fonts.css, loaded by every
+   page already) — no new CJK font bytes are shipped by this file.
+   ===================================================================================== */
+@font-face {
+  font-family: 'Newsreader';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/fonts/newsreader-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'Newsreader';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/fonts/newsreader-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* =====================================================================================
+   Global motion tokens — safe additions. `--ease` is refined to the brief's exact curve
+   (barely different from the existing cubic-bezier(.2,.7,.2,1) default — low risk) so every
+   skin that does NOT declare its own `--ease` (warm/notion/digest/origin/linear/raft) now
+   shares the literal curve the rules draft names; studio/editorial/terminal keep their own
+   deliberate overrides untouched. `--dur-ui` (200ms, hover/press/toggle) and `--dur-reveal`
+   (700ms, anything entering/leaving the viewport) are the site's two allowed durations;
+   `--stagger` (80ms) is the one delay step for anything revealed as a group. New motion in
+   this file uses ONLY these three — no third one-off duration anywhere below.
+   ===================================================================================== */
+:root {
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --dur-ui: 200ms;
+  --dur-reveal: 700ms;
+  --stagger: 80ms;
+  --radius-sm: 8px;
+  --radius-lg: 20px;
+}
+/* Positioning context for the signature-C anchor line (inline-cards.js's drawAnchor) -- inert
+   with no offset, so this cannot move #content or anything inside it. */
+#content { position: relative; }
+
+/* =====================================================================================
+   DEFAULT SKIN DIRECTION — scoped to "no skin picked" or the literal "warm" skin. This is
+   the rules draft's actual target: the demo/plain-document look every reader sees unless they
+   (or an agent) picked studio/editorial/terminal/etc.
+   ===================================================================================== */
+:root:not([data-skin]), :root[data-skin="warm"] {
+  /* ---- Type: one serif display for headings, plain sans body (unchanged) ---- */
+  --serif: 'Newsreader', 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', Georgia, serif;
+  --head: 'Newsreader', 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', Georgia, serif;
+  --cjk-head: 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif;
+}
+/* h1: desktop 60px / mobile 36px (brief: 56-64 desktop, 34-38 mobile, ~4x the 15-16.5px body),
+   tight tracking on the display face. Chinese gets its own slightly smaller pair (serif CJK
+   glyphs read larger at the same px) and a touch less negative tracking (CJK doesn't benefit
+   from Latin-style tight kerning). */
+:root:not([data-skin]) .prose h1, :root[data-skin="warm"] .prose h1 {
+  font-weight: 500; letter-spacing: -.02em; font-size: calc(60px * var(--zoom)); line-height: 1.08;
+}
+:root:not([data-skin]) .prose h1:lang(zh), :root:not([data-skin]) .prose.cjk h1,
+:root[data-skin="warm"] .prose h1:lang(zh), :root[data-skin="warm"] .prose.cjk h1 {
+  font-size: calc(54px * var(--zoom)); line-height: 1.22; letter-spacing: -.005em; font-weight: 600;
+}
+@media (max-width: 480px) {
+  :root:not([data-skin]) .prose h1, :root[data-skin="warm"] .prose h1 { font-size: calc(clamp(31px, 8.6vw, 34px) * var(--zoom)); line-height: 1.12; }
+  :root:not([data-skin]) .prose h1:lang(zh), :root:not([data-skin]) .prose.cjk h1,
+  :root[data-skin="warm"] .prose h1:lang(zh), :root[data-skin="warm"] .prose.cjk h1 { font-size: calc(clamp(29px, 8.1vw, 33px) * var(--zoom)); line-height: 1.3; }
+}
+/* h2/h3 keep the sans/--head stack but pick up a touch of the display face's tracking discipline. */
+:root:not([data-skin]) .prose h2, :root[data-skin="warm"] .prose h2 { font-weight: 500; font-family: var(--serif); letter-spacing: -.008em; }
+:root:not([data-skin]) .prose h2:lang(zh), :root:not([data-skin]) .prose.cjk h2,
+:root[data-skin="warm"] .prose h2:lang(zh), :root[data-skin="warm"] .prose.cjk h2 { font-weight: 600; }
+/* Measure: Latin body stays the existing ~44ch (within the 40-45ch brief). Chinese is
+   deliberately narrowed from the old ~44-character line to ~32 (28-36ch brief) — the single
+   biggest "why does this feel like a wall of text" fix named in the diagnosis. */
+:root:not([data-skin]) .prose.cjk, :root[data-skin="warm"] .prose.cjk { --measure: 568px; }
+@media (max-width: 1080px) {
+  :root:not([data-skin]) .prose.cjk, :root[data-skin="warm"] .prose.cjk { --measure: min(568px, 100%); }
+}
+
+/* ---- Colour: no gradient blob (warm never had one — .hero-mesh is already display:none —
+   confirmed unchanged below, just documenting the rule is already met) ---- */
+:root:not([data-skin]) .doc-cover .hero-mesh, :root[data-skin="warm"] .doc-cover .hero-mesh { display: none; }
+
+/* ---- No boxes: hierarchy from type + space, not tinted card backgrounds. Every rule below
+   only ZEROES background/border/shadow/radius and re-spaces the same existing DOM (render.js's
+   .md-summary/.md-callout/ol.md-steps/.md-stat/.md-compare/.md-cards/.md-recap/.md-glossary) —
+   no new elements, no removed text. A thin top rule (1px var(--line)) replaces the box as the
+   one hairline signal of "this is a distinct block", Getty/Linear's own "framing by line, not by
+   fill" discipline; colour is reserved for the accent-tinted label text above each block, never
+   a filled chip. ---- */
+:root:not([data-skin]) .md-summary, :root[data-skin="warm"] .md-summary,
+:root:not([data-skin]) .md-recap, :root[data-skin="warm"] .md-recap {
+  /* The 3px accent LEFT rule is kept on purpose -- it is already a thin line, not a tinted box,
+     and an existing e2e check (`recap-card`) pins its width; everything else that made this look
+     like a filled card (background/top/right/bottom border/radius/shadow) is removed. */
+  background: none; border-top: 0; border-right: 0; border-bottom: 0; border-radius: 0; box-shadow: none;
+  padding: 4px 0 4px 20px; margin: 0 0 2.6em;
+}
+:root:not([data-skin]) .md-callout, :root[data-skin="warm"] .md-callout {
+  background: none; border: 0; border-top: 1px solid var(--line-2); border-radius: 0; box-shadow: none;
+  padding: 16px 0; grid-template-columns: 22px 1fr;
+}
+:root:not([data-skin]) .md-callout::before, :root[data-skin="warm"] .md-callout::before { background: none; color: var(--accent-ink); font-size: 15px; }
+:root:not([data-skin]) .md-callout.tip::before, :root[data-skin="warm"] .md-callout.tip::before { color: var(--ok); }
+:root:not([data-skin]) .md-callout.warning::before, :root[data-skin="warm"] .md-callout.warning::before { color: var(--warn); }
+:root:not([data-skin]) .md-callout.caution::before, :root[data-skin="warm"] .md-callout.caution::before { color: var(--bad); }
+:root:not([data-skin]) .md-callout.important::before, :root[data-skin="warm"] .md-callout.important::before { color: var(--accent-ink); }
+:root:not([data-skin]) ol.md-steps > li, :root[data-skin="warm"] ol.md-steps > li {
+  background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 18px 0 18px 48px; box-shadow: none;
+}
+:root:not([data-skin]) ol.md-steps > li:hover, :root[data-skin="warm"] ol.md-steps > li:hover { transform: none; box-shadow: none; }
+:root:not([data-skin]) ol.md-steps > li::before, :root[data-skin="warm"] ol.md-steps > li::before {
+  left: 0; background: none; color: var(--accent-ink); font: 600 15px/1 var(--serif);
+}
+:root:not([data-skin]) .md-stat, :root[data-skin="warm"] .md-stat {
+  background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 16px 0 4px; box-shadow: none;
+}
+:root:not([data-skin]) .md-stat:hover, :root[data-skin="warm"] .md-stat:hover { transform: none; box-shadow: none; }
+:root:not([data-skin]) .md-stat.accent, :root[data-skin="warm"] .md-stat.accent { background: none; border-top-color: var(--accent-line); }
+:root:not([data-skin]) .md-compare > section, :root[data-skin="warm"] .md-compare > section,
+:root:not([data-skin]) .md-cards > section, :root[data-skin="warm"] .md-cards > section {
+  background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 16px 0 4px; box-shadow: none;
+}
+:root:not([data-skin]) .md-compare > section:last-child, :root[data-skin="warm"] .md-compare > section:last-child { background: none; border-top-color: var(--accent-line); }
+:root:not([data-skin]) .md-cards > section:hover, :root[data-skin="warm"] .md-cards > section:hover { transform: none; box-shadow: none; border-top-color: var(--accent-line); }
+:root:not([data-skin]) .md-glossary, :root[data-skin="warm"] .md-glossary {
+  background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; padding: 2px 0 6px;
+}
+/* The summary/recap/callout LABEL is the one piece of accent colour left — reserved for "this is
+   the thing you should read first" / "this is the answer", per the brief's "one accent, used
+   only for the current step and the primary button". */
+:root:not([data-skin]) .md-summary > .md-label, :root[data-skin="warm"] .md-summary > .md-label,
+:root:not([data-skin]) .prose .md-recap > h2:first-child, :root[data-skin="warm"] .prose .md-recap > h2:first-child { color: var(--accent-ink); }
+
+/* ---- Section rhythm: 120-160px desktop between ## sections (was ~2.4em ≈ 40px), scaled down
+   for mobile. Quiet/Floema-style: a tall gap says "new section" instead of a filled band. ---- */
+:root:not([data-skin]) .prose h2, :root[data-skin="warm"] .prose h2 { margin-top: clamp(64px, 11vw, 148px); margin-bottom: .7em; }
+:root:not([data-skin]) .prose > :first-child + h2, :root:not([data-skin]) .prose h1 + h2,
+:root[data-skin="warm"] .prose > :first-child + h2, :root[data-skin="warm"] .prose h1 + h2 { margin-top: clamp(40px, 7vw, 88px); }
+
+/* =====================================================================================
+   Signature A — opening choreography (title rises line by line -> summary fades in -> the
+   top reading-progress bar draws left-to-right once). ~1.2s, plays once per document load.
+   JS: public/assets/wow-signature.js, hooked from app.js's afterRender(). Every element below
+   is INVISIBLE ONLY while the JS has added `.wow-armed` to <html> (progressive enhancement: if
+   JS never runs — reduced motion, motion=off, script error — nothing here ever hides real
+   content; the default state, with no class, is the plain, fully visible page). Opacity +
+   transform only (no layout-affecting property), so this cannot move anything else on the page
+   while it plays — the e2e CLS check pins this at < 0.05.
+   ===================================================================================== */
+html.wow-armed .wow-word {
+  display: inline-block;
+  opacity: 0;
+  transform: translateY(.42em);
+  transition: opacity var(--dur-reveal) var(--ease), transform var(--dur-reveal) var(--ease);
+  transition-delay: var(--wow-d, 0ms);
+}
+html.wow-armed .wow-word.wow-in { opacity: 1; transform: none; }
+/* Calm motion: no translate, shorter settle (blocks.js's own "calm" posture: never move things
+   around, just fade) — still the SAME two durations, just the UI one instead of the reveal one. */
+html.wow-armed[data-motion-level="calm"] .wow-word { transform: none; transition-duration: var(--dur-ui); }
+html.wow-armed .wow-summary-target { opacity: 0; transform: translateY(10px); transition: opacity var(--dur-reveal) var(--ease), transform var(--dur-reveal) var(--ease); }
+html.wow-armed .wow-summary-target.wow-in { opacity: 1; transform: none; }
+html.wow-armed[data-motion-level="calm"] .wow-summary-target { transform: none; transition-duration: var(--dur-ui); }
+/* The chapter bar: a one-time left-to-right draw laid over the existing 2px .progress rail,
+   removed from the DOM once it finishes — the ordinary scroll-driven `.progress i` underneath is
+   completely unaffected (same element, same CSS, never touched by this file). */
+.wow-bar-draw { position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(0); background: var(--accent); }
+.wow-bar-draw.wow-in { transition: transform var(--dur-reveal) var(--ease); transform: scaleX(1); }
+@media (prefers-reduced-motion: reduce) {
+  .wow-word, .wow-summary-target, .wow-bar-draw { transition: none !important; }
+}
+[data-motion="off"] .wow-word, [data-motion="off"] .wow-summary-target, [data-motion="off"] .wow-bar-draw { transition: none !important; }
+
+/* =====================================================================================
+   Signature C — the AI answer arrives: a short "thinking" state, then the answer streams in
+   line by line, with a thin anchor line connecting the card back to the passage it answers.
+   JS: public/assets/inline-cards.js (showThinking/streamAnswerLines). CSS-only fallback: with
+   motion off/reduced, the answer just appears whole — never a missing/garbled state.
+   ===================================================================================== */
+.ic-card { position: relative; }
+/* "Thinking": three dots with a staggered opacity pulse — same --stagger (80ms) the rest of the
+   site uses for grouped reveals, not a bespoke timing. */
+.ic-thinking { display: inline-flex; align-items: center; gap: 5px; height: 13px; margin: 7px 0; }
+.ic-thinking i { width: 5px; height: 5px; border-radius: 50%; background: var(--ink-4); }
+html.motion-ok .ic-thinking i { animation: ic-think-pulse 1.1s var(--ease) infinite; }
+html.motion-ok .ic-thinking i:nth-child(2) { animation-delay: var(--stagger); }
+html.motion-ok .ic-thinking i:nth-child(3) { animation-delay: calc(var(--stagger) * 2); }
+@keyframes ic-think-pulse { 0%, 100% { opacity: .3; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
+/* The answer streams in one block (p/li/etc.) at a time once it starts arriving — each gets the
+   site's one reveal duration and the one 80ms stagger step, same tokens as everything else. */
+.ic-answer.ic-streaming > * { opacity: 0; transform: translateY(6px); }
+html.motion-ok .ic-answer.ic-streaming > * {
+  transition: opacity var(--dur-reveal) var(--ease), transform var(--dur-reveal) var(--ease);
+  transition-delay: calc(var(--stagger) * var(--ic-i, 0));
+}
+.ic-answer.ic-streaming > .ic-shown { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .ic-answer.ic-streaming > * { opacity: 1 !important; transform: none !important; } }
+[data-motion="off"] .ic-answer.ic-streaming > * { opacity: 1 !important; transform: none !important; }
+/* The anchor line: a thin vertical rule from the quote's left edge down to the card, drawn with
+   one absolutely-positioned element so it never affects layout/line-height of either side. Only
+   shown while JS has placed it (`.ic-anchor-line` is created by inline-cards.js right before the
+   card, inside the SAME parent as both the passage and the card, so `position: absolute` with a
+   parent-relative offset is correct without a wrapper). */
+.ic-anchor-line {
+  position: absolute; left: 6px; width: 2px; background: var(--accent-line); border-radius: 1px; pointer-events: none;
+  transform-origin: 0 0; transform: scaleY(0);
+}
+.ic-anchor-line.wow-in { transition: transform var(--dur-reveal) var(--ease); transform: scaleY(1); }
+@media (prefers-reduced-motion: reduce) { .ic-anchor-line { transform: scaleY(1); transition: none; } }
+[data-motion="off"] .ic-anchor-line { transform: scaleY(1); transition: none; }
+.ic-card.ic-has-anchor { margin-left: 16px; }

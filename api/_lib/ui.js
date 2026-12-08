@@ -116,6 +116,7 @@ ${alternate ? `<link rel="alternate" type="text/markdown" href="${esc(alternate)
 <link rel="stylesheet" href="/assets/inline-cards.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/variants.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/blocks.css?v=${ASSET_V}">
+<link rel="stylesheet" href="/assets/wow.css?v=${ASSET_V}">
 ${extraHead}
 <script>${PREFS_BOOT}</script>
 <script src="/assets/errors.js?v=${ASSET_V}"></script>
@@ -162,6 +163,11 @@ export function scripts(list) {
     // (`window.MDShareBlocks`) -- loaded AFTER 'render' (it upgrades render.js's output) and
     // after 'app' (it reads app.js's motion-level attributes), same relative order 'skins' has.
     blocks: `/assets/blocks.js?v=${ASSET_V}`,
+    // Wow restyle preview (2026-12-08, agent/wow-restyle, NOT merged/shipped): Signature A, the
+    // opening choreography (title rises line-by-line -> summary fades -> top progress bar draws).
+    // Optional-global hook (window.MDShareWow), same pattern as 'blocks' -- loaded after 'app' so
+    // app.js's afterRender() can call it once the real DOM/motion attributes are settled.
+    wow: `/assets/wow-signature.js?v=${ASSET_V}`,
   };
   return list.map((k) => `<script src="${map[k]}"></script>`).join('\n');
 }

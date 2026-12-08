@@ -655,6 +655,10 @@
     applyMotionLevel();
     buildToc(c);
     layoutTables(c);
+    // Wow restyle preview (2026-12-08, agent/wow-restyle): Signature A, the opening choreography.
+    // Optional-global hook, same pattern as MDShareBlocks/MDShareSkins -- called once per real
+    // render, after the skin/motion attributes and the doc-cover/toc DOM are all settled.
+    if (window.MDShareWow) window.MDShareWow.openCeremony(c);
   }
 
   // ---------- Tables: widen, scroll, cards, expand, copy ----------
