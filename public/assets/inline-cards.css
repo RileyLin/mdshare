@@ -1,0 +1,100 @@
+/* public/assets/inline-cards.css — Inline answer cards (migration 030, 2026-12-07). Reuses the
+ * site's existing design tokens only (mdshare.css's --paper/--card/--ink/--line/--accent/--radius
+ * etc.) — no new visual language, same discipline as reading-modes.css/skins.css. Mobile-first:
+ * every rule below works unmodified at 390px; the @media block only adjusts spacing for touch.
+ */
+
+/* ---------- The card itself: a normal block in the document flow, right after its passage ---- */
+.ic-card {
+  margin: 10px 0 14px;
+  padding: 10px 12px 11px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  background: var(--paper-2);
+  animation: fade-in .15s ease-out;
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+.ic-card.ic-old { opacity: .9; }
+.ic-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.ic-tag {
+  font: 600 11.5px var(--sans);
+  letter-spacing: .01em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--ink-3);
+  background: var(--card);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+.ic-tag-verified { color: var(--accent-ink); background: var(--accent-soft); border-color: var(--accent-line); }
+.ic-collapse { margin-left: auto; height: 26px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--ink-3); font: 500 12px var(--sans); cursor: pointer; }
+.ic-collapse:hover { background: var(--card); color: var(--ink); }
+.ic-body { font-size: 14.5px; }
+.ic-body[hidden] { display: none; }
+.ic-question { font: 600 13.5px/1.5 var(--sans); color: var(--ink-2); margin-bottom: 6px; }
+.ic-answer { color: var(--ink); font: 400 14.5px/1.65 var(--sans); }
+.ic-answer p:first-child { margin-top: 0; }
+.ic-answer p:last-child { margin-bottom: 0; }
+.ic-error-text { color: var(--bad); font: 500 13.5px var(--sans); }
+
+/* Loading skeleton -- three shimmering lines, no layout jump once the real answer replaces them. */
+.ic-skel-line { display: block; height: 13px; margin: 7px 0; border-radius: 6px; background: linear-gradient(90deg, var(--line) 25%, var(--line-2) 50%, var(--line) 75%); background-size: 200% 100%; animation: ic-shimmer 1.4s ease-in-out infinite; }
+.ic-skel-line.short { width: 60%; }
+@keyframes ic-shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .ic-skel-line { animation: none; background: var(--line); } }
+
+.ic-foot { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.ic-btn {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink-2);
+  font: 500 12.5px var(--sans);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .12s, border-color .12s, color .12s;
+}
+.ic-btn:hover, .ic-btn:focus-visible { background: var(--paper); color: var(--ink); outline: none; }
+.ic-btn.primary { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.ic-vote.ic-active.ic-up { color: var(--ok); border-color: var(--ok-line); background: var(--ok-soft); }
+.ic-vote.ic-active.ic-down { color: var(--bad); border-color: var(--bad-line); background: var(--bad-soft); }
+.ic-vis[data-public="1"] { color: var(--accent-ink); border-color: var(--accent-line); background: var(--accent-soft); }
+
+/* ---------- "Explain here" selection-toolbar row (owner only) -- a second floating bar placed
+   right under loop.js's own #fb-bar, same fixed-position/shadow/radius language. ---------- */
+.ic-bar { position: fixed; z-index: 84; display: flex; flex-direction: column; gap: 6px; max-width: min(360px, calc(100vw - 16px)); padding: 6px; border: 1px solid var(--line-2); border-radius: 11px; background: var(--card); box-shadow: var(--shadow-2); animation: fade-in .12s ease-out; }
+.ic-bar[hidden] { display: none; }
+.ic-bar-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.ic-bar-row[hidden] { display: none; }
+.ic-bar-row .ic-explain-btn { flex: 0 0 auto; }
+.ic-ask-row { display: flex; flex-direction: column; gap: 6px; width: min(320px, calc(100vw - 32px)); }
+.ic-ask-row[hidden] { display: none; }
+.ic-ask-row textarea { width: 100%; resize: vertical; padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--paper); color: var(--ink); font: 13.5px/1.5 var(--sans); }
+.ic-ask-row > div { display: flex; justify-content: flex-end; gap: 6px; }
+
+/* ---------- 旧卡片 (old cards) pill + panel -- merges into loop.js's own bottom dock (#mdock-mid)
+   when present, per the site's "one bottom dock" convention; falls back to a floating pill. ---- */
+.ic-old-pill { flex: 0 0 auto; height: 36px; padding: 0 14px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--card); color: var(--ink-2); font: 500 13px var(--sans); cursor: pointer; white-space: nowrap; }
+.ic-old-pill:hover { background: var(--paper-2); }
+.ic-old-panel { position: fixed; left: 16px; bottom: calc(var(--mdock-h, 0px) + 14px); z-index: 61; width: min(380px, calc(100vw - 32px)); max-height: min(60vh, 520px); display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line-2); border-radius: 13px; background: var(--card); box-shadow: var(--shadow-2); }
+.ic-old-panel[hidden] { display: none; }
+.ic-old-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 6px 8px 12px; border-bottom: 1px solid var(--line); flex-shrink: 0; }
+.ic-old-head b { font: 700 13.5px var(--sans); color: var(--ink); }
+.ic-old-close { width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-3); font-size: 18px; line-height: 1; cursor: pointer; }
+.ic-old-close:hover { background: var(--paper-2); color: var(--ink); }
+.ic-old-body { overflow: auto; padding: 10px 12px; }
+.ic-old-hint { font: 400 12px var(--sans); color: var(--ink-3); margin-bottom: 10px; }
+.ic-old-item { padding: 8px 0; border-bottom: 1px solid var(--line); }
+.ic-old-item:last-child { border-bottom: 0; }
+.ic-old-quote { font: 500 13px/1.5 var(--sans); color: var(--ink-2); margin-bottom: 4px; }
+.ic-old-answer { font: 400 13.5px/1.6 var(--sans); color: var(--ink); }
+
+@media (max-width: 480px) {
+  .ic-card { padding: 9px 10px 10px; border-radius: 10px; }
+  .ic-btn { height: 32px; padding: 0 9px; font-size: 12px; }
+  .ic-old-panel { left: 8px; right: 8px; width: auto; }
+}

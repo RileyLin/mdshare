@@ -1168,6 +1168,21 @@ const checks = [
     },
   },
   {
+    id: 'inline-cards-no-raw-html',
+    why: 'Inline answer cards (migration 030, 2026-12-07): a card\'s model-written answer reaches the browser as untrusted markdown text (api/_lib/inline-cards.js never trusts it either, but a future validator bug or a direct DB write is the same risk class "restyle-no-raw-html"/"reading-modes-no-raw-html" already name). public/assets/inline-cards.js may set innerHTML ONLY from its own renderAnswerHtml() (the marked -> DOMPurify pipeline) or to clear a node (empty string); every other dynamic node (quote, heading, question, tags, buttons) must use createElement/textContent, never innerHTML/outerHTML/insertAdjacentHTML, so a stored-answer problem can never become running script.',
+    run() {
+      const errs = [];
+      const f = 'public/assets/inline-cards.js';
+      if (!exists(f)) return errs;
+      lines(f).forEach((l, i) => {
+        if (isCommentLine(l)) return;
+        if (/\.outerHTML\s*=|\.insertAdjacentHTML\s*\(/.test(l)) errs.push(`${f}:${i + 1}: no outerHTML/insertAdjacentHTML here ("${l.trim()}").`);
+        if (/\.innerHTML\s*=/.test(l) && !/\.innerHTML\s*=\s*(renderAnswerHtml\(|'')/.test(l)) errs.push(`${f}:${i + 1}: innerHTML here must be renderAnswerHtml(...) (the sanitized marked -> DOMPurify output) or '' to clear -- build anything else with createElement/textContent ("${l.trim()}").`);
+      });
+      return errs;
+    },
+  },
+  {
     id: 'structure-single-writer',
     why: 'Reading modes (migration 021, 2026-12-01): mdshare_doc_structure / mdshare_structure_generates are read and written only by api/_lib/structure.js, through tenant.js\'s scoped helpers — the same "one allowlisted writer" shape as mdshare_skins (invariant "skins-single-writer"), so api/doc.js\'s structuregenerate action can never touch a row directly, and api/render.js can only read it through structure.js\'s own getStructure()/structureForPage().',
     run() {

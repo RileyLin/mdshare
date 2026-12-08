@@ -178,7 +178,7 @@
     bar.style.left = Math.round(left) + 'px';
     bar.style.top = Math.round(Math.max(8, Math.min(innerHeight - h - 8, top))) + 'px';
   }
-  function hideBar() { bar.hidden = true; bar.querySelector('.fb-note').hidden = true; bar.classList.remove('noting'); }
+  function hideBar() { bar.hidden = true; bar.querySelector('.fb-note').hidden = true; bar.classList.remove('noting'); document.dispatchEvent(new CustomEvent('mdshare:selection-hide')); }
   var selTimer;
   function onSelect() {
     clearTimeout(selTimer);
@@ -187,6 +187,11 @@
       var info = selectionInfo();
       if (!info) { hideBar(); pending = null; return; }
       pending = info; place(info.rect);
+      // Inline answer cards (migration 030, 2026-12-07): the ONLY hook public/assets/inline-cards.js
+      // needs into this file -- a plain DOM event carrying the same {quote, context, rect} this
+      // bar already placed itself with, so a second selection-toolbar row ("Explain here") can be
+      // positioned and shown without inline-cards.js duplicating selectionInfo()/place() here.
+      document.dispatchEvent(new CustomEvent('mdshare:selection', { detail: info }));
     }, 120);
   }
   document.addEventListener('selectionchange', onSelect);
