@@ -254,6 +254,18 @@ function evidenceUnit(f) {
 }
 export function groupFeedbackForProposals(items, { minCount = PROPOSAL_MIN_COUNT, minDocs = PROPOSAL_MIN_DOCS } = {}) {
   const groups = new Map();
+  // F8 (adversarial review, 2026-12-07 "inline answers"): one human intent on one passage must
+  // count ONCE toward a proposal's evidence, even when it reaches mdshare_feedback through TWO
+  // DIFFERENT mechanisms on the exact same selection -- a quick-label chip directly on the
+  // passage (source:'page') and an inline "Explain here" tap (source:'inline') both file a row
+  // with the same label; without this, selecting a passage, tapping 🔬, then also tapping
+  // 举个例子 on the exact same selection doubled that one passage's weight toward "3 examples ->
+  // a rule". Deliberately narrow: only a page<->inline collision on the identical (doc_id,
+  // whitespace-collapsed quote) is deduped -- two page labels (or two inline taps) on the SAME
+  // text are two REAL, independent signals (the owner tapped it twice, possibly on different
+  // reads) and must both still count, exactly as before this fix.
+  const seenPageByGroup = new Map();
+  const seenInlineByGroup = new Map();
   // F1.d: per (label, task_type, credential) counter -- counts CHAT items only, capped at
   // MAX_CHAT_ITEMS_PER_TOKEN; an item beyond the cap is simply never added to a group (not an
   // error, not deleted -- just excluded from THIS proposal pass's evidence). `items` should
@@ -279,6 +291,21 @@ export function groupFeedbackForProposals(items, { minCount = PROPOSAL_MIN_COUNT
     }
     if (!groups.has(key)) groups.set(key, { label: f.label, taskType, ids: [], docs: new Set(), quotes: [], rawItems: [] });
     const g = groups.get(key);
+    // F8 de-dupe: a quote-bearing row (the normal case for a page label or an inline explain
+    // tap) counts once per (doc_id, whitespace-collapsed quote) in this group, regardless of
+    // which of the two mechanisms filed it; a quote-less row (a free-text note) is never
+    // deduped at all (nothing to collide with), and only 'page' and 'inline' ever participate --
+    // two rows of any OTHER source (or two of the SAME source) are independent signals.
+    const collapsedQuote = f.quote && typeof f.quote === 'string' ? f.quote.replace(/\s+/g, ' ').trim() : '';
+    if (collapsedQuote && (f.source === 'page' || f.source === 'inline')) {
+      const dedupeKey = `${f.doc_id}|${collapsedQuote}`;
+      const mine = f.source === 'page' ? seenPageByGroup : seenInlineByGroup;
+      const other = f.source === 'page' ? seenInlineByGroup : seenPageByGroup;
+      if (!mine.has(key)) mine.set(key, new Set());
+      if (!other.has(key)) other.set(key, new Set());
+      if (other.get(key).has(dedupeKey)) continue; // the OTHER mechanism already counted this exact passage
+      mine.get(key).add(dedupeKey);
+    }
     g.ids.push(f.id);
     g.rawItems.push(f);
     // `docs` keeps its name (tests/rules.test.mjs already asserts the output field `docCount`)
@@ -722,7 +749,7 @@ async function touchRulesRead(me, ids) {
 // would otherwise still ship it to every agent). Each result is tagged `source: 'owner-approved'`
 // so a reader of the MCP tool's own output can tell at a glance that nothing here is unreviewed
 // model/feedback text.
-export async function listRulesForAgent(me, { docType, project } = {}) {
+export async function listRulesForAgent(me, { docType, project, touch = true } = {}) {
   let rows;
   try {
     rows = await selectOwned('mdshare_rules', me, 'status=eq.active&sync_to_agents=eq.true&category=in.(writing,communication)&select=id,text,category,scope,created_at,approved_at&order=approved_at.desc&limit=200');
@@ -731,7 +758,11 @@ export async function listRulesForAgent(me, { docType, project } = {}) {
     throw e;
   }
   const matched = rows.filter((r) => ruleScopeMatches(r.scope, { docType, project }));
-  if (matched.length) await touchRulesRead(me, matched.map((r) => r.id));
+  // F9 (adversarial review, 2026-12-07): `touch: false` reads the SAME active+synced rules
+  // without bumping their "read Nx" receipt -- the owner's own inline-explain tap
+  // (api/_lib/inline-cards.js generateExplanation()/regenerateCard()) is never an agent reading
+  // the rules before publishing, which is what that receipt is meant to show.
+  if (touch && matched.length) await touchRulesRead(me, matched.map((r) => r.id));
   return matched.map((r) => ({ id: r.id, text: r.text, category: r.category, scope: r.scope, source: 'owner-approved', created_at: r.created_at, approved_at: r.approved_at }));
 }
 

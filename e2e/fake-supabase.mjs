@@ -614,23 +614,47 @@ export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks:
       res.end(JSON.stringify(allowed));
       return;
     }
-    // migrations/030_inline_cards.sql mdshare_reserve_inline_card_generate(p_owner, p_max, p_id):
-    // the same shape as mdshare_reserve_skin_generate/mdshare_reserve_structure_generate above,
-    // over mdshare_inline_card_generates -- api/_lib/inline-cards.js's daily explain-request cap.
+    // migrations/030_inline_cards.sql mdshare_reserve_inline_card_generate(p_owner, p_max_day,
+    // p_max_month, p_id) (F10 fix, 2026-12-07): ONE atomic check over BOTH the daily and monthly
+    // counters (never two separate reads), `count(*)`-style, synchronous with no `await` between
+    // read and write so concurrent fake calls can't interleave either -- same reasoning as every
+    // other reserve_* rpc above. Returns an integer: 0 = reserved, 1 = daily cap hit, 2 = monthly
+    // cap hit (never a boolean -- the caller needs to tell the two apart for its error message).
     if (name === 'mdshare_reserve_inline_card_generate') {
+      // Pre-migration simulation (api/_lib/inline-cards.js's own isMissingTableError/
+      // isMissingFunctionError fallback, F10 fix 2026-12-07): this RPC's SQL body reads AND
+      // writes mdshare_inline_card_generates directly, so a real Postgres call against a
+      // database where that table doesn't exist yet would fail the same way any other query
+      // against a missing table does -- simulate that here (PGRST205-shaped, the same code
+      // isMissingTableError() already matches) rather than silently succeeding, now that the
+      // DAILY+MONTHLY check is ONE atomic call with no separate plain SELECT in front of it to
+      // catch this first.
+      if ((missingTables || []).includes('mdshare_inline_card_generates')) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ code: 'PGRST205', details: null, hint: null, message: "Could not find the table 'public.mdshare_inline_card_generates' in the schema cache" }));
+        return;
+      }
       let args;
       try { args = JSON.parse((await readBody(req)) || '{}'); } catch { throw new UnsupportedQueryError('rpc body was not valid JSON'); }
-      let allowed = false;
-      if (Number.isInteger(args.p_owner) && Number.isInteger(args.p_max) && args.p_max > 0 && typeof args.p_id === 'string' && args.p_id) {
-        const since = Date.now() - 24 * 3600 * 1000;
-        const used = tables.mdshare_inline_card_generates.filter((r) => r.owner_id === args.p_owner && new Date(r.created_at).getTime() >= since).length;
-        if (used < args.p_max) {
-          tables.mdshare_inline_card_generates.push({ id: args.p_id, owner_id: args.p_owner, created_at: new Date().toISOString() });
-          allowed = true;
+      let code = 1;
+      if (Number.isInteger(args.p_owner) && Number.isInteger(args.p_max_day) && args.p_max_day > 0 && Number.isInteger(args.p_max_month) && args.p_max_month > 0 && typeof args.p_id === 'string' && args.p_id) {
+        const sinceMonth = Date.now() - 30 * 24 * 3600 * 1000;
+        const usedMonth = tables.mdshare_inline_card_generates.filter((r) => r.owner_id === args.p_owner && new Date(r.created_at).getTime() >= sinceMonth).length;
+        if (usedMonth >= args.p_max_month) {
+          code = 2;
+        } else {
+          const sinceDay = Date.now() - 24 * 3600 * 1000;
+          const usedDay = tables.mdshare_inline_card_generates.filter((r) => r.owner_id === args.p_owner && new Date(r.created_at).getTime() >= sinceDay).length;
+          if (usedDay >= args.p_max_day) {
+            code = 1;
+          } else {
+            tables.mdshare_inline_card_generates.push({ id: args.p_id, owner_id: args.p_owner, created_at: new Date().toISOString() });
+            code = 0;
+          }
         }
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(allowed));
+      res.end(JSON.stringify(code));
       return;
     }
     // migrations/024_style_atomic.sql mdshare_patch_style_meta(p_owner, p_id, p_set, p_clears)

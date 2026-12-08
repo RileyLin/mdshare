@@ -309,11 +309,11 @@ export const TOOLS = [
   {
     name: "update_inline_card",
     description:
-      "Update an inline answer card (migration 030, 2026-12-07) after the owner tapped \"\u8ba9 Kit \u6838\u5b9e\" on it (that action creates a normal feedback row -- list_feedback's `context.card_id` names the card). Replaces the card's `answer` and always stamps `source: \"agent\"` (the card then shows \"Kit \u6838\u5b9e\u8fc7\" instead of \"\u5f53\u573a\u751f\u6210\") -- the previous answer is kept server-side as one level of undo. Requires the activity:write scope (or the owner session); never changes is_public or vote.",
+      "Update an inline answer card (migration 030, 2026-12-07) after the owner tapped \"\u8ba9 Kit \u6838\u5b9e\" on it -- that action creates a feedback row with context.card_id set AND a note starting '[\u8ba9 Kit \u6838\u5b9e\u8fc7\u8fd9\u5f20\u5f53\u573a\u5361\u7247]' (list_feedback now surfaces card_id directly on the item too -- F4 fix, 2026-12-07). Replaces the card's `answer` and always stamps `source: \"agent\"` (the card then shows \"Kit \u6838\u5b9e\u8fc7\" instead of \"\u5f53\u573a\u751f\u6210\") -- the previous answer/source/model are kept server-side as one level of undo. Requires the cards:write scope (or the owner session) -- NEVER activity:write (F3 fix, 2026-12-07: that bookkeeping scope used to be able to rewrite ANY card, including public ones, with no binding to a real request). cards:write alone is still not enough: refused (403) unless there is an OPEN \"\u8ba9 Kit \u6838\u5b9e\" request for this EXACT card id (resolved in the same call), and refused (404) if the card's whole document family has expired or been deleted. Never changes is_public, the anchor, or root_id.",
     inputSchema: {
       type: "object",
       properties: {
-        id: { type: "string", description: "The inline card id (list_feedback's `context.card_id` on the feedback row \"\u8ba9 Kit \u6838\u5b9e\" created)" },
+        id: { type: "string", description: "The inline card id -- from list_feedback's own card_id field on the \"\u8ba9 Kit \u6838\u5b9e\" row (or its context.card_id); never invent one" },
         answer: { type: "string", description: "The verified/updated answer, plain Markdown (length-capped server-side)" },
         model: { type: "string", description: "Optional: the name of whatever you used to verify this (free text, e.g. \"claude-opus\")" },
       },
@@ -661,7 +661,7 @@ export async function callTool(toolName: string, args: Record<string, any>) {
     const data = await fetchJson(
       `${MDSHARE_DOC_API}?action=inlinecardupdate`,
       { method: "POST", headers: authHeaders(), body: JSON.stringify(body) },
-      "mdshare update_inline_card error. Requires the activity:write scope"
+      "mdshare update_inline_card error. Requires the cards:write scope"
     );
     return jsonContent(data);
   }

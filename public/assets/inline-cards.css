@@ -92,6 +92,10 @@
 .ic-old-item:last-child { border-bottom: 0; }
 .ic-old-quote { font: 500 13px/1.5 var(--sans); color: var(--ink-2); margin-bottom: 4px; }
 .ic-old-answer { font: 400 13.5px/1.6 var(--sans); color: var(--ink); }
+.ic-old-foot { display: flex; gap: 6px; margin-top: 6px; }
+.ic-old-foot .ic-btn, .ic-old-delete { height: 28px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 7px; background: var(--paper); color: var(--ink-2); font: 500 11.5px var(--sans); cursor: pointer; }
+.ic-old-foot .ic-btn:hover, .ic-old-delete:hover { background: var(--paper-2); color: var(--ink); }
+.ic-old-delete:hover { color: #c0392b; border-color: #c0392b; }
 
 @media (max-width: 480px) {
   .ic-card { padding: 9px 10px 10px; border-radius: 10px; }

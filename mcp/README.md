@@ -57,6 +57,7 @@ Pick only the scopes your agent actually needs — none are implied by any other
 | `rules:read` | read the owner's active, synced writing/communication rules |
 | `rules:propose` | trigger a rule proposal from existing feedback — create-only, never activates/retires a rule |
 | `corrections:write` | record a correction said in chat (not on a page) — create-only, counts toward a rule proposal alongside page feedback |
+| `cards:write` | update ONE inline answer card's answer, but only while the owner has an open "让 Kit 核实" request on that exact card |
 
 A token with nothing checked still creates (always private) and can read back only its own rows.
 Full details: `https://<your-instance>/agents` and `https://<your-instance>/llms.txt`.
@@ -90,7 +91,7 @@ main mdshare repo fails the build if this table and the server's real tool list 
 | `list_feedback` | the reader's paragraph feedback, open by default (`activity:read`) |
 | `resolve_feedback` | mark feedback resolved/dismissed, optionally linking the revision and an inline `reply` (`activity:write`) |
 | `ack_feedback` | mark a submitted item picked up, before the fix is published -- the owner's open page shows it live (`activity:write`) |
-| `update_inline_card` | update an inline answer card after the owner asked Kit to verify it -- stamps source: agent, keeps the previous answer as undo (`activity:write`) |
+| `update_inline_card` | update an inline answer card after the owner asked Kit to verify it -- stamps source: agent, keeps the previous answer as undo (`cards:write`; refused unless there is an open "让 Kit 核实" request for that exact card) |
 | `get_style_contract` | the customization contract: built-in skins, this account's saved skins, every variant axis + allowed values (`style:read`) |
 | `get_document_style` | a document's current style metadata (`style:read`) |
 | `set_document_style` | merge-patch a document's style metadata, no new version, `null` clears an axis (`style:write`) |

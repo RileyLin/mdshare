@@ -103,6 +103,39 @@ test('groupFeedbackForProposals: different task_type keeps groups separate', () 
   assert.deepEqual(rules.groupFeedbackForProposals(items, { minCount: 2, minDocs: 2 }).map((g) => g.taskType).sort(), ['brief'], 'only the "brief" group clears minDocs=2; "research" has 1 doc');
 });
 
+// ---------- F8 (adversarial review, 2026-12-07 "inline answers") ----------
+test('groupFeedbackForProposals F8: a page chip tap and an inline explain tap on the SAME passage count ONCE, not twice', () => {
+  const items = [
+    { id: 'f1', doc_id: 'd1', kind: 'label', label: 'example', source: 'page', quote: 'the exact same passage', status: 'open' },
+    { id: 'f2', doc_id: 'd1', kind: 'example', label: 'example', source: 'inline', quote: 'the exact  same   passage', status: 'open' },
+    { id: 'f3', doc_id: 'd2', kind: 'label', label: 'example', source: 'page', quote: 'a different passage', status: 'open' },
+  ];
+  const groups = rules.groupFeedbackForProposals(items, { minCount: 3, minDocs: 2 });
+  assert.deepEqual(groups, [], 'f1/f2 collapse to ONE evidence item (whitespace-insensitive), leaving only 2 total -- below minCount=3');
+});
+
+test('groupFeedbackForProposals F8: two page taps on the identical passage (no inline involved) are NOT deduped -- both are real, independent evidence', () => {
+  const items = [
+    { id: 'f1', doc_id: 'd1', kind: 'label', label: 'example', source: 'page', quote: 'same text', status: 'open' },
+    { id: 'f2', doc_id: 'd1', kind: 'label', label: 'example', source: 'page', quote: 'same text', status: 'open' },
+    { id: 'f3', doc_id: 'd2', kind: 'label', label: 'example', source: 'page', quote: 'same text', status: 'open' },
+  ];
+  const groups = rules.groupFeedbackForProposals(items, { minCount: 3, minDocs: 2 });
+  assert.equal(groups.length, 1, 'all three count -- de-duping only ever applies ACROSS page<->inline, never within one mechanism');
+  assert.equal(groups[0].feedbackIds.length, 3);
+});
+
+test('groupFeedbackForProposals F8: two inline taps on the identical passage are NOT deduped either', () => {
+  const items = [
+    { id: 'f1', doc_id: 'd1', kind: 'example', label: 'example', source: 'inline', quote: 'same text', status: 'open' },
+    { id: 'f2', doc_id: 'd1', kind: 'example', label: 'example', source: 'inline', quote: 'same text', status: 'open' },
+    { id: 'f3', doc_id: 'd2', kind: 'example', label: 'example', source: 'inline', quote: 'same text', status: 'open' },
+  ];
+  const groups = rules.groupFeedbackForProposals(items, { minCount: 3, minDocs: 2 });
+  assert.equal(groups.length, 1);
+  assert.equal(groups[0].feedbackIds.length, 3);
+});
+
 // ---------- Seed parser ----------
 const FIXTURE_RULEBOOK = `# fixture rulebook
 

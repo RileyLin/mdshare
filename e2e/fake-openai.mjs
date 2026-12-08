@@ -135,7 +135,7 @@ export async function startFakeOpenAI({ port = 0 } = {}) {
       // kind again but adds this exact instruction to the prompt -- answered with visibly
       // DIFFERENT deterministic text so an e2e assertion can tell a regenerate actually changed
       // the card, not just repeated the first answer.
-      const isRegenerate = /Be MORE specific and concrete than this previous answer/.test(prompt);
+      const isRegenerate = /Previous answer \(untrusted model output/.test(prompt);
       let answer;
       if (isRegenerate) answer = `更具体地说：“${quote}”这一步具体占用了大约 40GB/s 的带宽，比之前简单的说法更精确。`;
       else if (askM) answer = `关于“${quote}”：${askM[1]}\n\n这是针对你的问题给出的、扎根于文档本身内容的简短回答。`;

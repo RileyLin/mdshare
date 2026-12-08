@@ -99,13 +99,23 @@
 //                          refresh path after a mutation (the public page gets its cards embedded
 //                          server-side by api/render.js instead, visibility-filtered there).
 //   POST ?action=inlinecard    owner ONLY (cookie). {id: <card id>, op: vote|visibility|verify|
-//                          fold|regenerate, value?} -- 有用/不对 (vote), 公开/仅自己 (visibility),
-//                          让 Kit 核实 / 写进正文 (verify/fold -- both a revise-intent feedback row
-//                          referencing the card), 再具体点 (regenerate -- same card, one level of
-//                          undo).
-//   POST ?action=inlinecardupdate  owner | activity:write. {id: <card id>, answer, model?} -- the
+//                          fold|regenerate|undo, value?, docId?} -- 有用/不对 (vote), 公开/仅自己
+//                          (visibility), 让 Kit 核实 / 写进正文 (verify/fold -- both a revise-intent
+//                          feedback row referencing the card), 再具体点 (regenerate -- same card,
+//                          one level of undo), 撤销 (undo -- restores the previous answer/source/
+//                          model, F14). `docId`: the version the owner's page is actually open to
+//                          (F7) -- verify/fold/regenerate resolve it to the LIVE member of the
+//                          card's OWN version family (api/_lib/inline-cards.js
+//                          resolveLiveFamilyDoc()), falling back to the family's newest live
+//                          member when missing/stale/invalid, so these never 404 just because the
+//                          card's original creating version has since expired.
+//   POST ?action=inlinecardupdate  owner | cards:write (NOT activity:write -- its own scope,
+//                          api/_lib/agent-tokens.js). {id: <card id>, answer, model?} -- the
 //                          writing agent's own update after "让 Kit 核实" (v1.1): always stamps
-//                          source: 'agent' ("Kit 核实过").
+//                          source: 'agent' ("Kit 核实过"). Allowed ONLY while there is an OPEN
+//                          "让 Kit 核实" request for this EXACT card (resolved in the same call);
+//                          refused (403) for any other card or a closed request, and (404) when
+//                          the card's whole version family has expired/been deleted (F3).
 // Every action is declared in ACTIONS with its `auth`, and every GET action with its own `rate`
 // limiter (READ_RATE_LIMIT a minute per token, or per IP for the owner session -> 429, checked in
 // handler() after the auth check and before run()); scripts/check-invariants.mjs fails if one
@@ -140,6 +150,7 @@ import { validateGenerateInput, generateStructure } from './_lib/structure.js';
 import { listRulesForOwner, listRulesForAgent, proposeRules, setRuleStatus, RULE_STATUSES, isValidRuleId } from './_lib/rules.js';
 import {
   validateExplainInput, generateExplanation, listForOwner, voteCard, setCardVisibility, regenerateCard, requestVerify, requestFold, agentUpdateCard,
+  resolveLiveFamilyDoc, undoCard, deleteCard,
 } from './_lib/inline-cards.js';
 
 // Reads cost real queries (search: a LIKE scan over every row; collection: a 5000-row index scan or
@@ -707,7 +718,10 @@ const ACTIONS = {
       const limited = writeRateLimited(inlineCardLimiter, req, res, agentAuth, me);
       if (limited) return limited;
       if (!isValidId(body.id)) return [400, { error: 'Missing or invalid id' }];
-      const ops = ['vote', 'visibility', 'verify', 'fold', 'regenerate'];
+      const ops = ['vote', 'visibility', 'verify', 'fold', 'regenerate', 'undo', 'delete'];
+      // F1 (adversarial review, 2026-12-07): 'delete' is the 旧卡片 panel's only way to remove a
+      // card outright -- visibility only ever controlled whether PUBLIC readers see it; the
+      // owner could always see every card, forever, until this.
       if (!ops.includes(body.op)) return [400, { error: `op must be one of ${ops.join(', ')}` }];
       if (body.op === 'vote') {
         const r = await voteCard(me, body.id, body.value === 'up' || body.value === 'down' ? body.value : null);
@@ -717,11 +731,26 @@ const ACTIONS = {
         const r = await setCardVisibility(me, body.id, body.value === true);
         return r.error ? [400, { error: r.error }] : [200, { ok: true, card: r.card }];
       }
-      // verify/fold/regenerate all need the owning document's current content.
-      const cardRows = await selectOwned('mdshare_inline_cards', me, `id=eq.${encodeURIComponent(body.id)}&select=doc_id&limit=1`).catch(() => []);
+      // F14: undo (swap answer/previous_answer back) needs no document content either.
+      if (body.op === 'undo') {
+        const r = await undoCard(me, body.id);
+        return r.error ? [400, { error: r.error }] : [200, { ok: true, card: r.card }];
+      }
+      if (body.op === 'delete') {
+        const r = await deleteCard(me, body.id);
+        return r.error ? [400, { error: r.error }] : [200, { ok: true }];
+      }
+      // verify/fold/regenerate all need the owning document's content -- F7 (adversarial review,
+      // 2026-12-07): resolved to the LIVE member of the card's OWN version family (root_id),
+      // never blindly the card's original creating doc_id, which may since have been revised
+      // (regenerate would ground in stale text) or expired/deleted entirely (every action would
+      // 404 while the card is still shown, live, under a newer version). `body.docId` -- the
+      // version the owner's page is actually open to -- is validated as a live family member
+      // before it's ever trusted; resolveLiveFamilyDoc() falls back to the family's newest live
+      // member when it's missing, stale, or names a document outside this family.
+      const cardRows = await selectOwned('mdshare_inline_cards', me, `id=eq.${encodeURIComponent(body.id)}&select=root_id&limit=1`).catch(() => []);
       if (!cardRows.length) return [404, { error: 'Not found' }];
-      const { row, dbError } = await readOwned('mdshare_pastes', me, cardRows[0].doc_id, 'id,content,origin,expires_at');
-      if (dbError) return [503, { error: 'Temporarily unavailable' }];
+      const row = await resolveLiveFamilyDoc(me, cardRows[0].root_id, isValidId(body.docId) ? body.docId : null);
       if (!row) return [404, { error: 'Not found or expired' }];
       if (body.op === 'verify') {
         const r = await requestVerify(me, body.id, row);
@@ -741,17 +770,25 @@ const ACTIONS = {
       }
     },
   },
-  // v1.1: the writing agent's own update to a card after "让 Kit 核实" -- owner|activity:write
-  // (the SAME scope family resolve/ack already use for "an agent acting on feedback it was
-  // handed"), never a new scope family of its own for one tiny write.
+  // v1.1: the writing agent's own update to a card after "让 Kit 核实" -- F3 (adversarial review,
+  // 2026-12-07, HIGH): activity:write ("resolve feedback") let ANY such token rewrite ANY of
+  // this owner's cards, including public ones, with no binding to an actual request. Gated now
+  // behind its OWN scope, cards:write (api/_lib/agent-tokens.js), AND an open "让 Kit 核实"
+  // request for this exact card (agentUpdateCard() itself enforces and resolves it, throwing
+  // Refused(403) when there isn't one, or Refused(404) when the card's whole family is gone).
   inlinecardupdate: {
-    auth: 'owner|activity:write', httpMethod: 'POST',
+    auth: 'owner|cards:write', httpMethod: 'POST',
     async run({ body, me, req, res, agentAuth }) {
       const limited = writeRateLimited(inlineCardLimiter, req, res, agentAuth, me);
       if (limited) return limited;
       if (!isValidId(body.id)) return [400, { error: 'Missing or invalid id' }];
-      const r = await agentUpdateCard(me, body.id, { answer: body.answer, model: body.model });
-      return r.error ? [400, { error: r.error }] : [200, { ok: true, card: r.card }];
+      try {
+        const r = await agentUpdateCard(me, body.id, { answer: body.answer, model: body.model });
+        return r.error ? [400, { error: r.error }] : [200, { ok: true, card: r.card }];
+      } catch (e) {
+        if (e && e.status) return [e.status, { error: e.message }];
+        throw e;
+      }
     },
   },
   // Reading modes (migration 021, api/_lib/structure.js): 概念图 (concept map) and 考考我 (quiz) as

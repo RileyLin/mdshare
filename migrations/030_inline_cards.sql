@@ -52,6 +52,18 @@ CREATE TABLE IF NOT EXISTS mdshare_inline_cards (
   root_id         text        NOT NULL,
   anchor_quote    text        NOT NULL,
   anchor_heading  text,
+  -- F12 (adversarial review, 2026-12-07): the zero-based occurrence index of anchor_quote among
+  -- every match under anchor_heading AT CREATION TIME -- disambiguates two cards whose anchor
+  -- text (and heading) are identical duplicates elsewhere in the document (api/_lib/inline-
+  -- cards.js's splitHeadedBlocks()/anchorStatus()), so re-anchoring never silently swaps two
+  -- duplicate passages' cards.
+  anchor_index    integer     NOT NULL DEFAULT 0,
+  -- F12 (adversarial review, 2026-12-07): the full plain text of the block anchor_quote lived
+  -- in at creation time -- the identity signature api/_lib/inline-cards.js's anchorStatus() uses
+  -- to tell "the same occurrence, maybe lightly edited" apart from "a coincidental match
+  -- elsewhere that happens to land at the same occurrence index" (a bare count can't tell those
+  -- apart on its own -- the actual SHORT-CARD repro this column fixes).
+  anchor_context  text,
   kind            text        NOT NULL,
   question        text,
   answer          text,
@@ -82,29 +94,59 @@ CREATE INDEX IF NOT EXISTS mdshare_inline_card_generates_owner_idx ON mdshare_in
 ALTER TABLE mdshare_inline_card_generates ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON mdshare_inline_card_generates FROM anon, authenticated;
 
+-- F10 (adversarial review, 2026-12-07 "inline answers"): the FIRST version of this function
+-- only made the DAILY cap atomic; the monthly soft cap was a separate, non-atomic SELECT in
+-- api/_lib/inline-cards.js's reserveGeneration() (a plain count-then-decide with no lock), so N
+-- callers racing at monthly_used = max-1 could all pass that check before any of them inserted a
+-- bookkeeping row -- the exact "proven race" this migration's own header already called out for
+-- the DAILY cap, just left open for the monthly one. Both counters now live inside the SAME
+-- pg_advisory_xact_lock'd function, so a concurrent caller can never overshoot EITHER cap: the
+-- monthly count is checked under the identical per-owner lock the daily count already used.
+-- Also: this monthly count is a plain `count(*)` in SQL, never a row fetch capped at some
+-- arbitrary limit -- the earlier app-level implementation fetched up to `MONTHLY_LIMIT + 1` ROWS
+-- over PostgREST to count them client-side, which is not just slow but WRONG the moment
+-- production's PostgREST `max_rows` default (commonly 1000) is lower than that limit: a
+-- `limit=3001` request would silently come back truncated at 1000 rows, making `usedThisMonth`
+-- max out at 1000 forever and the monthly cap effectively unreachable no matter how many
+-- requests actually happened (the adversarial review's own "Not proven" section flagged exactly
+-- this as unchecked against production; moving the count into Postgres with `count(*)` removes
+-- the question entirely -- a database aggregate has no row-transfer cap).
+-- Returns an integer, not a boolean, so the caller can tell WHICH cap was hit (0 = reserved,
+-- 1 = daily cap reached, 2 = monthly cap reached) without a second round trip. Additive, like
+-- every other function in this file (scripts/check-invariants.mjs migrations-additive check):
+-- this migration has never been applied anywhere, so there is no OLD 3-argument version of this
+-- function in any real database to drop -- the guard below (by name, same as the original
+-- version of this function) is enough, and keeps this statement non-destructive the way CREATE
+-- FUNCTION inside IF NOT EXISTS already is everywhere else in this file.
 DO $mig$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_proc WHERE proname = 'mdshare_reserve_inline_card_generate' AND pronamespace = 'public'::regnamespace) THEN
     EXECUTE $fn$
-      CREATE FUNCTION public.mdshare_reserve_inline_card_generate(p_owner bigint, p_max integer, p_id text)
-      RETURNS boolean
+      CREATE FUNCTION public.mdshare_reserve_inline_card_generate(p_owner bigint, p_max_day integer, p_max_month integer, p_id text)
+      RETURNS integer
       LANGUAGE plpgsql VOLATILE
       SET search_path = public, pg_temp
       AS $body$
       DECLARE
-        used integer;
+        used_month integer;
+        used_day integer;
       BEGIN
-        IF p_owner IS NULL OR p_max IS NULL OR p_max <= 0 OR p_id IS NULL THEN
-          RETURN false;
+        IF p_owner IS NULL OR p_max_day IS NULL OR p_max_day <= 0 OR p_max_month IS NULL OR p_max_month <= 0 OR p_id IS NULL THEN
+          RETURN 1;
         END IF;
         PERFORM pg_advisory_xact_lock(hashtext('mdshare_reserve_inline_card_generate:' || p_owner::text));
-        SELECT count(*) INTO used FROM mdshare_inline_card_generates
+        SELECT count(*) INTO used_month FROM mdshare_inline_card_generates
+          WHERE owner_id = p_owner AND created_at >= now() - interval '30 days';
+        IF used_month >= p_max_month THEN
+          RETURN 2;
+        END IF;
+        SELECT count(*) INTO used_day FROM mdshare_inline_card_generates
           WHERE owner_id = p_owner AND created_at >= now() - interval '24 hours';
-        IF used >= p_max THEN
-          RETURN false;
+        IF used_day >= p_max_day THEN
+          RETURN 1;
         END IF;
         INSERT INTO mdshare_inline_card_generates (id, owner_id) VALUES (p_id, p_owner);
-        RETURN true;
+        RETURN 0;
       END
       $body$
     $fn$;
@@ -112,8 +154,8 @@ BEGIN
 END
 $mig$;
 
-REVOKE ALL ON FUNCTION public.mdshare_reserve_inline_card_generate(bigint, integer, text) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.mdshare_reserve_inline_card_generate(bigint, integer, text) TO service_role;
+REVOKE ALL ON FUNCTION public.mdshare_reserve_inline_card_generate(bigint, integer, integer, text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.mdshare_reserve_inline_card_generate(bigint, integer, integer, text) TO service_role;
 
 -- Widen mdshare_feedback's `source` check (025: page|chat|import|agent) to also allow `inline` --
 -- the inline-answer-card signal row's own distinguishing value (api/_lib/activity.js's SOURCES

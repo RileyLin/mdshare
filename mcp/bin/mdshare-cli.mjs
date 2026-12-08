@@ -396,6 +396,21 @@ async function cmdAck(positional, flags) {
   if (typeof flags.note === 'string') body.note = flags.note;
   printJson(await docApi(flags, 'POST', { action: 'ack' }, body));
 }
+// `card-update` (F4 adversarial review fix, 2026-12-07, "inline answers"): update an inline
+// answer card after the owner tapped "让 Kit 核实" on it -- requires cards:write (never
+// activity:write, F3), and only while there is an OPEN "让 Kit 核实" request for this EXACT
+// card (api/_lib/inline-cards.js agentUpdateCard() enforces and resolves it). `--answer-file
+// <path>` reads the real answer text from a file, the same "never interpolate free text into a
+// shell string" rule `correction`'s own `--note-file` follows just above -- prefer the MCP tool
+// `update_inline_card` (no shell involved at all) over this CLI fallback when it's available.
+async function cmdCardUpdate(positional, flags) {
+  const id = positional[0];
+  const answer = typeof flags.answer === 'string' ? flags.answer : (typeof flags['answer-file'] === 'string' ? readTextFlagFile(flags['answer-file']) : undefined);
+  if (!id || typeof answer !== 'string' || !answer.trim()) fail('usage: mdshare-cli card-update <card_id> (--answer TEXT | --answer-file <path>) [--model NAME]');
+  const body = { id, answer };
+  if (typeof flags.model === 'string') body.model = flags.model;
+  printJson(await docApi(flags, 'POST', { action: 'inlinecardupdate' }, body));
+}
 // `correction` ("capture chat corrections", 2026-12-07, NORTH-STAR.md): record a correction said
 // in CHAT (not on a page) -- counts toward proposeRules() exactly like a page quick label,
 // except it counts as its own "document" (its --session) for the >=2-evidence rule. Needs
@@ -570,6 +585,7 @@ async function main() {
     case 'setup': return cmdSetup(positional, flags);
     case 'feedback': return cmdFeedback(positional, flags);
     case 'ack': return cmdAck(positional, flags);
+    case 'card-update': return cmdCardUpdate(positional, flags);
     case 'correction': return cmdCorrection(positional, flags);
     case 'resolve': return cmdResolve(positional, flags);
     case 'reads': return cmdReads(positional, flags);
@@ -604,6 +620,9 @@ async function main() {
         '  collections [<slug>] [--json]   list collections, or one collection\'s contents',
         '  feedback [<doc id>] [--status open|resolved|dismissed]   (default: all open feedback)',
         '  ack <fb_id>... [--note TEXT]   mark a submitted item picked up (shows live on the owner\'s page)',
+        '  card-update <card_id> (--answer TEXT | --answer-file PATH) [--model NAME]',
+        '      update an inline answer card after the owner taps "让 Kit 核实" (cards:write; refused unless',
+        '      that exact card has an open "让 Kit 核实" request)',
         '  correction --label <id> --note <text> [--quote TEXT] [--task-type T] [--doc ID] [--session ID]',
         '      record a correction said in CHAT (not on a page) -- counts toward a rule proposal (corrections:write)',
         '  resolve <fb_id>... [--in <new doc id>] [--status resolved|dismissed|open] [--reply TEXT]',

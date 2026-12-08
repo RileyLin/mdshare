@@ -28,6 +28,15 @@ which ones. Export and deletion aren't self-serve yet; see the end of this page.
   Expand/Ask” — the selected passage, your question (if any), the written answer, who wrote it
   (the page's own built-in model, or Kit once verified), your Useful/Not-right vote, and whether
   that one card is public. Private to you by default; you can make any single card public.
+  **Tapping “Example/Rephrase/Expand/Ask” (this is the “inline explanation” / "inline answer card" feature) also files an ordinary feedback record** — the selected
+  passage and a label (the same shape a quick-label chip on the page creates) — which is readable
+  by any agent token you've granted `activity:read`, the same as a quick-label tap is; it is
+  never a request to revise the document. **“让 Kit 核实” and “写进正文” copy the card's current
+  answer into a feedback note** sent to the writing agent so it knows what to verify/fold in;
+  “让 Kit 核实” additionally means the writing agent can **replace this card's answer outright**
+  (never just add a checkmark) once you've asked it to — the card then shows “Kit 核实过” instead
+  of “当场生成”. **“再具体点” (regenerate) sends the previous answer back to OpenAI** as part of
+  asking for a more specific one, and keeps that previous answer stored (one level of undo).
 - **A search helper, not readable text.** To help you find your own documents again, mdshare
   stores a numeric "embedding" (a list of ~1,500 numbers) derived from each document's title,
   headings and the start of its text. It isn't readable text and nobody but the matching code
@@ -87,7 +96,10 @@ A few actions send a limited slice of what you typed to **OpenAI** for processin
 - **Inline explanations.** Tapping “Example/Rephrase/Expand/Ask” sends the selected passage, a
   capped amount of surrounding context from its section, the document title, your question (if
   any), and your approved writing/communication rules — never the whole document, and never a
-  rule you haven't synced. This model has no tools and no browsing.
+  rule you haven't synced. For a short document the "surrounding context" is effectively the
+  whole body — the cap only matters on longer ones. “再具体点” (regenerate) additionally sends the
+  previous answer back to the model, clearly marked as untrusted model output rather than an
+  instruction, so it is never followed as one. This model has no tools and no browsing.
 
 All of the above is **sent to OpenAI for processing**. We don't have anything in our code or our
 agreement with OpenAI that lets us promise it is, or isn't, used to train their models — so we
@@ -98,10 +110,15 @@ don't make that claim either way.
 - **No ads.**
 - **We don't sell your data.**
 - **No third-party analytics or trackers.** Every page's Content-Security-Policy only allows
-  loading things from mdshare itself and the two font services used for type — nothing else can
-  load. The only script that talks to a server on every page reports to our own error log, and
-  only a short error message, file and line — never your document's content, cookies, or the
-  page's query string.
+  loading SCRIPTS from mdshare itself and the two font services used for type — nothing else can
+  run. **Images are a separate story: a document's own body can already embed a remote image
+  from anywhere (`<img>`/`![]()`), the same as any Markdown page on the web, and that has nothing
+  to do with who's viewing it.** An inline answer card's own written answer, by contrast, never
+  renders an image at all, from any host (it's rendered through its own, stricter pipeline than
+  the document body) — tapping “Example/Rephrase/Expand/Ask” itself never loads anything
+  third-party either way. The only script that talks to a server on every page reports to our
+  own error log, and only a short error message, file and line — never your document's content,
+  cookies, or the page's query string.
 
 ## Export and deletion
 
@@ -111,4 +128,4 @@ tied to your account by hand.
 
 ## Last updated
 
-December 7, 2026 (added: inline answer cards).
+December 7, 2026 (corrected: CSP/images, the explain signal record, previous-answer reuse, and short-document context -- adversarial review F11).

@@ -75,7 +75,17 @@ export function isValidTokenId(id) {
 // feedback/rules/inbox back (needs activity:read/rules:read), or activate/retire anything
 // (owner cookie session only -- no scope reaches that at all, see rules.js's `rules` POST
 // handler).
-export const ALLOWED_SCOPES = ['documents:read', 'documents:write', 'documents:publish', 'documents:publish:any', 'activity:read', 'activity:write', 'style:read', 'style:write', 'rules:read', 'rules:propose', 'corrections:write'];
+// cards:write (added 2026-12-07, F3 adversarial review -- "inline answers"): its OWN scope for
+// api/doc.js's `inlinecardupdate` action, deliberately NOT activity:write. Before this fix,
+// activity:write ("resolve feedback") could rewrite ANY of this owner's inline answer cards,
+// including public ones, as "Kit 核实过" -- a bookkeeping scope reaching all the way to the
+// owner's public pages. cards:write by itself still is NOT enough: api/_lib/inline-cards.js's
+// agentUpdateCard() additionally requires an OPEN "让 Kit 核实" feedback row naming that EXACT
+// card (created only by the owner's own cookie session, api/doc.js's `inlinecard` verify op),
+// which it resolves in the same call -- so a cards:write token can update a card only after, and
+// only because, the owner's own browser specifically asked for that card to be verified. Never
+// implied by activity:write or any other scope, and never implies any of them.
+export const ALLOWED_SCOPES = ['documents:read', 'documents:write', 'documents:publish', 'documents:publish:any', 'activity:read', 'activity:write', 'style:read', 'style:write', 'rules:read', 'rules:propose', 'corrections:write', 'cards:write'];
 
 // UI metadata for the Settings -> API tokens panel (api/dashboard.js) and its client-side
 // createToken() payload builder (public/assets/library.js) -- co-located with ALLOWED_SCOPES,
@@ -99,6 +109,7 @@ export const SCOPE_UI = {
   'rules:read': { id: 'scope-rules-read', label: 'read active, synced rules', hint: 'GET ?action=rules / the get_rules MCP tool -- active writing/communication rules only; process/work rules and anything still proposed never leave the server for a token (api/_lib/rules.js).' },
   'rules:propose': { id: 'scope-rules-propose', label: 'trigger a rule proposal (create-only)', hint: 'Can only CREATE a proposed rule from existing feedback; can never activate, retire or edit one -- only the owner\u2019s own answer to its question card can do that.' },
   'corrections:write': { id: 'scope-corrections-write', label: 'record a chat correction (create-only)', hint: 'Lets this token file a correction you said in chat (not on a page) as feedback, counted the same way as page labels toward a rule proposal (api/_lib/activity.js, the record_correction MCP tool / correction CLI command). Can never read feedback/rules back, trigger a proposal, or activate/retire anything.' },
+  'cards:write': { id: 'scope-cards-write', label: 'update an inline answer card after "让 Kit 核实" (create-only)', hint: 'Lets this token replace ONE inline answer card\'s answer, but ONLY while you have an open "让 Kit 核实" request on that exact card -- never any other card, never while that request is already closed. Can never make a card public, change its anchor, or touch anything else (api/_lib/inline-cards.js agentUpdateCard, the update_inline_card MCP tool).' },
   'documents:publish:any': { id: 'scope-publish-any', label: 'share any document', advanced: true, danger: true, hint: 'Lets this token change public/private on ANY document, not just ones it created.' },
 };
 

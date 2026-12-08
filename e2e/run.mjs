@@ -7825,6 +7825,21 @@ async function runInlineCards(ctx, ok) {
     ok(after.previous_answer && after.previous_answer.includes('KV cache'), 'regenerate keeps the previous answer server-side (one level of undo)');
     ok(regeneratedText.includes('带宽'), `regenerate renders the new answer in the card ("${regeneratedText.slice(0, 30)}...")`);
 
+    // F14 (adversarial review, 2026-12-07): 撤销 (undo) -- only shown once there IS a previous
+    // answer; restores it and hides itself again (one level only).
+    ok(await page.evaluate(() => !document.querySelector('.ic-undo').hidden), 'the 撤销 button shows once a previous answer exists');
+    await page.screenshot({ path: ctx.proofPath.replace('.png', '-undo-button.png') });
+    await page.click('.ic-undo');
+    await page.waitForFunction(() => { const a = document.querySelector('.ic-card .ic-answer'); return a && a.textContent.includes('KV cache'); }, null, { timeout: 3000 });
+    ok((await page.textContent('.ic-card .ic-answer')).includes('KV cache'), '撤销 restores the answer from before the regenerate');
+    ok(await page.evaluate(() => document.querySelector('.ic-undo').hidden), 'the 撤销 button hides itself again -- one level only, nothing left to undo');
+    const afterUndo = ctx.sb.tables.mdshare_inline_cards.find((c) => c.doc_id === d.id);
+    ok(!afterUndo.previous_answer, 'previous_answer is cleared server-side after the undo');
+    // Regenerate once more so the rest of this test (vote/visibility/旧卡片) still exercises a
+    // regenerated card, matching this feature's pre-existing coverage below.
+    await page.click('.ic-more');
+    await page.waitForFunction(() => { const a = document.querySelector('.ic-card .ic-answer'); return a && !a.classList.contains('ic-skeleton') && a.textContent.includes('带宽'); }, null, { timeout: 5000 }).catch(() => {});
+
     // 有用 / 不对 (vote).
     await page.click('.ic-up');
     await page.waitForFunction(() => document.querySelector('.ic-up').classList.contains('ic-active'), null, { timeout: 3000 });
@@ -7881,6 +7896,11 @@ async function runInlineCards(ctx, ok) {
     await page.click('.ic-old-pill');
     await page.waitForSelector('.ic-old-panel:not([hidden])', { timeout: 3000 });
     ok((await page.textContent('.ic-old-panel')).includes('LOOPMARK'), 'the old card still shows its original quote and answer in the panel');
+    // F1 (adversarial review, 2026-12-07): each 旧卡片 item now has its OWN 公开/仅自己 toggle +
+    // delete, not just read-only quote/answer.
+    ok((await page.locator('.ic-old-item .ic-vis').count()) === 1, 'the old card has its own public/private toggle');
+    ok((await page.locator('.ic-old-item .ic-old-delete').count()) === 1, 'the old card has its own delete button');
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-old-cards.png') });
   }, { viewport: { width: 1280, height: 860 } });
 
   // ---------- XSS: a model answer containing script-like markdown is neutralized by the SAME
@@ -7899,6 +7919,40 @@ async function runInlineCards(ctx, ok) {
       const hasAlertFired = await page.evaluate(() => window.__xss === 1);
       ok(!hasAlertFired, 'the question text never executes as script, even rendered via textContent in the toolbar/card');
       await page.screenshot({ path: ctx.proofPath.replace('.png', '-xss.png') });
+    });
+  }
+
+  // ---------- F5/F13 (adversarial review, 2026-12-07): an ANSWER (not just the question) that
+  // contains raw HTML, an <img>, a fake "Kit 核实过" badge class, and a javascript: link is
+  // neutralized by the answer's OWN stricter pipeline (public/assets/inline-cards.js
+  // renderAnswerHtml()) -- distinct from the document body's pipeline, and distinct from the
+  // question-only check just above. The document body stays plain text (so the card still
+  // anchors normally); the card's `answer` column is overwritten directly in the fake database
+  // after creation -- exactly like a document that steered the model into writing this would
+  // have reached generateExplanation()'s stored `answer`, without this test also depending on
+  // the document BODY's own (deliberately permissive, out of scope here) raw-HTML handling.
+  {
+    const payload = "XSSANSWERMARK <img src=x onerror=window.__xssAnswerImg=1> <span class='ic-tag-verified'>FAKE Kit 核实过</span> <a href='javascript:window.__xssAnswerLink=1'>click</a>";
+    const xssDoc2 = await createAs(ctx, { markdown: '# XSS answer test\n\n这里有一段 XSSANSWERMARK 文字用来测试。\n' }, { cookie: ctx.ownerCookie, forwardedFor: XFF });
+    const r2 = await ownerApi(ctx, 'POST', '/api/doc?action=explain', { id: xssDoc2.json.id, quote: 'XSSANSWERMARK 文字', kind: 'example' });
+    ok(r2.status === 200, `explain succeeded (${r2.status}): ${JSON.stringify(r2.json)}`);
+    const cardRow2 = ctx.sb.tables.mdshare_inline_cards.find((c) => c.id === r2.json.card.id);
+    cardRow2.answer = payload; // simulates a model (or a compromised document) having written this
+    ok(cardRow2.answer.includes('<img'), 'sanity: the STORED answer really does contain the raw payload (never pre-escaped server-side -- F5 sanitizes only at render time)');
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${xssDoc2.json.id}`);
+      await waitRendered(page);
+      await page.waitForSelector('.ic-card .ic-answer', { timeout: 3000 });
+      const firedImg = await page.evaluate(() => window.__xssAnswerImg === 1);
+      const firedLink = await page.evaluate(() => window.__xssAnswerLink === 1);
+      ok(!firedImg && !firedLink, `neither the fake <img onerror> nor the javascript: link ever executes (img=${firedImg} link=${firedLink})`);
+      ok((await page.locator('.ic-answer img').count()) === 0, 'no <img> element exists inside the answer at all (F5: images are blocked, never same-origin-checked)');
+      ok((await page.locator('.ic-answer .ic-tag-verified').count()) === 0, 'the fake "ic-tag-verified" class never becomes a real element inside the answer -- the real badge is drawn OUTSIDE the answer container by trusted code');
+      ok((await page.locator('.ic-answer span').count()) === 0, 'no <span> survives at all -- the answer allow-list has no span/class-bearing tag');
+      const answerHtml = await page.$eval('.ic-card .ic-answer', (el) => el.innerHTML);
+      ok(answerHtml.includes('&lt;img') || !answerHtml.includes('<img'), 'the <img> tag shows as literal escaped text, never live markup');
+      ok((await page.textContent('.ic-tag')) !== 'FAKE Kit 核实过', 'the real trusted tag element still shows the real builtin/verified text, never the answer\'s own fake one');
+      await page.screenshot({ path: ctx.proofPath.replace('.png', '-answer-xss.png') });
     });
   }
 
