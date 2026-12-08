@@ -319,6 +319,52 @@ Side-by-side comparison (each ### starts a column; the last is highlighted):
 Cards (:::cards, same ### structure) and tabs (:::tabs, each ### is a tab).
 Callout with your own label: :::note Label / :::tip / :::warning / :::important / :::caution, closed by :::.
 
+## Blocks (phase 1, 2026-12-08: scrolly, stat, before-after — 7 more planned)
+
+These are native custom elements (public/assets/blocks.js), lazily hydrated as the reader scrolls
+to them, choreographed by the `motion` page setting below. Each degrades to plain readable text
+if JS is off or the block is malformed (same "unknown/odd shape -> still readable" rule as every
+other block here) — never blank. Call `get_style_contract` for the current copy-pasteable example
+of each (its `blocks` field).
+
+Scrollytelling: a sticky media pane, steps that scroll past (### starts a step; the first,
+heading-less part is the default/lead media). A step whose first line is its own image swaps the
+pane while that step is active; needs at least 2 steps:
+:::scrolly
+![Overview](diagram.png)
+
+### Step one
+Prose for step one.
+
+### Step two
+![Diagram for step two](diagram2.png)
+Prose — this step's own image replaces the pinned one.
+:::
+
+Big numbers that count up into view (NOT the same as `:::stats` above — bigger, one with an
+optional delta pill and source line, meant to lead a section rather than sit in a dashboard row).
+One line per stat: "value | label" plus optional "| delta: text" / "| source: text" (either order),
+and the same trailing {up}/{down}/{accent} tone suffix `:::stats` uses (colors the delta pill):
+:::stat
+76s | end-to-end benchmark | delta: from 336s {down}
+2,400 | lines of code
+$230 | Claude API spend | source: usage dashboard
+:::
+
+Before/after comparison with a draggable divider (arrow keys move it too). Needs exactly 2 ###
+sections; their heading text becomes the pane labels:
+:::before-after
+### Before
+```python
+for i in range(n):
+    out[i] = a[i] + b[i]
+```
+### After
+```python
+out = a + b  # vectorized
+```
+:::
+
 Inline: ==highlight==, :badge[shipped], :badge[blocked], :badge[beta]{blue}
 (badge colors: green red amber blue accent gray; picked from the words if omitted).
 
@@ -332,6 +378,9 @@ toc: false
 layout: wide
 tables: cards         (auto | table | cards | compact)
 skin: editorial       (warm | studio | editorial | terminal; a reader's own Aa choice overrides this)
+motion: lively        (calm | lively | off; the showcase blocks' default choreography — a reader's
+                       own Aa "Motion style" choice overrides this per device, and the Motion
+                       on/off switch, or the OS's reduced-motion setting, always wins over both)
 ask: review           (dynamic document endings, see below; any short word, default review)
 ---
 

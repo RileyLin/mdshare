@@ -128,7 +128,7 @@ the server doesn't actually have):
 | `resolve_feedback` | mark feedback resolved/dismissed, optionally linking the revision and an inline `reply` shown under the passage (`activity:write`) |
 | `ack_feedback` | mark a submitted item picked up before you've finished the fix -- the owner's open page shows it live, no reload (`activity:write`) |
 | `update_inline_card` | update an inline answer card after “让 Kit 核实” (migration 030) -- stamps source: agent, keeps the previous answer as one level of undo (`activity:write`) |
-| `get_style_contract` | the customization contract: built-in skins, your saved skins, every variant axis + allowed values + when to use each (`style:read`) |
+| `get_style_contract` | the customization contract: built-in skins, your saved skins, every variant axis + allowed values + when to use each, and the `:::scrolly`/`:::stat`/`:::before-after` content blocks with a copy-pasteable example each (`style:read`) |
 | `get_document_style` | a document's current style metadata (`style:read`) |
 | `set_document_style` | merge-patch a document's style metadata, no new version, `null` clears an axis (`style:write`) |
 | `generate_skin` | preview colour/font tokens from a one-sentence description -- not saved (`style:write`) |

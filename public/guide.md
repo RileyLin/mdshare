@@ -210,6 +210,77 @@ Launch is ==Dec 3==. Status: :badge[shipped] :badge[in progress] :badge[blocked]
 
 Badges pick a color from the words (shipped, done, 已上线 are green; blocked, risk are red; in progress, next are amber). Override with `{green}`, `{red}`, `{amber}`, `{blue}`, `{accent}` or `{gray}`.
 
+## Blocks
+
+Three richer, interactive blocks (phase 1 of 10 — more are coming). Each is a real custom
+element, hydrated lazily as you scroll to it, and falls back to plain readable text if your
+browser has JS off or the block is written oddly — never blank.
+
+**Scrollytelling** — a sticky image/diagram that stays in place while you scroll past a series of
+steps; each `###` starts a step, and a step whose first line is its own image swaps the pinned one:
+
+````markdown
+:::scrolly
+![Overview](diagram.png)
+
+### Step one
+Prose for step one.
+
+### Step two
+![Diagram for step two](diagram2.png)
+Prose — this step's own image replaces the pinned one.
+:::
+````
+
+**Big stats** — large numbers that count up as they scroll into view, each with a label and an
+optional delta pill / source line (bigger and showier than the compact Number cards above — use
+this one to lead a section, not inside a dashboard row). One line per stat: `value | label`, plus
+optional `| delta: text` and `| source: text` in either order, and the same `{up}`/`{down}`/
+`{accent}` tone suffix Number cards use:
+
+````markdown
+:::stat
+76s | end-to-end benchmark | delta: from 336s {down}
+2,400 | lines of code
+$230 | Claude API spend | source: usage dashboard
+:::
+````
+
+:::stat
+76s | end-to-end benchmark | delta: from 336s {down}
+2,400 | lines of code
+$230 | Claude API spend | source: usage dashboard
+:::
+
+**Before/after** — a draggable divider comparing two panes (text, code or images); drag it, or
+focus it and use the arrow keys. Needs exactly two `###` sections; their heading becomes the label:
+
+````markdown
+:::before-after
+### Before
+```python
+for i in range(n):
+    out[i] = a[i] + b[i]
+```
+### After
+```python
+out = a + b  # vectorized
+```
+:::
+````
+
+:::before-after
+### Before
+```python
+for i in range(n):
+    out[i] = a[i] + b[i]
+```
+### After
+```python
+out = a + b  # vectorized
+```
+:::
+
 ## Page settings
 
 An optional block at the very top sets the accent color, turns off the contents sidebar, uses a wider page, or picks a skin.
@@ -224,7 +295,7 @@ skin: editorial
 # My document
 ```
 
-`accent` is one of `terracotta` (default), `amber`, `teal` or `indigo`. `toc` is `true` or `false`; `layout` is `standard` or `wide`; `tables` is `auto` (default), `table`, `cards` or `compact`. `skin` is `warm` (default), `studio` (a bold product-launch page: hero band, full-bleed sections, a bento stat/card grid, indigo/coral), `editorial` (a magazine cover spread: huge display serif, a kicker, a standfirst deck, a drop cap, a numbered rail, pull-quotes that break out of the column) or `terminal` (a tmux/TUI look: a status bar, `#`/`##` heading prefixes, bordered panes, monospace, dark by default) — the words on the page never change, only the look and the surrounding chrome; a reader can also pick a skin for every document they read, in the Aa menu, which overrides this setting on their device. Unknown keys or values are ignored as plain text, so an ordinary document that starts with a horizontal rule is never affected.
+`accent` is one of `terracotta` (default), `amber`, `teal` or `indigo`. `toc` is `true` or `false`; `layout` is `standard` or `wide`; `tables` is `auto` (default), `table`, `cards` or `compact`. `skin` is `warm` (default), `studio` (a bold product-launch page: hero band, full-bleed sections, a bento stat/card grid, indigo/coral), `editorial` (a magazine cover spread: huge display serif, a kicker, a standfirst deck, a drop cap, a numbered rail, pull-quotes that break out of the column) or `terminal` (a tmux/TUI look: a status bar, `#`/`##` heading prefixes, bordered panes, monospace, dark by default) — the words on the page never change, only the look and the surrounding chrome; a reader can also pick a skin for every document they read, in the Aa menu, which overrides this setting on their device. `motion` is `lively` (default) or `calm` (a quieter choreography for the scrollytelling/stat/before-after blocks above — no sticky-pin travel or staggered entrance, just a simple fade/count); the Aa menu's "Motion style" row (Auto/Calm/Lively) overrides this per device, and the Motion on/off switch just above it — or your OS's reduced-motion setting — always wins over both. Unknown keys or values are ignored as plain text, so an ordinary document that starts with a horizontal rule is never affected.
 
 A signed-in reader can also tap the ✨ **Restyle** pill (bottom-right on a document, or the Aa menu's "Restyle…" link, or the `S` key) to live-preview every skin — arrow keys or a swipe flip through them with a visible morph, "Use this" keeps the choice — and to describe a feeling in one sentence ("GTA 6 neon sunset", "quiet, like a Kinfolk magazine") and get a one-off generated skin with its own colours, fonts and backdrop, saved to "My skins" for next time.
 
