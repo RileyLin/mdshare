@@ -2327,7 +2327,12 @@ async function blocksStructure(page) {
 }
 
 async function runBlocksShowcase(ctx, ok) {
-  const { id } = await seedPaste(ctx.serverUrl, fixture('blocks.md'));
+  // A dedicated x-forwarded-for bucket (the seedChrome()/seedSkin() precedent above): api/
+  // share.js's 50-pastes/hour/IP limit is shared by every other feature's default-IP seedPaste
+  // calls in a full-suite run; this feature runs late in RUNNERS and was observed failing with
+  // a 429 under the full suite (not in isolation) before this fix.
+  const BLOCKS_XFF = '10.63.21.90';
+  const { id } = await seedPaste(ctx.serverUrl, fixture('blocks.md'), { forwardedFor: BLOCKS_XFF });
 
   for (const width of [390, 1280]) {
     await withContext(ctx, async (context) => {
@@ -2426,7 +2431,7 @@ async function runBlocksShowcase(ctx, ok) {
 
   // ---------- XSS inside block content: same sanitizer, no bypass ----------
   const hostile = `# Hostile blocks\n\n:::stat\n76s | <img src=x onerror="window.__xss='stat'">label | delta: from 336s {up}\n:::\n\n:::scrolly\n![x](x)\n\n### <script>window.__xss='scrolly'</script>Step one\n<svg onload="window.__xss='svg'"></svg>text\n\n### Step two\ntext\n:::\n\n:::before-after\n### <img src=x onerror="window.__xss='ba'">Before\ntext\n### After\ntext\n:::\n\nTEXT-AFTER-BLOCKS-PROBE\n`;
-  const hostileDoc = await seedPaste(ctx.serverUrl, hostile);
+  const hostileDoc = await seedPaste(ctx.serverUrl, hostile, { forwardedFor: BLOCKS_XFF });
   await withContext(ctx, async (context) => {
     const page = await openOwner(ctx, context, `/v/${hostileDoc.id}`);
     await page.waitForFunction(() => document.getElementById('content')?.textContent.includes('TEXT-AFTER-BLOCKS-PROBE'), null, { timeout: 5000 });
