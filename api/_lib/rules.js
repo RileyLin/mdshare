@@ -47,7 +47,10 @@
 import { randomBytes } from 'crypto';
 import { selectOwned, insertOwned, patchOwned } from './tenant.js';
 import { LABEL_IDS, labelById, labelTip } from './labels.js';
-import { feedbackIntent, versionFields, detectLang } from './activity.js';
+import { isProposableLabel, versionFields, detectLang } from './activity.js';
+import { RULES_DOC_ORIGIN, RESERVED_ORIGIN_PREFIX, isReservedOrigin } from './reserved-origins.js';
+import { tokenNameById } from './agent-tokens.js';
+export { RULES_DOC_ORIGIN, RESERVED_ORIGIN_PREFIX, isReservedOrigin };
 
 const nanoid = (size = 12) => randomBytes(size).toString('base64url').slice(0, size);
 const nowIso = () => new Date().toISOString();
@@ -203,13 +206,21 @@ function proposalChoices(taskType) {
 
 // ---------- Grouping (pure, unit-testable without a database) ----------
 // `items`: feedback rows shaped like api/_lib/activity.js's listFeedback() output (id, doc_id,
-// kind, label, task_type, status, source, agent_session). Only SUBMITTED (status !== 'draft')
-// quick-label rows whose intent is 'revise' (feedbackIntent(), api/_lib/activity.js -- excludes
-// the inform-only "good" label the exact same way the Inbox already does) ever enter a group;
-// everything else is ignored here rather than upstream, so this function's own behaviour is
-// provable without needing a second "did the caller already filter drafts" test.
+// kind, label, task_type, status, source, agent_session, agent_host, created_at). Only SUBMITTED
+// (status !== 'draft') quick-label rows whose label is "proposable" (isProposableLabel(),
+// api/_lib/activity.js -- excludes the inform-only "good" label the exact same way the Inbox
+// already does) ever enter a group; everything else is ignored here rather than upstream, so
+// this function's own behaviour is provable without needing a second "did the caller already
+// filter drafts" test. Deliberately NOT feedbackIntent() (F3, 2026-12-07): that function now
+// returns 'inform' for every chat-sourced row (for routing, not grouping) -- see its comment.
 export const PROPOSAL_MIN_COUNT = 3;
 export const PROPOSAL_MIN_DOCS = 2;
+// F1.d (adversarial review, 2026-12-07 "chat corrections"): the owner's PRODUCT CONSTRAINT is
+// that almost every real chat correction will be filed by ONE trusted token (Kit's) -- a
+// per-credential cap below the 3-item threshold would make the feature useless, so this cap
+// bounds how much ONE credential can inflate a single label's evidence, without ever blocking a
+// single token from clearing the threshold on its own (10 is comfortably above 3).
+export const MAX_CHAT_ITEMS_PER_TOKEN = 10;
 // "capture chat corrections" (2026-12-07, NORTH-STAR.md): the north star's own instruction is
 // that a chat correction (api/_lib/activity.js's createCorrection(), source:'chat') counts
 // toward a proposal "together with page labels", but counts as its OWN "document" for the
@@ -217,38 +228,74 @@ export const PROPOSAL_MIN_DOCS = 2;
 // do) share one physical doc_id, the owner's hidden "Chat corrections" container
 // (ensureChatCorrectionsDoc()). evidenceUnit() is the one place that decides what counts as one
 // unit of evidence: a page-sourced row keeps using its real doc_id (unchanged behaviour, proven
-// by every existing grouping test in tests/rules.test.mjs); a chat-sourced row uses its
-// `agent_session` instead -- never its doc_id, which for a chat correction is usually the SAME
-// shared container across many unrelated conversations and would otherwise collapse every chat
-// correction an owner ever makes into "1 document", never clearing minDocs on its own. A chat
-// row with no agent_session (shouldn't happen -- api/_lib/activity.js's validateCorrection()
-// requires it) falls back to its own feedback id, so it still counts as exactly one unit rather
-// than silently joining every other session-less row into one.
+// by every existing grouping test in tests/rules.test.mjs).
+//
+// F1.d/F9: a chat-sourced row's unit is bound to BOTH its credential and its session
+// (`chat:<token-or-owner-cookie>:<session>`), never the bare session string alone -- a session
+// id is caller-chosen, so binding it to the credential that filed it is what makes "3 distinct
+// sessions from Kit's one token" legible on the card (evidenceForRule() below) as "one
+// credential, 3 conversations", not three independent-looking corroborating sources.
+// F2 (adversarial review, 2026-12-07): a chat row with NO agent_session (shouldn't happen --
+// api/_lib/activity.js's validateCorrection() requires it, and the OLD generic feedback POST
+// can no longer set source:'chat' at all) falls back to `doc:<doc_id>` -- NEVER a per-row
+// (`f.id`) fallback, which would let N feedback rows filed a second apart each trivially count
+// as their own "unit", the exact >=2-evidence bypass PLAN.md decision 2 says must not exist.
+const OWNER_COOKIE_CREDENTIAL = 'owner-cookie';
+function tokenKeyOf(f) {
+  return (f.agent_host && String(f.agent_host).trim()) || OWNER_COOKIE_CREDENTIAL;
+}
 function evidenceUnit(f) {
-  if (f.source === 'chat') return `chat:${(f.agent_session && String(f.agent_session).trim()) || f.id}`;
+  if (f.source === 'chat') {
+    const session = (f.agent_session && String(f.agent_session).trim()) || null;
+    if (!session) return `doc:${f.doc_id}`;
+    return `chat:${tokenKeyOf(f)}:${session}`;
+  }
   return `doc:${f.doc_id}`;
 }
 export function groupFeedbackForProposals(items, { minCount = PROPOSAL_MIN_COUNT, minDocs = PROPOSAL_MIN_DOCS } = {}) {
   const groups = new Map();
+  // F1.d: per (label, task_type, credential) counter -- counts CHAT items only, capped at
+  // MAX_CHAT_ITEMS_PER_TOKEN; an item beyond the cap is simply never added to a group (not an
+  // error, not deleted -- just excluded from THIS proposal pass's evidence). `items` should
+  // already be ordered oldest-first (api/_lib/rules.js's own proposeRules() query), so "capped
+  // out" means the OLDEST MAX_CHAT_ITEMS_PER_TOKEN items from that credential count, which keeps
+  // the cap deterministic rather than depending on query order.
+  const chatCountByCapKey = new Map();
   for (const f of items || []) {
     if (!f || f.status === 'draft' || !f.label) continue;
     if (!LABEL_IDS.includes(f.label)) continue;
-    if (feedbackIntent(f) !== 'revise') continue;
+    // F3 (adversarial review, 2026-12-07 "chat corrections"): label alone, via
+    // isProposableLabel() -- NOT feedbackIntent(f), which now returns 'inform' for every
+    // chat-sourced row (routing purposes only, see that function's own comment). Grouping must
+    // stay independent of that, or "capture chat corrections" would never propose anything.
+    if (!isProposableLabel(f.label)) continue;
     const taskType = (f.task_type && String(f.task_type).trim()) || null;
     const key = `${f.label}|${taskType || ''}`;
-    if (!groups.has(key)) groups.set(key, { label: f.label, taskType, ids: [], docs: new Set(), quotes: [] });
+    if (f.source === 'chat') {
+      const capKey = `${key}|${tokenKeyOf(f)}`;
+      const n = chatCountByCapKey.get(capKey) || 0;
+      if (n >= MAX_CHAT_ITEMS_PER_TOKEN) continue;
+      chatCountByCapKey.set(capKey, n + 1);
+    }
+    if (!groups.has(key)) groups.set(key, { label: f.label, taskType, ids: [], docs: new Set(), quotes: [], rawItems: [] });
     const g = groups.get(key);
     g.ids.push(f.id);
+    g.rawItems.push(f);
     // `docs` keeps its name (tests/rules.test.mjs already asserts the output field `docCount`)
     // but its MEMBERSHIP is now "distinct evidence units" (evidenceUnit(), above), not literally
     // always a doc_id -- see that function's own comment.
     g.docs.add(evidenceUnit(f));
-    if (f.quote && typeof f.quote === 'string' && g.quotes.length < 3) g.quotes.push(f.quote);
+    // F1.a (adversarial review, 2026-12-07 "chat corrections"): a CHAT-sourced quote never
+    // becomes part of `quotes` -- the only thing buildRuleText() (below) ever reads to build
+    // the stored rule `text` that get_rules ships to every agent. A page label's own quote is
+    // Riley's own selected passage; a chat quote is agent-authored (whatever Kit wrote down),
+    // and must never be copied into text an agent later treats as an approved instruction.
+    if (f.source !== 'chat' && f.quote && typeof f.quote === 'string' && g.quotes.length < 3) g.quotes.push(f.quote);
   }
   const out = [];
   for (const g of groups.values()) {
     if (g.ids.length >= minCount && g.docs.size >= minDocs) {
-      out.push({ label: g.label, taskType: g.taskType, feedbackIds: g.ids.slice(0, MAX_SOURCE_FEEDBACK_IDS), docCount: g.docs.size, quotes: g.quotes });
+      out.push({ label: g.label, taskType: g.taskType, feedbackIds: g.ids.slice(0, MAX_SOURCE_FEEDBACK_IDS), docCount: g.docs.size, quotes: g.quotes, rawItems: g.rawItems });
     }
   }
   // Deterministic order (label, then taskType) so a caller iterating this list behaves the same
@@ -269,19 +316,28 @@ export function groupFeedbackForProposals(items, { minCount = PROPOSAL_MIN_COUNT
 // 027's (owner_id, source_question_key) UNIQUE index is the real backstop; a 23505 from the
 // insert itself is treated exactly like the pre-check finding an existing row.
 export const PROPOSAL_WINDOW_DAYS = 30;
-const FEEDBACK_SELECT = 'id,doc_id,kind,label,task_type,status,quote,source,agent_session';
+const FEEDBACK_SELECT = 'id,doc_id,kind,label,task_type,status,quote,source,agent_session,agent_host,created_at';
 
 async function existingRuleForKey(me, key) {
-  const rows = await selectOwned('mdshare_rules', me, `source_question_key=eq.${encodeURIComponent(key)}&select=id&limit=1`);
+  const rows = await selectOwned('mdshare_rules', me, `source_question_key=eq.${encodeURIComponent(key)}&select=id,status,created_at,retired_at&limit=1`);
   return rows[0] || null;
 }
 
+// F6 (adversarial review, 2026-12-07 "chat corrections"): does `freshItems` (the subset of a
+// group's own raw items that arrived strictly after `sinceTs`) clear the threshold ON ITS OWN --
+// same rule (>=PROPOSAL_MIN_COUNT items, >=PROPOSAL_MIN_DOCS distinct evidenceUnit()s) as a
+// brand-new group, just applied to a slice instead of the whole group.
+function freshEvidenceClearsThreshold(freshItems) {
+  if (freshItems.length < PROPOSAL_MIN_COUNT) return false;
+  return new Set(freshItems.map(evidenceUnit)).size >= PROPOSAL_MIN_DOCS;
+}
+
 // `windowDays`/`now` are parameters (not Date.now() inline) so tests can pin the window without
-// faking the system clock. Returns the rule rows actually created THIS call (never the ones an
-// earlier call already created) -- the caller decides whether that's worth publishing a doc for.
-// Pre-migration fallback: `{ created: [], doc: null }` when mdshare_rules doesn't exist yet --
-// grouping still runs (so a test can tell "nothing qualified" apart from "table missing" if it
-// wants to), only the WRITE is what degrades.
+// faking the system clock. Returns the rule rows actually created OR REOPENED this call (never
+// the ones an earlier call already created and left untouched) -- the caller decides whether
+// that's worth publishing a doc for. Pre-migration fallback: `{ created: [], doc: null }` when
+// mdshare_rules doesn't exist yet -- grouping still runs (so a test can tell "nothing qualified"
+// apart from "table missing" if it wants to), only the WRITE is what degrades.
 export async function proposeRules(me, { windowDays = PROPOSAL_WINDOW_DAYS, now = new Date() } = {}) {
   const since = new Date(now.getTime() - windowDays * 86400000).toISOString();
   // `label=not.is.null` (not `kind=eq.label`): the four LEGACY label ids (example/unclear/wrong/
@@ -289,15 +345,48 @@ export async function proposeRules(me, { windowDays = PROPOSAL_WINDOW_DAYS, now 
   // 'label' -- validateFeedback() backfills `label` for them but leaves `kind` as the legacy
   // value. Filtering on `kind=eq.label` would silently miss every one of those four labels'
   // corrections; filtering on the `label` column itself (which every one of the 12 ids sets,
-  // whatever the row's kind) catches all of them in one query.
-  const items = await selectOwned('mdshare_feedback', me, `label=not.is.null&status=neq.draft&created_at=gte.${encodeURIComponent(since)}&select=${FEEDBACK_SELECT}&limit=1000`);
+  // whatever the row's kind) catches all of them in one query. `order=created_at.asc` (F1.d):
+  // groupFeedbackForProposals()'s own per-credential chat cap counts the OLDEST items first, so
+  // the cap is deterministic rather than depending on whatever order PostgREST happened to
+  // return rows in.
+  const items = await selectOwned('mdshare_feedback', me, `label=not.is.null&status=neq.draft&created_at=gte.${encodeURIComponent(since)}&select=${FEEDBACK_SELECT}&order=created_at.asc&limit=1000`);
   const groups = groupFeedbackForProposals(items);
   const created = [];
   try {
     for (const g of groups) {
       const promptLine = buildProposalPrompt(g.label, g.taskType);
       const key = questionKeyFor(promptLine);
-      if (await existingRuleForKey(me, key)) continue; // already proposed, active or retired -- no duplicate
+      const existing = await existingRuleForKey(me, key);
+      if (existing) {
+        // Never touch a LIVE rule from this path -- its text is already in effect; re-proposing
+        // would silently rewrite what every agent already received.
+        if (existing.status === 'active') continue;
+        // F6 (adversarial review, 2026-12-07): a rejected ('不要' -> retired) or ignored (still
+        // 'proposed', never answered) card must not block this label forever -- re-open/refresh
+        // the SAME row (migration 027's (owner_id, source_question_key) UNIQUE index means a
+        // second row can never exist for this key anyway) once evidence that arrived strictly
+        // AFTER the rejection/original-proposal time clears the threshold again, ON ITS OWN.
+        const sinceTs = existing.status === 'retired' ? (existing.retired_at || existing.created_at) : existing.created_at;
+        const fresh = (g.rawItems || []).filter((f) => f.created_at && new Date(f.created_at) > new Date(sinceTs));
+        if (!freshEvidenceClearsThreshold(fresh)) continue; // not enough NEW evidence yet -- leave it alone
+        const category = categoryForLabel(g.label);
+        // `created_at` is bumped to now ONLY when reopening a RETIRED rule -- that is what
+        // invalidates the owner's OLD '不要' answer (applyRuleAnswers()'s own "answer not older
+        // than the rule" check, F1/F5), forcing a genuinely fresh decision rather than letting the
+        // stale rejection immediately re-retire the just-reopened card. A still-'proposed'
+        // (merely ignored) rule keeps its ORIGINAL created_at: the owner may already have tapped
+        // and submitted an answer that hasn't been applied yet (applyRuleAnswers() only runs on
+        // the owner's next GET) -- refreshing its evidence must never retroactively invalidate
+        // that pending answer by making the rule look newer than it.
+        const patch = {
+          text: buildRuleText(g.label, g.quotes), category, scope: 'global', sync_to_agents: syncForCategory(category),
+          status: 'proposed', source_feedback_ids: g.feedbackIds, approved_at: null, retired_at: null,
+          ...(existing.status === 'retired' ? { created_at: nowIso() } : {}),
+        };
+        const r = await patchOwned('mdshare_rules', me, `id=eq.${encodeURIComponent(existing.id)}`, patch);
+        if (r.ok && r.rows.length) created.push({ ...r.rows[0], promptLine, taskType: g.taskType });
+        continue;
+      }
       const category = categoryForLabel(g.label);
       const row = {
         id: `rule_${nanoid(12)}`,
@@ -333,8 +422,10 @@ export async function proposeRules(me, { windowDays = PROPOSAL_WINDOW_DAYS, now 
 // publishing mechanism. Re-running this re-versions the SAME document family (parent_id/root_id/
 // version_no, migration 010 -- the exact versioning every agent revision already uses) instead of
 // littering the library with a new disconnected document every time a new proposal appears.
-export const RULES_DOC_ORIGIN = 'agent:rules:system';
-
+// RULES_DOC_ORIGIN/isReservedOrigin are imported from api/_lib/reserved-origins.js at the top of
+// this file (F4, 2026-12-07 "chat corrections" adversarial review -- split out so
+// api/_lib/activity.js can check isReservedOrigin() too, without a circular import).
+//
 // F2 (adversarial review, 2026-12-04): the WHOLE `agent:rules:` origin namespace is reserved for
 // the server's own direct writes below (insertOwned() here, which never goes through
 // api/share.js's cleanOrigin() at all) -- no token OR cookie create may ever set an origin in it
@@ -343,10 +434,6 @@ export const RULES_DOC_ORIGIN = 'agent:rules:system';
 // with this exact origin; latestProposalsDoc() (below) then picked it as the PARENT of the real
 // one, forking the real document's version family under an attacker-controlled root -- which
 // F1's fix now depends on NOT being possible (proposals_root_id must be the real chain's root).
-export const RESERVED_ORIGIN_PREFIX = 'agent:rules:';
-export function isReservedOrigin(origin) {
-  return typeof origin === 'string' && origin.startsWith(RESERVED_ORIGIN_PREFIX);
-}
 
 // The row itself stores no `label`/`taskType` column (the task's own schema has none) -- both
 // are recovered from the FIRST id in `source_feedback_ids`, the exact feedback row this proposal
@@ -367,37 +454,70 @@ async function promptAndChoicesForRule(me, rule) {
   return { prompt: rule.text.slice(0, 200), choices: proposalChoices(null) };
 }
 
-// Evidence, labelled by origin ("capture chat corrections", 2026-12-07, NORTH-STAR.md decision
-// 3): re-reads up to 3 of this rule's own source_feedback_ids (same precedent as
-// promptAndChoicesForRule()'s own re-read of the first one, just above) to show the owner WHERE
-// each piece of evidence came from -- "来自聊天" (said in chat, api/_lib/activity.js's
-// createCorrection(), source:'chat') vs "来自文档 <title>" (a page label on one of the owner's own
-// documents) -- never decided by doc_id alone, since a chat correction's doc_id is usually the
-// owner's own shared, hidden "Chat corrections" container, not a document with a title worth
-// showing. Quotes go through the SAME sanitizeForCard() the F3 fix already requires for every
-// quote embedded in a card (adversarial review, 2026-12-04) -- this is new SURFACE in the card
-// (evidence lines, not just buildRuleText()'s own inline excerpt), so it gets the same
-// treatment rather than assuming F3's existing test already covers it.
-// `allChat: true` only when there IS evidence and EVERY piece of it is chat-sourced -- a
-// proposal with no document backing it at all, which the card marks visibly distinct
-// (buildProposalsMarkdown() below) so the owner can tell at a glance before approving.
+// Evidence, labelled by origin AND by credential ("capture chat corrections", 2026-12-07,
+// NORTH-STAR.md decision 3; adversarial review F1/F8/F9): re-reads EVERY one of this rule's own
+// source_feedback_ids (up to MAX_SOURCE_FEEDBACK_IDS, same cap the rule itself was created with --
+// F8 fix: the ORIGINAL version of this function sampled only the first 3, which could misstate
+// the mix in both directions) to show the owner WHERE each piece of evidence came from --
+// "来自聊天" (said in chat, api/_lib/activity.js's createCorrection(), source:'chat') vs "来自文档
+// <title>" (a page label on one of the owner's own documents) -- never decided by doc_id alone,
+// since a chat correction's doc_id is usually the owner's own shared, hidden "Chat corrections"
+// container, not a document with a title worth showing. Quotes go through the SAME
+// sanitizeForCard() the F3 fix already requires for every quote embedded in a card (adversarial
+// review, 2026-12-04).
+//
+// F1.c/F1.d: the chat count is broken down PER CREDENTIAL -- the token's own NAME (never a bare
+// id), plus how many DISTINCT (credential, session) pairs it filed ("N 次对话"), so a card never
+// hides that "3 条来自聊天" is really one token talking to itself 3 times. `chatOnly` (F1.b) is
+// true only when there is NO page evidence at all among every one of the rule's own ids -- that
+// is when buildProposalsMarkdown() below shows the warning and omits `Recommended:`.
+const OWNER_COOKIE_DISPLAY_NAME = '你自己（网页登录）';
 async function evidenceForRule(me, rule) {
-  const ids = (Array.isArray(rule.source_feedback_ids) ? rule.source_feedback_ids : []).slice(0, 3);
-  if (!ids.length) return { items: [], allChat: false };
-  const rows = await selectOwned('mdshare_feedback', me, `id=in.${inList(ids)}&select=id,quote,source,doc_id&limit=${ids.length}`);
-  const pageDocIds = [...new Set(rows.filter((r) => r.source !== 'chat' && r.doc_id).map((r) => r.doc_id))];
+  const ids = (Array.isArray(rule.source_feedback_ids) ? rule.source_feedback_ids : []).slice(0, MAX_SOURCE_FEEDBACK_IDS);
+  if (!ids.length) return { items: [], chatOnly: false, countsLine: null };
+  const rows = await selectOwned('mdshare_feedback', me, `id=in.${inList(ids)}&select=id,quote,source,doc_id,agent_host,agent_session&limit=${ids.length}`);
+  const pageRows = rows.filter((r) => r.source !== 'chat');
+  const chatRows = rows.filter((r) => r.source === 'chat');
+  const pageDocIds = [...new Set(pageRows.filter((r) => r.doc_id).map((r) => r.doc_id))];
   const titleByDoc = new Map();
   if (pageDocIds.length) {
     const docs = await selectOwned('mdshare_pastes', me, `id=in.${inList(pageDocIds)}&select=id,title`);
     for (const d of docs) titleByDoc.set(d.id, d.title || 'Untitled');
   }
-  const withQuote = rows.filter((r) => r.quote && String(r.quote).trim());
+  // The quoted excerpts shown under the rule text stay a handful for readability (page items
+  // first, so a mixed proposal always shows real document evidence before any chat line) --
+  // this is cosmetic; the COUNTS below (and chatOnly) cover every one of `ids`, not just these.
+  const withQuote = [...pageRows, ...chatRows].filter((r) => r.quote && String(r.quote).trim()).slice(0, 3);
   const items = withQuote.map((r) => ({
     quote: clip(sanitizeForCard(r.quote), 160),
     label: r.source === 'chat' ? '来自聊天' : `来自文档 ${titleByDoc.get(r.doc_id) || 'Untitled'}`,
   }));
-  return { items, allChat: rows.length > 0 && rows.every((r) => r.source === 'chat') };
+  const chatByToken = new Map(); // credential key -> { count, sessions: Set }
+  for (const r of chatRows) {
+    const key = tokenKeyOf(r);
+    if (!chatByToken.has(key)) chatByToken.set(key, { count: 0, sessions: new Set() });
+    const e = chatByToken.get(key);
+    e.count++;
+    e.sessions.add((r.agent_session && String(r.agent_session).trim()) || r.id);
+  }
+  let countsLine = null;
+  if (chatRows.length) {
+    const parts = [];
+    for (const [key, e] of chatByToken) {
+      const name = key === OWNER_COOKIE_CREDENTIAL ? OWNER_COOKIE_DISPLAY_NAME : ((await tokenNameById(me, key).catch(() => null)) || '一个已撤销的令牌');
+      parts.push(`${name} 记的，${e.sessions.size} 次对话`);
+    }
+    const chatLine = `来自聊天 ${chatRows.length} 条（${parts.join('；')}）`;
+    const docLine = pageRows.length ? `来自文档 ${pageRows.length} 条` : null;
+    countsLine = sanitizeForCard([docLine, chatLine].filter(Boolean).join(' · '));
+  } else if (pageRows.length) {
+    countsLine = sanitizeForCard(`来自文档 ${pageRows.length} 条`);
+  }
+  return { items, chatOnly: pageRows.length === 0 && chatRows.length > 0, countsLine };
 }
+
+// F1.b: the exact warning text the task requires for a proposal with NO page evidence at all.
+const CHAT_ONLY_WARNING = '⚠️ 只有聊天记录，没有文档证据';
 
 async function buildProposalsMarkdown(me, rules) {
   const lines = ['# Rule proposals', '', '你最近的几类纠正达到了可以定规矩的次数。逐条看一下：'];
@@ -405,14 +525,19 @@ async function buildProposalsMarkdown(me, rules) {
     const { prompt, choices } = await promptAndChoicesForRule(me, r);
     const evidence = await evidenceForRule(me, r);
     lines.push('', ':::question', prompt, '');
-    // Decision 3: a proposal backed ONLY by chat evidence (no document at all) is visually
-    // distinct, so the owner never mistakes it for a document-backed proposal before approving.
-    if (evidence.allChat) lines.push('⚠️ 仅来自聊天记录，暂无文档证据', '');
+    // F1.b: a proposal backed ONLY by chat evidence (no document at all) gets a clear warning
+    // AND loses its `Recommended:` line below -- the owner must make an explicit choice rather
+    // than being nudged toward the default accept on text no document ever corroborated.
+    if (evidence.chatOnly) lines.push(CHAT_ONLY_WARNING, '');
+    // F1.c/F8: real counts per origin and per credential, computed over ALL of this rule's
+    // evidence (evidenceForRule(), above) -- not just the 1-3 quoted excerpts shown next.
+    if (evidence.countsLine) lines.push(evidence.countsLine, '');
     lines.push(r.text, '');
     for (const it of evidence.items) lines.push(`${it.label}：“${it.quote}”`);
     if (evidence.items.length) lines.push('');
     for (const c of choices) lines.push(`- [ ] ${c}`);
-    lines.push('', 'Recommended: 采纳，全局', ':::');
+    if (!evidence.chatOnly) lines.push('', 'Recommended: 采纳，全局');
+    lines.push(':::');
   }
   return lines.join('\n');
 }

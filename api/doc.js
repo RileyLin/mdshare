@@ -145,12 +145,27 @@ const readLimiter = (what) => ({ what, ...rateLimiter({ limit: READ_RATE_LIMIT, 
 // resolved it for every run()), which only ever identifies ONE signed-in account, never an IP a
 // stranger might share; a token keeps its own `token:<id>` key, unchanged.
 const WRITE_RATE_LIMIT = 20;
-const writeLimiter = (what) => ({ what, ...rateLimiter({ limit: WRITE_RATE_LIMIT, windowMs: 60 * 1000 }) });
+// F5 (adversarial review, 2026-12-07 "chat corrections"): `per` says the limiter's ACTUAL window
+// ("a minute" for every per-minute writeLimiter() below; an explicit, different string for the
+// hourly correctionsLimiter/correctionsOwnerLimiter further down) -- writeRateLimited()'s 429
+// message used to hard-code "a minute" regardless of the limiter's real windowMs, so a 30/hour
+// limiter's 429 said "at most 30 a minute", which tells an agent to retry within a minute and
+// keep hitting 429 for the next hour instead of actually backing off.
+const writeLimiter = (what) => ({ what, per: 'a minute', ...rateLimiter({ limit: WRITE_RATE_LIMIT, windowMs: 60 * 1000 }) });
 function writeRateLimited(limiter, req, res, agentAuth, me) {
   const rate = limiter.check(agentAuth.valid ? `token:${agentAuth.id}` : `user:${me.uid}`);
   if (rate.allowed) return null;
   res.setHeader('Retry-After', String(rate.retryAfter));
-  return [429, { error: `Too many ${limiter.what}: at most ${limiter.limit} a minute. Retry in ${rate.retryAfter}s.`, retry_after: rate.retryAfter }];
+  return [429, { error: `Too many ${limiter.what}: at most ${limiter.limit} ${limiter.per}. Retry in ${rate.retryAfter}s.`, retry_after: rate.retryAfter }];
+}
+// F5: the SAME limiter object, but keyed by owner (`owner:<uid>`) instead of by credential --
+// used alongside a per-credential limiter so one owner's MANY tokens (plus their own cookie) are
+// bounded in total too, not just each one individually. Exported so a test can drive it directly.
+function ownerRateLimited(limiter, res, me) {
+  const rate = limiter.check(`owner:${me.uid}`);
+  if (rate.allowed) return null;
+  res.setHeader('Retry-After', String(rate.retryAfter));
+  return [429, { error: `Too many ${limiter.what}: at most ${limiter.limit} ${limiter.per}. Retry in ${rate.retryAfter}s.`, retry_after: rate.retryAfter }];
 }
 const skinSaveLimiter = writeLimiter('skin saves');
 const skinDeleteLimiter = writeLimiter('skin deletes');
@@ -168,7 +183,15 @@ const rulesProposeLimiter = writeLimiter('rule proposals');
 // a real cap rather than none at all. 30/hour per credential (writeRateLimited()'s own
 // token:<id> / user:<uid> key, unchanged).
 export const CORRECTIONS_RATE_LIMIT = 30;
-const correctionsLimiter = { what: 'chat corrections', ...rateLimiter({ limit: CORRECTIONS_RATE_LIMIT, windowMs: 60 * 60 * 1000 }) };
+const correctionsLimiter = { what: 'chat corrections', per: 'an hour', ...rateLimiter({ limit: CORRECTIONS_RATE_LIMIT, windowMs: 60 * 60 * 1000 }) };
+// F5 (adversarial review, 2026-12-07): the per-credential cap above bounds any ONE token or the
+// cookie, but an owner can hold many tokens (and their own cookie too) -- F1's whole point is
+// that almost every real correction comes through Kit's ONE token, so capping a single
+// credential well below the proposal threshold would break the feature; this second, per-OWNER
+// cap bounds the owner's TOTAL across every credential instead, without touching the per-token
+// ceiling at all.
+export const CORRECTIONS_OWNER_RATE_LIMIT = 60;
+const correctionsOwnerLimiter = { what: 'chat corrections (all your tokens combined)', per: 'an hour', ...rateLimiter({ limit: CORRECTIONS_OWNER_RATE_LIMIT, windowMs: 60 * 60 * 1000 }) };
 // M3 (review fix, 2026-12-03): the feedback POST (quick labels, the verdict bar, question-card
 // answers) had NO rate limit at all -- proven with a real flood (300 label POSTs from one cookie
 // in 141ms, 0 refused). A POST only gets handler()'s automatic check for GET actions, so this
@@ -270,7 +293,7 @@ const ACTIONS = {
         // Bearer GET) never sees a draft, and can't even ask for one by name.
         const viaCookie = me.via === 'cookie';
         if (!viaCookie && status === 'draft') return [403, { error: 'Drafts are not available to agent tokens -- only submitted feedback is' }];
-        return [200, { items: await listFeedback(me, { docId, status, excludeDrafts: !viaCookie }) }];
+        return [200, { items: await listFeedback(me, { docId, status, excludeDrafts: !viaCookie, isCookieViewer: viaCookie, viewerTokenId: agentAuth.valid ? agentAuth.id : null }) }];
       }
       const limited = writeRateLimited(feedbackLimiter, req, res, agentAuth, me);
       if (limited) return limited;
@@ -333,11 +356,11 @@ const ACTIONS = {
   correction: {
     auth: 'owner|corrections:write', httpMethod: 'POST',
     async run({ body, req, res, agentAuth, me }) {
-      const limited = writeRateLimited(correctionsLimiter, req, res, agentAuth, me);
+      const limited = writeRateLimited(correctionsLimiter, req, res, agentAuth, me) || ownerRateLimited(correctionsOwnerLimiter, res, me);
       if (limited) return limited;
       const v = validateCorrection(body);
       if (v.error) return [400, { error: v.error }];
-      const r = await createCorrection(me, v.value);
+      const r = await createCorrection(me, v.value, agentAuth.valid ? agentAuth.id : null);
       return r.error ? [400, { error: r.error }] : [200, { ok: true, feedback: r }];
     },
   },

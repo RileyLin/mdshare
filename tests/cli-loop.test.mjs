@@ -35,6 +35,50 @@ test('create sends keep/parent/origin and summarises checks on stderr', async ()
   await assert.rejects(capture(() => cli.cmdCreate(['paste', f], { strict: true })), /publish checks found problems/);
 });
 
+// F7 (adversarial review, 2026-12-07 "chat corrections"): parseArgs() accepts --key=value,
+// which is what makes a value starting with '--' (or containing backticks/$(...)  that a shell
+// would otherwise need to interpret) safe to pass as a single argv token -- no shell
+// interpolation ever happens inside THIS process either way (Node's argv is already split by
+// the shell before this file ever runs), but a double-quoted shell command line
+// (`--quote "-- 第一段太长了"`) used to lose everything after the leading '--' to the OLD
+// space-separated-only parser reading it as the start of a new flag name.
+test('parseArgs: --key=value is accepted, splitting on the FIRST = only, including a value that itself starts with --', () => {
+  const { flags } = cli.parseArgs(['--quote=-- 第一段太长了', '--note=plain']);
+  assert.equal(flags.quote, '-- 第一段太长了');
+  assert.equal(flags.note, 'plain');
+  const withEqualsInValue = cli.parseArgs(['--note=a=b=c']);
+  assert.equal(withEqualsInValue.flags.note, 'a=b=c', 'only the FIRST = splits key from value');
+});
+
+test('cmdCorrection: --note-file/--quote-file read real text from a file, including backticks, $(...), and a value starting with --', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cli-correction-'));
+  const noteFile = join(dir, 'note.txt');
+  const quoteFile = join(dir, 'quote.txt');
+  const dangerous = 'run `echo pwned` then $(echo pwned2) -- and a leading dash line\n-- 第一段太长了';
+  writeFileSync(noteFile, dangerous);
+  writeFileSync(quoteFile, '-- 第一段太长了');
+  const calls = mockFetch({ status: 200, body: { ok: true, feedback: { id: 'fb_x' } } });
+  await capture(() => cli.cmdCorrection([], { label: 'long', 'note-file': noteFile, 'quote-file': quoteFile, session: 's1' }));
+  const body = JSON.parse(calls[0].opts.body);
+  assert.equal(body.note, dangerous, 'the exact file contents are sent verbatim, with no shell ever touching them');
+  assert.equal(body.quote, '-- 第一段太长了', 'a value starting with -- survives completely intact when read from a file');
+  assert.doesNotMatch(calls[0].url, /echo/, 'nothing here ever executed a shell command -- this is just string data in a POST body');
+});
+
+test('cmdCorrection: --note/--quote (inline) still work, and --note=... (equals form) works too', async () => {
+  let calls = mockFetch({ status: 200, body: { ok: true, feedback: { id: 'fb_y' } } });
+  await capture(() => cli.cmdCorrection([], { label: 'wrong', note: 'inline note', quote: 'inline quote', session: 's2' }));
+  assert.deepEqual(JSON.parse(calls[0].opts.body), { label: 'wrong', note: 'inline note', agent_session: 's2', client: 'mdshare-cli', quote: 'inline quote' });
+  calls = mockFetch({ status: 200, body: { ok: true, feedback: { id: 'fb_z' } } });
+  const { flags } = cli.parseArgs(['--label=wrong', '--note=-- a note that starts with dashes', '--session=s3']);
+  await capture(() => cli.cmdCorrection([], flags));
+  assert.equal(JSON.parse(calls[0].opts.body).note, '-- a note that starts with dashes');
+});
+
+test('cmdCorrection: no note and no note-file is a usage error, never a silent empty POST', async () => {
+  await assert.rejects(capture(() => cli.cmdCorrection([], { label: 'wrong' })), /usage: mdshare-cli correction/);
+});
+
 test('feedback, resolve, reads, versions hit /api/doc with the right action', async () => {
   let calls = mockFetch({ status: 200, body: { items: [] } });
   await capture(() => cli.cmdFeedback([], {}));

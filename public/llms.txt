@@ -517,20 +517,33 @@ corrections:write. `label` must be one of labels.js's catalog ids; `note` (<=100
 correction in the owner's own words; `agent_session` (<=200 chars) is REQUIRED -- your current
 chat/session id, so repeated corrections from the SAME conversation don't each count as a
 separate "document" toward the >=2-evidence rule a page label already has to clear (see
-"Rules" above: a chat correction counts as its own evidence unit, keyed by this field, never by
-`doc_id`). `quote` (<=600 chars) is what you had actually said, if quotable. `doc_id`, if given,
-must be a document you created or the owner's own; omit it for a correction with no specific
-document (the common case) -- it is then filed under the owner's own private "Chat corrections"
-document, created automatically. Creates the exact same row shape a page quick-label produces
-(kind:'label', status:'open' immediately -- there is no draft/submit step for something already
-said out loud), `source:'chat'`. 30/hour per token. This scope can ONLY create that one row: it
-has no path to read feedback/rules back, trigger a proposal (needs rules:propose), or
-activate/retire anything (the owner's own tap on the resulting question card is still the only
-way).
+"Rules" above: a chat correction counts as its own evidence unit, keyed by (your token,
+session) -- never by `doc_id`, and never by session alone, so two different tokens can't
+accidentally share one unit by reusing the same session string). `quote` (<=600 chars) is what
+you had actually said, if quotable -- it can appear as an EVIDENCE LINE on the owner's proposal
+card ("来自聊天"), but it never becomes part of the rule's own stored `text`: only a page
+label's quote ever does that, so a chat correction can never write the instruction every agent
+later reads via get_rules. `doc_id`, if given, must be a document you created or the owner's
+own, and never the server's own "Rule proposals"/"Chat corrections" containers; omit it for a
+correction with no specific document (the common case) -- it is then filed under the owner's own
+private "Chat corrections" document, created automatically. Creates the exact same row shape a
+page quick-label produces (kind:'label', status:'open' immediately -- there is no draft/submit
+step for something already said out loud), `source:'chat'`, `intent:'inform'` (it is a record,
+never a "please revise this document" request). 30/hour per token, 60/hour total across every
+token and the owner's own cookie combined; at most 10 chat corrections per token count toward
+any one proposal (a single trusted token can still clear the 3-correction threshold on its own --
+that's the point -- but it can't inflate one label's evidence without bound). This scope can
+ONLY create that one row: it has no path to read feedback/rules back, trigger a proposal (needs
+rules:propose), or activate/retire anything (the owner's own tap on the resulting question card
+is still the only way). A chat-only proposal (no page evidence at all) is visually marked with a
+warning and never gets a default-recommended choice -- the owner must decide explicitly.
 
 MCP tool (mcp/src/tools.ts): record_correction({label, note, agent_session, quote?, task_type?,
-doc_id?}) -- requires corrections:write. CLI: mdshare-cli correction --label <id> --note <text>
---session <id> [--quote TEXT] [--task-type T] [--doc ID].
+doc_id?}) -- requires corrections:write; prefer this over the CLI (structured parameters, no
+shell involved). CLI fallback: `mdshare-cli correction --label <id> --note <text> --session <id>
+[--quote TEXT] [--task-type T] [--doc ID]`, or `--note-file <path>`/`--quote-file <path>` for
+text that might contain backticks, `$(...)`, or start with a dash -- never interpolate such text
+into a double-quoted shell string.
 
 ## Charts (```mermaid; drawn in the page colours, readable on a phone)
 

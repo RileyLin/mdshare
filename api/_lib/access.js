@@ -4,7 +4,7 @@
 import { privateGatePage, hiddenGatePage, hiddenSignedInPage } from './ui.js';
 import { sessionOwner, tokenOwner, owns, isValidId, CONTENT_TABLES } from './tenant.js';
 import { hasScope } from './agent-tokens.js';
-import { RULES_DOC_ORIGIN } from './rules.js';
+import { RULES_DOC_ORIGIN } from './reserved-origins.js';
 
 // Row reads and writes moved to api/_lib/tenant.js (multi-user, 2026-11-27); isValidId lives there.
 export { isValidId };

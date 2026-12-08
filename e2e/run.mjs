@@ -7072,6 +7072,101 @@ async function runRulesFlow(ctx, ok) {
   ok(!!found && found.status === 'active' && found.scope === 'global', `the rule is active with scope global via the API too (${JSON.stringify(found)})`);
 }
 
+// "Capture chat corrections" (2026-12-07, NORTH-STAR.md) + its adversarial-review fixes (F1/F3/
+// F8/F10, chat-corrections-2026-12-06/ADVERSARIAL-REVIEW.md): a corrections:write token records
+// corrections across sessions with NO page evidence at all -> a chat-only proposal card (the
+// exact ⚠️ warning, real per-origin/per-token counts, NO Recommended line) -> the owner's own
+// tap+submit still activates it the normal way -> get_rules never ships the chat quote.
+async function runChatCorrections(ctx, ok) {
+  async function mintToken(name, scopes) {
+    return (await ownerApi(ctx, 'POST', '/api/auth', { action: 'create_token', name, scopes, expires_in_days: 1 })).json;
+  }
+  const correctionsTok = await mintToken(`e2e-corrections-${rand()}`, ['corrections:write']);
+  const rulesReadTok = await mintToken(`e2e-rules-read-${rand()}`, ['rules:read']);
+
+  async function postCorrection(session, i) {
+    const r = await fetch(`${ctx.serverUrl}/api/doc?action=correction`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + correctionsTok.token },
+      body: JSON.stringify({ label: 'long', note: `这段太长了 ${i}`, quote: `chat quote ${i}`, agent_session: session }),
+    });
+    const body = await r.json();
+    ok(r.status === 200, `correction ${i} recorded (${r.status}): ${JSON.stringify(body)}`);
+    return body;
+  }
+  // 3 corrections, 2 distinct chat sessions, ONE token, NO page evidence at all -- exactly the
+  // shape the product constraint requires to still work end to end.
+  await postCorrection('e2e-chat-session-a', 1);
+  await postCorrection('e2e-chat-session-a', 2);
+  await postCorrection('e2e-chat-session-b', 3);
+
+  const propose = await ownerApi(ctx, 'POST', '/api/doc?action=rules', { propose: true });
+  ok(propose.status === 200 && propose.json.created.length === 1, `propose created exactly one chat-only rule (${JSON.stringify(propose.json)})`);
+  const rule = propose.json.created[0];
+  ok(rule.status === 'proposed', 'the new rule starts proposed, never active');
+  ok(!!propose.json.doc, 'a Rule proposals document was published');
+
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${propose.json.doc}`);
+    await waitRendered(page);
+    await page.waitForSelector('.md-question', { timeout: 5000 });
+    const cardText = await page.textContent('.md-question');
+    ok(cardText.includes('⚠️ 只有聊天记录，没有文档证据'), `the exact F1.b warning is shown on the card (got: ${cardText.slice(0, 400)})`);
+    ok(cardText.includes('来自聊天 3 条'), `the card shows the real total chat count (got: ${cardText.slice(0, 400)})`);
+    ok(cardText.includes(correctionsTok.name), `the card renders the token's own NAME as text (got: ${cardText.slice(0, 400)})`);
+    ok(!cardText.includes(correctionsTok.id), 'the card never renders the raw token id');
+    const recCount = await page.locator('.md-question .mq-recommended, .md-question .mq-tag-rec').count();
+    ok(recCount === 0, 'a chat-only card never gets a Recommended choice pre-highlighted');
+    await page.locator('.mq-choice', { hasText: '采纳，全局' }).first().click();
+    await page.waitForFunction(() => document.querySelector('.md-question')?.classList.contains('mq-answered'), null, { timeout: 3000 });
+    await page.waitForSelector('#submit-bar:not([hidden])', { timeout: 3000 });
+    await page.click('#submit-bar .submit-btn');
+    await page.waitForFunction(() => document.getElementById('submit-bar').hidden, null, { timeout: 3000 });
+    await page.screenshot({ path: ctx.proofPath });
+    ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, 'no sideways scroll at desktop width');
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // The same card at 390px: a fresh correction group so the card is still 'proposed' to render
+  // (the one above is now answered) -- same warning/no-recommended checks at phone width.
+  await postCorrection('e2e-chat-session-c', 4);
+  await postCorrection('e2e-chat-session-c', 5);
+  await postCorrection('e2e-chat-session-d', 6);
+  const propose2raw = await fetch(`${ctx.serverUrl}/api/doc?action=rules`, { method: 'POST', headers: { 'Content-Type': 'application/json', cookie: ctx.ownerCookie }, body: JSON.stringify({ propose: true }) });
+  const propose2 = await propose2raw.json();
+  ok(propose2raw.status === 200, `second propose pass (${propose2raw.status}): ${JSON.stringify(propose2)}`);
+  if (propose2.doc) {
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${propose2.doc}`);
+      await waitRendered(page);
+      await page.waitForSelector('.md-question', { timeout: 5000 });
+      ok((await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)) <= 0, 'no sideways scroll at 390px');
+    }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  }
+
+  // Opening the Rules view (a plain owner GET) is the documented sync point that applies the
+  // just-submitted answer -- same precedent runRulesFlow() above relies on.
+  await withContext(ctx, async (context) => {
+    const page = await ownerPage(context, ctx.serverUrl, ctx.ownerCookie);
+    await gotoResilient(page, `${ctx.serverUrl}/settings`, { waitUntil: 'load' });
+    await page.waitForSelector('#rules-list .rule-row', { timeout: 5000 });
+    const row = page.locator(`.rule-row[data-status="active"]`);
+    ok((await row.count()) >= 1, 'the Rules view shows the chat-only rule as Active after the owner\'s own tap+submit');
+  });
+
+  const afterApi = await ownerApi(ctx, 'GET', '/api/doc?action=rules');
+  const foundRule = afterApi.json.rules.find((r) => r.id === rule.id);
+  ok(!!foundRule && foundRule.status === 'active' && foundRule.scope === 'global', `active with scope global via the API too (${JSON.stringify(foundRule)})`);
+
+  // get_rules (a rules:read token) must never ship the chat-authored quote -- only the label
+  // tip text, since buildRuleText() only ever reads page-sourced quotes (F1.a).
+  const getRules = await fetch(`${ctx.serverUrl}/api/doc?action=rules`, { headers: { Authorization: 'Bearer ' + rulesReadTok.token } });
+  const getRulesBody = await getRules.json();
+  const shipped = getRulesBody.rules.find((r) => r.id === rule.id);
+  ok(!!shipped, `get_rules ships the now-active rule (${JSON.stringify(getRulesBody)})`);
+  ok(!shipped.text.includes('例如'), `get_rules' own text has no "例如" excerpt -- no chat quote was ever copied into it (got: ${shipped.text})`);
+  ok(!shipped.text.includes('chat quote'), 'the literal chat-authored quote text never reached get_rules');
+}
+
 // Dynamic document endings (2026-12-06, "ask + agent-written questions"): the hard-coded verdict
 // bar becomes opt-in (ask: decide, or a :::verdict marker); every other document gets its
 // ask-specific built-in fallback ending (review/learn/fyi) UNLESS it writes its own :::question
@@ -7757,6 +7852,7 @@ const RUNNERS = {
   'shelf-search-filters': runShelfSearchFilters,
   'style-metadata': runStyleMetadata,
   'rules-flow': runRulesFlow,
+  'chat-corrections': runChatCorrections,
   'doc-endings': runDocEndings,
   'live-feedback': runLiveFeedback,
   'receipts': runReceipts,

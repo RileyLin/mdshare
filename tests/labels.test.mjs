@@ -150,10 +150,14 @@ test('validateFeedback: an answer accepts other/note/skipped, each alone is enou
 });
 
 // ---------- validateFeedback(): optional provenance metadata ----------
-test('validateFeedback: source must be one of the four values; client/task_type are free text, capped', () => {
+test('validateFeedback: source must be one of the three page-safe values; client/task_type are free text, capped', () => {
   assert.match(validateFeedback({ id: 'p1234567890', label: 'good', quote: 'x', source: 'carrier-pigeon' }).error, /source must be one of/);
-  const v = validateFeedback({ id: 'p1234567890', label: 'good', quote: 'x', source: 'chat', client: 'claude-code', task_type: 'meeting-prep'.repeat(10) });
-  assert.equal(v.value.source, 'chat');
+  // F2 (adversarial review, 2026-12-07 "chat corrections"): 'chat' is reserved for
+  // api/_lib/activity.js's createCorrection() (POST ?action=correction) -- the generic feedback
+  // POST this function validates for never accepts it, even from the owner's own cookie session.
+  assert.match(validateFeedback({ id: 'p1234567890', label: 'good', quote: 'x', source: 'chat' }).error, /source must be one of/);
+  const v = validateFeedback({ id: 'p1234567890', label: 'good', quote: 'x', source: 'import', client: 'claude-code', task_type: 'meeting-prep'.repeat(10) });
+  assert.equal(v.value.source, 'import');
   assert.equal(v.value.client, 'claude-code');
   assert.equal(v.value.task_type.length, 60);
 });
@@ -180,11 +184,13 @@ test('createFeedback: agent_host/agent_session come from the document\'s own ori
 test('createFeedback: an explicit client is kept as sent', async () => {
   const id = await seedPaste();
   const me = await asUser(1);
-  const v = validateFeedback({ id, label: 'good', quote: 'x', client: 'claude-code', source: 'chat' });
+  // F2: 'chat' no longer validates on the generic feedback path (see validateFeedback's own
+  // test above) -- 'import' exercises the same "an explicit source survives" behaviour.
+  const v = validateFeedback({ id, label: 'good', quote: 'x', client: 'claude-code', source: 'import' });
   const row = await createFeedback(me, v.value, { origin: null });
   const stored = db.sb.tables.mdshare_feedback.find((f) => f.id === row.id);
   assert.equal(stored.client, 'claude-code');
-  assert.equal(stored.source, 'chat');
+  assert.equal(stored.source, 'import');
 });
 
 // ---------- listFeedback(): label_tip rides along for the agent to read ----------

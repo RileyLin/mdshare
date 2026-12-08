@@ -86,7 +86,7 @@ test('mutation proof: removing the correction action\'s writeRateLimited() call 
     cpSync(join(root, 'package.json'), join(dir, 'package.json'));
     const file = join(dir, 'api', 'doc.js');
     const src = readFileSync(file, 'utf8');
-    const needle = "      const limited = writeRateLimited(correctionsLimiter, req, res, agentAuth, me);\n      if (limited) return limited;\n      const v = validateCorrection(body);";
+    const needle = "      const limited = writeRateLimited(correctionsLimiter, req, res, agentAuth, me) || ownerRateLimited(correctionsOwnerLimiter, res, me);\n      if (limited) return limited;\n      const v = validateCorrection(body);";
     assert.ok(src.includes(needle), 'the correction action\'s rate-limit call has moved -- update this test to match the real source');
     writeFileSync(file, src.replace(needle, '      const v = validateCorrection(body);'));
     const { useFakeDb: mutUseFakeDb, responseRecorder: mutResponseRecorder, asUser: mutAsUser } = await import(`${pathToFileURL(join(dir, 'tests', '_fakedb.mjs')).href}?t=${Date.now()}`);

@@ -297,10 +297,16 @@ record_correction({ label: "example", note: "太抽象了，举个例子", agent
 It creates the exact same kind of feedback row a page quick-label chip already produces
 (`kind: "label", source: "chat", status: "open"`), and counts toward the SAME 3-corrections
 proposal threshold `get_rules` eventually reflects -- a chat correction just counts as its own
-"document" (really: its own `agent_session`), so `agent_session` is required, never optional.
-This tool can only ever CREATE that one row: it cannot read feedback/rules back, trigger a
-proposal, or activate/retire anything -- only the owner's own tap on the resulting question card
-does that. Requires the `corrections:write` scope.
+"document" (really: its own (your token, `agent_session`) pair), so `agent_session` is required,
+never optional. Your `quote` can show up as an evidence line on the owner's proposal card, but
+it never becomes part of the rule's own stored text -- only a page label's own quote can do
+that. A proposal backed only by chat evidence gets a visible warning on the card and no
+default-recommended choice, so the owner always decides explicitly. This tool can only ever
+CREATE that one row: it cannot read feedback/rules back, trigger a proposal, or activate/retire
+anything -- only the owner's own tap on the resulting question card does that. Requires the
+`corrections:write` scope; prefer this tool over the CLI's `correction` command, which has no
+safe way to pass free text containing backticks or `$(...)` except via `--note-file`/
+`--quote-file`.
 
 ## Privacy and secrets
 

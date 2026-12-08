@@ -1216,6 +1216,27 @@
     ]
   },
   {
+    "id": "chat-corrections",
+    "name": "Capture chat corrections: a corrections:write token files corrections across sessions -> a chat-only proposal card (warning, real counts, no Recommended) -> owner approval -> active rule with no chat quote in its text",
+    "path": "/v/:id (proposals doc) -> /settings",
+    "steps": [
+      "a corrections:write-only token records 3 corrections for the same label across 2 distinct chat sessions, with no page evidence at all (POST ?action=correction)",
+      "POST ?action=rules {propose:true} as the owner and open the resulting chat-only \"Rule proposals\" document",
+      "read the card: the ⚠️ warning line, the real per-origin/per-token counts line, and confirm it has NO Recommended choice pre-highlighted",
+      "tap its question card's “采纳，全局” choice (the real UI) and submit via the dock",
+      "open /settings and read the Rules card",
+      "GET ?action=rules with a rules:read token (get_rules) and inspect the rule text"
+    ],
+    "assertions": [
+      "the card shows the exact ⚠️ 只有聊天记录，没有文档证据 warning for a chat-only proposal",
+      "the card shows real counts per origin and per credential (e.g. 来自聊天 3 条（<token name> 记的，2 次对话）), with the token's own NAME rendered as text, never a bare id",
+      "a chat-only card has no .mq-recommended / .mq-tag-rec element -- no Recommended: line was ever rendered for it",
+      "owner approval still works the normal way (tap + submit, then opening the Rules view applies it) and the rule shows Active with scope global",
+      "get_rules (GET ?action=rules for a rules:read token) returns the rule with NO chat quote in its text -- only the label tip, never an agent-authored “例如” excerpt",
+      "the same flow renders correctly at 390px and 1280px"
+    ]
+  },
+  {
     "id": "doc-endings",
     "name": "Dynamic document endings: ask frontmatter, built-in fallback endings (review/learn/fyi), the verdict bar opt-in (decide/:::verdict), agent-authored cards with Intent:",
     "path": "/v/:id -> POST /api/doc?action=feedback (kind='answer', intent on the row)",

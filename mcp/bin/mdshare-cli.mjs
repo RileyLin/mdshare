@@ -42,12 +42,27 @@ const DEFAULT_TOKEN_FILE = join(homedir(), '.mdshare', 'token');
 
 const READ_WRITE_PATH = { paste: '/api/share', diagram: '/api/diagram', archify: '/api/archify' };
 
+// F7 (adversarial review, 2026-12-07 "chat corrections"): accepts `--key=value` (split on the
+// FIRST '=' only -- a value itself may contain '='), not just `--key value`. Before this, a
+// value that itself started with '--' (e.g. a quoted passage beginning with a dash, or a note
+// that happens to start "--") was silently read as the NEXT FLAG NAME instead of this flag's
+// value, and the real value vanished with no error -- `--quote "-- foo"` dropped `-- foo`
+// entirely (adversarial review p10-cli-args.sh (a)). `--key=value` sidesteps that ambiguity
+// outright: everything after the first '=' is the value, however it starts. The space-separated
+// form (`--key value`) is unchanged and still has the same "value can't start with --" limit --
+// see cmdCorrection()'s own `--note-file`/`--quote-file` for the actually-safe way to pass free
+// text that might start with a dash or contain shell metacharacters.
 function parseArgs(argv) {
   const positional = [];
   const flags = {};
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a.startsWith('--')) {
+      const eq = a.indexOf('=');
+      if (eq !== -1) {
+        flags[a.slice(2, eq)] = a.slice(eq + 1);
+        continue;
+      }
       const key = a.slice(2);
       const next = argv[i + 1];
       if (next !== undefined && !next.startsWith('--')) { flags[key] = next; i++; }
@@ -387,10 +402,23 @@ async function cmdAck(positional, flags) {
 // corrections:write, same auth path (authHeaders()/docApi()) every other subcommand uses -- no
 // new token-reading code. `--session` defaults to a stable per-host id so a human running this
 // by hand still gets session-distinctness for free; an agent should pass its own chat/session id.
+// F7 (adversarial review, 2026-12-07 "chat corrections"): `--note-file <path>` / `--quote-file
+// <path>` read the real text from a FILE instead of a shell argument -- the actually-safe path
+// for free text that may contain backticks, `$(...)`, a leading '--', or anything else a shell
+// would reinterpret. `CHAT-CORRECTIONS.md` tells Kit to prefer the MCP tool `record_correction`
+// (no shell involved at all) and, for this CLI fallback, to write the note/quote to a temp file
+// with a SINGLE-QUOTED heredoc delimiter (`<<'EOF'`, never `<<EOF`) so the shell never expands
+// anything inside it, then pass that file's path here -- never interpolate Riley's words or
+// Kit's own quoted Markdown into a double-quoted `--note "..."` shell string.
+function readTextFlagFile(path) {
+  try { return readFileSync(path, 'utf8'); } catch (e) { fail(`could not read ${path}: ${e.code || e.message}`); }
+}
 async function cmdCorrection(positional, flags) {
-  if (typeof flags.label !== 'string' || typeof flags.note !== 'string') fail('usage: mdshare-cli correction --label <id> --note <text> [--quote <text>] [--task-type <t>] [--doc <id>] [--session <id>]');
-  const body = { label: flags.label, note: flags.note, agent_session: typeof flags.session === 'string' ? flags.session : `cli:${hostname()}`, client: 'mdshare-cli' };
-  if (typeof flags.quote === 'string') body.quote = flags.quote;
+  const note = typeof flags.note === 'string' ? flags.note : (typeof flags['note-file'] === 'string' ? readTextFlagFile(flags['note-file']) : undefined);
+  const quote = typeof flags.quote === 'string' ? flags.quote : (typeof flags['quote-file'] === 'string' ? readTextFlagFile(flags['quote-file']) : undefined);
+  if (typeof flags.label !== 'string' || typeof note !== 'string') fail('usage: mdshare-cli correction --label <id> (--note <text> | --note-file <path>) [--quote <text> | --quote-file <path>] [--task-type <t>] [--doc <id>] [--session <id>]');
+  const body = { label: flags.label, note, agent_session: typeof flags.session === 'string' ? flags.session : `cli:${hostname()}`, client: 'mdshare-cli' };
+  if (typeof quote === 'string') body.quote = quote;
   if (typeof flags['task-type'] === 'string') body.task_type = flags['task-type'];
   if (typeof flags.doc === 'string') body.doc_id = flags.doc;
   printJson(await docApi(flags, 'POST', { action: 'correction' }, body));

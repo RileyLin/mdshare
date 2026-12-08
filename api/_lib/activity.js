@@ -11,6 +11,8 @@ import { hasScope } from './agent-tokens.js';
 import { isValidId, ownerOf, rowOwner, readOwned, selectOwned, selectOwnedOptional, patchOwned, insertOwned, insertOwnedOptional, insertManyOwned, deleteOwnedWhere, SITE_OWNER_UID } from './tenant.js';
 import { randomBytes } from 'crypto';
 import { LABEL_IDS, LEGACY_LABEL_IDS, VERDICT_IDS, INTENT_IDS, labelTip } from './labels.js';
+import { isReservedOrigin, CORRECTIONS_DOC_ORIGIN, RESERVED_CORRECTIONS_ORIGIN_PREFIX, isReservedCorrectionsOrigin } from './reserved-origins.js';
+export { CORRECTIONS_DOC_ORIGIN, RESERVED_CORRECTIONS_ORIGIN_PREFIX, isReservedCorrectionsOrigin };
 
 export const ACTIVITY_TABLES = ['mdshare_reads', 'mdshare_feedback', 'mdshare_quiz_results'];
 // `label`, `verdict` and `answer` are new (R1, 2026-12-03, migration 025): a quick label with no
@@ -278,6 +280,17 @@ export async function listReads(me, { ids, unread, days }) {
 // `label_tip` NEVER comes from the client -- it is looked up from api/_lib/labels.js by id, here,
 // the one place a label turns into the instruction text an agent reads.
 const SOURCES = ['page', 'chat', 'import', 'agent'];
+// F2 (adversarial review, 2026-12-07 "chat corrections"): `source:'chat'` is reserved for
+// createCorrection() below (POST ?action=correction) -- the OLD, generic feedback POST
+// (validateFeedback/parseFeedbackExtras, this function) never accepts it, even from the owner's
+// own cookie session. Before this fix, `source:'chat'` here went through evidenceUnit()'s
+// per-row (not per-session) fallback for a feedback shape whose `agent_session` is never set at
+// all (it comes only from the document's own origin job, which is null for an origin-less doc),
+// so N feedback rows one second apart on ONE document each counted as their own "session" --
+// exactly the >=2-evidence bypass PLAN.md decision 2 says must not exist. This path was
+// owner-cookie-only already (api/doc.js's `feedback` action is `auth: 'owner'`), so no token
+// could reach it; it is refused outright now rather than left reachable by a future token path.
+const PAGE_FEEDBACK_SOURCES = SOURCES.filter((s) => s !== 'chat');
 // M3/L3 (review fixes, 2026-12-03): exported so the client-side cap (question-cards.js ticking,
 // question-blocks.js's choice-label parsing) can be pinned to the SAME number instead of each
 // guessing a matching literal -- tests/question-answer-caps.test.mjs's docs-drift-style check
@@ -300,7 +313,7 @@ const EMPTY_FEEDBACK_VALUE = { label: null, label_tip: null, verdict: null, ques
 // createFeedback() from the row the caller already fetched, never from the request body (the
 // same "never trust the client for a derived/attributable field" rule label_tip follows).
 function parseFeedbackExtras(b) {
-  if (b.source !== undefined && b.source !== null && !SOURCES.includes(b.source)) return { error: `source must be one of ${SOURCES.join(', ')}` };
+  if (b.source !== undefined && b.source !== null && !PAGE_FEEDBACK_SOURCES.includes(b.source)) return { error: `source must be one of ${PAGE_FEEDBACK_SOURCES.join(', ')}` };
   // `draft` (R3, 2026-12-03): opt-in only -- the interactive page UI (loop.js/question-cards.js)
   // sends `draft: true` on every tap so nothing is lost before the owner submits; a caller that
   // never sends it (the CLI, MCP, any existing test) gets today's exact behavior, status 'open'
@@ -515,10 +528,28 @@ function answerHasContent(f) {
 }
 export function feedbackIntent(f) {
   if (!f) return null;
+  // F3 (adversarial review, 2026-12-07 "chat corrections"): a correction said in chat is Kit's
+  // own record of something Riley said, never a request to revise a specific document -- there
+  // usually isn't one (it's filed under the owner's hidden, never-shown container). 'inform'
+  // here keeps it out of buildInbox()'s 'revising' group (that function's own openFeedbackByDoc
+  // filter already excludes every 'inform'-intent row, below) and off the watcher's revision
+  // queue (kit/feedback-trigger.js additionally skips source==='chat' outright, belt-and-
+  // suspenders). This is INDEPENDENT of whether the SAME row counts as evidence toward a rule
+  // proposal -- that is isProposableLabel() below, by label alone, never by this function:
+  // "capture chat corrections" (NORTH-STAR.md) would be pointless if marking a chat row 'inform'
+  // here also silently dropped it out of api/_lib/rules.js's own grouping.
+  if (f.source === 'chat') return 'inform';
   if (f.kind === 'verdict') return INFORM_VERDICTS.includes(f.verdict) ? 'inform' : 'revise';
   if (f.kind === 'label') return INFORM_LABELS.includes(f.label) ? 'inform' : 'revise';
   if (f.kind === 'answer') return f.card_intent === 'improve' && answerHasContent(f) ? 'revise' : 'inform';
   return 'revise'; // legacy kinds (example/unclear/wrong/expand) and note: unchanged, always actionable
+}
+// Whether a quick-label row -- page OR chat alike -- is worth counting toward a rule proposal:
+// label alone, the exact check feedbackIntent() used for kind:'label' before chat corrections
+// existed. api/_lib/rules.js's groupFeedbackForProposals() calls THIS, not feedbackIntent(), so
+// a chat correction stays real evidence even though it is 'inform' for routing purposes above.
+export function isProposableLabel(label) {
+  return !!label && !INFORM_LABELS.includes(label);
 }
 // The specific tag an actionable row should show (the Inbox's "你说：…"): the label id for
 // `label`, the verdict id for `verdict`, the card's own card_intent for a 'revise'-intent
@@ -695,18 +726,14 @@ export function validateCorrection(body) {
 }
 
 // The reserved origin namespace for the owner's own, server-written "Chat corrections"
-// container -- the SAME pattern api/_lib/rules.js's RESERVED_ORIGIN_PREFIX/isReservedOrigin()
-// already set for its "Rule proposals" document (including that feature's own adversarial-review
-// lesson, F2, 2026-12-04): no token or cookie create may ever set an origin in this namespace
-// (api/share.js's cleanOrigin() refuses it, mirroring that exact fix) -- otherwise a
-// documents:write token could publish a look-alike "Chat corrections" document and have
-// ensureChatCorrectionsDoc() below adopt it as every future correction's container, putting
-// attacker-chosen content in a doc the owner may later open and read.
-export const CORRECTIONS_DOC_ORIGIN = 'agent:corrections:chat';
-export const RESERVED_CORRECTIONS_ORIGIN_PREFIX = 'agent:corrections:';
-export function isReservedCorrectionsOrigin(origin) {
-  return typeof origin === 'string' && origin.startsWith(RESERVED_CORRECTIONS_ORIGIN_PREFIX);
-}
+// container -- defined in api/_lib/reserved-origins.js and imported at the top of this file (F4,
+// 2026-12-07 "chat corrections" adversarial review) so THIS module can also check
+// isReservedOrigin() (the Rule proposals doc's own prefix) for createCorrection()'s doc_id guard
+// below, without a circular import. No token or cookie create may ever set an origin in this
+// namespace (api/share.js's cleanOrigin() refuses it) -- otherwise a documents:write token could
+// publish a look-alike "Chat corrections" document and have ensureChatCorrectionsDoc() below
+// adopt it as every future correction's container, putting attacker-chosen content in a doc the
+// owner may later open and read.
 
 // PLAN.md decision 1: mdshare_feedback.doc_id is NOT NULL (migration 009, never relaxed) and
 // this feature ships with NO migration at all -- rather than loosen that constraint for every
@@ -745,12 +772,17 @@ async function ensureChatCorrectionsDoc(me) {
 // "activity-writes-allowlist" stays satisfied: still exactly this one module, still only through
 // activityWrite()). { error } on a bad/foreign doc_id, otherwise the stored row (+ `intent`,
 // same shape createFeedback() returns).
-export async function createCorrection(me, value) {
+export async function createCorrection(me, value, tokenId) {
   let docId = value.doc_id;
   if (docId) {
-    const { row, dbError } = await readOwned('mdshare_pastes', me, docId, 'id');
+    // F4 (adversarial review, 2026-12-07 "chat corrections"): refuse an EXPIRED document (the
+    // error text already claimed this; alive(), this module's own helper, was never actually
+    // checked here) and refuse the server's own reserved-origin containers -- the owner's
+    // "Rule proposals" doc (api/_lib/rules.js) and this feature's own hidden "Chat corrections"
+    // doc, neither of which should ever accumulate feedback rows this way.
+    const { row, dbError } = await readOwned('mdshare_pastes', me, docId, 'id,expires_at,pinned,origin');
     if (dbError) return { error: 'Temporarily unavailable' };
-    if (!row) return { error: 'doc_id not found, expired, or not your own document' };
+    if (!row || !alive(row) || isReservedOrigin(row.origin) || isReservedCorrectionsOrigin(row.origin)) return { error: 'doc_id not found, expired, or not your own document' };
   } else {
     docId = (await ensureChatCorrectionsDoc(me)).id;
   }
@@ -765,7 +797,16 @@ export async function createCorrection(me, value) {
     card_intent: null,
     source: 'chat',
     client: value.client,
-    agent_host: null,
+    // F1/F9 (adversarial review, 2026-12-07 "chat corrections"): the CREDENTIAL that filed this
+    // row, bound server-side -- api/doc.js's `correction` action passes the resolved bearer
+    // token's own id, or null for the owner's own cookie session; NEVER trusted from the
+    // request body (value has no such field). Reuses `agent_host` (migration 025, otherwise
+    // unused for a chat row -- it holds the AGENT id for a page label, from the document's own
+    // origin, see createFeedback() above), rather than adding a column for a feature that ships
+    // with no migration at all (PLAN.md decision 1). api/_lib/rules.js binds its evidence-unit
+    // and its per-credential cap to this value (F1); api/doc.js's `feedback` GET returns a chat
+    // row's note/quote only to the exact token that created it (F9, via listFeedback() below).
+    agent_host: tokenId || null,
     agent_session: value.agent_session,
     task_type: value.task_type,
   };
@@ -774,7 +815,7 @@ export async function createCorrection(me, value) {
   return { ...out, intent: feedbackIntent(out) };
 }
 
-export async function listFeedback(me, { docId, status, excludeDrafts }) {
+export async function listFeedback(me, { docId, status, excludeDrafts, isCookieViewer = false, viewerTokenId = null } = {}) {
   const filters = [];
   // R3 (2026-12-03): any non-cookie caller (an agent token, via MCP list_feedback or a direct
   // GET with a Bearer) never sees a draft row -- "agents only ever see submitted feedback." The
@@ -805,7 +846,21 @@ export async function listFeedback(me, { docId, status, excludeDrafts }) {
   // this list (the Inbox's own query reads buildInbox() uses this same function below) -- an
   // approval, a thumbs-up label and a reader's answer are real signals but none of them mean
   // "go fix this document" the way a correction, a denial or a "needs changes" verdict does.
-  return items.map((f) => ({ ...f, doc_title: byId.get(f.doc_id)?.title || null, origin: byId.get(f.doc_id)?.origin || null, intent: feedbackIntent(f) }));
+  //
+  // F9 (adversarial review, 2026-12-07 "chat corrections"): Riley's spoken correction (a chat
+  // row's note/quote) is created once, by the ONE credential that filed it (createCorrection()'s
+  // own agent_host, above). Before this fix, ANY activity:read token of the SAME owner (a
+  // scout/ops/trader agent, a third-party tool -- not just Kit) could read it back through this
+  // same list, which never held anything but page-written feedback before this feature existed.
+  // Only the owner's own cookie session (isCookieViewer) keeps seeing everything; a token sees a
+  // chat row's existence/label but gets `note`/`quote` nulled unless it is the exact token that
+  // created the row (agent_host === viewerTokenId).
+  return items.map((f) => {
+    const redact = !isCookieViewer && f.source === 'chat' && (!f.agent_host || f.agent_host !== viewerTokenId);
+    const note = redact ? null : f.note;
+    const quote = redact ? null : f.quote;
+    return { ...f, note, quote, doc_title: byId.get(f.doc_id)?.title || null, origin: byId.get(f.doc_id)?.origin || null, intent: feedbackIntent(f) };
+  });
 }
 
 export async function resolveFeedback(me, { ids, status, resolvedIn, reply }) {
@@ -994,8 +1049,15 @@ const INBOX_LIMIT = 500;
 // (pastes, reads, feedback) however many families there are — the same O(1)-in-chain-length shape
 // as versionInfo()/versionChain() above, just over every family at once instead of one.
 export async function buildInbox(me) {
-  const rows = await selectOwned('mdshare_pastes', me, `select=id,title,created_at,origin,doc_kind,root_id,version_no,pinned,expires_at&order=created_at.desc&limit=${INBOX_LIMIT}`);
-  const live = rows.filter(alive);
+  const rows = await selectOwned('mdshare_pastes', me, `select=id,title,created_at,origin,doc_kind,root_id,version_no,pinned,expires_at,created_by_token&order=created_at.desc&limit=${INBOX_LIMIT}`);
+  // F3 (adversarial review, 2026-12-07 "chat corrections"): the hidden "Chat corrections"
+  // container (api/_lib/activity.js's own ensureChatCorrectionsDoc(), just above) is never a
+  // document Riley wrote or asked about -- it must never show up in his Inbox (as "waiting",
+  // "revising" or anywhere else) or its per-agent digest counts, the same way the server's own
+  // "Rule proposals" doc is a judgment call to keep showing (it IS something to answer) but this
+  // one is purely internal bookkeeping. Same two-part guard (reserved origin AND
+  // created_by_token IS NULL) every other reader of this reserved namespace uses.
+  const live = rows.filter(alive).filter((r) => !(isReservedCorrectionsOrigin(r.origin) && r.created_by_token == null));
   // Keep only the newest alive version per family (root_id, or the row's own id for a v1 with no
   // family yet) — the same "head" every reader page banner already points at (versionInfo()).
   const heads = new Map();
