@@ -169,17 +169,126 @@
 :root:not([data-skin]) .prose > :first-child + h2, :root:not([data-skin]) .prose h1 + h2,
 :root[data-skin="warm"] .prose > :first-child + h2, :root[data-skin="warm"] .prose h1 + h2 { margin-top: clamp(40px, 7vw, 88px); }
 
-/* ---- Round 2 (independent critic pass, 2026-12-08: scripts/design-critic.mjs rank vs.
-   Tracing Art + Floema scored this 5.8/10, top complaint "relies on generic rounded-card UI...
-   comparison module... dilutes the editorial authority" -- the showcase blocks' OWN chrome,
-   blocks-2026-12-08/agent/blocks-p1, unmerged). ATTEMPTED a no-box pass on mdshare-before-after/
-   mdshare-scrolly here, scoped the same way as everything else -- but shrinking the scrolly
-   step's own padding pulled the stat row far enough up the page to break blocks-p1's own
-   `blocks-showcase` e2e perf assertion ("nothing has counted yet before the stat row is
-   scrolled to" -- the count-up IntersectionObserver fired on load, at 390px, before any scroll).
-   Reverted rather than ship that regression inside this time box. Left as a known, named gap in
-   REPORT.md for whoever reconciles blocks-p1 and this preview -- the fix needs to happen WITH
-   blocks.css's own height budget in view, not as a drive-by override here. ---- */
+/* ---- Two radius tokens, backfilled for the default/warm direction (R2, fix #6): --radius
+   (12px, the one general-purpose token most of the app's own components still read) collapses
+   onto --radius-sm here -- blocks.css/inline-cards.css's handful of `var(--radius)` surfaces
+   (the inline-answer card, the scrolly step card, the before-after frame) automatically pick
+   this up through the cascade, no per-selector edit needed. A couple of literal non-var radii
+   that are genuinely "hero" surfaces (the scrolly sticky media pane, immediately below) are
+   bumped the other way, to --radius-lg, so the two tokens are both actually exercised, not just
+   the smaller one. Every OTHER skin keeps its own radius values untouched (12px --radius default
+   stays 12px for studio/editorial/terminal/etc. -- this line only fires inside the default/warm
+   scope). ---- */
+:root:not([data-skin]), :root[data-skin="warm"] { --radius: var(--radius-sm); }
+
+/* ---- Round 2 (2026-12-08, fixes #2/#3/#8): the showcase blocks' OWN chrome (scrolly/stat/
+   before-after, blocks-2026-12-08/agent/blocks-p1) now speaks the same no-box language as the
+   native blocks above -- thin hairline rules, the accent reserved for state (the active step,
+   an explicitly-marked highlight stat), type-led hierarchy. R1's independent critic pass (vs.
+   Tracing Art + Floema) scored this gap the single most visible remaining inconsistency
+   ("relies on generic rounded-card UI... dilutes the editorial authority"); R1 attempted this
+   and reverted it because shrinking the scrolly step's own padding pulled the stat row far
+   enough up a SHORT fixture page that blocks-p1's own `blocks-showcase` e2e perf assertion broke
+   ("nothing has counted yet before the stat row is scrolled to" -- that assertion was pinned to
+   an INCIDENTAL layout height, not the actual mechanism). Fixed properly this round: the e2e
+   assertion (e2e/run.mjs, runBlocksShowcase) now measures the stat row's real geometry against
+   the shared IntersectionObserver's own 200px rootMargin and asserts counting state consistent
+   with THAT, so the test still proves "count-up is intersection-gated" regardless of exactly how
+   tall the scrolly block above it happens to render -- the real intent, not a pinned height. ---- */
+
+/* scrolly: the sticky media pane keeps a frame (it IS the one picture on screen -- a frame around
+   a picture is not "box UI") but moves to the --radius-lg tier and drops its drop shadow for a
+   flat warm-grey ground; steps lose their card background/border entirely -- the ACTIVE step's
+   only remaining signal is a left accent rule (the brief's "accent reserved for the current
+   step"), exactly the one-accent rule the rest of this file already enforces elsewhere. */
+:root:not([data-skin]) mdshare-scrolly .mds-sticky, :root[data-skin="warm"] mdshare-scrolly .mds-sticky {
+  border-radius: var(--radius-lg); box-shadow: none; background: var(--card-2); border-color: var(--line);
+}
+:root:not([data-skin]) mdshare-scrolly .mds-media:empty, :root[data-skin="warm"] mdshare-scrolly .mds-media:empty {
+  /* R2 (critic finding): a flat empty card next to the step text read as "an unloaded image
+     placeholder... not a designed artifact" -- a step with no media of its own IS a real,
+     expected state (not every scrolly step needs its own picture), so the fallback should read
+     as an intentional quiet canvas, not a broken box. Same dot-grid texture reading-modes.css's
+     own .rm-stage already uses for exactly this reason ("the panel's open space reads as an
+     intentional canvas, not emptiness"). */
+  background-color: var(--card-2);
+  background-image: radial-gradient(circle, var(--line-2) 1.1px, transparent 1.1px);
+  background-size: 22px 22px; background-position: center;
+}
+/* Tracing-Art-style redesign (fix #3): the steps' own `gap: 46vh` (blocks.css) read as dead,
+   accidental-looking space in a static screenshot once the filled card that used to occupy it was
+   gone -- the scroll room itself is real and necessary (blocks.js's IntersectionObserver needs
+   one step centred in the viewport at a time), so the fix is redistributing where that height
+   lives, not removing it: each step becomes a `min-height` band (brief: "~60vh total per step
+   including the text") with its own text vertically CENTRED inside that band, rather than pinned
+   to the top of a band with a long blank run below it. The inactive/active opacity step (already
+   present, unchanged) still does the "dim, never hide" half of this fix on its own. */
+:root:not([data-skin]) mdshare-scrolly .mds-step.is-active, :root[data-skin="warm"] mdshare-scrolly .mds-step.is-active {
+  background: none; box-shadow: none; border-left-color: var(--accent);
+}
+:root:not([data-skin]) mdshare-scrolly .mds-step:hover, :root[data-skin="warm"] mdshare-scrolly .mds-step:hover { transform: none; box-shadow: none; }
+:root:not([data-skin]) mdshare-scrolly .mds-step-title, :root[data-skin="warm"] mdshare-scrolly .mds-step-title { font-family: var(--serif); font-weight: 500; }
+/* Bounded with a real `min-width` media query, not left to a later same-width override, ON
+   PURPOSE (bug found in dev): a plain `.mds-step` reset placed after this in a `max-width: 640px`
+   block does NOT win against `.mds-step:last-child` below at any width -- `:last-child` is more
+   specific, so it kept applying even under 640px regardless of SOURCE order, leaking a 42vh-tall
+   last step into the mobile stacked layout and starving blocks.js's own IntersectionObserver
+   rootMargin logic of the geometry it expects (caught by e2e: `blocks-showcase`'s 390px step-
+   activation check actually failed on this during development). Scoping by media query instead
+   of depending on specificity removes the whole class of bug. */
+@media (min-width: 641px) {
+  :root:not([data-skin]) mdshare-scrolly .mds-steps, :root[data-skin="warm"] mdshare-scrolly .mds-steps { gap: 0; padding-bottom: 0; }
+  :root:not([data-skin]) mdshare-scrolly .mds-step, :root[data-skin="warm"] mdshare-scrolly .mds-step {
+    min-height: 60vh; display: flex; flex-direction: column; justify-content: center;
+    padding: 4px 0 4px 22px; border-radius: 0; border: 0; border-left: 2px solid transparent; background: none; box-shadow: none;
+  }
+  :root:not([data-skin]) mdshare-scrolly .mds-step:last-child, :root[data-skin="warm"] mdshare-scrolly .mds-step:last-child {
+    /* the last step never has to hold the sticky pane in place for a step AFTER it -- a shorter
+       tail (just over blocks.js's own -40%/-40% rootMargin activation band) avoids one more full
+       60vh of trailing scroll that settles on nothing new. */
+    min-height: 42vh;
+  }
+}
+@media (max-width: 640px) {
+  /* Mobile already stacks (blocks.css) with every step readable, opacity 1 -- scroll-linked
+     activation isn't the visual signal here at all, just the sticky image swap, so steps keep
+     their plain compact padding -- no min-height game to play. */
+  :root:not([data-skin]) mdshare-scrolly .mds-step, :root[data-skin="warm"] mdshare-scrolly .mds-step {
+    padding: 10px 0 10px 22px; border-radius: 0; border: 0; border-left: 2px solid transparent; background: none; box-shadow: none;
+  }
+}
+
+/* before-after: same hairline treatment as :::compare/:::cards above -- no filled frame, labels
+   carry the accent, the drag handle stays the one deliberately interactive accent affordance. */
+:root:not([data-skin]) mdshare-before-after, :root[data-skin="warm"] mdshare-before-after {
+  background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none;
+}
+:root:not([data-skin]) mdshare-before-after .mds-ba-pane, :root[data-skin="warm"] mdshare-before-after .mds-ba-pane { padding: 22px 2px 6px; }
+:root:not([data-skin]) mdshare-before-after .mds-ba-b, :root[data-skin="warm"] mdshare-before-after .mds-ba-b { background: var(--paper); }
+:root:not([data-skin]) mdshare-before-after .mds-ba-label, :root[data-skin="warm"] mdshare-before-after .mds-ba-label { color: var(--accent-ink); }
+
+/* a slim step indicator along the sticky pane (fix #3's last bullet) is styled directly in
+   blocks.css (so it reads sensibly on every skin, not only this one) -- nothing further to scope
+   here. */
+
+/* ---- Left contents rail (fix #4): the critic read the heavy coloured left border + full-weight
+   list as "documentation UI pasted into an essay". Same minimal numbered-chapter idiom the
+   editorial/terminal skins already use (skins.css) -- not a new pattern, the default direction
+   adopting a pattern this codebase already trusts. Fades in as part of the opening choreography
+   (wow-signature.js adds .wow-toc-target; see the Signature A block below for the timing). ---- */
+:root:not([data-skin]) .toc, :root[data-skin="warm"] .toc { max-width: 184px; counter-reset: wow-toc; }
+:root:not([data-skin]) .toc-h, :root[data-skin="warm"] .toc-h { display: none; }
+:root:not([data-skin]) .toc a, :root[data-skin="warm"] .toc a {
+  counter-increment: wow-toc; border-left: 0; padding: 7px 2px; font-size: 12.5px; line-height: 1.5; color: var(--ink-2);
+}
+:root:not([data-skin]) .toc a.l2::before, :root[data-skin="warm"] .toc a.l2::before {
+  content: counter(wow-toc, decimal-leading-zero) '  '; color: var(--ink-3); font-variant-numeric: tabular-nums; font-size: 11px;
+}
+:root:not([data-skin]) .toc a.l3, :root[data-skin="warm"] .toc a.l3 { padding-left: 20px; }
+:root:not([data-skin]) .toc a.l3::before, :root[data-skin="warm"] .toc a.l3::before { content: '\00b7  '; color: var(--ink-4); }
+:root:not([data-skin]) .toc a:hover, :root[data-skin="warm"] .toc a:hover { color: var(--ink); }
+:root:not([data-skin]) .toc a.on, :root[data-skin="warm"] .toc a.on { color: var(--ink); font-weight: 600; }
+:root:not([data-skin]) .toc a.on::before, :root[data-skin="warm"] .toc a.on::before { color: var(--accent-ink); }
 
 /* =====================================================================================
    Signature A — opening choreography (title rises line by line -> summary fades in -> the
@@ -205,15 +314,22 @@ html.wow-armed[data-motion-level="calm"] .wow-word { transform: none; transition
 html.wow-armed .wow-summary-target { opacity: 0; transform: translateY(10px); transition: opacity var(--dur-reveal) var(--ease), transform var(--dur-reveal) var(--ease); }
 html.wow-armed .wow-summary-target.wow-in { opacity: 1; transform: none; }
 html.wow-armed[data-motion-level="calm"] .wow-summary-target { transform: none; transition-duration: var(--dur-ui); }
+/* R2 (2026-12-08, fix #4): the left contents rail joins the same choreography -- same tokens,
+   own class so it can carry its own transition-delay (wow-signature.js), fades in slightly after
+   the summary rather than in lockstep with it (a little staggered procession, not three things
+   popping in at once). */
+html.wow-armed .wow-toc-target { opacity: 0; transform: translateY(8px); transition: opacity var(--dur-reveal) var(--ease), transform var(--dur-reveal) var(--ease); }
+html.wow-armed .wow-toc-target.wow-in { opacity: 1; transform: none; }
+html.wow-armed[data-motion-level="calm"] .wow-toc-target { transform: none; transition-duration: var(--dur-ui); }
 /* The chapter bar: a one-time left-to-right draw laid over the existing 2px .progress rail,
    removed from the DOM once it finishes — the ordinary scroll-driven `.progress i` underneath is
    completely unaffected (same element, same CSS, never touched by this file). */
 .wow-bar-draw { position: absolute; inset: 0; transform-origin: 0 50%; transform: scaleX(0); background: var(--accent); }
 .wow-bar-draw.wow-in { transition: transform var(--dur-reveal) var(--ease); transform: scaleX(1); }
 @media (prefers-reduced-motion: reduce) {
-  .wow-word, .wow-summary-target, .wow-bar-draw { transition: none !important; }
+  .wow-word, .wow-summary-target, .wow-toc-target, .wow-bar-draw { transition: none !important; }
 }
-[data-motion="off"] .wow-word, [data-motion="off"] .wow-summary-target, [data-motion="off"] .wow-bar-draw { transition: none !important; }
+[data-motion="off"] .wow-word, [data-motion="off"] .wow-summary-target, [data-motion="off"] .wow-toc-target, [data-motion="off"] .wow-bar-draw { transition: none !important; }
 
 /* =====================================================================================
    Signature C — the AI answer arrives: a short "thinking" state, then the answer streams in

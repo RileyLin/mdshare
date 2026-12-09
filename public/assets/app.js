@@ -602,6 +602,23 @@
     }
     return budouxLoading;
   }
+  // R2 (2026-12-08, wow-restyle fix): the CJK "line must not START with this punctuation"
+  // (kinsoku) rule -- '，。：；！？、）」』' must never be the first character rendered on a
+  // line. BudouX's phrase model is grammar-based, not punctuation-based, so it is not GUARANTEED
+  // to always keep one of these glued to the phrase before it -- found in dev: the Trainium
+  // demo's h1 ("...跑得最快：一次手写...") split into "...最快" + "：一次手写...", landing the colon at the
+  // START of line 2 -- the exact bug this whole function exists to prevent, one layer up. See
+  // mergeLeadingPunctuation() below for the deterministic fix (independent of model quality).
+  var LEADING_FORBIDDEN_RE = /^[，。：；！？、）」』]/;
+  function mergeLeadingPunctuation(spans) {
+    for (var i = spans.length - 1; i >= 1; i--) {
+      if (LEADING_FORBIDDEN_RE.test(spans[i].textContent)) {
+        spans[i - 1].textContent += spans[i].textContent;
+        spans[i].remove();
+        spans.splice(i, 1);
+      }
+    }
+  }
   function wrapCjkPhrases(h1) {
     if (!h1) return;
     // No CJK, or inline markup (same guard as wrapQuotedSpans -- never risk splitting a tag): mark
@@ -614,12 +631,15 @@
           var phrases = parser.parse(node.nodeValue);
           if (phrases.length < 2) return; // one phrase: nothing to keep apart
           var frag = document.createDocumentFragment();
+          var spans = [];
           phrases.forEach(function (p) {
             var span = document.createElement('span');
             span.className = 'h1-phrase';
             span.textContent = p; // the phrase text verbatim -- budoux only reports split points, never rewrites characters
             frag.appendChild(span);
+            spans.push(span);
           });
+          mergeLeadingPunctuation(spans); // deterministic kinsoku fix, on top of budoux's own grammar split
           node.parentNode.replaceChild(frag, node);
         });
         h1.setAttribute('data-cjk-phrased', '1');
@@ -636,7 +656,16 @@
     if (docMeta.titleVariant && docMeta.titleVariant !== 'auto') root.setAttribute('data-variant-title', docMeta.titleVariant); else root.removeAttribute('data-variant-title');
     if (docMeta.layout === 'wide' && !store.get('mdshare-width')) root.setAttribute('data-width', 'wide');
     var h1 = c.querySelector('h1');
-    if (docMeta.titleVariant && docMeta.titleVariant !== 'auto') { wrapQuotedSpans(h1); wrapCjkPhrases(h1); }
+    // R2 (2026-12-08, wow-restyle fix): previously gated behind an explicit titleVariant, which
+    // left the common case -- no titleVariant set, the plain `.prose h1` path -- with NEITHER
+    // the quote-nowrap nor the BudouX phrase-nowrap treatment, so a mixed CJK+Latin title could
+    // (and did) break with a piece of CJK punctuation starting line 2. Both functions already
+    // guard themselves (no-op on non-CJK/no-quote text, on inline markup, on a stale/disconnected
+    // h1), so calling them unconditionally is safe for every document, variant or not.
+    wrapQuotedSpans(h1); wrapCjkPhrases(h1);
+    // Section headings (##/###) can carry the same CJK+punctuation mix as the title -- same fix,
+    // same guards, just plural.
+    Array.prototype.forEach.call(c.querySelectorAll('h2, h3'), wrapCjkPhrases);
     var crumb = $('crumb-title'); if (crumb && h1) crumb.textContent = h1.textContent;
     if (h1) D.title = h1.textContent.trim();
     tagMorphSummary(c);

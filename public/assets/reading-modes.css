@@ -15,7 +15,7 @@
   backdrop-filter: blur(8px);
   color: var(--chrome-ink); font: 500 13px var(--sans); cursor: pointer;
   box-shadow: 0 6px 20px rgba(0, 0, 0, .12);
-  transition: transform .18s var(--ease, ease), box-shadow .18s var(--ease, ease);
+  transition: transform var(--dur-ui) var(--ease), box-shadow var(--dur-ui) var(--ease);
 }
 .modes-pill:hover { transform: translateY(-1px); box-shadow: 0 10px 26px rgba(0, 0, 0, .16); }
 .modes-pill .ic { font-size: 14px; }
@@ -82,8 +82,8 @@ body:has(#mdock:not([hidden])) .modes-menu { bottom: calc(var(--mdock-h) + 112px
 }
 
 /* ---------- Current-section highlight on the article headings (every mode) ---------- */
-.rm-current-flash { animation: rmFlash 1.6s ease-out 1; }
-html.motion-ok .rm-current-flash { animation: rmFlash 1.6s ease-out 1; }
+.rm-current-flash { animation: rmFlash var(--dur-reveal) var(--ease) 1; }
+html.motion-ok .rm-current-flash { animation: rmFlash var(--dur-reveal) var(--ease) 1; }
 html:not(.motion-ok) .rm-current-flash { animation: none; background: var(--accent-soft); }
 @keyframes rmFlash {
   0% { background: var(--accent-soft); box-shadow: 0 0 0 3px var(--accent-line); }
@@ -145,7 +145,7 @@ html[data-reading-mode="timeline"] .doc-layout > .toc { display: none; } /* the 
     border-left: none; border-top: 1px solid var(--line); border-radius: 18px 18px 0 0;
     box-shadow: 0 -12px 30px rgba(0, 0, 0, .18);
     transform: translateY(calc(100% - 56px));
-    transition: transform .36s cubic-bezier(.2, .8, .2, 1), border-radius .36s;
+    transition: transform var(--dur-reveal) var(--ease), border-radius var(--dur-reveal) var(--ease);
   }
   .rm-panel.mounted { /* avoids animating in from nothing on first mount */ }
   .rm-panel.fullscreen { transform: translateY(0); border-radius: 0; box-shadow: none; }
@@ -208,7 +208,7 @@ html[data-reading-mode="timeline"] .doc-layout > .toc { display: none; } /* the 
 }
 
 .rm-stage svg.rm-links { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
-.rm-stage svg.rm-links path.rm-link { fill: none; stroke: var(--line-2); stroke-width: 1.6; opacity: .95; transition: stroke .25s, opacity .25s; }
+.rm-stage svg.rm-links path.rm-link { fill: none; stroke: var(--line-2); stroke-width: 1.6; opacity: .95; transition: stroke var(--dur-ui) var(--ease), opacity var(--dur-ui) var(--ease); }
 .rm-stage svg.rm-links path.rm-link-root { stroke-width: 2; }
 .rm-stage svg.rm-links path.lit { stroke: var(--accent-line); opacity: 1; }
 .rm-stage svg.rm-links text.rm-link-label {
@@ -219,14 +219,14 @@ html[data-reading-mode="timeline"] .doc-layout > .toc { display: none; } /* the 
   position: absolute; transform: translate(-50%, -50%) scale(.72); cursor: pointer; user-select: none;
   display: flex; flex-direction: column; align-items: center; text-align: center;
   max-width: 140px; opacity: 0;
-  transition: opacity .4s ease, transform .55s cubic-bezier(.22, 1.5, .4, 1); /* gentle settle "physics": a slight overshoot, never a flat appear */
+  transition: opacity var(--dur-reveal) var(--ease), transform var(--dur-reveal) var(--ease); /* gentle settle "physics": a slight overshoot, never a flat appear */
 }
 .rm-node.ready { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 .rm-node .bub {
   position: relative; border-radius: 16px; display: flex; flex-direction: column; gap: 3px; text-align: left;
   background: var(--card); border: 1.5px solid var(--line-2); color: var(--ink);
   padding: 10px 14px; box-shadow: 0 1px 2px rgba(0, 0, 0, .06);
-  transition: transform .18s, box-shadow .18s, border-color .18s, background .18s, color .18s;
+  transition: transform var(--dur-ui) var(--ease), box-shadow var(--dur-ui) var(--ease), border-color var(--dur-ui) var(--ease), background var(--dur-ui) var(--ease), color var(--dur-ui) var(--ease);
   /* v3 layout fix: this panel is only ~350-440px wide but needs 3 depth columns (root/concept/
    * child) side by side, so every bubble is narrower than v2's 176px and the gist line wraps to
    * 2 lines (below) instead of a wide single line -- trading width (scarce, the one axis this
@@ -303,7 +303,7 @@ html[data-reading-mode="timeline"] .doc-layout > .toc { display: none; } /* the 
  * now, so the graph visibly tracks scrolling instead of only updating a flat colour. */
 html.motion-ok .rm-node.current .bub::after {
   content: ''; position: absolute; inset: -4px; border-radius: inherit; border: 1.5px solid var(--accent);
-  animation: rmNodePulse 2.2s ease-in-out infinite;
+  animation: rmNodePulse var(--dur-reveal) var(--ease) infinite;
 }
 html:not(.motion-ok) .rm-node.current .bub::after { content: none; }
 @keyframes rmNodePulse {
@@ -332,7 +332,7 @@ html:not(.motion-ok) .rm-node.current .bub::after { content: none; }
   background: var(--paper-2); color: var(--ink-3); font: 600 10px/16px serif; cursor: pointer; padding: 0;
 }
 @media (hover: hover) {
-  .rm-info { opacity: 0; transition: opacity .15s; }
+  .rm-info { opacity: 0; transition: opacity var(--dur-ui) var(--ease); }
   .rm-node:hover .rm-info, .rm-node:focus-within .rm-info, .rm-node:focus-visible .rm-info { opacity: 1; }
 }
 .rm-node.root .rm-info { display: none; }
@@ -340,7 +340,7 @@ html:not(.motion-ok) .rm-node.current .bub::after { content: none; }
   position: absolute; left: 50%; top: calc(100% + 8px); transform: translate(-50%, -4px); z-index: 5;
   width: 200px; max-width: 60vw; background: var(--ink); color: var(--paper); border-radius: 10px;
   padding: 9px 11px; font: 400 11.5px/1.5 var(--serif); box-shadow: 0 10px 24px rgba(0, 0, 0, .22);
-  opacity: 0; transition: opacity .18s, transform .18s; pointer-events: none;
+  opacity: 0; transition: opacity var(--dur-ui) var(--ease), transform var(--dur-ui) var(--ease); pointer-events: none;
 }
 .rm-quote-tip.show { opacity: 1; transform: translate(-50%, 0); }
 .rm-quote-tip span::before, .rm-quote-tip span::after { content: '"'; opacity: .6; }
@@ -360,23 +360,23 @@ html:not(.motion-ok) .rm-node.current .bub::after { content: none; }
 .rm-tl-marker {
   position: absolute; left: 24px; top: 24px; width: 14px; height: 14px; margin-left: -6px; border-radius: 50%;
   background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft), 0 2px 8px rgba(0, 0, 0, .2);
-  transition: transform .4s cubic-bezier(.2, .8, .2, 1); z-index: 2;
+  transition: transform var(--dur-reveal) var(--ease); z-index: 2;
 }
 html:not(.motion-ok) .rm-tl-marker { transition: none; }
 .rm-tl-event {
   position: relative; margin-bottom: 20px; cursor: pointer; opacity: 0; transform: translateY(8px);
-  transition: opacity .35s, transform .35s;
+  transition: opacity var(--dur-reveal) var(--ease), transform var(--dur-reveal) var(--ease);
 }
 .rm-tl-event.in { opacity: 1; transform: translateY(0); }
 .rm-tl-event.no-anchor { cursor: default; }
 .rm-tl-dot {
   position: absolute; left: -28px; top: 4px; width: 10px; height: 10px; border-radius: 50%;
-  background: var(--card); border: 2px solid var(--line-2); transition: border-color .2s, background .2s;
+  background: var(--card); border: 2px solid var(--line-2); transition: border-color var(--dur-ui) var(--ease), background var(--dur-ui) var(--ease);
 }
 .rm-tl-event.current .rm-tl-dot { border-color: var(--accent); background: var(--accent); }
 .rm-tl-card {
   background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 11px 13px;
-  transition: border-color .18s, box-shadow .18s;
+  transition: border-color var(--dur-ui) var(--ease), box-shadow var(--dur-ui) var(--ease);
 }
 .rm-tl-event:not(.no-anchor):hover .rm-tl-card, .rm-tl-event:focus-visible .rm-tl-card { border-color: var(--accent-line); box-shadow: 0 6px 16px rgba(0, 0, 0, .1); }
 .rm-tl-event.current .rm-tl-card { border-color: var(--accent); background: var(--accent-soft); }
@@ -426,7 +426,7 @@ html:not(.motion-ok) .rm-tl-marker { transition: none; }
 .rm-quiz-card {
   margin: 20px 0; padding: 18px 20px; border-radius: 14px; border: 1px solid var(--line); background: var(--card);
   box-shadow: 0 1px 2px rgba(0, 0, 0, .05); opacity: 0; transform: translateY(10px);
-  transition: opacity .35s, transform .35s;
+  transition: opacity var(--dur-reveal) var(--ease), transform var(--dur-reveal) var(--ease);
 }
 .rm-quiz-card.in { opacity: 1; transform: translateY(0); }
 .rm-quiz-card .rm-q-tag { font-size: 11px; color: var(--ink-3); text-transform: uppercase; letter-spacing: .04em; margin-bottom: 6px; display: flex; align-items: center; gap: 6px; }
@@ -435,7 +435,7 @@ html:not(.motion-ok) .rm-tl-marker { transition: none; }
 .rm-quiz-card .opt {
   display: block; width: 100%; text-align: left; border: 1.5px solid var(--line); background: var(--paper-2);
   border-radius: 10px; padding: 10px 13px; margin-bottom: 8px; font: 400 13.5px var(--sans); color: var(--ink);
-  cursor: pointer; transition: border-color .15s, background .15s;
+  cursor: pointer; transition: border-color var(--dur-ui) var(--ease), background var(--dur-ui) var(--ease);
 }
 .rm-quiz-card .opt:hover:not(:disabled) { border-color: var(--ink-4); }
 .rm-quiz-card .opt.correct { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); font-weight: 500; }
@@ -451,7 +451,7 @@ html:not(.motion-ok) .rm-tl-marker { transition: none; }
 
 .rm-quiz-done {
   margin: 28px 0; padding: 24px 26px; border-radius: 16px; border: 1px solid var(--line); background: var(--card);
-  text-align: center; opacity: 0; transform: translateY(10px); transition: opacity .35s, transform .35s;
+  text-align: center; opacity: 0; transform: translateY(10px); transition: opacity var(--dur-reveal) var(--ease), transform var(--dur-reveal) var(--ease);
 }
 .rm-quiz-done.in { opacity: 1; transform: translateY(0); }
 .rm-quiz-done .big { font: 700 40px var(--sans); color: var(--accent-ink); }

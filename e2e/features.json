@@ -1396,5 +1396,32 @@
       "a thin anchor line is drawn from the passage to the card as soon as the card is placed",
       "once the answer settles, the anchor line has a real measured height and the card carries ic-has-anchor"
     ]
+  },
+  {
+    "id": "heading-no-leading-punct",
+    "name": "Wow restyle preview R2: no heading line starts with CJK-prohibited punctuation (NOT merged/shipped -- agent/wow-restyle)",
+    "path": "/v/:id",
+    "steps": [
+      "seed a plain (no titleVariant, no skin) default-direction document whose title and an H2 reproduce the reported bug verbatim",
+      "open at 390 and 1280px, wait for the async BudouX phrase wrap to finish",
+      "walk every visible character of every h1/h2/h3 via Range.getClientRects(), per character"
+    ],
+    "assertions": [
+      "no heading line starts with \uff0c\u3002\uff1a\uff1b\uff01\uff1f\u3001\uff09\u300d\u300f at either width",
+      "no horizontal overflow from the fix"
+    ]
+  },
+  {
+    "id": "scrolly-no-dead-space",
+    "name": "Wow restyle preview R2: the scrolly block has no blank-screen scroll position (NOT merged/shipped -- agent/wow-restyle)",
+    "path": "/v/:id",
+    "steps": [
+      "seed the blocks-showcase fixture's scrolly block",
+      "sample 10 scroll positions evenly across the whole block, at 390 and 1280px",
+      "at each position, check whether real content intersects the viewport's centre band"
+    ],
+    "assertions": [
+      "real content (the sticky image or a step's own text) is visible in the centre band at every sampled position, at both widths"
+    ]
   }
 ]

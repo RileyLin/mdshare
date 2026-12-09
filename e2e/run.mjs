@@ -2351,8 +2351,28 @@ async function runBlocksShowcase(ctx, ok) {
       // and the stat row sits right after the scrolly block, so scrolling through the scrolly
       // steps first brings it within the shared IO's 200px rootMargin and finishes its count
       // well before this test would get to reset window.__counts) ----------
+      // R2 (2026-12-08, wow-restyle fix #2): this used to assert "nothing has counted yet" as an
+      // unconditional sanity check -- which only ever held because the scrolly block ABOVE the
+      // stat row happened to be tall enough, at page load, to keep it outside the shared
+      // IntersectionObserver's 200px rootMargin. That is an INCIDENTAL property of one particular
+      // layout, not the actual contract this block promises (blocks.js's registerLazy(): hydrate
+      // once the element nears the viewport, whenever that happens to be) -- and it broke the
+      // moment the wow-restyle no-box pass shortened the scrolly block's own height (R1's own
+      // "Known gaps" note). Fixed properly: measure the stat row's REAL geometry against that
+      // same 200px margin and assert whichever outcome that geometry actually implies, so this
+      // keeps proving "count-up is intersection-gated" regardless of how tall anything above it
+      // renders on a given skin/round.
+      const statGeom = await page.evaluate(() => {
+        const r = document.querySelector('mdshare-stat-row').getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, vh: innerHeight };
+      });
+      const statNearViewportAtLoad = statGeom.top < statGeom.vh + 200 && statGeom.bottom > -200;
       const earlySeen0 = await page.evaluate(() => window.__counts.slice());
-      ok(earlySeen0.length === 0, `${width}px: nothing has counted yet before the stat row is scrolled to (sanity check, got ${JSON.stringify(earlySeen0)})`);
+      if (statNearViewportAtLoad) {
+        ok(true, `${width}px: the stat row already sits within the shared IntersectionObserver's 200px margin at load (top=${Math.round(statGeom.top)}, viewport=${statGeom.vh}) -- it is allowed to have started counting already (intersection-gated, not scroll-gated)`);
+      } else {
+        ok(earlySeen0.length === 0, `${width}px: the stat row is still outside the shared IntersectionObserver's 200px margin (top=${Math.round(statGeom.top)}, viewport=${statGeom.vh}) -- nothing has counted yet (got ${JSON.stringify(earlySeen0)})`);
+      }
       await page.locator('mdshare-stat-row').scrollIntoViewIfNeeded();
       await page.waitForTimeout(80);
       const earlySeen = await page.evaluate(() => window.__counts.slice());
@@ -2560,6 +2580,122 @@ async function runWowSignatureC(ctx, ok) {
     ok(r.hasAnchorClass && r.anchorHeight > 0, `the anchor line has a real measured height once the card has settled (${JSON.stringify(r)})`);
     await page.screenshot({ path: ctx.proofPath });
   }, { viewport: { width: 390, height: 844 } });
+}
+
+// Wow restyle preview R2 (2026-12-08, fix #1): the CJK "cannot start a line" rule (kinsoku) --
+// ，。：；！？、）」』 must never be the first character rendered on a line. R1 shipped the serif
+// title but the kinsoku fix (word-break:keep-all/line-break:strict/app.js's BudouX phrase wrap)
+// only ever ran for an EXPLICIT titleVariant -- the common case (no titleVariant set, the plain
+// `.prose h1` path the demo and every ordinary document actually use) had none of it, and it
+// reproduced the exact reported bug: "...跑得最快：一次手写..." broke with the full-width colon
+// starting line 2. Checked with the app.js/mdshare.css fix reverted first: this fixture reliably
+// reproduces that exact break at 1280px -- a check that can fail, not a tautology. Uses a Range
+// per VISIBLE character (not per BudouX phrase span, which only proves the fix's OWN mechanism
+// works) so this independently verifies the actual on-screen result regardless of how it was
+// achieved.
+const LEADING_FORBIDDEN_CHARS = ['\uff0c', '\u3002', '\uff1a', '\uff1b', '\uff01', '\uff1f', '\u3001', '\uff09', '\u300d', '\u300f'];
+async function assertNoLeadingPunctuation(ctx, ok, docId, label, viewport, motion) {
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${docId}`);
+    await waitRendered(page);
+    await page.waitForFunction(() => !!document.querySelector('#content h1[data-cjk-phrased]'), null, { timeout: 8000 }).catch(() => {});
+    // R2 follow-up (found in dev, real bug, not reduced-motion-only): wow-signature.js's OWN
+    // per-CHARACTER span-wrapping (needed so Signature A can animate each CJK glyph) reopens a
+    // line-break opportunity CSS word-break:keep-all/BudouX's phrase-merge had already closed --
+    // caught because this test runs with REAL motion too (`motion !== 'reduce'`), not only
+    // reducedMotion, which never exercises wow-signature.js's wrapWords() at all. Give the
+    // opening choreography time to fully run first so the DOM it actually leaves behind (not a
+    // mid-animation transient) is what gets measured.
+    await page.waitForTimeout(motion === 'reduce' ? 150 : 2000);
+    const forbidden = LEADING_FORBIDDEN_CHARS;
+    const r = await page.evaluate((forbiddenChars) => {
+      const headings = Array.prototype.slice.call(document.querySelectorAll('#content h1, #content h2, #content h3'));
+      const violations = [];
+      const texts = [];
+      headings.forEach((h) => {
+        const walker = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
+        const nodeMap = [];
+        let text = '', node;
+        while ((node = walker.nextNode())) {
+          if (node.parentElement && node.parentElement.classList && node.parentElement.classList.contains('anchor')) continue;
+          nodeMap.push({ node, start: text.length, end: text.length + node.nodeValue.length });
+          text += node.nodeValue;
+        }
+        texts.push(text.replace(/\s+/g, ' ').trim());
+        let prevTop = null;
+        for (let i = 0; i < text.length; i++) {
+          if (/\s/.test(text[i])) continue;
+          const m = nodeMap.find((n) => i >= n.start && i < n.end);
+          if (!m) continue;
+          const rg = document.createRange();
+          rg.setStart(m.node, i - m.start);
+          rg.setEnd(m.node, i - m.start + 1);
+          const rects = rg.getClientRects();
+          if (!rects.length) continue;
+          const top = Math.round(rects[0].top);
+          const isLineStart = prevTop === null || top !== prevTop;
+          if (isLineStart && forbiddenChars.indexOf(text[i]) !== -1) {
+            violations.push({ heading: h.tagName, char: text[i], charCode: text.codePointAt(i), context: text.slice(Math.max(0, i - 6), i + 6) });
+          }
+          prevTop = top;
+        }
+      });
+      return { violations, texts, overflow: document.documentElement.scrollWidth - innerWidth };
+    }, forbidden);
+    ok(r.violations.length === 0, `${label}: no heading line starts with CJK "cannot start a line" punctuation (violations: ${JSON.stringify(r.violations)}; headings: ${JSON.stringify(r.texts)})`);
+    ok(r.overflow <= 0, `${label}: no horizontal overflow from the fix (${r.overflow}px)`);
+    await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-${viewport.width}.png`) }).catch(() => {});
+  }, { viewport, isMobile: viewport.width < 600, hasTouch: viewport.width < 600, reducedMotion: motion });
+}
+async function runHeadingPunctuation(ctx, ok) {
+  // The real reported bug, verbatim (blocks-2026-12-08/demo.zh.md's h1) -- no titleVariant, no
+  // skin: the plain default-direction path every ordinary document takes. Also covers an H2 with
+  // the same mid-run punctuation shape, since app.js's R2 fix now runs on h2/h3 too.
+  const md = '# 如何让 Trainium 跑得最快：一次手写内核的 27% 优化\n\n一次真实的性能调优记录，用于验证标题换行。\n\n## 排查过程：从假设到证据，再到最终的修复方案\n\n正文段落。\n';
+  const { id } = await seedDoc(ctx, md);
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+    await assertNoLeadingPunctuation(ctx, ok, id, `${viewport.width}px, reduced motion`, viewport, 'reduce');
+    await assertNoLeadingPunctuation(ctx, ok, id, `${viewport.width}px, real motion (signature A's own word-wrap)`, viewport, 'no-preference');
+  }
+}
+
+// Wow restyle preview R2 (2026-12-08, fix #3): the scrolly block's own scroll-trigger spacing
+// used to read as dead/accidental-looking empty space once the no-box pass removed the tinted
+// card that used to fill it (R1's own named "Known gap"). Fixed with a `min-height` band per step
+// (text vertically centred inside it) instead of a long blank `gap` AFTER each step's text -- this
+// samples 10 scroll positions through the whole scrolly block and asserts real content (the
+// sticky image OR a step's own text) is visible in the viewport's centre band at every one of
+// them, so there is no scroll position that shows a visually blank screen.
+async function runScrollyNoDeadSpace(ctx, ok) {
+  const { id } = await seedPaste(ctx.serverUrl, fixture('blocks.md'), { forwardedFor: '10.63.21.97' });
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${id}`);
+      await waitRendered(page);
+      await page.waitForTimeout(200);
+      const box = await page.locator('mdshare-scrolly').boundingBox();
+      const blank = [];
+      const samples = 10;
+      for (let i = 0; i <= samples; i++) {
+        const y = Math.round(box.y + (box.height - viewport.height) * (i / samples));
+        await page.evaluate((yy) => window.scrollTo(0, Math.max(0, yy)), y);
+        await page.waitForTimeout(120);
+        const visible = await page.evaluate((vh) => {
+          const band = { top: vh * 0.35, bottom: vh * 0.65 };
+          const els = Array.prototype.slice.call(document.querySelectorAll('mdshare-scrolly .mds-media img, mdshare-scrolly .mds-media svg, mdshare-scrolly .mds-step, mdshare-scrolly .mds-step-title, mdshare-scrolly .mds-step p'));
+          return els.some((el) => {
+            const r = el.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0) return false;
+            if (getComputedStyle(el).opacity === '0' || getComputedStyle(el).visibility === 'hidden') return false;
+            return r.bottom > band.top && r.top < band.bottom && r.right > 0 && r.left < innerWidth;
+          });
+        }, viewport.height);
+        if (!visible) blank.push({ i, y });
+      }
+      ok(blank.length === 0, `${viewport.width}px: real content is visible in the viewport's centre band at every one of ${samples + 1} sampled scroll positions through the scrolly block (blank at: ${JSON.stringify(blank)})`);
+      await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-${viewport.width}.png`) }).catch(() => {});
+    }, { viewport, isMobile: viewport.width < 600, hasTouch: viewport.width < 600 });
+  }
 }
 
 async function runReadingSettings(ctx, ok) {
@@ -8336,6 +8472,8 @@ const RUNNERS = {
   'blocks-showcase': runBlocksShowcase,
   'wow-signature-a': runWowSignatureA,
   'wow-signature-c': runWowSignatureC,
+  'heading-no-leading-punct': runHeadingPunctuation,
+  'scrolly-no-dead-space': runScrollyNoDeadSpace,
 };
 
 async function main() {

@@ -43,16 +43,29 @@ mdshare-scrolly .mds-sticky {
 }
 mdshare-scrolly .mds-media {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
-  opacity: 0; transition: opacity .32s var(--ease);
+  opacity: 0; transition: opacity var(--dur-reveal) var(--ease);
 }
 mdshare-scrolly .mds-media.is-shown { opacity: 1; }
 mdshare-scrolly .mds-media:empty { background: linear-gradient(135deg, var(--card-2), var(--paper-2)); }
 mdshare-scrolly .mds-media img, mdshare-scrolly .mds-media svg { width: 100%; height: 100%; object-fit: contain; }
+/* Step indicator (fix #3's last bullet, 2026-12-08): a slim "1/3 - 2/3 - 3/3" readout along the
+ * sticky pane so a reader always knows how far through the scrolly they are, even on a static
+ * screenshot -- base style here (skin-token-only, like everything else in this file) so it reads
+ * sensibly on every skin; built once by blocks.js's upgradeScrolly(), updated by setActive(). */
+mdshare-scrolly .mds-step-ind {
+  position: absolute; left: 12px; bottom: 12px; z-index: 2; display: flex; align-items: center; gap: 6px;
+  font: 600 11px var(--sans); letter-spacing: .01em; color: var(--ink-3);
+  padding: 5px 9px; border-radius: 999px; background: color-mix(in oklab, var(--card) 86%, transparent);
+  backdrop-filter: blur(6px); font-variant-numeric: tabular-nums; pointer-events: none;
+}
+mdshare-scrolly .mds-step-ind i { opacity: .5; font-style: normal; transition: opacity var(--dur-ui) var(--ease), color var(--dur-ui) var(--ease); }
+mdshare-scrolly .mds-step-ind i.on { opacity: 1; color: var(--accent-ink); font-weight: 700; }
+mdshare-scrolly .mds-step-ind s { opacity: .4; text-decoration: none; }
 mdshare-scrolly .mds-steps { order: 1; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 46vh; padding-bottom: 10vh; }
 mdshare-scrolly .mds-steps .mds-step:first-child { margin-top: 0; }
 mdshare-scrolly .mds-step {
   padding: 20px 22px; border-radius: var(--radius); border: 1px solid transparent;
-  opacity: .55; transform: translateY(0); transition: opacity .3s var(--ease), background .3s var(--ease), border-color .3s var(--ease);
+  opacity: .55; transform: translateY(0); transition: opacity var(--dur-ui) var(--ease), background var(--dur-ui) var(--ease), border-color var(--dur-ui) var(--ease);
 }
 mdshare-scrolly .mds-step.is-active { opacity: 1; background: var(--card); border-color: var(--line); box-shadow: var(--shadow-1); }
 mdshare-scrolly .mds-step-title { margin: 0 0 .5em; font: 600 1.05em/1.3 var(--head); color: var(--ink); }
@@ -75,20 +88,31 @@ mdshare-scrolly .mds-step p:last-child { margin-bottom: 0; }
 /* ======================================================================
    :::stat
    ====================================================================== */
-mdshare-stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px 28px; }
+/* R2 (2026-12-08, critic finding): at the narrowed CJK measure (wow.css, --measure: 568px) the
+ * old 180px-per-column floor forced a 4th stat onto its own awkward second row ("the $230 item
+ * drops awkwardly beneath the first row" -- independent critic, scores-r2.json). 140px keeps
+ * every existing >=4-column layout at wider measures unchanged in practice (still plenty of
+ * room to grow past the floor) while actually fitting 4 stats on one row at the narrow measure
+ * this task introduced. */
+mdshare-stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 16px 28px; }
 .mds-stat { min-width: 0; }
 .mds-stat .mds-value { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
 .mds-stat .mds-count {
   font: 600 clamp(32px, 7vw, 52px)/1.05 var(--sans); letter-spacing: -.02em; color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
-.mds-stat .mds-delta { font: 500 14px var(--sans); color: var(--ink-3); padding: 2px 8px; border-radius: 999px; background: var(--card-2); }
-.mds-stat.up .mds-count, .mds-stat.up .mds-delta { color: var(--ok); }
-.mds-stat.up .mds-delta { background: var(--ok-soft); }
-.mds-stat.down .mds-count, .mds-stat.down .mds-delta { color: var(--bad); }
-.mds-stat.down .mds-delta { background: var(--bad-soft); }
-.mds-stat.accent .mds-count, .mds-stat.accent .mds-delta { color: var(--accent-ink); }
-.mds-stat.accent .mds-delta { background: var(--accent-soft); }
+/* R2 (2026-12-08, fix #8): the critic named the filled green/red delta pill a second accent
+   system running alongside the one real accent. The pill, and the count's own tone colour, are
+   both gone -- the delta is plain neutral text, and a small triangle glyph (not colour) carries
+   "good news"/"bad news": the shape is the signal now, exactly the brief's own "the arrow/sign
+   carries the meaning" instruction. `.accent` (an explicit single-metric highlight, not a trend)
+   is the one place the HOUSE accent is still allowed, matching "reserved for the current step/
+   primary button"-style emphasis rather than a second red/green palette. */
+.mds-stat .mds-delta { display: inline-flex; align-items: center; gap: 4px; font: 500 13px var(--sans); color: var(--ink-3); padding: 0; border-radius: 0; background: none; }
+.mds-stat.up .mds-delta::before { content: '\25b2'; font-size: 9px; color: var(--ink-4); }
+.mds-stat.down .mds-delta::before { content: '\25bc'; font-size: 9px; color: var(--ink-4); }
+.mds-stat.accent .mds-count { color: var(--accent-ink); }
+.mds-stat.accent .mds-delta { color: var(--accent-ink); }
 .mds-stat .mds-label { display: block; margin-top: 6px; font-size: 14px; line-height: 1.45; color: var(--ink-2); }
 .mds-stat .mds-source { display: block; margin-top: 4px; font-size: 12px; color: var(--ink-4); }
 
@@ -99,10 +123,10 @@ mdshare-stat-row { display: grid; grid-template-columns: repeat(auto-fit, minmax
  * when a reader has that generic reveal off but motion-ok is still on, e.g. inside a nested
  * block a future scrolly step might embed one in). */
 html.motion-ok mdshare-stat-row:not([data-mds-done]) .mds-stat {
-  animation: mds-stat-in .5s var(--ease) backwards;
-  animation-delay: calc(var(--mds-i, 0) * 70ms);
+  animation: mds-stat-in var(--dur-reveal) var(--ease) backwards;
+  animation-delay: calc(var(--mds-i, 0) * var(--stagger));
 }
-html.motion-ok[data-motion-level="calm"] mdshare-stat-row:not([data-mds-done]) .mds-stat { animation-duration: .3s; animation-delay: 0ms; }
+html.motion-ok[data-motion-level="calm"] mdshare-stat-row:not([data-mds-done]) .mds-stat { animation-duration: var(--dur-ui); animation-delay: 0ms; }
 @keyframes mds-stat-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 @media (max-width: 640px) { mdshare-stat-row { grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px 20px; } }
@@ -143,8 +167,8 @@ mdshare-before-after .mds-ba-handle span {
 }
 mdshare-before-after .mds-ba-handle:focus-visible span { outline: 2px solid var(--accent-ink); outline-offset: 2px; }
 html.motion-ok mdshare-before-after .mds-ba-handle, html.motion-ok mdshare-before-after .mds-ba-b { transition: none; }
-html.motion-ok mdshare-before-after:not(:active) .mds-ba-handle { transition: left .15s var(--ease); }
-html.motion-ok mdshare-before-after:not(:active) .mds-ba-b { transition: clip-path .15s var(--ease); }
+html.motion-ok mdshare-before-after:not(:active) .mds-ba-handle { transition: left var(--dur-ui) var(--ease); }
+html.motion-ok mdshare-before-after:not(:active) .mds-ba-b { transition: clip-path var(--dur-ui) var(--ease); }
 
 @media (max-width: 640px) {
   mdshare-before-after .mds-ba-pane { padding: 16px 16px 20px; }

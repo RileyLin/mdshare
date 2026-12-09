@@ -39,6 +39,21 @@
   // stays as plain text nodes between the spans, so word spacing/kerning is otherwise
   // pixel-identical to before this runs (the same technique SplitType/Splitting.js use).
   var TOKEN_RE = /[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7a3]|[^\s\u3400-\u9fff\u3040-\u30ff\uac00-\ud7a3]+|\s+/g;
+  // R2 (2026-12-08, wow-restyle fix #1 follow-up): the SAME kinsoku rule app.js's
+  // mergeLeadingPunctuation() enforces for BudouX's phrase spans -- CJK "cannot start a line"
+  // punctuation (\uff0c\u3002\uff1a\uff1b\uff01\uff1f\u3001\uff09\u300d\u300f) must never be its
+  // own, independently-breakable atom. Found in dev (real motion, not reduced-motion -- the e2e
+  // kinsoku check uses reducedMotion:'reduce', so it never exercised this path): once this
+  // function's own per-CHARACTER span-wrapping runs (needed so `transform` can apply to each
+  // CJK glyph individually), every adjacent pair of single-character `inline-block` spans is
+  // ONCE AGAIN independently breakable at the browser's discretion -- the exact break
+  // opportunity `word-break: keep-all`/BudouX's phrase-merge had already closed off reopens,
+  // because keep-all's guarantee is about a run of PLAIN CHARACTERS, not about the boundary
+  // between two atomic inline-block boxes. Reproduced live: the Trainium title's own "：" landed
+  // back at the start of line 2 the moment signature A's real (non-reduced) motion ran. Fixed
+  // the same way as app.js: a forbidden leading character is appended to the PREVIOUS span's
+  // text instead of getting its own span, so the two characters share one atomic box again.
+  var LEADING_FORBIDDEN_RE = /^[\uff0c\u3002\uff1a\uff1b\uff01\uff1f\u3001\uff09\u300d\u300f]$/;
   function wrapWords(node) {
     var out = [];
     var kids = Array.prototype.slice.call(node.childNodes);
@@ -52,6 +67,10 @@
         for (var p = 0; p < parts.length; p++) {
           var part = parts[p];
           if (/^\s+$/.test(part)) { frag.appendChild(document.createTextNode(part)); continue; }
+          if (LEADING_FORBIDDEN_RE.test(part) && out.length) {
+            out[out.length - 1].textContent += part;
+            continue;
+          }
           var span = document.createElement('span');
           span.className = 'wow-word';
           span.textContent = part;
@@ -99,10 +118,11 @@
     var safety = null;
     var drawEl = null;
     function cleanupDraw() { if (drawEl && drawEl.parentNode) drawEl.parentNode.removeChild(drawEl); drawEl = null; }
-    function forceReveal(words, summary) {
+    function forceReveal(words, summary, toc) {
       if (safety) { clearTimeout(safety); safety = null; }
       for (var i = 0; i < words.length; i++) words[i].classList.add('wow-in');
       if (summary) summary.classList.add('wow-in');
+      if (toc) toc.classList.add('wow-in');
       if (drawEl) drawEl.classList.add('wow-in');
       setTimeout(cleanupDraw, 60);
     }
@@ -133,16 +153,32 @@
         || root.querySelector('.doc-cover + p')
         || root.querySelector('h1 + p');
       if (summary) summary.classList.add('wow-summary-target');
+      // R2 (2026-12-08, wow-restyle fix #4): the left contents rail is part of the SAME opening
+      // choreography now -- it was the one piece of page chrome that still "popped in" fully
+      // formed the instant the title did, which is exactly why the critic read it as "documentation
+      // UI pasted into an essay" (jarring next to a title/summary that visibly settle). Fades in
+      // with the bar draw (barStart below), same --dur-reveal/--ease tokens, same progressive-
+      // enhancement guarantee (only ever hidden once `wow-armed` is actually set).
+      var toc = document.getElementById('toc');
+      if (toc && !toc.hidden) toc.classList.add('wow-toc-target');
       var bar = document.querySelector('.progress');
       // `<ins>`, not `<i>`: `.progress i { transform: scaleX(var(--p,0)) }` (mdshare.css's own
       // scroll-driven bar) already targets every `i` inside `.progress` — using a different tag
       // keeps this one-shot draw overlay from ever matching that unrelated rule by accident.
       if (bar) { drawEl = document.createElement('ins'); drawEl.className = 'wow-bar-draw'; bar.appendChild(drawEl); }
       var lineCount = Math.min(lines.count, MAX_LINE + 1);
-      var summaryStart = (lineCount - 1) * 80 + 350;
-      var barStart = summaryStart + 350;
+      // R2 (2026-12-08, wow-restyle fix #7): tightened from 350ms/350ms to 200ms/200ms -- the
+      // brief asks for "about 1.2s" total; R1 measured ~1.4-1.6s because these two gaps were each
+      // 350ms. Rather than invent a third duration (the house rule stays exactly two: --dur-ui/
+      // --dur-reveal), this only shrinks the SCHEDULING gap between stages -- every stage still
+      // transitions over the one 700ms --dur-reveal. For a typical 1-2 line title: summaryStart
+      // 200-280ms, barStart 400-480ms, total settle (barStart + 700ms) ~1.1-1.2s. A long (4+ line)
+      // title still runs a bit past that on purpose (MAX_LINE already caps it from running away).
+      var summaryStart = (lineCount - 1) * 80 + 200;
+      var barStart = summaryStart + 200;
       if (summary) summary.style.transitionDelay = summaryStart + 'ms';
-      safety = setTimeout(function () { forceReveal(words, summary); }, 2600);
+      if (toc) toc.style.transitionDelay = barStart + 'ms';
+      safety = setTimeout(function () { forceReveal(words, summary, toc); }, 2600);
       // Double rAF: the first frame commits the hidden (`wow-armed`) state painted below, the
       // second starts the actual transition — without this the browser can coalesce both class
       // changes into one style recalc and skip the transition entirely (no visible choreography,
@@ -152,6 +188,7 @@
         requestAnimationFrame(function () {
           for (var j = 0; j < words.length; j++) words[j].classList.add('wow-in');
           if (summary) summary.classList.add('wow-in');
+          if (toc) toc.classList.add('wow-in');
           setTimeout(function () { if (drawEl) drawEl.classList.add('wow-in'); }, barStart);
           setTimeout(function () { clearTimeout(safety); safety = null; setTimeout(cleanupDraw, 760); }, barStart + 60);
         });
@@ -159,7 +196,7 @@
     } catch (e) {
       // Never leave the title stuck invisible because of a bug here — drop straight to the
       // fully-revealed state and remove the one-shot draw overlay if it was ever added.
-      forceReveal(h1.querySelectorAll('.wow-word'), root.querySelector('.wow-summary-target'));
+      forceReveal(h1.querySelectorAll('.wow-word'), root.querySelector('.wow-summary-target'), document.querySelector('.wow-toc-target'));
     }
     } // end runSequence
   }

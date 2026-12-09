@@ -100,12 +100,14 @@
       hydrate() {
         var steps = Array.prototype.slice.call(this.querySelectorAll(':scope > .mds-steps > .mds-step'));
         var layers = Array.prototype.slice.call(this.querySelectorAll(':scope > .mds-sticky > .mds-media'));
+        var indItems = Array.prototype.slice.call(this.querySelectorAll(':scope > .mds-sticky > .mds-step-ind > i'));
         if (!steps.length) return;
         var active = -1;
         var setActive = function (i) {
           if (i === active) return;
           active = i;
           steps.forEach(function (s, j) { s.classList.toggle('is-active', j === i); });
+          indItems.forEach(function (el, j) { el.classList.toggle('on', j === i); });
           // Layer 0 is the lead/default media; layer k (1..N) is step (k-1)'s OWN image, when it
           // has one. The step a reader is on shows its own image if it has one, otherwise
           // whichever image is still the most recently shown one (an earlier step's own image, or
@@ -181,6 +183,20 @@
       sec.nodes.forEach(function (n) { li.appendChild(n); });
       list.appendChild(li);
     });
+    // Step indicator (fix #3): "1 / N" per step, separated by a middle dot, the current one
+    // highlighted by setActive() above -- built with textContent only (sec.title is never
+    // trusted as markup), aria-hidden since steps.length/active are already readable through the
+    // ordinary DOM the `ol.mds-steps`/`.is-active` already exposes to assistive tech.
+    var ind = document.createElement('div');
+    ind.className = 'mds-step-ind';
+    ind.setAttribute('aria-hidden', 'true');
+    sections.forEach(function (sec, i) {
+      if (i) { var sep = document.createElement('s'); sep.textContent = '\u00b7'; ind.appendChild(sep); }
+      var item = document.createElement('i');
+      item.textContent = (i + 1) + '/' + sections.length;
+      ind.appendChild(item);
+    });
+    sticky.appendChild(ind);
     el.appendChild(sticky);
     el.appendChild(list);
     box.replaceWith(el);
