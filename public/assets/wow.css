@@ -169,6 +169,18 @@
 :root:not([data-skin]) .prose > :first-child + h2, :root:not([data-skin]) .prose h1 + h2,
 :root[data-skin="warm"] .prose > :first-child + h2, :root[data-skin="warm"] .prose h1 + h2 { margin-top: clamp(40px, 7vw, 88px); }
 
+/* ---- Round 2 (independent critic pass, 2026-12-08: scripts/design-critic.mjs rank vs.
+   Tracing Art + Floema scored this 5.8/10, top complaint "relies on generic rounded-card UI...
+   comparison module... dilutes the editorial authority" -- the showcase blocks' OWN chrome,
+   blocks-2026-12-08/agent/blocks-p1, unmerged). ATTEMPTED a no-box pass on mdshare-before-after/
+   mdshare-scrolly here, scoped the same way as everything else -- but shrinking the scrolly
+   step's own padding pulled the stat row far enough up the page to break blocks-p1's own
+   `blocks-showcase` e2e perf assertion ("nothing has counted yet before the stat row is
+   scrolled to" -- the count-up IntersectionObserver fired on load, at 390px, before any scroll).
+   Reverted rather than ship that regression inside this time box. Left as a known, named gap in
+   REPORT.md for whoever reconciles blocks-p1 and this preview -- the fix needs to happen WITH
+   blocks.css's own height budget in view, not as a drive-by override here. ---- */
+
 /* =====================================================================================
    Signature A — opening choreography (title rises line by line -> summary fades in -> the
    top reading-progress bar draws left-to-right once). ~1.2s, plays once per document load.
