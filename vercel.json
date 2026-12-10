@@ -22,6 +22,18 @@
       "destination": "/api/share?id=:id"
     },
     {
+      "source": "/api/media/:id/finalize",
+      "destination": "/api/share?resource=media&id=:id&action=finalize"
+    },
+    {
+      "source": "/api/media/:id",
+      "destination": "/api/share?resource=media&id=:id"
+    },
+    {
+      "source": "/api/media",
+      "destination": "/api/share?resource=media"
+    },
+    {
       "source": "/a/:id",
       "destination": "/api/archify-render?id=:id"
     },

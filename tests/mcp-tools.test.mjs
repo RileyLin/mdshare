@@ -37,7 +37,7 @@ test('TOOLS lists exactly the tools this server implements (no drift)', () => {
       'auth_status', 'generate_skin', 'get_document_style', 'get_rules', 'get_style_contract', 'list_feedback',
       'list_skins', 'publish_document', 'read_document', 'resolve_feedback', 'save_skin',
       'search_documents', 'set_document_style', 'share_diagram', 'share_markdown', 'ack_feedback', 'record_correction',
-      'update_inline_card',
+      'update_inline_card', 'upload_media',
     ].sort(),
   );
   for (const t of mcp.TOOLS) {
@@ -68,6 +68,72 @@ test('share_markdown omits keep/parent/origin/ttl entirely when not given', asyn
 test('share_markdown requires a markdown string', async () => {
   await assert.rejects(mcp.callTool('share_markdown', {}), /markdown argument is required/);
   await assert.rejects(mcp.callTool('share_markdown', { markdown: 42 }), /markdown argument is required/);
+});
+
+// media-2026-12-09: upload_media decodes base64 itself and runs the SAME 3-step direct-to-
+// storage flow mdshare-cli's uploadMediaFile() does (create -> client PUT, no Authorization
+// header, since the embedded token alone authorizes it -> finalize) -- never a single big POST
+// through this app's own API, so a near-5MB image never approaches Vercel's ~4.5MB body limit.
+function mockUploadMediaFlow({ id = 'm0000000001', mime = 'image/png', width = 1, height = 1 } = {}) {
+  const calls = [];
+  global.fetch = async (url, opts = {}) => {
+    const u = String(url);
+    calls.push({ url: u, opts });
+    if (opts.method === 'POST' && /\/api\/media$/.test(u)) {
+      return { ok: true, status: 200, json: async () => ({ id, uploadUrl: 'https://fake.supabase.co/storage/v1/object/upload/sign/mdshare-media/u/x.png?token=t' }), text: async () => '' };
+    }
+    if (opts.method === 'PUT') {
+      return { ok: true, status: 200, json: async () => ({}), text: async () => '' };
+    }
+    if (opts.method === 'POST' && /\/finalize$/.test(u)) {
+      return { ok: true, status: 200, json: async () => ({ id, mime, bytes: 42, width, height, duration_ms: null, markdown: `![](media:${id})` }), text: async () => '' };
+    }
+    throw new Error(`unexpected call ${opts.method} ${u}`);
+  };
+  return calls;
+}
+const TINY_PNG_BASE64 = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString('base64');
+
+test('upload_media: decodes base64, creates, PUTs with NO Authorization header, finalizes, returns the result', async () => {
+  const calls = mockUploadMediaFlow({ id: 'imgabc0001' });
+  const r = await mcp.callTool('upload_media', { data: TINY_PNG_BASE64, mime: 'image/png' });
+  const createCall = calls.find((c) => c.url.endsWith('/api/media'));
+  assert.equal(createCall.opts.method, 'POST');
+  assert.deepEqual(JSON.parse(createCall.opts.body), { mime: 'image/png', bytes: 4 });
+  const expectedAuth = `Bearer ${process.env.MDSHARE_AGENT_TOKEN}`;
+  assert.equal(createCall.opts.headers.Authorization, expectedAuth);
+  const putCall = calls.find((c) => c.opts.method === 'PUT');
+  assert.equal(putCall.opts.headers.Authorization, undefined, 'the storage PUT must carry no Authorization header');
+  assert.deepEqual(new Uint8Array(putCall.opts.body), new Uint8Array(Buffer.from([0x89, 0x50, 0x4e, 0x47])));
+  const finalizeCall = calls.find((c) => c.url.endsWith('/finalize'));
+  assert.equal(finalizeCall.opts.method, 'POST');
+  assert.equal(finalizeCall.opts.headers.Authorization, expectedAuth);
+  assert.deepEqual(r, { content: [{ type: 'text', text: JSON.stringify({ id: 'imgabc0001', mime: 'image/png', bytes: 42, width: 1, height: 1, duration_ms: null, markdown: '![](media:imgabc0001)' }, null, 2) }] });
+});
+
+test('upload_media: doc_id is forwarded to the create call only when given', async () => {
+  const calls = mockUploadMediaFlow();
+  await mcp.callTool('upload_media', { data: TINY_PNG_BASE64, mime: 'image/png', doc_id: 'doc123' });
+  const createCall = calls.find((c) => c.url.endsWith('/api/media'));
+  assert.deepEqual(JSON.parse(createCall.opts.body), { mime: 'image/png', bytes: 4, doc_id: 'doc123' });
+});
+
+test('upload_media: requires data and a known mime, rejects invalid base64, and refuses anything over 5MB before any network call', async () => {
+  const calls = mockUploadMediaFlow();
+  await assert.rejects(mcp.callTool('upload_media', { mime: 'image/png' }), /data \(base64\) is required/);
+  await assert.rejects(mcp.callTool('upload_media', { data: TINY_PNG_BASE64, mime: 'image/svg+xml' }), /mime must be one of/);
+  const bigBase64 = Buffer.alloc(5 * 1024 * 1024 + 1).toString('base64');
+  await assert.rejects(mcp.callTool('upload_media', { data: bigBase64, mime: 'image/png' }), /this tool is for small images only/);
+  assert.equal(calls.length, 0, 'no network call for any of the rejected inputs');
+});
+
+test('upload_media: a storage PUT failure (e.g. an expired/invalid token) is surfaced, not swallowed', async () => {
+  global.fetch = async (url, opts = {}) => {
+    if (opts.method === 'POST' && /\/api\/media$/.test(String(url))) return { ok: true, status: 200, json: async () => ({ id: 'x', uploadUrl: 'https://fake.supabase.co/storage/v1/object/upload/sign/mdshare-media/u/x.png?token=t' }), text: async () => '' };
+    if (opts.method === 'PUT') return { ok: false, status: 403, json: async () => ({}), text: async () => 'expired token' };
+    throw new Error('unexpected call');
+  };
+  await assert.rejects(mcp.callTool('upload_media', { data: TINY_PNG_BASE64, mime: 'image/png' }), /storage PUT\): 403/);
 });
 
 test('list_feedback calls GET /api/doc?action=feedback with id/status and returns JSON text', async () => {

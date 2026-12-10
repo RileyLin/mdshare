@@ -319,7 +319,7 @@ Side-by-side comparison (each ### starts a column; the last is highlighted):
 Cards (:::cards, same ### structure) and tabs (:::tabs, each ### is a tab).
 Callout with your own label: :::note Label / :::tip / :::warning / :::important / :::caution, closed by :::.
 
-## Blocks (phase 1, 2026-12-08: scrolly, stat, before-after — 7 more planned)
+## Blocks (phase 1, 2026-12-08: scrolly, stat, before-after; media-2026-12-09 adds gallery, video)
 
 These are native custom elements (public/assets/blocks.js), lazily hydrated as the reader scrolls
 to them, choreographed by the `motion` page setting below. Each degrades to plain readable text
@@ -363,6 +363,38 @@ for i in range(n):
 ```python
 out = a + b  # vectorized
 ```
+:::
+
+## Media (images and video, 2026-12-09)
+
+Screenshots and screen recordings live INSIDE the document, not as a separate chat attachment:
+`mdshare-kit upload <file> [--doc <id>]` uploads an image or video (direct to storage, so a
+100MB video works, not just a small screenshot) and prints `{id, markdown}` — the markdown is
+`![](media:<id>)`, which renders as a normal, visibility-scoped image wherever you paste it.
+`mdshare-kit create paste <file> --attach` goes further: it finds local image/video paths your
+markdown already references and uploads + rewrites each one to `media:<id>` for you, so you can
+write a report with ordinary `![caption](./screenshot.png)` lines and publish it with its media
+already attached, in one command. Allowed types: png, jpeg, webp, gif, mp4 (h264), webm. Caps:
+15MB per image, 100MB per video, 2GB total per account. A `media:<id>` a reader can't see (wrong
+owner, or the document went private) renders as a broken image, the same as any other image whose
+URL 404s — never an error on the page.
+
+Two blocks build on this:
+
+A tap-to-enlarge image grid (swipe on a phone, arrow keys + Escape on desktop). Each line is an
+ordinary image; its alt text becomes the caption, both in the grid and in the lightbox:
+:::gallery
+![Awards wall, 2024](media:abc1234567)
+![Founder photo at launch](media:def1234567)
+:::
+
+A video player (controls, native poster frame, playsinline). First line is the `media:<id>` an
+upload printed; an optional second line is a caption (shown under the player, inline markdown
+allowed). `:::video autoplay` additionally autoplays MUTED and LOOPED, for a short clip — like
+every other block's motion, this is disabled under reduced motion or the reader's Motion switch:
+:::video
+media:abc1234567
+The restyle, before and after.
 :::
 
 Inline: ==highlight==, :badge[shipped], :badge[blocked], :badge[beta]{blue}

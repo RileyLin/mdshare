@@ -159,9 +159,12 @@ test('DELETE /api/diagram and /api/archify are owner-only', async () => {
       const own = rec();
       await h({ method: 'DELETE', query: { id: 'abc1234567' }, headers: { cookie } }, own);
       assert.equal(own.statusCode, 200);
-      assert.match(deleted.at(-1), new RegExp(`${table}\\?owner_id=eq\\.1&id=eq\\.abc1234567$`));
+      assert.match(deleted.find((u) => u.includes(`/${table}?`)), new RegExp(`${table}\\?owner_id=eq\\.1&id=eq\\.abc1234567$`));
     }
-    assert.equal(deleted.length, 2);
+    // media-2026-12-09: each delete also best-effort cascade-deletes mdshare_media for that doc_id
+    // (api/_lib/media.js deleteMediaForDoc) -- one extra DELETE per handler call.
+    assert.equal(deleted.length, 4);
+    assert.ok(deleted.filter((u) => u.includes('mdshare_media?')).every((u) => /mdshare_media\?owner_id=eq\.1&doc_id=eq\.abc1234567$/.test(u)));
   } finally { restore(); }
 });
 

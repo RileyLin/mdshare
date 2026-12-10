@@ -69,7 +69,7 @@ function uniqueConstraintViolation(table, newRows, existingRows) {
   }
   return null;
 }
-const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates'];
+const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media'];
 // mdshare_users (013) is the accounts table itself: no owner_id, ids from an identity.
 const KNOWN_TABLES = [...OWNER_TABLES, 'mdshare_users'];
 // User #1, the owner, as migrations 013 + 014 leave it (quotas NULL = unlimited, G2).
@@ -97,6 +97,8 @@ const TABLE_DEFAULTS = {
   mdshare_rules: () => ({ owner_id: 1, created_at: new Date().toISOString(), scope: 'global', sync_to_agents: false, status: 'proposed', source_feedback_ids: [], source_question_key: null, approved_at: null, retired_at: null, last_read_at: null, read_count: 0, violation_count: 0 }),
   mdshare_inline_cards: () => ({ owner_id: 1, anchor_heading: null, question: null, answer: null, previous_answer: null, source: 'builtin', model: null, status: 'ok', vote: null, is_public: false, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
   mdshare_inline_card_generates: () => ({ owner_id: 1, created_at: new Date().toISOString() }),
+  // media-2026-12-09 (migration 031): mirrors the real table's defaults exactly.
+  mdshare_media: () => ({ owner_id: 1, doc_id: null, width: null, height: null, duration_ms: null, sha256: null, status: 'pending', created_at: new Date().toISOString(), finalized_at: null }),
   mdshare_users: () => ({ created_at: new Date().toISOString(), label: null, entry_hash: null, disabled: false, quota_docs_per_day: 200, quota_bytes: 524288, sessions_valid_after: null }),
 };
 
@@ -716,6 +718,35 @@ export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks:
       res.end(JSON.stringify(userStats()));
       return;
     }
+    // migrations/032_media_quota.sql mdshare_finalize_media(p_owner, p_id, p_max_total,
+    // p_storage_path, p_mime, p_bytes, p_width, p_height, p_duration_ms, p_sha256): the same
+    // "re-check a per-owner cap and write in one statement, under a per-owner lock" shape as
+    // mdshare_reserve_skin_save above — sums every OTHER 'ready' row's bytes for this owner, and
+    // only flips `p_id` from 'pending' to 'ready' while under p_max_total. Returns an array
+    // (SETOF, like a real `UPDATE ... RETURNING *`): the updated row, or [] when refused (over
+    // quota, not owned by p_owner, or not currently 'pending').
+    if (name === 'mdshare_finalize_media') {
+      let args;
+      try { args = JSON.parse((await readBody(req)) || '{}'); } catch { throw new UnsupportedQueryError('rpc body was not valid JSON'); }
+      let updated = null;
+      if (Number.isInteger(args.p_owner) && typeof args.p_id === 'string' && args.p_id && Number.isSafeInteger(args.p_bytes) && args.p_bytes > 0) {
+        const row = tables.mdshare_media.find((r) => r.id === args.p_id && r.owner_id === args.p_owner && r.status === 'pending');
+        if (row) {
+          const used = tables.mdshare_media.filter((r) => r.owner_id === args.p_owner && r.status === 'ready' && r.id !== args.p_id).reduce((sum, r) => sum + (r.bytes || 0), 0);
+          if (!(Number.isSafeInteger(args.p_max_total) && used + args.p_bytes > args.p_max_total)) {
+            Object.assign(row, {
+              storage_path: args.p_storage_path, mime: args.p_mime, bytes: args.p_bytes,
+              width: args.p_width ?? null, height: args.p_height ?? null, duration_ms: args.p_duration_ms ?? null, sha256: args.p_sha256 ?? null,
+              status: 'ready', finalized_at: new Date().toISOString(),
+            });
+            updated = row;
+          }
+        }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(updated ? [updated] : []));
+      return;
+    }
     if (name === 'mdshare_semantic_search_owned') {
       let semArgs;
       try { semArgs = JSON.parse((await readBody(req)) || '{}'); } catch { throw new UnsupportedQueryError('rpc body was not valid JSON'); }
@@ -779,9 +810,107 @@ export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks:
     res.end(JSON.stringify(page));
   }
 
+  // ---------- Storage emulation (media-2026-12-09) ----------
+  // A tiny in-memory stand-in for Supabase Storage's REST API, covering exactly the shapes
+  // api/_lib/storage.js uses: signed-upload-URL creation + the client's own direct PUT to it (no
+  // apikey needed — the token IS the authorization, matching Supabase's real documented
+  // behaviour for this exact feature), signed-download-URL creation + GET, and a plain
+  // service-key GET/PUT/DELETE by path (server-side finalize/re-upload/cleanup). Buckets are not
+  // modelled (there is exactly one, 'mdshare-media', same as production) — objects are keyed by
+  // path alone.
+  const storageObjects = new Map(); // path -> { buffer, mime }
+  const storageTokens = new Map(); // token -> path (both upload and download tokens; never expire here — unit-test scope)
+  function readRawBody(req) {
+    return new Promise((resolve, reject) => {
+      const chunks = [];
+      req.on('data', (c) => chunks.push(c));
+      req.on('end', () => resolve(Buffer.concat(chunks)));
+      req.on('error', reject);
+    });
+  }
+  function newToken() {
+    return Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+  }
+  async function handleStorage(req, res, url) {
+    const signUpload = url.pathname.match(/^\/storage\/v1\/object\/upload\/sign\/[^/]+\/(.+)$/);
+    const signDownload = url.pathname.match(/^\/storage\/v1\/object\/sign\/[^/]+\/(.+)$/);
+    const plain = url.pathname.match(/^\/storage\/v1\/object\/[^/]+\/(.+)$/);
+    if (signUpload && req.method === 'POST') {
+      await readRawBody(req); // request body ({}), ignored
+      const token = newToken();
+      storageTokens.set(token, signUpload[1]);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ url: `/object/upload/sign/mdshare-media/${signUpload[1]}?token=${token}` }));
+      return true;
+    }
+    if (signUpload && req.method === 'PUT') {
+      const token = url.searchParams.get('token');
+      if (!token || storageTokens.get(token) !== signUpload[1]) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'invalid or expired upload token' }));
+        return true;
+      }
+      const buf = await readRawBody(req);
+      storageObjects.set(signUpload[1], { buffer: buf, mime: req.headers['content-type'] || 'application/octet-stream' });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ Key: `mdshare-media/${signUpload[1]}` }));
+      return true;
+    }
+    if (signDownload && req.method === 'POST') {
+      await readRawBody(req); // {expiresIn}, ignored (never expires in this fake)
+      if (!storageObjects.has(signDownload[1])) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'object not found' }));
+        return true;
+      }
+      const token = newToken();
+      storageTokens.set(token, signDownload[1]);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ signedURL: `/object/sign/mdshare-media/${signDownload[1]}?token=${token}` }));
+      return true;
+    }
+    if (signDownload && req.method === 'GET') {
+      const token = url.searchParams.get('token');
+      const obj = token && storageTokens.get(token) === signDownload[1] ? storageObjects.get(signDownload[1]) : null;
+      if (!obj) {
+        res.writeHead(403, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ error: 'invalid or expired download token' }));
+        return true;
+      }
+      res.writeHead(200, { 'Content-Type': obj.mime });
+      res.end(obj.buffer);
+      return true;
+    }
+    if (plain && req.method === 'GET') {
+      const obj = storageObjects.get(plain[1]);
+      if (!obj) { res.writeHead(404, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'object not found' })); return true; }
+      res.writeHead(200, { 'Content-Type': obj.mime, 'Content-Length': String(obj.buffer.length) });
+      res.end(obj.buffer);
+      return true;
+    }
+    if (plain && req.method === 'PUT') {
+      const buf = await readRawBody(req);
+      storageObjects.set(plain[1], { buffer: buf, mime: req.headers['content-type'] || 'application/octet-stream' });
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ Key: `mdshare-media/${plain[1]}` }));
+      return true;
+    }
+    if (plain && req.method === 'DELETE') {
+      storageObjects.delete(plain[1]);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({}));
+      return true;
+    }
+    return false;
+  }
+
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://fake-supabase.local');
+      if (url.pathname.startsWith('/storage/v1/')) {
+        if (await handleStorage(req, res, url)) return;
+        throw new UnsupportedQueryError(`unrecognized storage path: ${url.pathname}`);
+      }
       const rpc = url.pathname.match(/^\/rest\/v1\/rpc\/([a-zA-Z_]+)\/?$/);
       if (rpc && req.method === 'POST') return await handleRpc(rpc[1], req, res);
       const m = url.pathname.match(/^\/rest\/v1\/([a-zA-Z_]+)\/?$/);
@@ -844,12 +973,21 @@ export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks:
       for (const t of KNOWN_TABLES) tables[t] = [];
       tables.mdshare_users.push(OWNER_USER());
       tables.mdshare_quota_usage = [];
+      storageObjects.clear();
+      storageTokens.clear();
     },
     seed(table, row) {
       const defaults = TABLE_DEFAULTS[table] ? TABLE_DEFAULTS[table]() : {};
       const full = { ...defaults, ...row };
       tables[table].push(full);
       return full;
+    },
+    // media-2026-12-09: lets a test seed/inspect the fake storage bucket directly, skipping the
+    // real signed-upload-URL round trip when a test only cares about finalize/serve behaviour.
+    storage: {
+      put(path, buffer, mime) { storageObjects.set(path, { buffer: Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer), mime: mime || 'application/octet-stream' }); },
+      get(path) { return storageObjects.get(path) || null; },
+      has(path) { return storageObjects.has(path); },
     },
     close() {
       return new Promise((resolve) => server.close(resolve));

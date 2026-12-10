@@ -44,6 +44,7 @@ const MDSHARE_AUTH_API = process.env.MDSHARE_AUTH_API || `${BASE_ORIGIN}/api/aut
 // Also the base for the six C2c style tools (get_style_contract etc.) -- no new env var for them,
 // same convention list_feedback/resolve_feedback already used.
 const MDSHARE_DOC_API = process.env.MDSHARE_DOC_API || `${BASE_ORIGIN}/api/doc`;
+const MDSHARE_MEDIA_API = process.env.MDSHARE_MEDIA_API || `${BASE_ORIGIN}/api/media`;
 
 // READ_API maps a content kind to its raw-read/create endpoint.
 const READ_API: Record<string, string> = { paste: MDSHARE_API, diagram: MDSHARE_DIAGRAM_API, archify: MDSHARE_ARCHIFY_API };
@@ -217,6 +218,20 @@ export const TOOLS = [
         },
       },
       required: ["svg"],
+    },
+  },
+  {
+    name: "upload_media",
+    description:
+      "Upload a SMALL image (base64, decoded size <= 5MB) so it can be embedded inside a document with `![](media:<id>)`, or placed in a :::gallery/:::video block (get_style_contract's `blocks` field has their syntax). Returns {id, markdown} -- paste the `markdown` value directly where you want the image. For a video, or any file over 5MB, use the mdshare-kit CLI's `upload <file>` command instead (direct-to-storage, no size limit this tool has to respect). Allowed types: png, jpeg, webp, gif. Needs the documents:write scope (the same one share_markdown needs).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        data: { type: "string", description: "The image bytes, base64-encoded (no data: URL prefix -- just the base64 text)." },
+        mime: { type: "string", enum: ["image/png", "image/jpeg", "image/webp", "image/gif"], description: "The image's real type. Checked against the actual bytes server-side; a mismatch is refused, not silently corrected." },
+        doc_id: { type: "string", description: "Optional: the document id this image belongs to, if you already know it. You can also omit this and reference the returned `markdown` in a document you create right after." },
+      },
+      required: ["data", "mime"],
     },
   },
   {
@@ -579,6 +594,43 @@ export async function callTool(toolName: string, args: Record<string, any>) {
     const data = await fetchJson(MDSHARE_DIAGRAM_API, { method: "POST", headers: authHeaders(), body: JSON.stringify(body) }, "mdshare diagram API error");
     if (!data.url) throw new Error("mdshare diagram API returned no URL");
     return textContent(data.url);
+  }
+
+  if (toolName === "upload_media") {
+    if (typeof args.data !== "string" || !args.data) throw new Error("data (base64) is required");
+    if (typeof args.mime !== "string" || !["image/png", "image/jpeg", "image/webp", "image/gif"].includes(args.mime)) {
+      throw new Error("mime must be one of image/png, image/jpeg, image/webp, image/gif");
+    }
+    let buffer: Buffer;
+    try {
+      buffer = Buffer.from(args.data, "base64");
+    } catch {
+      throw new Error("data is not valid base64");
+    }
+    const MAX_BASE64_IMAGE_BYTES = 5 * 1024 * 1024;
+    if (buffer.length === 0) throw new Error("data decoded to zero bytes");
+    if (buffer.length > MAX_BASE64_IMAGE_BYTES) {
+      throw new Error(`decoded image is ${Math.ceil(buffer.length / 1024 / 1024)}MB; this tool is for small images only (<= 5MB) -- use the mdshare-kit CLI's "upload" command for anything larger, or a video`);
+    }
+    const createBody: Record<string, any> = { mime: args.mime, bytes: buffer.length };
+    if (typeof args.doc_id === "string") createBody.doc_id = args.doc_id;
+    const created = await fetchJson(
+      MDSHARE_MEDIA_API,
+      { method: "POST", headers: authHeaders(), body: JSON.stringify(createBody) },
+      "mdshare upload_media error (create). Requires the documents:write scope"
+    );
+    if (!created.uploadUrl || !created.id) throw new Error("mdshare upload_media: create step returned no uploadUrl/id");
+    // Straight to Supabase Storage, never through this app's own API -- no Authorization header,
+    // same posture mdshare-cli's uploadMediaFile() documents: the embedded token in `uploadUrl`
+    // is the only credential this request needs or sends.
+    const putRes = await fetch(created.uploadUrl, { method: "PUT", headers: { "Content-Type": args.mime }, body: new Uint8Array(buffer), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    if (!putRes.ok) throw new Error(`mdshare upload_media error (storage PUT): ${putRes.status}`);
+    const finalized = await fetchJson(
+      `${MDSHARE_MEDIA_API}/${encodeURIComponent(created.id)}/finalize`,
+      { method: "POST", headers: authHeaders() },
+      "mdshare upload_media error (finalize) -- the uploaded bytes may not actually be a valid image of the declared type"
+    );
+    return jsonContent(finalized);
   }
 
   if (toolName === "auth_status") {

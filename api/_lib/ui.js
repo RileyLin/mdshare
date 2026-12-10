@@ -172,7 +172,17 @@ export function scripts(list) {
   return list.map((k) => `<script src="${map[k]}"></script>`).join('\n');
 }
 
-export const CSP_PAGE = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' fonts.googleapis.com; font-src fonts.gstatic.com 'self'; img-src * data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'";
+// media-2026-12-09: `:::video`/<video src="/api/media/:id"> needs media-src to allow both the
+// same-origin request (handleServe streams images itself, but a <video> tag's INITIAL request to
+// /api/media/:id is still same-origin) and the 302 TARGET it redirects a video to (Supabase
+// Storage's CDN origin) -- CSP3 checks every hop of a redirect chain against the directive, not
+// just the first URL, so 'self' alone would block the video the moment it follows the redirect.
+// Images are unaffected (img-src already allows any https origin + data:, and are streamed
+// same-origin anyway, so no change there -- "Images keep working" per the task's own note).
+const MEDIA_STORAGE_ORIGIN = (() => {
+  try { return new URL(process.env.SUPABASE_URL || '').origin; } catch { return ''; }
+})();
+export const CSP_PAGE = `default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' fonts.googleapis.com; font-src fonts.gstatic.com 'self'; img-src * data:; media-src 'self'${MEDIA_STORAGE_ORIGIN ? ` ${MEDIA_STORAGE_ORIGIN}` : ''}; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'`;
 
 export function wordmark() {
   return '<a class="wordmark" href="/" aria-label="mdshare home"><i></i>mdshare</a>';

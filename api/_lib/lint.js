@@ -5,7 +5,7 @@
 // tests/lint.test.mjs has a firing and a must-not-fire case for every rule; the directive list is
 // checked against public/assets/render.js so the two can't drift.
 
-export const DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tabs', 'note', 'tip', 'warning', 'important', 'caution', 'table', 'scrolly', 'stat', 'before-after'];
+export const DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tabs', 'note', 'tip', 'warning', 'important', 'caution', 'table', 'scrolly', 'stat', 'before-after', 'gallery', 'video'];
 
 // Dynamic document endings (2026-12-06): these two are recognised as known blocks too, but kept
 // OUT of DIRECTIVES itself -- tests/lint.test.mjs pins DIRECTIVES byte-for-byte against
@@ -45,7 +45,8 @@ const VERDICT_MARKER_FULL_RE = /^:::verdict[ \t]*$/;
 // :::stat row, a :::stat line with no "|" at all, a :::before-after with the wrong number of
 // ###-level sections. checkBlockShape() below runs once per closed block of these 3 names,
 // reading the body lines the main loop accumulated for it (BLOCK_SHAPE_NAMES).
-const BLOCK_SHAPE_NAMES = ['scrolly', 'stat', 'before-after'];
+const BLOCK_SHAPE_NAMES = ['scrolly', 'stat', 'before-after', 'gallery', 'video'];
+const MD_IMAGE_RE = /!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g;
 function checkBlockShape(directive, add) {
   const body = directive.body || [];
   if (directive.name === 'stat') {
@@ -55,6 +56,24 @@ function checkBlockShape(directive, add) {
       const stripped = l.replace(/\s*\{(up|down|accent)\}\s*$/, '');
       if (!stripped.includes('|')) add('stat-shape', 'info', directive.line, `:::stat line "${l.slice(0, 40)}" has no "|"; it needs at least "VALUE | LABEL" (the whole line will show as the value, with no label).`);
     });
+    return;
+  }
+  // Media blocks (media-2026-12-09): ":::gallery" needs at least one image, and warns (info) on
+  // any image with empty alt text -- a screen-reader user, and the lightbox's own caption, both
+  // get nothing for it. ":::video" needs a real "media:<id>" line (warn if missing/malformed --
+  // the video silently won't play) and warns (info) when there is no caption line.
+  if (directive.name === 'gallery') {
+    const images = [];
+    for (const l of body) { let m; const re = new RegExp(MD_IMAGE_RE); while ((m = re.exec(l))) images.push({ alt: m[1] }); }
+    if (!images.length) { add('gallery-empty', 'warn', directive.line, ':::gallery has no images (![alt](media:ID) lines); it will render as an empty box.'); return; }
+    if (images.some((img) => !img.alt.trim())) add('gallery-alt', 'info', directive.line, ':::gallery has an image with no alt text; a screen reader announces nothing for it, and its lightbox caption is blank. Write ![a short caption](media:ID).');
+    return;
+  }
+  if (directive.name === 'video') {
+    const lines = body.map((l) => l.trim()).filter((l) => l && !FENCE.test(l));
+    const first = lines[0] || '';
+    if (!/^media:[A-Za-z0-9_-]{1,64}$/.test(first)) { add('video-media', 'warn', directive.line, `:::video's first line must be "media:<id>" (got "${first.slice(0, 40)}"); the video will not play.`); return; }
+    if (lines.length < 2) add('video-caption', 'info', directive.line, ':::video has no caption line after media:<id>; consider adding one for context (it also becomes the player\'s aria-describedby text).');
     return;
   }
   const headingCount = body.filter((l) => /^#{2,4}\s+\S/.test(l)).length;

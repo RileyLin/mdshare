@@ -20,7 +20,11 @@
 //   mdshare-cli create <kind> <file> [--ttl SECONDS] [--title TITLE]   (kind: paste|diagram|archify)
 //   mdshare-cli publish <id> --kind K --public true|false
 //   mdshare-cli create paste <file> --keep --parent ID --origin SESSION [--strict]
-//               [--lang zh|en] [--translation-of ID] [--collection SLUG] [--ask LABEL]
+//               [--lang zh|en] [--translation-of ID] [--collection SLUG] [--ask LABEL] [--attach]
+//   mdshare-cli upload <file> [--doc <id>]   (media-2026-12-09: prints {id, markdown}; direct-
+//               to-storage, so a 100MB video works, not just a small screenshot)
+//   mdshare-cli create paste <file> --attach   (uploads every local image/video path the
+//               markdown already references and rewrites it to media:<id> before publishing)
 //   mdshare-cli translate <id> --of <original id> [--lang zh|en]  |  translate <id> --unlink
 //   mdshare-cli collection <id> <slug> | collection <id> --none | collections [<slug>] [--json]
 //   mdshare-cli feedback [<doc id>] [--status S] | resolve <fb_id>... --in <id> | reads [ids] | versions <id>
@@ -330,12 +334,86 @@ function applyAskFrontmatter(markdown, ask) {
   return `---\nask: ${ask}\n---\n${markdown}`;
 }
 
+// Media (media-2026-12-09): direct-to-storage upload, mirroring exactly what a browser page
+// does (POST /api/media -> client PUT to the returned signed URL -> POST .../finalize) -- this
+// CLI is the one piece that runs server-side with Node's own fetch, so it can read a video off
+// disk and PUT it without ever routing the bytes through a Vercel function (the whole reason
+// that flow exists: Vercel's own body limit is far smaller than the 100MB video cap). The upload
+// token the server returns is the only credential checked on that PUT -- no Authorization header
+// goes to Supabase, same posture as from a browser.
+const MEDIA_EXT_MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif', '.mp4': 'video/mp4', '.webm': 'video/webm' };
+function mimeForFile(path) {
+  const ext = path.slice(path.lastIndexOf('.')).toLowerCase();
+  return MEDIA_EXT_MIME[ext] || null;
+}
+async function uploadMediaFile(filePath, { docId, flags }) {
+  let buf;
+  try { buf = readFileSync(filePath); } catch (e) { fail(`could not read file: ${filePath} (${e.code || e.message})`); }
+  const mime = mimeForFile(filePath);
+  if (!mime) fail(`unrecognized file extension for ${filePath}; supported: ${Object.keys(MEDIA_EXT_MIME).join(', ')}`);
+  const createRes = await fetch(`${BASE_URL}/api/media`, {
+    method: 'POST', headers: authHeaders(flags),
+    body: JSON.stringify({ mime, bytes: buf.length, ...(docId ? { doc_id: docId } : {}) }),
+  });
+  const created = await createRes.json().catch(() => ({}));
+  if (!createRes.ok) fail(`upload create failed (${createRes.status}): ${created.error || 'unknown error'} — needs the owner session or an agent token with documents:write (the same scope publishing already needs)`);
+  const putRes = await fetch(created.uploadUrl, { method: 'PUT', headers: { 'Content-Type': mime }, body: buf });
+  if (!putRes.ok) fail(`uploading bytes to storage failed (${putRes.status})`);
+  const finalizeRes = await fetch(`${BASE_URL}/api/media/${created.id}/finalize`, { method: 'POST', headers: authHeaders(flags) });
+  const finalized = await finalizeRes.json().catch(() => ({}));
+  if (!finalizeRes.ok) fail(`finalize failed (${finalizeRes.status}): ${finalized.error || 'unknown error'} (checked by real bytes: a renamed/mis-typed file is rejected here, not silently accepted)`);
+  return { id: created.id, markdown: finalized.markdown, mime: finalized.mime, bytes: finalized.bytes, width: finalized.width ?? null, height: finalized.height ?? null, duration_ms: finalized.duration_ms ?? null };
+}
+
+async function cmdUpload(positional, flags) {
+  const file = positional[0];
+  if (!file) fail('usage: mdshare-cli upload <file> [--doc <id>]');
+  const result = await uploadMediaFile(file, { docId: typeof flags.doc === 'string' ? flags.doc : null, flags });
+  printJson(result);
+}
+
+// `create paste <file> --attach`: finds every LOCAL image/video path the markdown already
+// references (`![alt](path)`, never a `media:...`/`http(s)://...` href, and only a path whose
+// extension this feature actually accepts), uploads each one once, and rewrites that exact
+// occurrence to `media:<id>` — so a report can be written with ordinary relative image paths
+// (the normal thing an agent naturally does when it has local screenshots) and published with its
+// media already attached, in one command. Resolved relative to the MARKDOWN FILE's own directory,
+// not the current working directory, so this works from any cwd. A path that doesn't exist, or
+// whose extension isn't one of the allowed media types, is left exactly as written (it may be a
+// real external URL, or deliberately not meant to be attached) — never an error on its own.
+const MD_IMAGE_RE = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
+async function attachLocalMedia(markdown, baseDir, flags) {
+  const seen = new Map(); // localPath -> media:<id> (never upload the same file twice in one document)
+  const matches = [...markdown.matchAll(MD_IMAGE_RE)];
+  let out = markdown;
+  for (const m of matches) {
+    const [whole, alt, rawPath] = m;
+    if (/^(media:|https?:\/\/|data:)/.test(rawPath)) continue; // already attached, remote, or inline data — leave it
+    if (!mimeForFile(rawPath)) continue; // not a type this feature accepts — leave it (could be a real local asset for something else)
+    let resolved;
+    try { resolved = join(baseDir, rawPath); } catch { continue; }
+    if (!seen.has(resolved)) {
+      let exists = true;
+      try { readFileSync(resolved); } catch { exists = false; }
+      if (!exists) continue; // not actually a local file on disk — leave it as written
+      const uploaded = await uploadMediaFile(resolved, { docId: null, flags });
+      seen.set(resolved, uploaded.id);
+      process.stderr.write(`attached: ${rawPath} -> media:${uploaded.id} (${uploaded.mime}, ${uploaded.bytes}B)
+`);
+    }
+    const id = seen.get(resolved);
+    out = out.replace(whole, `![${alt}](media:${id})`);
+  }
+  return out;
+}
+
 async function cmdCreate(positional, flags) {
   const [kind, file] = positional;
   const path = READ_WRITE_PATH[kind];
   if (!path || !file) fail('usage: mdshare-cli create paste|diagram|archify <file> [--ttl SECONDS] [--title TITLE]');
   let content;
   try { content = readFileSync(file, 'utf8'); } catch (e) { fail(`could not read file: ${file} (${e.code || e.message})`); }
+  if (kind === 'paste' && flags.attach) content = await attachLocalMedia(content, dirname(file), flags);
 
   const body = {};
   if (kind === 'paste') body.markdown = typeof flags.ask === 'string' ? applyAskFrontmatter(content, flags.ask) : content;
@@ -581,6 +659,7 @@ async function main() {
     case 'recent': return cmdSearch({ ...flags, q: undefined });
     case 'read': return cmdRead(positional, flags);
     case 'create': return cmdCreate(positional, flags);
+    case 'upload': return cmdUpload(positional, flags);
     case 'publish': return cmdPublish(positional, flags);
     case 'setup': return cmdSetup(positional, flags);
     case 'feedback': return cmdFeedback(positional, flags);
@@ -612,9 +691,12 @@ async function main() {
         '  read <id | https://<site>/v/<id> link> [--kind paste|diagram|archify]',
         '  create paste|diagram <file> [--ttl SECONDS] [--title TITLE] [--keep]',
         '        [--parent ID] [--origin SESSION] [--strict]   (prints publish checks to stderr)',
-        '        [--lang zh|en] [--translation-of ID] [--collection SLUG]',
+        '        [--lang zh|en] [--translation-of ID] [--collection SLUG] [--attach]',
         '      --translation-of links the same text in the other language (中文/English switch on both',
-        '      pages); --collection files it under /c/<slug>. Versions keep both.',
+        '      pages); --collection files it under /c/<slug>. Versions keep both. --attach uploads every',
+        '      local image/video path already in the markdown and rewrites it to media:<id> first.',
+        '  upload <file> [--doc <id>]   direct-to-storage image/video upload; prints {id, markdown}',
+        '      (png/jpeg/webp/gif/mp4(h264)/webm; 15MB image / 100MB video cap; needs documents:write)',
         '  translate <id> --of <original id> [--lang zh|en]  |  translate <id> --unlink',
         '  collection <id> <slug>  |  collection <id> --none   (the whole version family)',
         '  collections [<slug>] [--json]   list collections, or one collection\'s contents',
@@ -663,7 +745,7 @@ if (isDirectRun) {
 
 export {
   parseArgs, resolveToken, authHeaders, readHiddenPassword,
-  cmdLogin, cmdStatus, cmdSearch, cmdFullTextSearch, cmdRead, parseReadTarget, cmdCreate, cmdPublish, cmdFeedback, cmdAck, cmdCorrection, cmdResolve, cmdReads, cmdVersions,
+  cmdLogin, cmdStatus, cmdSearch, cmdFullTextSearch, cmdRead, parseReadTarget, cmdCreate, cmdUpload, cmdPublish, cmdFeedback, cmdAck, cmdCorrection, cmdResolve, cmdReads, cmdVersions,
   cmdTranslate, cmdCollection, cmdCollections, cmdSetup, mcpToolNames, SETUP_AGENTS, main,
-  DEFAULT_TOKEN_FILE, CliError, applyAskFrontmatter,
+  DEFAULT_TOKEN_FILE, CliError, applyAskFrontmatter, uploadMediaFile, attachLocalMedia, mimeForFile,
 };

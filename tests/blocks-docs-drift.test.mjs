@@ -20,7 +20,7 @@ process.env.MDSHARE_HMAC_SECRET ||= 'test-hmac-secret';
 process.env.SUPABASE_SERVICE_KEY ||= 'test-service-key';
 const { BLOCKS } = await import('../api/_lib/contract.js');
 
-for (const id of ['scrolly', 'stat', 'before-after']) {
+for (const id of ['scrolly', 'stat', 'before-after', 'gallery', 'video']) {
   test(`llms.txt documents :::${id} with a fenced example`, () => {
     assert.match(llms, new RegExp(`:::${id}\\b`), `llms.txt should mention ":::${id}"`);
   });

@@ -12,13 +12,22 @@ export async function useFakeDb(options = {}) {
   global.fetch = (url, opts = {}) => new Promise((resolve, reject) => {
     const u = new URL(String(url));
     const method = opts.method || 'GET';
-    calls.push({ method, path: u.pathname, query: u.search, body: opts.body ? JSON.parse(opts.body) : null });
+    // media-2026-12-09: a storage PUT (createSignedUploadUrl's client step, or api/_lib/
+    // storage.js's own uploadObject() re-upload) sends a raw Buffer body, not JSON — recording
+    // calls must not throw on that; it just can't usefully show a binary body as JSON.
+    let recordedBody = null;
+    if (opts.body) {
+      try { recordedBody = JSON.parse(opts.body); } catch { recordedBody = Buffer.isBuffer(opts.body) ? `<buffer:${opts.body.length}b>` : String(opts.body).slice(0, 200); }
+    }
+    calls.push({ method, path: u.pathname, query: u.search, body: recordedBody });
     const req = http.request({ hostname: u.hostname, port: u.port, path: u.pathname + u.search, method, headers: opts.headers || {} }, (res) => {
       const chunks = [];
       res.on('data', (c) => chunks.push(c));
       res.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8');
-        resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, text: async () => text, json: async () => JSON.parse(text || 'null') });
+        const buf = Buffer.concat(chunks);
+        const text = buf.toString('utf8');
+        const headerGet = (name) => { const v = res.headers[String(name).toLowerCase()]; return Array.isArray(v) ? v[0] : (v ?? null); };
+        resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, status: res.statusCode, headers: { get: headerGet }, text: async () => text, json: async () => JSON.parse(text || 'null'), arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) });
       });
     });
     req.on('error', reject);
@@ -43,6 +52,10 @@ export function responseRecorder() {
     getHeader(name) { return this.headers[name.toLowerCase()]; },
     json(value) { this.body = value; return this; },
     send(value) { this.body = value; return this; },
+    // media-2026-12-09: api/_lib/media.js's video-serve path uses Vercel's own res.redirect(code,
+    // url) helper (VercelResponse extends Node's res with status/json/send/redirect) — mirrored
+    // here the same way status/json/send already are, so a unit test can exercise that path.
+    redirect(code, url) { this.statusCode = code; this.headers.location = url; return this; },
     end() { return this; },
   };
 }

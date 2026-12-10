@@ -381,15 +381,192 @@
     box.replaceWith(el);
   }
 
+  // ======================================================================
+  // :::gallery — a responsive grid of images with a tap-to-enlarge lightbox.
+  // ======================================================================
+  // render.js's generic directive handling already left this box as plain, fully-sanitized
+  // markdown (one or more `![caption](media:<id>)` images, each already rewritten to a real
+  // `/api/media/<id>` <img> by render.js's own image() renderer override) — this just REGROUPS
+  // the existing <img> nodes (alt text becomes the caption) into a grid + an overlay viewer.
+  function defineGallery() {
+    if (customElements.get('mdshare-gallery')) return;
+    customElements.define('mdshare-gallery', class extends HTMLElement {
+      connectedCallback() { registerLazy(this); }
+      disconnectedCallback() { unregisterLazy(this); this.closeLightbox(); }
+      hydrate() { /* a grid of <img> needs no hydration work of its own; lazy-loading is the
+                    browser's native loading="lazy" on each <img>, already set by render.js. */ }
+      pause() {}
+      resume() {}
+      openLightbox(index) {
+        var items = this.__items;
+        if (!items || !items.length) return;
+        index = ((index % items.length) + items.length) % items.length;
+        this.__index = index;
+        if (this.__box) { this.__updateLightbox(); return; }
+        var self = this;
+        var box = document.createElement('div');
+        box.className = 'mds-gallery-lightbox';
+        box.setAttribute('role', 'dialog');
+        box.setAttribute('aria-modal', 'true');
+        box.setAttribute('aria-label', 'Image viewer');
+        var img = document.createElement('img');
+        var cap = document.createElement('div');
+        cap.className = 'mds-gallery-lb-caption';
+        var prev = document.createElement('button');
+        prev.type = 'button'; prev.className = 'mds-gallery-lb-nav mds-gallery-lb-prev'; prev.setAttribute('aria-label', 'Previous image'); prev.innerHTML = '<span aria-hidden="true">‹</span>';
+        var next = document.createElement('button');
+        next.type = 'button'; next.className = 'mds-gallery-lb-nav mds-gallery-lb-next'; next.setAttribute('aria-label', 'Next image'); next.innerHTML = '<span aria-hidden="true">›</span>';
+        var close = document.createElement('button');
+        close.type = 'button'; close.className = 'mds-gallery-lb-close'; close.setAttribute('aria-label', 'Close'); close.innerHTML = '<span aria-hidden="true">×</span>';
+        var figure = document.createElement('div');
+        figure.className = 'mds-gallery-lb-figure';
+        figure.appendChild(img);
+        figure.appendChild(cap);
+        box.appendChild(close);
+        box.appendChild(prev);
+        box.appendChild(figure);
+        box.appendChild(next);
+        prev.addEventListener('click', function () { self.openLightbox(self.__index - 1); });
+        next.addEventListener('click', function () { self.openLightbox(self.__index + 1); });
+        close.addEventListener('click', function () { self.closeLightbox(); });
+        box.addEventListener('click', function (e) { if (e.target === box) self.closeLightbox(); });
+        this.__onKey = function (e) {
+          if (e.key === 'Escape') self.closeLightbox();
+          else if (e.key === 'ArrowLeft') self.openLightbox(self.__index - 1);
+          else if (e.key === 'ArrowRight') self.openLightbox(self.__index + 1);
+        };
+        document.addEventListener('keydown', this.__onKey);
+        // Swipe (touch only): a horizontal drag past a small threshold moves to the next/previous
+        // image; a mostly-vertical drag is left alone so the page can still scroll/dismiss.
+        var touchStartX = null, touchStartY = null;
+        figure.addEventListener('touchstart', function (e) { if (e.touches.length === 1) { touchStartX = e.touches[0].clientX; touchStartY = e.touches[0].clientY; } }, { passive: true });
+        figure.addEventListener('touchend', function (e) {
+          if (touchStartX === null) return;
+          var t = e.changedTouches[0];
+          var dx = t.clientX - touchStartX, dy = t.clientY - touchStartY;
+          touchStartX = null;
+          if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) self.openLightbox(self.__index + (dx < 0 ? 1 : -1));
+        }, { passive: true });
+        document.body.appendChild(box);
+        this.__box = box; this.__img = img; this.__cap = cap;
+        this.__prevFocus = document.activeElement;
+        this.__updateLightbox();
+        close.focus();
+      }
+      __updateLightbox() {
+        var item = this.__items[this.__index];
+        this.__img.src = item.src;
+        this.__img.alt = item.alt || '';
+        this.__cap.textContent = item.alt || '';
+        this.__cap.hidden = !item.alt;
+      }
+      closeLightbox() {
+        if (!this.__box) return;
+        this.__box.remove();
+        this.__box = null;
+        if (this.__onKey) { document.removeEventListener('keydown', this.__onKey); this.__onKey = null; }
+        if (this.__prevFocus && typeof this.__prevFocus.focus === 'function') this.__prevFocus.focus();
+      }
+    });
+  }
+
+  function upgradeGallery(box) {
+    var imgs = Array.prototype.slice.call(box.querySelectorAll('img'));
+    if (!imgs.length) return; // malformed (no images at all): leave the plain readable box in place
+    var el = document.createElement('mdshare-gallery');
+    var items = imgs.map(function (img) { return { src: img.getAttribute('src'), alt: img.getAttribute('alt') || '' }; });
+    el.__items = items;
+    imgs.forEach(function (img, i) {
+      var fig = document.createElement('figure');
+      fig.className = 'mds-gallery-item';
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'mds-gallery-thumb';
+      btn.setAttribute('aria-label', (items[i].alt || 'Image ' + (i + 1)) + ' — open larger');
+      // The ORIGINAL <img> node is reused (moved, not cloned) so its already-verified src/alt and
+      // the browser's own decode/cache for it carry over untouched.
+      btn.appendChild(img);
+      btn.addEventListener('click', function () { el.openLightbox(i); });
+      btn.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); el.openLightbox(i); } });
+      fig.appendChild(btn);
+      if (items[i].alt) {
+        var figcap = document.createElement('figcaption');
+        figcap.className = 'mds-gallery-caption';
+        figcap.textContent = items[i].alt;
+        fig.appendChild(figcap);
+      }
+      el.appendChild(fig);
+    });
+    box.replaceWith(el);
+  }
+
+  // ======================================================================
+  // :::video — controls/poster/playsinline, reduced-motion-gated autoplay.
+  // ======================================================================
+  function defineVideo() {
+    if (customElements.get('mdshare-video')) return;
+    customElements.define('mdshare-video', class extends HTMLElement {
+      connectedCallback() { registerLazy(this); }
+      disconnectedCallback() { unregisterLazy(this); }
+      hydrate() {
+        var video = this.querySelector(':scope > video');
+        if (!video) return;
+        var wantsAutoplay = this.getAttribute('data-flags') === 'autoplay' || (this.getAttribute('data-flags') || '').indexOf('autoplay') !== -1;
+        // Reduced motion (OS setting) or the reader's own Motion switch off both win over an
+        // author's `autoplay` flag — same precedent as every other auto-playing choreography in
+        // this app (blocks.js's own module comment at the top of this file).
+        var reduceOk = motionOk() && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (wantsAutoplay && reduceOk) {
+          video.muted = true;
+          video.loop = true;
+          video.autoplay = true;
+          video.play().catch(function () { /* autoplay can still be blocked by the browser; controls stay visible either way */ });
+        }
+      }
+      pause() { var v = this.querySelector(':scope > video'); if (v && !v.paused && v.autoplay) v.pause(); }
+      resume() { var v = this.querySelector(':scope > video'); if (v && v.autoplay && v.paused) v.play().catch(function () {}); }
+    });
+  }
+
+  function upgradeVideo(box) {
+    var mediaId = box.getAttribute('data-media');
+    if (!mediaId) return; // malformed (no recognised media:<id> line): leave the plain readable box in place
+    var el = document.createElement('mdshare-video');
+    var flags = box.getAttribute('data-flags');
+    if (flags) el.setAttribute('data-flags', flags);
+    var video = document.createElement('video');
+    video.setAttribute('src', '/api/media/' + mediaId);
+    video.setAttribute('controls', '');
+    video.setAttribute('playsinline', '');
+    video.setAttribute('preload', 'metadata'); // shows a real first frame without a separate generated poster image
+    var caption = box.querySelector('.md-video-caption-raw');
+    if (caption) {
+      var capId = 'mds-video-cap-' + Math.random().toString(36).slice(2, 9);
+      caption.id = capId;
+      video.setAttribute('aria-describedby', capId);
+    }
+    el.appendChild(video);
+    if (caption) {
+      caption.classList.remove('md-video-caption-raw');
+      caption.classList.add('mds-video-caption');
+      el.appendChild(caption);
+    }
+    box.replaceWith(el);
+  }
+
   // ---------- entry point render.js's enhance() calls ----------
   function build(root) {
     defineScrolly();
     defineStatRow();
     defineBeforeAfter();
+    defineGallery();
+    defineVideo();
     if (!root || !root.querySelectorAll) return;
     Array.prototype.slice.call(root.querySelectorAll('.md-dir[data-dir="scrolly"]')).forEach(upgradeScrolly);
     Array.prototype.slice.call(root.querySelectorAll('.md-dir[data-dir="stat"]')).forEach(upgradeStat);
     Array.prototype.slice.call(root.querySelectorAll('.md-dir[data-dir="before-after"]')).forEach(upgradeBeforeAfter);
+    Array.prototype.slice.call(root.querySelectorAll('.md-dir[data-dir="gallery"]')).forEach(upgradeGallery);
+    Array.prototype.slice.call(root.querySelectorAll('.md-dir[data-dir="video"]')).forEach(upgradeVideo);
   }
 
   window.MDShareBlocks = { build: build };

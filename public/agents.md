@@ -120,6 +120,7 @@ the server doesn't actually have):
 |---|---|
 | `share_markdown` | publish Markdown → URL. Takes `markdown`, and optionally `ttl`, `keep`, `parent`, `origin`, `ask` |
 | `share_diagram` | publish a standalone SVG as a page |
+| `upload_media` | upload a small image (base64, <=5MB: png/jpeg/webp/gif) for `![](media:<id>)`, `:::gallery` or `:::video`; bigger files and video go through the mdshare-kit CLI's `upload` instead (`documents:write`) |
 | `auth_status` | what this token is and which scopes it holds |
 | `search_documents` | search/list the library (`documents:read`) |
 | `read_document` | read a document's raw content back by id + kind |
@@ -128,7 +129,7 @@ the server doesn't actually have):
 | `resolve_feedback` | mark feedback resolved/dismissed, optionally linking the revision and an inline `reply` shown under the passage (`activity:write`) |
 | `ack_feedback` | mark a submitted item picked up before you've finished the fix -- the owner's open page shows it live, no reload (`activity:write`) |
 | `update_inline_card` | update an inline answer card after “让 Kit 核实” (migration 030) -- stamps source: agent, keeps the previous answer as one level of undo (`activity:write`) |
-| `get_style_contract` | the customization contract: built-in skins, your saved skins, every variant axis + allowed values + when to use each, and the `:::scrolly`/`:::stat`/`:::before-after` content blocks with a copy-pasteable example each (`style:read`) |
+| `get_style_contract` | the customization contract: built-in skins, your saved skins, every variant axis + allowed values + when to use each, and the `:::scrolly`/`:::stat`/`:::before-after`/`:::gallery`/`:::video` content blocks with a copy-pasteable example each (`style:read`) |
 | `get_document_style` | a document's current style metadata (`style:read`) |
 | `set_document_style` | merge-patch a document's style metadata, no new version, `null` clears an axis (`style:write`) |
 | `generate_skin` | preview colour/font tokens from a one-sentence description -- not saved (`style:write`) |

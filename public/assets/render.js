@@ -9,7 +9,13 @@
 (function () {
   'use strict';
   var CJK = '\u3400-\u9fff\uf900-\ufaff';
-  var DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tabs', 'note', 'tip', 'warning', 'important', 'caution', 'table', 'scrolly', 'stat', 'before-after'];
+  var DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tabs', 'note', 'tip', 'warning', 'important', 'caution', 'table', 'scrolly', 'stat', 'before-after', 'gallery', 'video'];
+  // Media blocks (media-2026-12-09, projects/mdshare/media-2026-12-09): 'gallery' falls straight
+  // through buildDirectives() unchanged, same as 'scrolly'/'before-after' above -- it is plain
+  // markdown (images via the `media:` scheme below) wrapped in a .md-dir box; public/assets/
+  // blocks.js upgrades the already-sanitized <img> children into a grid + lightbox. 'video' gets
+  // its own renderer branch (next to 'stat') because its body is ONE media id plus an optional
+  // caption line, not markdown prose to pass through untouched.
   // Blocks P1 (2026-12-08, projects/mdshare/blocks-2026-12-08): 'scrolly'/'before-after' fall
   // straight through buildDirectives() unchanged (same as an unhandled name today -- a plain
   // readable .md-dir[data-dir="..."] box of fully-rendered markdown, images/headings/code and
@@ -239,6 +245,25 @@
           });
           return '<div class="md-dir" data-dir="stat" data-arg="' + esc(t.arg) + '">' + rows.join('') + '</div>\n';
         }
+        // Media blocks (media-2026-12-09): ":::video" -- body is "media:<id>" on its own line
+        // (whitespace trimmed), then an OPTIONAL caption, rendered as inline markdown (a link,
+        // `**bold**`, etc. all still work). `t.arg` carries space-separated flags, today only
+        // "autoplay" (muted+loop, gated by reduced-motion/motion-off in blocks.js -- never a
+        // bare un-muted autoplay, which browsers block anyway and which would be jarring even if
+        // they didn't). Malformed (no recognisable media:<id> first line) renders as a plain,
+        // fully readable callout-less box -- never blank -- so a typo'd id still shows the
+        // caption text instead of nothing.
+        if (t.name === 'video') {
+          var vLines = t.body.split(/\n/);
+          var vFirst = (vLines.shift() || '').trim();
+          var vMatch = /^media:([A-Za-z0-9_-]{1,64})$/.exec(vFirst);
+          var vId = vMatch ? vMatch[1] : '';
+          var vCaptionMd = vLines.join('\n').trim();
+          var vFlags = (t.arg || '').trim().split(/\s+/).filter(Boolean).filter(function (f) { return f === 'autoplay'; });
+          return '<div class="md-dir" data-dir="video"' + (vId ? ' data-media="' + esc(vId) + '"' : '') + (vFlags.length ? ' data-flags="' + esc(vFlags.join(' ')) + '"' : '') + '>' +
+            (vId ? '' : '<p>' + esc(vFirst || '(no media id)') + '</p>') +
+            (vCaptionMd ? '<p class="md-video-caption-raw">' + marked.parseInline(vCaptionMd) + '</p>' : '') + '</div>\n';
+        }
         return '<div class="md-dir" data-dir="' + t.name + '" data-arg="' + esc(t.arg) + '">' + inner + '</div>\n';
       },
     };
@@ -266,6 +291,30 @@
     var renderer = {
       table: function (header, body) {
         return '<div class="table-wrap"><table><thead>' + header + '</thead><tbody>' + body + '</tbody></table></div>\n';
+      },
+      // Media blocks (media-2026-12-09): `![alt](media:<id>)` -> a real <img> pointed at the
+      // serving endpoint, rewritten HERE (before marked even returns the HTML string, well before
+      // DOMPurify ever runs) rather than as a post-hoc string/DOM rewrite -- `href` at this point
+      // is still the RAW extracted link text (marked's own default image() renderer is what calls
+      // encodeURI() on it, not the tokenizer), so a simple, exact `media:<id>` match is reliable
+      // and can never misfire on an ordinary URL that merely contains the substring "media:"
+      // somewhere later in its path. `/api/media/<id>` is a same-origin RELATIVE url, which
+      // DOMPurify's default ALLOWED_URI_REGEXP always accepts (it starts with "/", not a letter),
+      // so no sanitizer allow-list change was needed for this. Every other href falls through to
+      // the exact same encodeURI() dance marked's own default renderer does (see marked's `g()`),
+      // so non-media images are byte-for-byte unaffected by this override.
+      image: function (href, title, text) {
+        var m = /^media:([A-Za-z0-9_-]{1,64})$/.exec(href || '');
+        var src;
+        if (m) {
+          src = '/api/media/' + m[1];
+        } else {
+          try { src = encodeURI(href).replace(/%25/g, '%'); } catch (e) { return text; }
+        }
+        var out = '<img src="' + src + '" alt="' + text + '" loading="lazy"';
+        if (title) out += ' title="' + title + '"';
+        out += '>';
+        return out;
       },
     };
     marked.use({ gfm: true, breaks: false, renderer: renderer, extensions: [container, markExt, badgeExt] });

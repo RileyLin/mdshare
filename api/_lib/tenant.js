@@ -26,8 +26,17 @@
 import { sessionUid, sessionIssuedAt, rejectSession, sessionRejected, safeHexEqual } from './session.js';
 import { sanitizeSvg, SvgRejected } from './svg-sanitize.js';
 
-export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates'];
+export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media'];
 export const CONTENT_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify'];
+// media-2026-12-09: mdshare_media needs an unscoped-by-id lookup (readForView, for GET
+// /api/media/:id -- visibility comes from the LINKED DOCUMENT, checked by api/_lib/media.js, not
+// from CONTENT_TABLES' own per-document byte/daily quota, which must never apply to an upload row)
+// and an owner-scoped one (readOwned). BY_ID_TABLES is deliberately a SEPARATE list from
+// CONTENT_TABLES (byId()'s own guard below reads this one) so insertOwned()'s `if
+// (CONTENT_TABLES.includes(table)) await enforceQuota(...)` never runs for mdshare_media --
+// enforceQuota's daily counter sums CONTENT_TABLES rows created in the last 24h against the
+// 200-documents/day cap, and a media upload is not a document.
+const BY_ID_TABLES = [...CONTENT_TABLES, 'mdshare_media'];
 export const SITE_OWNER_UID = 1;
 // Not scoped to one user, on purpose: a document's own page (then isVisible), the credential
 // lookup, the token last-used touch, the health ping, the monitor's event counts and its
@@ -58,8 +67,14 @@ const SKIN_SAVE_RPC = 'rpc/mdshare_reserve_skin_save';
 // STRUCTURE_QUOTA_RPC above -- an atomic per-owner daily-cap reservation over its own bookkeeping
 // table (mdshare_inline_card_generates), owned exclusively by api/_lib/inline-cards.js.
 const INLINE_CARD_QUOTA_RPC = 'rpc/mdshare_reserve_inline_card_generate';
-const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC, STYLE_PATCH_RPC, SKIN_SAVE_RPC, INLINE_CARD_QUOTA_RPC];
-export const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'reserveInlineCardGenerate', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats'];
+// media-2026-12-09: the atomic "verify real bytes, re-check the 2GB cap, flip pending->ready"
+// reservation (migration 032), the same "one RPC call under a per-owner advisory lock" shape as
+// every other atomic cap above -- a plain SELECT-sum-then-UPDATE in application code is the exact
+// race 017/021/024/030 already fixed the same way (ADVERSARIAL.md "oversized uploads and quota
+// bypass"). Owned exclusively by api/_lib/media.js.
+const MEDIA_FINALIZE_RPC = 'rpc/mdshare_finalize_media';
+const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC, STYLE_PATCH_RPC, SKIN_SAVE_RPC, INLINE_CARD_QUOTA_RPC, MEDIA_FINALIZE_RPC];
+export const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'reserveInlineCardGenerate', 'finalizeMedia', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats'];
 
 // A request refused for a reason the caller should see (a quota, a disabled account, owner-only):
 // withErrors() (api/_lib/events.js) answers it with `status` and `message`, never a 500.
@@ -208,7 +223,7 @@ const isCheckViolationError = (message) => /\b23514\b/.test(message || '');
 
 // { row } | { row: null } (missing, expired, invalid id, not yours) | { row: null, dbError: true }
 async function byId(table, scope, id, select) {
-  if (!CONTENT_TABLES.includes(table)) throw new Error(`tenant: ${table} is not a content table`);
+  if (!BY_ID_TABLES.includes(table)) throw new Error(`tenant: ${table} is not a content table`);
   if (!isValidId(id)) return { row: null };
   try {
     const fullSelect = withOwnerColumn(select);
@@ -725,6 +740,29 @@ export async function reserveSkinSave(uid, max, id, { name, prompt, base, tokens
   const allowed = await r.json().catch(() => undefined);
   if (typeof allowed !== 'boolean') throw new Refused(503, 'Temporarily unavailable');
   return allowed;
+}
+
+// The atomic "verify + finalize" reservation for media uploads (migration 032, media-2026-12-09):
+// same shape and reasoning as reserveInlineCardGenerate/reserveSkinGenerate above -- a plain
+// SELECT-sum-then-UPDATE in the caller is the same proven race those fixed. Re-checks the 2GB
+// per-owner total (summing every OTHER 'ready' row's bytes) and flips the row from 'pending' to
+// 'ready' in one statement, under a per-owner advisory lock, only while under `maxTotal`. Returns
+// the updated row, or null when the row doesn't belong to `uid`, isn't currently 'pending', or the
+// reservation was refused (over quota) -- the caller (api/_lib/media.js) can't tell those apart
+// from this return value alone, which is fine: all three answer the upload the same way ("not
+// finalized"), and media.js already knows which case it's in from its own prior reads.
+export async function finalizeMedia(uid, id, fields, maxTotal) {
+  if (!isUid(uid)) throw new Error('finalizeMedia: uid required');
+  if (!isValidId(id)) throw new Error('finalizeMedia: id must be a valid row id');
+  const r = await request(MEDIA_FINALIZE_RPC, '', jsonInit('POST', {
+    p_owner: uid, p_id: id, p_max_total: maxTotal,
+    p_storage_path: fields.storagePath, p_mime: fields.mime, p_bytes: fields.bytes,
+    p_width: fields.width, p_height: fields.height, p_duration_ms: fields.durationMs, p_sha256: fields.sha256,
+  })).catch(() => null);
+  if (!r || !r.ok) throw new Refused(503, 'Temporarily unavailable');
+  const rows = await rowsOf(r).catch(() => null);
+  if (!Array.isArray(rows)) throw new Refused(503, 'Temporarily unavailable');
+  return rows[0] || null;
 }
 
 // Entry link sign-in: the id of the user whose entry_hash is `hash` (compared in constant time), or

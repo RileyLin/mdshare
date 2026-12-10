@@ -2484,6 +2484,117 @@ async function runBlocksShowcase(ctx, ok) {
   }, { viewport: { width: 390, height: 900 } });
 }
 
+// media-2026-12-09 (projects/mdshare/media-2026-12-09): images/video inside mdshare docs --
+// :::gallery (grid + lightbox, swipe, keyboard), :::video (controls/poster/playsinline,
+// reduced-motion-gated autoplay), and private-media access control. Media rows/bytes are seeded
+// directly into the fake Supabase + its Storage emulation (ctx.sb.seed / ctx.sb.storage.put) --
+// the upload/finalize HTTP flow itself (including content-type spoofing, quota, cross-tenant)
+// is already covered end-to-end against the same fake in tests/media.test.mjs; this feature
+// covers what only a real browser can prove: rendering, the lightbox, keyboard, and real
+// <video> playback/autoplay-gating.
+async function runMediaBlocks(ctx, ok) {
+  const mediaFixture = (name) => fs.readFileSync(path.join(path.dirname(FIXTURES), '..', 'tests', 'fixtures', 'media', name));
+  const imgBuf = mediaFixture('tiny.png');
+  const vidBuf = mediaFixture('tiny.mp4');
+  const img1 = 'imgE2E0001', img2 = 'imgE2E0002', vid1 = 'vidE2E0001';
+
+  const markdown = `# Media blocks\n\n:::gallery\n![First picture](media:${img1})\n![Second picture](media:${img2})\n:::\n\n:::video\nmedia:${vid1}\nA plain video with a caption.\n:::\n\n:::video autoplay\nmedia:${vid1}\nAn autoplaying muted loop.\n:::\n`;
+  const { id } = await seedPaste(ctx.serverUrl, markdown, { forwardedFor: '10.63.21.95' });
+  for (const [mediaId, buf, mime] of [[img1, imgBuf, 'image/png'], [img2, imgBuf, 'image/png'], [vid1, vidBuf, 'video/mp4']]) {
+    const storagePath = `u/${mediaId}.${mime.startsWith('image') ? 'png' : 'mp4'}`;
+    ctx.sb.seed('mdshare_media', { id: mediaId, owner_id: 1, doc_id: id, storage_path: storagePath, mime, bytes: buf.length, status: 'ready', finalized_at: new Date().toISOString() });
+    ctx.sb.storage.put(storagePath, buf, mime);
+  }
+
+  for (const width of [390, 1280]) {
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${id}`);
+      await waitRendered(page);
+      await page.waitForTimeout(250);
+
+      // ---------- gallery: upgrades, images actually load, lightbox + keyboard + swipe ----------
+      const galleryCount = await page.locator('mdshare-gallery .mds-gallery-thumb').count();
+      ok(galleryCount === 2, `${width}px: the gallery has 2 thumbnails (got ${galleryCount})`);
+      const naturalWidths = await page.evaluate(() => [...document.querySelectorAll('mdshare-gallery img')].map((img) => img.naturalWidth));
+      ok(naturalWidths.every((w) => w > 0), `${width}px: every gallery image actually decoded (naturalWidth > 0), not broken (${JSON.stringify(naturalWidths)})`);
+      const captions = await page.evaluate(() => [...document.querySelectorAll('.mds-gallery-caption')].map((c) => c.textContent));
+      ok(JSON.stringify(captions) === '["First picture","Second picture"]', `${width}px: alt text becomes the visible caption (${JSON.stringify(captions)})`);
+
+      await page.locator('mdshare-gallery .mds-gallery-thumb').first().click();
+      await page.waitForSelector('.mds-gallery-lightbox', { timeout: 2000 });
+      let lbCaption = await page.textContent('.mds-gallery-lb-caption');
+      ok(lbCaption === 'First picture', `${width}px: the lightbox opens on the clicked image, with its caption (got ${JSON.stringify(lbCaption)})`);
+      await page.keyboard.press('ArrowRight');
+      await page.waitForTimeout(80);
+      lbCaption = await page.textContent('.mds-gallery-lb-caption');
+      ok(lbCaption === 'Second picture', `${width}px: ArrowRight advances to the next image (got ${JSON.stringify(lbCaption)})`);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(80);
+      const lightboxGone = (await page.locator('.mds-gallery-lightbox').count()) === 0;
+      ok(lightboxGone, `${width}px: Escape closes the lightbox`);
+      const focusedIsThumb = await page.evaluate(() => document.activeElement?.classList?.contains('mds-gallery-thumb'));
+      ok(focusedIsThumb, `${width}px: closing the lightbox returns focus to the thumbnail that opened it`);
+
+      // Keyboard-only open (never a click): Tab to the first thumbnail, Enter opens it.
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.locator('mdshare-gallery .mds-gallery-thumb').first().focus();
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.mds-gallery-lightbox', { timeout: 2000 });
+      ok(true, `${width}px: Enter on a focused thumbnail opens the lightbox (keyboard-only, no click)`);
+      if (width === 390) {
+        // Swipe left (touch): moves to the next image, same as ArrowRight.
+        const figure = page.locator('.mds-gallery-lb-figure');
+        const box = await figure.boundingBox();
+        const cy = box.y + box.height / 2;
+        await page.touchscreen.tap(box.x + box.width - 10, cy).catch(() => {}); // warm up touch input on some Chromium builds
+        await page.evaluate(({ x1, x2, y }) => {
+          const el = document.querySelector('.mds-gallery-lb-figure');
+          const mk = (type, x) => new TouchEvent(type, { bubbles: true, touches: type === 'touchend' ? [] : [new Touch({ identifier: 1, target: el, clientX: x, clientY: y })], changedTouches: [new Touch({ identifier: 1, target: el, clientX: x, clientY: y })] });
+          el.dispatchEvent(mk('touchstart', x1));
+          el.dispatchEvent(mk('touchend', x2));
+        }, { x1: box.x + box.width - 20, x2: box.x + 20, y: cy });
+        await page.waitForTimeout(80);
+        lbCaption = await page.textContent('.mds-gallery-lb-caption');
+        ok(lbCaption === 'Second picture', `390px: a left swipe in the lightbox advances to the next image (got ${JSON.stringify(lbCaption)})`);
+      }
+      await page.keyboard.press('Escape');
+
+      // ---------- video: plain (controls, no autoplay) + autoplay (muted+loop, normal motion) ----------
+      const videos = page.locator('mdshare-video video');
+      ok((await videos.count()) === 2, `${width}px: both :::video blocks render a real <video> element`);
+      const vInfo = await page.evaluate(() => [...document.querySelectorAll('mdshare-video video')].map((v) => ({ controls: v.controls, playsInline: v.playsInline, preload: v.preload, paused: v.paused, muted: v.muted, loop: v.loop, src: v.currentSrc })));
+      ok(vInfo.every((v) => v.controls && v.playsInline), `${width}px: every video has controls + playsinline (${JSON.stringify(vInfo)})`);
+      ok(vInfo[0].paused === true && vInfo[0].muted === false, `${width}px: the PLAIN video never autoplays (${JSON.stringify(vInfo[0])})`);
+      await page.waitForTimeout(300); // let the autoplay attempt settle
+      const v2 = await page.evaluate(() => { const v = document.querySelectorAll('mdshare-video video')[1]; return { paused: v.paused, muted: v.muted, loop: v.loop, autoplay: v.autoplay }; });
+      ok(v2.muted === true && v2.loop === true && v2.autoplay === true, `${width}px: the AUTOPLAY video is muted+looped+autoplay under normal motion (${JSON.stringify(v2)})`);
+      const captionEls = await page.evaluate(() => [...document.querySelectorAll('.mds-video-caption')].map((c) => c.textContent.trim()));
+      ok(captionEls[0] === 'A plain video with a caption.', `${width}px: the caption line renders under the player (${JSON.stringify(captionEls)})`);
+
+      await page.screenshot({ path: ctx.proofPath, fullPage: true });
+    }, { viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600 });
+  }
+
+  // ---------- reduced motion: the autoplay video never plays ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${id}`);
+    await waitRendered(page);
+    await page.waitForTimeout(300);
+    const v2 = await page.evaluate(() => { const v = document.querySelectorAll('mdshare-video video')[1]; return { paused: v.paused, autoplay: v.autoplay }; });
+    ok(v2.paused === true && v2.autoplay === false, `prefers-reduced-motion: the autoplay video never attempts to play (${JSON.stringify(v2)})`);
+  }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+
+  // ---------- private media: denied to anon, even though the owner can see it ----------
+  await withContext(ctx, async (context) => {
+    const page = await openAnon(ctx, context, `/v/${id}`);
+    ok(page.url().includes(`/v/${id}`), 'anon gets the sign-in gate at the same URL, never the content');
+    const direct = await fetch(`${ctx.serverUrl}/api/media/${img1}`);
+    ok(direct.status === 401, `anon GET /api/media/:id for a private document's media is 401, got ${direct.status}`);
+    const ownerDirect = await fetch(`${ctx.serverUrl}/api/media/${img1}`, { headers: { cookie: ctx.ownerCookie } });
+    ok(ownerDirect.status === 200, `the owner can still fetch the same media directly, got ${ownerDirect.status}`);
+  });
+}
+
 // Wow restyle preview, Signature A (2026-12-08, agent/wow-restyle, NOT merged/shipped;
 // projects/mdshare/wow-restyle-2026-12-08): the opening choreography (public/assets/
 // wow-signature.js) -- the title's words rise line-by-line, the summary fades in, then the top
@@ -8470,6 +8581,7 @@ const RUNNERS = {
   'receipts': runReceipts,
   'inline-cards': runInlineCards,
   'blocks-showcase': runBlocksShowcase,
+  'media-blocks': runMediaBlocks,
   'wow-signature-a': runWowSignatureA,
   'wow-signature-c': runWowSignatureC,
   'heading-no-leading-punct': runHeadingPunctuation,

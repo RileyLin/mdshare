@@ -197,6 +197,14 @@ window.MDShareContract = {
     "before-after": {
       "summary": "A draggable divider comparing two panes (text, code or images), keyboard-accessible with the arrow keys. Needs exactly two ###-level sections; their heading text becomes the pane labels.",
       "example": ":::before-after\n### Before\n```python\nfor i in range(n):\n    out[i] = a[i] + b[i]\n```\n### After\n```python\nout = a + b  # vectorized\n```\n:::"
+    },
+    "gallery": {
+      "summary": "A responsive grid of images with a tap-to-enlarge lightbox (swipe on a phone, arrow keys + Escape on desktop). Each image is an ordinary ![caption](media:ID) line; its alt text becomes the caption.",
+      "example": ":::gallery\n![Awards wall, 2024](media:abc1234567)\n![Founder photo at launch](media:def1234567)\n:::"
+    },
+    "video": {
+      "summary": "A video player (controls, native poster frame, playsinline). First line is media:<ID> from the upload step; an optional second line is a caption, shown under the player. \":::video autoplay\" additionally autoplays muted+looped for a short clip — disabled under reduced motion or the reader's Motion switch, same as every other block's choreography.",
+      "example": ":::video\nmedia:abc1234567\nThe restyle, before and after.\n:::"
     }
   },
   "builtInSkins": [

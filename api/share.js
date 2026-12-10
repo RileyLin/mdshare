@@ -21,6 +21,7 @@ import { creatorOf, ownerOf, sessionOwner, insertOwned, patchOwned, deleteOwned 
 import { clientIp } from './_lib/rate-limit.js';
 import { tagOnPublishBestEffort } from './_lib/topics.js';
 import { embedOnPublishBestEffort } from './_lib/embeddings.js';
+import { handleMediaRequest, deleteMediaForDoc } from './_lib/media.js';
 
 // --- Rate Limiting (in-memory, per Vercel serverless instance) ---
 // Vercel functions can be cold-started, so this is "best effort" rate limiting.
@@ -122,6 +123,16 @@ async function supabaseUpdate(me, id, content) {
 }
 
 async function handler(req, res) {
+  // Media (media-2026-12-09, POST /api/media, POST /api/media/:id/finalize, GET /api/media/:id,
+  // mapped onto this function by vercel.json rewrites with ?resource=media): a wholly separate
+  // concern from the rest of this file, dispatched FIRST and unconditionally so it never falls
+  // through into the markdown-paste logic below (scripts/check-invariants.mjs's own "function-cap"
+  // error message is what says to merge a new endpoint into an existing handler like this one).
+  if (req.query && req.query.resource === 'media') {
+    const agentAuth = await resolveAgentToken(req);
+    return handleMediaRequest(req, res, agentAuth);
+  }
+
   const origin = req.headers.origin;
   const ALLOWED_ORIGINS = ['https://mdshare-rileylins-projects.vercel.app', 'http://localhost:3000', 'http://localhost:5173'];
   if (ALLOWED_ORIGINS.includes(origin)) {
@@ -295,6 +306,9 @@ async function handler(req, res) {
     const id = req.query?.id || (typeof req.body === 'object' ? req.body?.id : undefined);
     if (!id || typeof id !== 'string') return res.status(400).json({ error: 'Missing id' });
     await supabaseDelete(me, id);
+    // Media (media-2026-12-09): best-effort, never blocks the document delete itself on a storage
+    // hiccup — the row is the source of truth either way.
+    await deleteMediaForDoc(me, id).catch(() => {});
     return res.status(200).json({ ok: true, deleted: id });
   }
 

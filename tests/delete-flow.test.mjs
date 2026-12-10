@@ -64,9 +64,13 @@ test('authenticated DELETE requires an id', async () => {
 test('authenticated DELETE removes the requested paste', async () => {
   const cookie = await authenticatedCookie();
   const originalFetch = global.fetch;
-  let request;
+  // media-2026-12-09: deleting a paste also best-effort cascade-deletes its mdshare_media rows
+  // (api/_lib/media.js deleteMediaForDoc(), called right after the paste delete) — this mock now
+  // records EVERY fetch call (not just the last) so this test can still pin the paste delete's
+  // own request exactly, alongside the new cascade call.
+  const requests = [];
   global.fetch = async (url, options) => {
-    request = { url, options };
+    requests.push({ url, options });
     return { ok: true, json: async () => [] };
   };
   try {
@@ -76,10 +80,17 @@ test('authenticated DELETE removes the requested paste', async () => {
 
     assert.equal(res.statusCode, 200);
     assert.deepEqual(res.body, { ok: true, deleted: 'paste/with spaces' });
-    assert.equal(request.options.method, 'DELETE');
+    const pasteDelete = requests.find((r) => /mdshare_pastes\?/.test(r.url));
+    assert.ok(pasteDelete, 'expected a DELETE to mdshare_pastes');
+    assert.equal(pasteDelete.options.method, 'DELETE');
     // Only the signed-in user's row (multi-user, 2026-11-27): the owner filter comes first.
-    assert.match(request.url, /mdshare_pastes\?owner_id=eq\.1&id=eq\.paste%2Fwith%20spaces$/);
-    assert.equal(request.options.headers.Authorization, 'Bearer test-service-key');
+    assert.match(pasteDelete.url, /mdshare_pastes\?owner_id=eq\.1&id=eq\.paste%2Fwith%20spaces$/);
+    assert.equal(pasteDelete.options.headers.Authorization, 'Bearer test-service-key');
+    // The media cascade (api/_lib/media.js deleteMediaForDoc): same owner filter, same encoding,
+    // scoped by doc_id instead of id — never blocks or changes the paste-delete response above.
+    const mediaDelete = requests.find((r) => /mdshare_media\?/.test(r.url));
+    assert.ok(mediaDelete, 'expected a DELETE to mdshare_media (the cascade)');
+    assert.match(mediaDelete.url, /mdshare_media\?owner_id=eq\.1&doc_id=eq\.paste%2Fwith%20spaces$/);
   } finally {
     global.fetch = originalFetch;
   }

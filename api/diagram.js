@@ -13,6 +13,7 @@ import { creatorOf, sessionOwner, readForView, insertOwned, deleteOwned } from '
 import { parseJsonBody } from './_lib/body.js';
 import { resolveAgentToken, hasScope, isLegacyToken } from './_lib/agent-tokens.js';
 import { withErrors } from './_lib/events.js';
+import { deleteMediaForDoc } from './_lib/media.js';
 // Creates per IP and hour, like POST /api/share (ADV-MU-B 4: diagram and archify had no limit).
 const CREATE_LIMIT = rateLimiter({ limit: CREATES_PER_HOUR, windowMs: 60 * 60 * 1000 });
 
@@ -93,6 +94,8 @@ async function handler(req, res) {
     const id = req.query?.id;
     if (!id || typeof id !== 'string') return res.status(400).json({ error: 'Missing id' });
     await deleteOwned('mdshare_diagrams', me, id);
+    // Media (media-2026-12-09): best-effort cascade, same as api/share.js's own paste delete.
+    await deleteMediaForDoc(me, id).catch(() => {});
     return res.status(200).json({ ok: true, deleted: id });
   }
 

@@ -212,7 +212,7 @@ Badges pick a color from the words (shipped, done, 已上线 are green; blocked,
 
 ## Blocks
 
-Three richer, interactive blocks (phase 1 of 10 — more are coming). Each is a real custom
+Five richer, interactive blocks so far (more are coming). Each is a real custom
 element, hydrated lazily as you scroll to it, and falls back to plain readable text if your
 browser has JS off or the block is written oddly — never blank.
 
@@ -280,6 +280,41 @@ for i in range(n):
 out = a + b  # vectorized
 ```
 :::
+
+## Media (images and video)
+
+Screenshots and screen recordings live inside the document instead of being pasted as separate
+chat attachments. If you're a human: drag an image into the editor (coming soon) or ask your
+writing agent to attach it — Kit does this with `mdshare-kit upload <file>` or
+`create paste <file> --attach`, which uploads any local image/video your markdown references and
+rewrites it to the right id automatically. Either way, the result is an ordinary-looking
+`![caption](media:<id>)` line that renders as a normal image, scoped to the same private/public
+rule as the document itself. Allowed types: PNG, JPEG, WebP, GIF, MP4 (H.264) and WebM. Limits:
+15MB per image, 100MB per video.
+
+Two blocks make a set of media more than a single inline picture:
+
+**Gallery** — a grid of images with a tap-to-enlarge viewer (swipe on a phone, arrow keys and
+Escape on a keyboard). Each line is a normal image; its alt text becomes the caption:
+
+````markdown
+:::gallery
+![Awards wall, 2024](media:abc1234567)
+![Founder photo at launch](media:def1234567)
+:::
+````
+
+**Video** — a real `<video>` player with controls, a poster frame and inline playback on a
+phone. The first line is the `media:<id>` an upload step printed you; an optional second line is
+a caption shown underneath. Add `autoplay` to loop a short clip muted — like every other block's
+motion, a reader's reduced-motion setting or their Motion switch being off always disables it:
+
+````markdown
+:::video
+media:abc1234567
+The restyle, before and after.
+:::
+````
 
 ## Page settings
 

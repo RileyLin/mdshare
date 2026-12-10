@@ -84,6 +84,7 @@ main mdshare repo fails the build if this table and the server's real tool list 
 |---|---|
 | `share_markdown` | publish Markdown → URL (`markdown`, optionally `ttl`, `keep`, `parent`, `origin`, `ask`) |
 | `share_diagram` | publish a standalone SVG as a page |
+| `upload_media` | upload a small image (base64, <=5MB: png/jpeg/webp/gif) for `![](media:<id>)`, `:::gallery` or `:::video`; bigger files and video go through the CLI's `upload` instead (`documents:write`) |
 | `auth_status` | what this token is and which scopes it holds |
 | `search_documents` | search/list the library (`documents:read`) |
 | `read_document` | read a document's raw content back by id + kind |
