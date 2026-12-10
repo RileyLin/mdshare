@@ -5,6 +5,7 @@
 //   node e2e/diagram-matrix.mjs --out <dir> [--root <app checkout>] [--skins warm,press|all|none]
 //        [--themes light,dark] [--widths 390,1280] [--types flowchart,sequence,pie,xychart,timeline,mindmap]
 //        [--default]   # also capture the default look: a document with NO skin at all
+//        [--shell]     # also capture the press SHELL (html[data-shell=press], no skin in the document)
 //
 // --root lets the same script photograph an OLD checkout (for a before/after proof that the default
 // look did not change) with the new capture code. Contexts use reducedMotion: 'reduce' so every
@@ -43,7 +44,7 @@ const skins = args.skins === 'none' ? [] : !args.skins || args.skins === 'all' ?
 const themes = String(args.themes || 'light,dark').split(',');
 const widths = String(args.widths || '390,1280').split(',').map(Number);
 const types = String(args.types || Object.keys(DIAGRAMS).join(',')).split(',');
-const variants = skins.map((s) => ({ name: s, skin: s })).concat(args.default || args.skins === 'none' ? [{ name: 'default', skin: null }] : []);
+const variants = skins.map((s) => ({ name: s, skin: s })).concat(args.default || args.skins === 'none' ? [{ name: 'default', skin: null }] : []).concat(args.shell ? [{ name: 'press-shell', skin: null, shell: true }] : []);
 
 const sb = await startFakeSupabase({});
 const srv = await startServer({ root, supabaseUrl: sb.url });
@@ -64,7 +65,7 @@ try {
       const mark = facts.length;
       try {
       const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: 'reduce', colorScheme: theme, ignoreHTTPSErrors: true });
-      await ctx.addInitScript((t) => { try { localStorage.setItem('mdshare-theme', t); } catch (e) { /* none */ } }, theme);
+      await ctx.addInitScript((o) => { try { localStorage.setItem('mdshare-theme', o.t); if (o.shell) localStorage.setItem('mds_shell', 'press'); } catch (e) { /* none */ } }, { t: theme, shell: !!v.shell });
       await ctx.route(/^https:\/\//, (r) => (/^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(r.request().url()) ? r.fulfill({ status: 200, body: '' }) : r.abort()));
       await ctx.addCookies([cookie]);
       const page = await ctx.newPage();

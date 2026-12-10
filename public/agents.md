@@ -235,7 +235,7 @@ Write a normal ```mermaid block and leave the styling to mdshare. The diagram ta
 the skin the reader sees: fonts, colours, line weight, corner radius, a card or a transparent
 background and the drawing style all come from that skin's design tokens, in light and dark (Press
 draws on the paper with hairlines and mono `[ bracket ]` labels, Research is near-monochrome Inter,
-Terminal is mono, ink-like skins draw by hand). The default look is unchanged. It draws on when it
+Terminal is mono, ink-like skins draw by hand). The classic look (base `warm`) is unchanged, and the press shell uses the Press recipe. It draws on when it
 scrolls into view, lights its connected path on hover or tap, and honours the motion setting and
 reduced-motion. Never hard-code colours, fonts or `%%{init}%%` themes in a diagram. Two optional
 hints go on the first lines, as Mermaid comments: `%% look: hand` (or `classic`, `neo`) for this

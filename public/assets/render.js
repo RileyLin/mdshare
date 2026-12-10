@@ -1613,9 +1613,13 @@
   // ---------------------------------------------------------------------------------------------
   var DG_FALLBACK = { look: 'classic', background: 'card', stroke: 1, radiusScale: 0.5, text: 'sans', title: 'head', small: 'sans', labels: 'plain', palette: 'accent', motion: 'draw' };
   var DG_LOOKS = { hand: 'handDrawn', handdrawn: 'handDrawn', 'hand-drawn': 'handDrawn', classic: 'classic', neo: 'neo' };
+  var DG_PRESS_SHELL = true;
   function dgRecipe() {
     var d = document.documentElement, skin = d.getAttribute('data-skin') || 'warm';
     var custom = !!(d.style.getPropertyValue('--ink') || d.style.getPropertyValue('--paper') || d.style.getPropertyValue('--sans'));
+    // The press shell (html[data-shell=press]) redefines the tokens on warm, so its diagrams use the press recipe.
+    // To switch that off, set DG_PRESS_SHELL to false: diagrams under the shell then keep the classic look.
+    if (DG_PRESS_SHELL && skin === 'warm' && !custom && d.getAttribute('data-shell') === 'press') skin = 'press';
     if (skin === 'warm' && !custom) return null;
     var table = MDShareContractCaptured && MDShareContractCaptured.diagramRecipes;
     var r = table && Object.prototype.hasOwnProperty.call(table, skin) ? table[skin] : DG_FALLBACK, out = { id: /^[a-z]{3,12}$/.test(skin) ? skin : 'custom' };
@@ -1822,6 +1826,17 @@
     ['--dg-stroke', '--dg-title', '--dg-small', '--dg-accent'].forEach(function (p) { n.style.removeProperty(p); });
   }
   // Per-edge ids of a flowchart (mermaid names an edge L_<from>_<to>_<n> and a node flowchart-<id>-<n>).
+  // Of several readings of an edge id, the one whose end nodes sit where the path actually starts and ends.
+  function dgNearest(cand, nodes, p) {
+    try {
+      var len = p.getTotalLength(), m = p.getScreenCTM(), a = p.getPointAtLength(0), b = p.getPointAtLength(len);
+      var pa = { x: m.a * a.x + m.c * a.y + m.e, y: m.b * a.x + m.d * a.y + m.f }, pb = { x: m.a * b.x + m.c * b.y + m.e, y: m.b * b.x + m.d * b.y + m.f };
+      var gap = function (pt, g) { var r = g.getBoundingClientRect(); var dx = Math.max(r.left - pt.x, 0, pt.x - r.right), dy = Math.max(r.top - pt.y, 0, pt.y - r.bottom); return dx * dx + dy * dy; };
+      var best = null, bestCost = Infinity;
+      cand.forEach(function (c) { var cost = gap(pa, nodes[c.from]) + gap(pb, nodes[c.to]); if (cost < bestCost) { bestCost = cost; best = c; } });
+      return best;
+    } catch (e) { return cand[0]; }
+  }
   function dgGraph(svg) {
     var nodes = {}, ids = {}, edges = [];
     Array.prototype.forEach.call(svg.querySelectorAll('g.node, g.rough-node'), function (g) {
@@ -1829,23 +1844,28 @@
     });
     Array.prototype.forEach.call(svg.querySelectorAll('.edgePaths path'), function (p) {
       var m = /^L_(.+)_\d+$/.exec(p.getAttribute('data-id') || (/-(L_.+_\d+)$/.exec(p.id || '') || [])[1] || ''); if (!m) return;
-      var parts = m[1].split('_');
+      var parts = m[1].split('_'), cand = [];
       for (var i = 1; i < parts.length; i++) {
         var a = parts.slice(0, i).join('_'), b = parts.slice(i).join('_');
-        if (ids[a] && ids[b]) { edges.push({ from: a, to: b, path: p, id: p.getAttribute('data-id') }); return; }
+        if (ids[a] && ids[b]) cand.push({ from: a, to: b, path: p, id: p.getAttribute('data-id') || p.id });
       }
+      // snake_case ids make the split ambiguous (`a_b_c` is a-b_c or a_b-c): the endpoints on screen decide
+      if (cand.length > 1) cand = [dgNearest(cand, nodes, p)];
+      if (cand[0]) edges.push(cand[0]);
     });
     var labels = {};
     Array.prototype.forEach.call(svg.querySelectorAll('g.edgeLabel g.label[data-id]'), function (g) { labels[g.getAttribute('data-id')] = g.closest('g.edgeLabel'); });
     return { nodes: nodes, edges: edges, labels: labels };
   }
   function dgReach2(edges, start, dirFrom) {
-    var seen = {}, pe = {}, queue = [start]; seen[start] = 1;
-    while (queue.length) {
-      var cur = queue.shift();
-      edges.forEach(function (e) {
-        var here = dirFrom ? e.from : e.to, next = dirFrom ? e.to : e.from;
-        if (here === cur) { pe[e.id] = 1; if (!seen[next]) { seen[next] = 1; queue.push(next); } }
+    var seen = {}, pe = {}, queue = [start], adj = {}, qi = 0;
+    edges.forEach(function (e) { var here = dirFrom ? e.from : e.to; (adj[here] = adj[here] || []).push(e); });
+    seen[start] = 1;
+    while (qi < queue.length) {
+      var cur = queue[qi++];
+      (adj[cur] || []).forEach(function (e) {
+        var next = dirFrom ? e.to : e.from; pe[e.id] = 1;
+        if (!seen[next]) { seen[next] = 1; queue.push(next); }
       });
     }
     return { nodes: seen, edges: pe };

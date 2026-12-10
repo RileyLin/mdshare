@@ -6817,10 +6817,11 @@ const DIAGRAM_DOC = [
 ].join('\n');
 async function runDiagramSkins(ctx, ok) {
   const settle = (page, n) => page.waitForFunction((k) => document.querySelectorAll('#content .mermaid.mermaid-drawn, #content .mermaid.mermaid-failed').length >= k, n, { timeout: 25000 });
-  const open = async (context, id, prefs) => {
-    const page = await openOwner(ctx, context, `/v/${id}`);
+  // `?shell=default` pins the classic shell, so these checks hold before and after the press shell becomes the default.
+  const open = async (context, id, prefs, shell = 'default') => {
+    const page = await openOwner(ctx, context, `/v/${id}?shell=${shell}`);
     await page.evaluate((p) => { for (const [k, v] of Object.entries(p)) { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } }, prefs);
-    await gotoResilient(page, `${ctx.serverUrl}/v/${id}`, { waitUntil: 'load' });
+    await gotoResilient(page, `${ctx.serverUrl}/v/${id}?shell=${shell}`, { waitUntil: 'load' });
     await waitRendered(page);
     return page;
   };
@@ -6874,7 +6875,7 @@ async function runDiagramSkins(ctx, ok) {
       for (const skin of DIAGRAM_SKINS) for (const theme of ['light', 'dark']) {
         if (name === 'phone' && theme === 'dark' && !['press', 'terminal', 'raft'].includes(skin)) continue;
         await page.evaluate((p) => { localStorage.setItem('mdshare-skin', p.skin); localStorage.setItem('mdshare-theme', p.theme); }, { skin, theme });
-        await gotoResilient(page, `${ctx.serverUrl}/v/${id}`, { waitUntil: 'load' });
+        await gotoResilient(page, `${ctx.serverUrl}/v/${id}?shell=default`, { waitUntil: 'load' });
         await waitRendered(page); await settle(page, 6);
         const f = await recipeFacts(page), c = await contrastFacts(page);
         const want = f.expect || {};
@@ -6970,10 +6971,10 @@ async function runDiagramSkins(ctx, ok) {
   }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'no-preference' });
 
   // 5. Failure fallback and phone tap: a diagram that does not parse still shows its source; a tap lights a path.
-  const badDoc = await seedDoc(ctx, ['# Bad', '', '```mermaid', 'flowchart LR', '  A[Unclosed --> B', '```', '', '```mermaid', 'flowchart TD', '  P[Plan] --> Q[Build] --> R[Ship]', '  S[Side] --> T[Chain]', '```', ''].join('\n'));
+  const badDoc = await seedDoc(ctx, ['# Bad', '', '```mermaid', 'flowchart LR', '  A[Unclosed --> B', '```', '', '```mermaid', 'flowchart TD', '  P[Plan] --> Q[Build] --> R[Ship]', '  S[Side] --> T[Chain]', '```', '', '```mermaid', 'flowchart LR', '  a[Aa] --> z[Zz]', '  y[Yy] --> b_c[Bc]', '  a_b[Ab] --> c[Cc]', '```', ''].join('\n'));
   await withContext(ctx, async (context) => {
     const page = await open(context, badDoc.id, { 'mdshare-skin': 'press', 'mdshare-theme': 'light', 'mdshare-motion': null, 'mdshare-motion-level': null });
-    await page.waitForFunction(() => document.querySelectorAll('#content .mermaid.mermaid-failed, #content .mermaid.mermaid-drawn').length >= 2, null, { timeout: 20000 });
+    await page.waitForFunction(() => document.querySelectorAll('#content .mermaid.mermaid-failed, #content .mermaid.mermaid-drawn').length >= 3, null, { timeout: 20000 });
     const f = await page.evaluate(() => { const [bad, good] = document.querySelectorAll('#content .mermaid'); return { failed: bad.classList.contains('mermaid-failed'), src: /Unclosed/.test(bad.textContent), hidden: bad.getAttribute('data-dg'), recipe: bad.getAttribute('data-recipe'), goodDrawn: good.classList.contains('mermaid-drawn') }; });
     ok(f.failed && f.src && f.hidden === null && f.recipe === null && f.goodDrawn, `a diagram that does not parse still shows its source, and is never left hidden (${JSON.stringify(f)})`);
     await page.evaluate(() => document.querySelectorAll('#content .mermaid')[1].scrollIntoView({ block: 'center' }));
@@ -6983,8 +6984,29 @@ async function runDiagramSkins(ctx, ok) {
     ok(!tap.plan && !tap.build && !tap.ship && tap.side && tap.chain, `on a phone a tap lights the path through a node (${JSON.stringify(tap)})`);
     await page.locator('#content .mermaid').nth(1).locator('g.node', { hasText: 'Build' }).tap();
     ok(await page.evaluate(() => document.querySelectorAll('#content .dg-dim').length) === 0, 'a second tap clears it');
+    // snake_case node ids: mermaid's edge ids (L_a_b_c_0) are ambiguous, the path must still follow the real edges.
+    await page.evaluate(() => document.querySelectorAll('#content .mermaid')[2].scrollIntoView({ block: 'center' }));
+    await page.waitForFunction(() => document.querySelectorAll('#content .mermaid')[2].getAttribute('data-dg') === 'done', null, { timeout: 5000 });
+    await page.locator('#content .mermaid').nth(2).locator('g.node', { hasText: 'Ab' }).tap();
+    const us = await page.evaluate(() => { const n = document.querySelectorAll('#content .mermaid')[2], st = (t) => [...n.querySelectorAll('g.node, g.rough-node')].find((x) => x.textContent.trim() === t).classList.contains('dg-dim'); return { Aa: st('Aa'), Zz: st('Zz'), Yy: st('Yy'), Bc: st('Bc'), Ab: st('Ab'), Cc: st('Cc') }; });
+    ok(!us.Ab && !us.Cc && us.Aa && us.Zz && us.Yy && us.Bc, `a tap on a node whose id contains an underscore lights its real path (Ab -> Cc) and nothing else (${JSON.stringify(us)})`);
     ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0, 'no sideways scroll on the phone');
   }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'no-preference' });
+  // 6. The press SHELL redefines the tokens on the warm base: its diagrams use the press recipe (transparent on the
+  // paper, hairlines, serif, bracket labels) and still pass contrast; the classic shell is unaffected.
+  for (const [vp, name] of [[{ width: 1280, height: 900 }, 'desktop'], [{ width: 390, height: 844 }, 'phone']]) {
+    await withContext(ctx, async (context) => {
+      for (const theme of ['light', 'dark']) {
+        const page = await open(context, id, { 'mdshare-skin': null, 'mdshare-theme': theme }, 'press');
+        await settle(page, 6);
+        const f = await recipeFacts(page), c = await contrastFacts(page), shell = await page.evaluate(() => document.documentElement.getAttribute('data-shell'));
+        ok(shell === 'press' && f.drawn === 6 && f.recipes.every((x) => x === 'press') && f.bgs.every((x) => x === 'transparent') && f.looks.every((x) => x === 'classic'), `${name} press shell/${theme}: all 6 diagram types use the press recipe (shell ${shell}, recipes ${JSON.stringify(f.recipes.slice(0, 2))})`);
+        ok(f.frameBg === 'rgba(0, 0, 0, 0)' && c.n >= 10 && c.min >= 4.5, `${name} press shell/${theme}: diagrams sit on the shell's paper and text passes 4.5:1 (frame ${f.frameBg}, worst ${c.min.toFixed(2)})`);
+        ok(f.overflow <= 0 && f.stuck === 0, `${name} press shell/${theme}: no sideways scroll, nothing left hidden (${f.overflow}px)`);
+        if (name === 'desktop' && theme === 'light') await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-press-shell.png') });
+      }
+    }, name === 'phone' ? { viewport: vp, isMobile: true, hasTouch: true, reducedMotion: 'reduce' } : { viewport: vp, reducedMotion: 'reduce' });
+  }
 }
 
 // The classic view's editor preview and its post-save render assigned marked.parse() to innerHTML

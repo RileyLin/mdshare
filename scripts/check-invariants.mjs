@@ -1508,18 +1508,23 @@ const checks = [
       const a = src.indexOf('// @diagram-recipe:begin'), b = src.indexOf('// @diagram-recipe:end');
       if (a < 0 || b < a) return ['public/assets/render.js: the `// @diagram-recipe:begin` ... `// @diagram-recipe:end` region is missing; keep the recipe code between those markers so this check can see it.'];
       const region = src.slice(a, b).split('\n');
+      // Every non-comment line is scanned whole (a `//` inside a string must not hide a literal), so keep
+      // comments on their own lines in this region.
+      const NAMED = /(['"`])\s*(?:red|green|blue|black|white|gr[ae]y|orange|yellow|purple|pink|brown|cyan|magenta|navy|teal|crimson|gold|silver|maroon|olive|lime|aqua|coral|salmon|indigo|violet|tomato)\s*\1/i;
+      const FN = /\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix|color)\(/;
+      const TRIPLET = /\[\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\]/g;
       region.forEach((l, i) => {
         if (isCommentLine(l)) return;
-        const code = l.replace(/\/\/.*$/, '');
-        if (/#[0-9a-fA-F]{3,8}\b/.test(code) || /\b(?:rgba?|hsla?)\(\s*\d/.test(code)) errs.push(`public/assets/render.js (recipe region, +${i + 1}): colour literal \`${code.trim().slice(0, 80)}\` -- derive it from a skin token (--ink, --paper, --card, --accent ...) with dgTok()/dgMix().`);
+        const triplets = [...l.matchAll(TRIPLET)].filter((t) => ![t[1], t[2], t[3]].every((v) => v === '0') && ![t[1], t[2], t[3]].every((v) => v === '255'));
+        if (/#[0-9a-fA-F]{3,8}\b/.test(l) || FN.test(l) || NAMED.test(l) || /['"]#['"]\s*\+\s*['"`\d]/.test(l) || triplets.length) errs.push(`public/assets/render.js (recipe region, +${i + 1}): colour literal \`${l.trim().slice(0, 80)}\` (read it from a skin token; only [0, 0, 0] / [255, 255, 255] fallbacks are allowed)`);
       });
       if (exists('api/_lib/contract.js')) {
         const c = read('api/_lib/contract.js');
         const m = /export const DIAGRAM_RECIPES = \{([\s\S]*?)\n\};/.exec(c);
         if (!m) errs.push('api/_lib/contract.js: DIAGRAM_RECIPES is missing.');
         else {
-          if (/#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?)\(/.test(m[1])) errs.push('api/_lib/contract.js: DIAGRAM_RECIPES holds a colour literal; recipes name tokens and derive colours from the skin.');
-          for (const f of m[1].matchAll(/\b(?:text|title|small): '([^']*)'/g)) if (!['sans', 'serif', 'head', 'mono'].includes(f[1])) errs.push(`api/_lib/contract.js: DIAGRAM_RECIPES font "${f[1]}" must be a font token (sans | serif | head | mono), not a font name.`);
+          if (/#[0-9a-fA-F]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color-mix|color)\(/.test(m[1]) || NAMED.test(m[1])) errs.push('api/_lib/contract.js: DIAGRAM_RECIPES holds a colour literal; recipes name tokens and derive colours from the skin.');
+          for (const f of m[1].matchAll(/\b(?:text|title|small):\s*(['"`])(.*?)\1/g)) if (!['sans', 'serif', 'head', 'mono'].includes(f[2])) errs.push(`api/_lib/contract.js: DIAGRAM_RECIPES font "${f[2]}" must be a font token (sans | serif | head | mono), not a font name.`);
         }
       }
       return errs;

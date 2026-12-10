@@ -105,3 +105,10 @@ test('diagramHints: unknown values, hints after the diagram starts, init directi
   assert.deepEqual(hints(''), {});
   assert.deepEqual(hints(undefined), {});
 });
+
+// The press shell (html[data-shell=press]) gets the press recipe; one constant switches that off.
+test('render.js gives the press shell the press recipe behind one switch (DG_PRESS_SHELL)', () => {
+  const src = readFileSync(new URL('../public/assets/render.js', import.meta.url), 'utf8');
+  assert.match(src, /var DG_PRESS_SHELL = true;/);
+  assert.match(src, /DG_PRESS_SHELL && skin === 'warm' && !custom && d\.getAttribute\('data-shell'\) === 'press'\) skin = 'press'/);
+});

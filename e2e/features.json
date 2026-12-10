@@ -1000,7 +1000,7 @@
       "repeat with reduced motion, the Motion switch off, a `motion: off` document and Motion style calm"
     ],
     "assertions": [
-      "the default look is unchanged: no recipe, motion or highlight attributes, the warm pie palette and DM Sans",
+      "the classic look (warm, pinned with ?shell=default) is unchanged: no recipe, motion or highlight attributes, the warm pie palette and DM Sans; under the press shell (?shell=press) every type draws with the press recipe, transparent on the shell's paper, 4.5:1 text, light and dark, 390 and 1280 px",
       "every other skin draws all six types from its own recipe (look, background, font token) with 4.5:1 text on every fill in light and dark, and no sideways scroll at 390 and 1280 px; press is transparent on the paper",
       "`%% look:` changes only its own diagram, an unknown value is ignored, and hand-drawn really draws sketchy shapes",
       "draw-on waits until the diagram is scrolled into view, lasts about a second (calm is shorter), leaves the plain drawing, and the arrowheads wait for the strokes",

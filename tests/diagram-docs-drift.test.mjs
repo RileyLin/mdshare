@@ -20,18 +20,19 @@ const docs = {
 for (const [name, text] of Object.entries(docs)) {
   test(`${name} documents that a diagram follows the reader's skin and the default is unchanged`, () => {
     assert.match(text, /(follow|takes?) (the |their )?(reader's |look of the )?skin/i);
-    assert.match(text, /default look is unchanged|never put colours, fonts or/i);
+    assert.match(text, /classic look \(base `?warm`?\) is unchanged|never put colours, fonts or/i);
   });
+  // The prose only: a fenced example block must not be what satisfies these (it would stay green
+  // after the sentence that explains the hints was deleted).
+  const prose = text.replace(/^[ \t]*(`{3,})[^\n]*\n[\s\S]*?^[ \t]*\1[ \t]*$/gm, '');
   test(`${name} documents the \`%% look:\` hint with its three values and says unknown values are ignored`, () => {
-    assert.match(text, /%% look: hand/);
-    assert.match(text, /classic/);
-    assert.match(text, /neo/);
-    assert.match(text, /unknown value is ignored|unknown values are ignored/i);
+    assert.match(prose, /`%% look: hand` \(or `classic`, `neo`\)/);
+    assert.match(prose, /`%% look: hand` \(or `classic`, `neo`\)[\s\S]{0,260}unknown values? (?:is|are) ignored/i);
   });
   test(`${name} documents \`%% flow: on\` and the motion rules (calm | lively | off, reduced motion)`, () => {
-    assert.match(text, /%% flow: on/);
-    assert.match(text, /reduced.motion/i);
-    assert.match(text, /hover or tap/i);
+    assert.match(prose, /`%% flow: on`/);
+    assert.match(prose, /reduced.motion/i);
+    assert.match(prose, /hover or tap/i);
   });
   test(`${name} tells authors never to hard-code colours, fonts or init themes in a diagram`, () => {
     assert.match(text, /%%\{init\}%%/);
@@ -52,6 +53,6 @@ test('DIAGRAM_GUIDANCE (get_style_contract) carries the same hints, motion rule 
   assert.match(DIAGRAM_GUIDANCE.motion, /calm \| lively \| off/);
   assert.match(DIAGRAM_GUIDANCE.motion, /prefers-reduced-motion/);
   assert.match(DIAGRAM_GUIDANCE.neverWrite, /%%\{init\}%%/);
-  assert.match(DIAGRAM_GUIDANCE.summary, /Under the default look nothing changes/);
+  assert.match(DIAGRAM_GUIDANCE.summary, /classic look \(base warm\) is unchanged; the press shell uses the Press recipe/);
   assert.ok(DIAGRAM_RECIPES.press && DIAGRAM_RECIPES.research && DIAGRAM_RECIPES.terminal);
 });
