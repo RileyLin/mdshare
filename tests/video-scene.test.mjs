@@ -3,7 +3,7 @@
 // CLI flow here uses an injected fake render, so these run in milliseconds with no Remotion install.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -209,7 +209,7 @@ test('video CLI: render -> upload video + poster -> prints the :::video block; s
   c = await run();
   assert.equal(renders, 1, 'cache hit must not render'); assert.equal(uploads.length, 2, 'cache hit must not upload');
   assert.match(c.err.join(''), /cache hit/); assert.match(c.out.join(''), /media:VIDEO00001/);
-  c = await run(['--force']);
+  await run(['--force']);
   assert.equal(renders, 2, '--force re-renders');
   // different skin = different key = new render
   const c2 = capture(); try { await runVideoCli(['video', 'compare', '--data', join(home, 'd.json'), '--skin', 'warm'], deps); } finally { c2.done(); }
