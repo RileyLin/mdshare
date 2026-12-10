@@ -4,16 +4,35 @@
 // against temp files. Per ship-with-checks (mutation-proof pitfall): temp dirs are created with
 // mkdtempSync(join(os.tmpdir(), ...)), never a hardcoded /home/node path, so this still passes
 // on a CI runner with no such directory.
-import { test } from 'node:test';
+//
+// mcp/dist/ is gitignored and only exists after `cd mcp && npm run build` -- CI's root `verify`
+// job runs plain `npm ci`/`npm test` at the repo root and has never touched mcp/'s own toolchain
+// (CLAUDE.md: "CI never touched mcp/"), so mcp/dist/local-assets/ does not exist there yet when
+// this file's tests run. The `before()` hook runs the (zero-npm-dependency, pure node:fs/path)
+// builder script itself before importing local-render.mjs, so this file is hermetic regardless of
+// whether some earlier step already built it -- the exact gap that made these 4 tests pass locally
+// (dist/ already built from manual testing) and fail in CI (a fresh checkout, nothing built) on
+// the first push.
+import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 
-import {
-  parseArgs, applyFrontmatterOverrides, inlineLocalMedia, needsMermaid, needsHighlight,
-  hasQuestionCards, looksZh, overMediaBudget, fmtBytes, cmdRender, cmdLint, runLocalCli,
-} from '../mcp/bin/local-render.mjs';
+const MCP_DIR = new URL('../mcp/', import.meta.url);
+
+let parseArgs, applyFrontmatterOverrides, inlineLocalMedia, needsMermaid, needsHighlight,
+  hasQuestionCards, looksZh, overMediaBudget, fmtBytes, cmdRender, cmdLint, runLocalCli;
+
+before(async () => {
+  execFileSync(process.execPath, [new URL('scripts/build-local-assets.mjs', MCP_DIR).pathname], { stdio: 'inherit' });
+  const mod = await import('../mcp/bin/local-render.mjs');
+  ({
+    parseArgs, applyFrontmatterOverrides, inlineLocalMedia, needsMermaid, needsHighlight,
+    hasQuestionCards, looksZh, overMediaBudget, fmtBytes, cmdRender, cmdLint, runLocalCli,
+  } = mod);
+});
 
 function tmp() {
   const d = mkdtempSync(join(tmpdir(), 'mdshare-local-render-'));
