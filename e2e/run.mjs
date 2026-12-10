@@ -4749,6 +4749,8 @@ async function runQuickLabels(ctx, ok) {
   for (const [label, colorScheme] of [['light', 'light'], ['dark', 'dark']]) {
     for (const width of [1280, 390]) {
     await withContext(ctx, async (context) => {
+      const got429 = [];
+      context.on('response', (r) => { if (r.status() === 429) got429.push(r.url().replace(ctx.serverUrl, '')); });
       const page = await openOwner(ctx, context, `/v/${d.id}`);
       await waitRendered(page);
       const c = await themeContrast(page);
@@ -4773,12 +4775,12 @@ async function runQuickLabels(ctx, ok) {
         const info = document.querySelector('mark.fb-mark[data-color="info"]');
         return { warn: warn && getComputedStyle(warn).backgroundColor, info: info && getComputedStyle(info).backgroundColor };
       });
-      ok(!!marks.warn && !!marks.info && marks.warn !== marks.info, `${label} ${width}px: the warm (warn) and blue/teal (info) highlight colours are visibly different (warn=${marks.warn}, info=${marks.info})`);
+      ok(!!marks.warn && !!marks.info && marks.warn !== marks.info, `${label} ${width}px: the warm (warn) and blue/teal (info) highlight colours are visibly different (warn=${marks.warn}, info=${marks.info}${got429.length ? `; 429s: ${got429.slice(0, 3).join(' ')}` : ''})`);
       // Documentary screenshot: by now `d` already carries the 'verify'/'unclear' highlights and
       // the approved-with-notes verdict from the blocks above, so this single shot shows chips'
       // persisted highlight colour, the Label Summary pill and the verdict bar together.
       await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-${label}-${width}.png`) });
-    }, { viewport: { width, height: width === 390 ? 844 : 860 }, colorScheme, ...(width === 390 ? { isMobile: true, hasTouch: true } : {}) });
+    }, { viewport: { width, height: width === 390 ? 844 : 860 }, colorScheme, extraHTTPHeaders: { 'x-forwarded-for': `10.95.${label === 'dark' ? 2 : 1}.${width === 390 ? 2 : 1}` }, ...(width === 390 ? { isMobile: true, hasTouch: true } : {}) });
     }
   }
 }
@@ -9202,7 +9204,8 @@ async function main() {
   fs.mkdirSync(proofDir, { recursive: true });
 
   const features = JSON.parse(fs.readFileSync(path.join(E2E_DIR, 'features.json'), 'utf8'));
-  const selected = args.feature ? features.filter((f) => f.id === args.feature) : features;
+  const wanted = args.feature ? String(args.feature).split(',') : null; // --feature a,b runs several, in features.json order
+  const selected = wanted ? features.filter((f) => wanted.includes(f.id)) : features;
   if (args.feature && selected.length === 0) {
     console.error(`Unknown feature id: ${args.feature}`);
     process.exitCode = 1;
