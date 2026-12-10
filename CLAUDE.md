@@ -11,7 +11,7 @@ npm ci --include=dev   # this container sets NODE_ENV=production; --include=dev 
 npm run verify         # invariants + lint + unit tests (seconds)
 npm run e2e            # real Chromium against a local stack + fake Supabase -> e2e/proof/
 ```
-Put verify/e2e output in your completion message (+ `e2e/proof/*.png` for UI changes). One page: `node e2e/drive.mjs open <path> --as owner|anon --screenshot out.png`.
+Put verify/e2e output in your completion message (+ `e2e/proof/*.png` for UI). One page: `node e2e/drive.mjs open <path> --as owner|anon --screenshot out.png`.
 
 ## How changes ship
 1. Work on a branch `agent/<task>` and push it. `main` is protected: only commits that passed verify + e2e land.
@@ -38,7 +38,7 @@ Migrations: additive only (checked); may apply via the Supabase management API (
 - `public/assets/render.js` — the Markdown renderer: marked → DOMPurify → enhancement. `app.js` page behaviour, `library.js` Library/Settings, `mdshare.css` design system; libs in `public/vendor/`.
 - Rendering rule: stored Markdown is never rewritten; formatting happens at view time, only on clear patterns (e2e: must-not-trigger, text-equivalence). Run `node e2e/compare-docs.mjs --dir <private docs>` before changing a rule.
 - `e2e/features.json` — feature map: each feature, how to reach it, what proves it works. Add an entry per new or changed feature. `node e2e/shots.mjs` captures every page in both themes.
-- `docs/history/` — past plans (background only).
+- `docs/history/` — past plans. `docs/ARCHITECTURE.md` — shell/reader split.
 
 ## Enforced by checks — read the error message, don't re-explain here
 `npm run check` (`scripts/check-invariants.mjs`) fails on: >12 API functions; broken/dup rewrites; destructive migration SQL; anon/authenticated grants; creation routes taking visibility from the request; content routes missing `isVisible`/`setPrivacyHeaders`; unencoded PostgREST filter ids; `allow-same-origin` in an iframe sandbox; timers without `.unref()`; credential-like strings; stray root Markdown; CLAUDE.md over 90 lines/7000 chars; `api/doc.js` actions without auth (GETs rate-limited); activity writes outside `activityWrite`; versions without `canUseParent`; translations without `canLinkTranslation`; collection pages for non-users; the loop script on non-owner pages; a create response without `checks`; search text in a PostgREST filter; Markdown served outside `sendRawMarkdown`; agent 401s without `authHint`; user-table queries outside `tenant.js`; `owner_id` set outside `insertOwned`; search without `p_owner`; sign-up without rate limit/seat cap; entry secrets stored/logged/outside the fragment; user #1 limited/disabled; admin actions for others; disabled users past gates; unsandboxed raw content or unsanitised SVG; creates without IP limit/size cap; client IPs outside `clientIp()`. `tests/invariants.test.mjs` proves each fires.

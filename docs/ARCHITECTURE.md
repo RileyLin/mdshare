@@ -1,0 +1,61 @@
+# mdshare front-end architecture: shell vs. reader
+
+_Written 2026-12-10 for the press-shell project (`projects/mdshare/press-full-2026-12-10/`). See `docs/COORDINATION.md` for the contract this and any parallel stream (Remotion video, chart blocks) must keep._
+
+## Why split it
+
+Before this, "the page" was one thing: `api/_lib/ui.js` built the HTML shell (head, header, chrome) and `public/assets/render.js` filled `#content` with the Markdown-derived DOM, and a "skin" (`public/assets/skins.js` + CSS) only ever changed *tokens* on that one shell. The press-shell request is different in kind: a whole new navigation and scene (a WebGL book shelf, a sticky 3D book over a painting, shelf⇄book flight) that must host the *same* reader output, not restyle it. Bolting that onto the one shell as more conditional CSS is how the previous two press attempts (`skins-press.css`/`press.js`, CSS-only) ended up "reading as the same thing" per `ui-taste-pass`: a shell-level change needs its own layer, not more tokens.
+
+## The two layers
+
+```
+┌─────────────────────────────────────────────────────────────────┐
+│ SHELL  (per-look; "default" and "press" are the only two today) │
+│  owns: page frame, navigation (shelf ⇄ doc), scene/background,  │
+│        transitions, chrome (header, [ESC], dock)                 │
+│  reads: the doc list (api/doc.js shelf/topics), one doc's row    │
+│  never: parses Markdown, renders blocks, owns feedback state     │
+└─────────────────────────────────────────────────────────────────┘
+                              │ mounts into
+                              ▼
+┌─────────────────────────────────────────────────────────────────┐
+│ READER  (unchanged: public/assets/render.js + blocks.js)         │
+│  owns: Markdown → sanitized DOM, every :::directive, the         │
+│        feedback UI (question cards, label toolbar, inline        │
+│        answers, "send to agent" dock)                            │
+│  reads: design tokens (CSS custom properties) from the active    │
+│         shell/skin — never hardcodes colour/font/radius          │
+└─────────────────────────────────────────────────────────────────┘
+```
+
+- **Default shell** = what exists today: `api/_lib/ui.js`'s `head()`/`header()` + `mdshare.css`. Untouched by this project.
+- **Press shell** = new, additive files only (`public/assets/press-shell/*.js`, `public/assets/skins-press-shell.css`). It does not edit `render.js` or `blocks.js`; it redefines the token values they already read (`--ink`, `--paper`, `--accent`, font tokens, `--ease`, `--dur-ui`, `--dur-reveal` — see `api/_lib/contract.js`) and supplies its own page frame around the same `#content` mount point the reader always fills.
+- A block or future directive (`:::chart`, `:::video`) never knows which shell is active. It reads tokens; the shell sets them. This is what "the other agent's future blocks inherit the look automatically" means concretely.
+
+## The interface between shell and reader
+
+Small and one-directional where possible:
+
+1. **Mount point.** The reader always owns one container (`#content` inside `.prose`). The shell decides what's around it (sticky 3D book + painting vs. nothing) and never reaches inside it.
+2. **Tokens.** The shell sets CSS custom properties on `<html>`/`<body>` before the reader paints (same mechanism skins already use: `api/_lib/contract.js` → `contract.generated.js` on the client). No shell-specific class name ever appears inside reader/block code.
+3. **Doc list → cover data.** The shell's shelf scene needs `{id, title, lang, created_at, topicSlug, topicLabel, coverMediaId?, wordCount}` per doc — exactly the shape `public/assets/shelf.js`'s existing `coverHtml()` already consumes (it already builds a deterministic typographic cover: `hash(topicSlug||id) % 6` → a tone, title as the dominant type). The press shell's WebGL book re-renders *the same deterministic data* onto a canvas texture instead of a DOM card, so a document's cover identity (tone, title, topic) is identical in both shells — satisfying "every doc gets a book automatically" for free, with no new image-generation call.
+4. **Flag.** `window.MDS_SHELL` (`'default' | 'press'`), resolved once, early, by `public/assets/shell-flag.js` (loaded first in `<head>`, before any CSS paints) from, in priority order: a document's own `shell:` frontmatter (doc page only) → `?shell=` query param (and persists it) → `localStorage.mds_shell` → default. The shelf/library pages have no frontmatter, so they use query/localStorage/default only. Setting the attribute (`<html data-shell="press">`) early avoids a flash of the wrong shell; the two shells' CSS files are both always linked (cheap, no image/JS payload) and keyed off `[data-shell=press]`, so there is no FOUC and no second page load.
+5. **Heavy assets load only when the shell is actually press AND WebGL is available AND motion is not reduced.** `press-shell.js` is a dynamic `import()` gated on that check; it vendors three.js itself (`public/vendor/three.min.js`, lazy). Default shell pays nothing.
+6. **Fallback chain** (cheapest first): reduced motion → press tokens/typography but no canvas (flat jacket, same as the existing CSS-only press skin). No WebGL → same flat fallback. Both are the *existing* non-canvas DOM (shelf.js's typographic cover, or the book-page's flat `.press-jacket`), so "NoWebGL fallback with flat covers" costs nothing new to build — it's "don't mount the canvas."
+
+## How blocks/media plug in (unchanged, restated for this doc)
+
+Per `docs/COORDINATION.md` §1–6: agents still only write Markdown; new visual directives are new entries in `render.js`'s `DIRECTIVES` + `blocks.js`'s custom-element registry; they read tokens, respect the `motion` axis, embed media through the media API, and must degrade for local export. The press shell does not add a second parser — it is purely a frame around the one directive engine's output.
+
+## The flag, concretely (P1)
+
+- `?shell=press` on `/`, `/topic/:slug`, or `/v/:id` → sets `<html data-shell="press">`, writes `localStorage.mds_shell='press'`, strips the query param from the URL (`history.replaceState`) so sharing a plain link doesn't force the shell on a visitor.
+- `?shell=default` clears the stored preference (escape hatch).
+- A **shared-link visitor** (anon, no `localStorage`) only ever gets the press shell if the *link itself* carries `?shell=press` or the document's frontmatter sets `shell: press` — their own future visits aren't opted in, because there's no owner-only persistence check for them.
+- Production default is unchanged until Riley approves promoting it (`NORTH-STAR.md`/`DECISIONS.md`): no code path makes `press` the default without that approval; this doc's flag design is what makes that safe to ship opt-in behind CI's normal green-merges-automatically rule.
+
+## Migration plan (after Riley approves making it the default)
+
+1. Flip the *default* resolution in `shell-flag.js` from `'default'` to `'press'` (one line) behind an env/flag the team can instantly revert (`PRESS_SHELL_DEFAULT`), not a mass rewrite.
+2. Delete the old shelf/book DOM-only rendering paths only once the press shell has shipped to 100% for at least one full release cycle with no `prod-alert` and `e2e/release-check.mjs` covers it — until then both paths stay (press shell *wraps*, it doesn't replace, the reader).
+3. Retire `skins-press.css`/`press.js` (the CSS-only per-doc "press skin") in favour of the shell's own tokens, once no saved document still has `skin: press` in frontmatter (`check-invariants` can grep for remaining references before deletion).

@@ -1,0 +1,22 @@
+# mdshare: coordinating parallel agent work (read this before touching the frontend)
+
+_Last updated 2026-12-10 by Kit (main agent). If you are another agent working on mdshare (for example Remotion videos or chart/graph styles), read this first, and append a line under "Active streams" with your branch + scope._
+
+## Active streams
+- **press-full** (Kit, branch `agent/press-shell`, folder `projects/mdshare/press-full-2026-12-10/`). The whole reading experience moves to a Stripe-Press-style shell:
+  - a WebGL shelf of docs as 3D books, and a book page (sticky 3D book over a painterly background + the text column);
+  - mono bracket chrome labels.
+  - It ships behind a flag first and becomes the default after Riley approves.
+
+## The contract every stream must respect (do not fork these)
+1. **Agents write Markdown, period.** New visual features are new `:::directives` in the SAME directive engine (`public/assets/render.js` → `.md-dir` → `public/assets/blocks.js` registry, which builds custom elements from sanitized DOM). Do not add a second renderer, and no raw HTML/JS from markdown.
+2. **Blocks own no page chrome.** A block renders inside the text column. It must read only the design tokens: CSS custom properties from the skin contract (`api/_lib/contract.js` / `contract.generated.js`), with `--ink`, `--paper`, `--accent`, the font tokens, `--ease`, `--dur-ui`, `--dur-reveal`. The press shell will redefine these tokens. A block that hardcodes colours or fonts will look wrong in press.
+3. **Motion:** respect the `motion` axis (calm | lively | off) and `prefers-reduced-motion`; lazy-hydrate when scrolled into view; pause when off-screen.
+4. **Media** (rendered videos such as Remotion output, chart images): upload through the media API (`mdshare-kit upload`, or `create paste --attach`), and embed with `:::video` / `:::gallery` / `![](media:ID)`. No hotlinking or other storage.
+5. **Charts:** prefer a `:::chart` directive rendering SVG from data, using the tokens. Static images are only a fallback. The press shell will style the column; charts must not assume a white background.
+6. **Local export** (`npx mdshare render`, mcp/) bundles the same assets. A new block must work offline, or degrade to readable content.
+7. **Shipping:** follow the app's `CLAUDE.md` ("How changes ship") and `ship-with-checks`. Rebase on `origin/main` right before pushing, and keep commits scoped. If you touch `contract.js`, `blocks.js` or `render.js`, keep BOTH sides' additions when resolving conflicts.
+8. **Docs drift tests** (`tests/*docs-drift*`) keep `agents.md` / `guide.md` / `llms.txt` / `get_style_contract` in sync. Document every new directive in all four.
+
+## Who decides
+Riley approves default-look changes and anything public or irreversible (npm publish, pricing, deleting data). Opt-in features behind a flag may ship after checks pass.
