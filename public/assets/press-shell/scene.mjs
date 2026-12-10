@@ -18,7 +18,7 @@ import {
 
 const FOV = 30, CAM_Z = 6, BOOK_S = 1.3; // book page: the book is ~61% of the stage height
 const TAN = Math.tan((FOV / 2) * Math.PI / 180);
-const POSE_BOOK = { rx: -0.12, ry: 0.5, rz: 0.1 };
+const POSE_BOOK = { rx: -0.16, ry: 0.56, rz: 0.14 };
 const easeInOut = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const lerp = (a, b, t) => a + (b - a) * t;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -36,7 +36,7 @@ void main(){
   float m = foil * texture2D(foilMap, vUv).r;
   float fres = 1.0 - max(dot(N, V), 0.0);
   vec3 irid = 0.5 + 0.5 * cos(6.2832 * (vec3(0.0, 0.33, 0.67) + fres * 1.4 + vUv.y * 0.9 - vUv.x * 0.5 + shift));
-  vec3 fc = mix(vec3(0.9, 0.87, 0.8), irid, 0.38) * (0.6 + 0.55 * ndl) + spec * 0.9;
+  vec3 fc = base * (0.62 + 0.55 * irid) * (0.7 + 0.5 * ndl) + spec * 0.55 * irid;
   col = mix(col, fc, m) + spec * 0.06;
   gl_FragColor = vec4(col, opacity);
 }`;
@@ -154,7 +154,7 @@ export function mountShelf({ canvas, books, coverFor, start = 0, mobile, handoff
     const a = Math.abs(dx), s = Math.sign(dx), near = a < 1;
     return {
       x: s * (near ? a * G : G + (a - 1) * S), y: 0.02, z: near ? (1 - a) * 0.6 : 0,
-      rx: -0.06, ry: near ? lerp(0.38, 1.22, a) : 1.22, rz: near ? 0.05 * (1 - a) : 0,
+      rx: near ? lerp(-0.14, -0.06, a) : -0.06, ry: near ? lerp(0.5, 1.22, a) : 1.22, rz: near ? 0.1 * (1 - a) : 0,
       s: B * (near ? 1 - 0.2 * a : 0.8),
     };
   }

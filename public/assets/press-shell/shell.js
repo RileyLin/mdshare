@@ -330,7 +330,7 @@
           var a = el('a', 'ps-flat-book'); a.href = '/v/' + encodeURIComponent(bk.id); a.setAttribute('aria-label', bk.title);
           a.addEventListener('focus', function () { setFocus(i); placeMarquee(i); });
           flat.appendChild(a);
-          coverFor(bk).then(function (cv) { var im = el('img'); im.alt = ''; im.width = 256; im.height = 384; im.src = cv.front.toDataURL('image/jpeg', 0.86); a.appendChild(im); });
+          coverFor(bk).then(function (cv) { var im = el('img'); im.alt = ''; a.style.setProperty('--ps-spine', shade(cv.jacket[0], -0.1)); im.width = 256; im.height = 384; im.src = cv.front.toDataURL('image/jpeg', 0.86); a.appendChild(im); });
         });
         window.addEventListener('scroll', function () { var i = Math.max(0, Math.min(books.length - 1, Math.round(window.scrollY / step))); setFocus(i); placeMarquee(i); }, { passive: true });
         return;
@@ -410,7 +410,7 @@
     var scene = null;
     // The flat book shows at once (also the WebGL book's stand-in until its first frame).
     coverFor(book).then(function (cv) {
-      var img = el('img', 'ps-flat-cover'); img.alt = ''; img.width = 256; img.height = 384; img.src = cv.front.toDataURL('image/jpeg', 0.88); flat.appendChild(img);
+      var img = el('img', 'ps-flat-cover'); img.alt = ''; img.width = 256; img.height = 384; img.style.setProperty('--ps-spine', shade(cv.jacket[0], -0.1)); img.src = cv.front.toDataURL('image/jpeg', 0.88); flat.appendChild(img);
     });
     if (MODE === 'gl') {
       loadScene().then(function (S) {

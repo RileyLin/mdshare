@@ -136,3 +136,23 @@ test('the default shell downloads none of the press JS (inline loader only)', as
   assert.ok(!/<script src="\/assets\/press-shell/.test(out), 'shell.js is never a static <script src>');
   assert.match(out, /getAttribute\('data-shell'\)==='press'/);
 });
+
+// A press rule that is not scoped to html[data-shell="press"] leaks into the default shell (an
+// unscoped ::view-transition-old(root) rule once shortened the default Restyle cross-fade).
+test('every rule in skins-press-shell.css is scoped to html[data-shell="press"]', () => {
+  const css = fs.readFileSync(path.join(ROOT, 'public/assets/skins-press-shell.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const bad = [];
+  let inKeyframes = 0;
+  for (const m of css.matchAll(/([^{};]+)\{|\}/g)) {
+    if (!m[1]) { if (inKeyframes) inKeyframes--; continue; }
+    const pre = m[1].trim();
+    if (pre.startsWith('@keyframes')) { inKeyframes = 2; continue; }
+    if (inKeyframes || pre.startsWith('@')) continue;
+    let depth = 0, cur = '';
+    const parts = [];
+    for (const ch of pre) { if (ch === '(') depth++; if (ch === ')') depth--; if (ch === ',' && !depth) { parts.push(cur); cur = ''; } else cur += ch; }
+    parts.push(cur);
+    for (const sel of parts.map((x) => x.trim())) if (!sel.startsWith('html[data-shell="press"]')) bad.push(sel);
+  }
+  assert.deepEqual(bad, []);
+});
