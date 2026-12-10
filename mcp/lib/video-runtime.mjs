@@ -76,13 +76,18 @@ export function renderInRuntime(job) {
   const jobFile = join(job.workDir, 'job.json');
   mkdirSync(job.workDir, { recursive: true });
   writeFileSync(jobFile, JSON.stringify(job.payload));
+  // A stuck render (Chrome that never starts on a starved machine) must fail loudly, not hang an agent forever.
+  const limitS = Number(process.env.MDSHARE_VIDEO_TIMEOUT_S) || 420;
   return new Promise((res, rej) => {
-    const child = spawn(process.execPath, ['render.mjs', jobFile], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = ''; let err = '';
+    const child = spawn(process.execPath, ['render.mjs', jobFile], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    let out = ''; let err = ''; let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } }, limitS * 1000);
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; process.stderr.write(d); });
-    child.on('error', rej);
+    child.on('error', (e) => { clearTimeout(timer); rej(e); });
     child.on('close', (code) => {
+      clearTimeout(timer);
+      if (timedOut) return rej(new Error(`render timed out after ${limitS}s (the machine may be busy or Chrome got stuck). Retry; raise the limit with MDSHARE_VIDEO_TIMEOUT_S=<seconds>.`));
       if (code !== 0) return rej(new Error(`render failed (exit ${code}): ${err.trim().split('\n').slice(-6).join('\n')}`));
       try { res(JSON.parse(out.trim().split('\n').pop())); } catch { rej(new Error('render produced no result line: ' + out.slice(-300))); }
     });

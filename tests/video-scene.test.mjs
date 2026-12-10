@@ -252,3 +252,18 @@ test('runtime: source hash changes when a template file changes; cache key chang
   for (const change of [{ skin: 'press' }, { theme: 'dark' }, { scene: { a: 2 } }, { template: 'compare' }, { srcHash: 'h2' }]) assert.notEqual(k, rt.cacheKey({ ...base, ...change }));
   assert.equal(k, rt.cacheKey({ ...base }));
 });
+
+test('renderInRuntime: a hung render is killed after MDSHARE_VIDEO_TIMEOUT_S with an actionable error; a crash reports the stderr tail; success returns the result line', withHome(async (home) => {
+  const dir = join(home, 'runtime'); mkdirSync(dir, { recursive: true });
+  const job = (name) => ({ workDir: join(home, 'work', name), payload: { x: 1 } });
+  process.env.MDSHARE_VIDEO_TIMEOUT_S = '0.5';
+  try {
+    writeFileSync(join(dir, 'render.mjs'), 'setInterval(() => {}, 1000);\n');
+    await assert.rejects(rt.renderInRuntime(job('hang')), /timed out after 0\.5s[\s\S]*MDSHARE_VIDEO_TIMEOUT_S/);
+    process.env.MDSHARE_VIDEO_TIMEOUT_S = '20';
+    writeFileSync(join(dir, 'render.mjs'), 'console.error("boom: chrome missing"); process.exit(3);\n');
+    await assert.rejects(rt.renderInRuntime(job('crash')), /exit 3[\s\S]*boom: chrome missing/);
+    writeFileSync(join(dir, 'render.mjs'), 'console.log(JSON.stringify({ renderSeconds: 1.2, bytes: 5 }));\n');
+    assert.deepEqual(await rt.renderInRuntime(job('ok')), { renderSeconds: 1.2, bytes: 5 });
+  } finally { delete process.env.MDSHARE_VIDEO_TIMEOUT_S; }
+}));
