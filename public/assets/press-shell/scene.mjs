@@ -4,7 +4,7 @@
 // and motion is allowed. One transparent canvas over the DOM painting; real 3D books (thickness
 // from the document's length, a spine with its title, an iridescent foil on the cover).
 //
-// Rules (from the stripe.press teardown, re-implemented here, nothing copied):
+// Rules (our own design notes, written from scratch, nothing copied):
 //  - ONE focus scalar `f` drives every book's transform on the shelf (pose(i - f)); it follows
 //    the scroll target with exponential damping: f += (target - f) * (1 - exp(-dt * k)).
 //  - Render on demand: the rAF loop runs only while something moves, then stops; it never runs

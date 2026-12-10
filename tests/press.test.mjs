@@ -44,7 +44,7 @@ test('deriveFromAverage: a vivid cover colour (Prince of Persia blue, measuremen
   assert.ok(P.contrastRatio(t.accentInk, '#f3efe4') >= 6.5, `accentInk (used as text colour) is pushed even further, >= 6.5:1 (got ${P.contrastRatio(t.accentInk, '#f3efe4')})`);
 });
 
-test('deriveFromAverage: a pale, low-contrast cover (Dream Machine sky, measurements.md §4) still produces a contrast-safe accent, never a near-white-on-white failure', () => {
+test('deriveFromAverage: a pale, low-contrast cover (a pale sky, measurements.md §4) still produces a contrast-safe accent, never a near-white-on-white failure', () => {
   const P = loadPress();
   const t = P.deriveFromAverage({ r: 0xe2, g: 0xe9, b: 0xf0 }, false);
   assert.ok(P.contrastRatio(t.accent, '#f3efe4') >= 4.5, `even a pale cover still derives a readable accent (got ${P.contrastRatio(t.accent, '#f3efe4')})`);
@@ -161,7 +161,7 @@ test('mutation proof: removing the ensureContrast calls in deriveFromAverage let
   vm.createContext(sandbox);
   vm.runInContext(mutated, sandbox);
   const P = sandbox.window.MDSharePress;
-  // The Dream Machine pale-sky case from the real test above: without the guard, the accent is
+  // The pale-sky case from the real test above: without the guard, the accent is
   // the raw average colour itself, which is well under 4.5:1 against the light paper/card.
   const t = P.deriveFromAverage({ r: 0xe2, g: 0xe9, b: 0xf0 }, false);
   assert.ok(P.contrastRatio(t.accent, '#f3efe4') < 4.5, 'without ensureContrast, the pale-cover case must fail the 4.5:1 floor -- proving the guard is load-bearing');

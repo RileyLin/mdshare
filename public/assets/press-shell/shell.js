@@ -42,7 +42,7 @@
     { slug: "whistler-nocturne", title: "Nocturne: Blue and Gold—Southampton Water", artist: "James McNeill Whistler", date: "1872", source: "https://www.artic.edu/artworks/56905", avg: "#5b5e55" },
     { slug: "monet-wheatstacks", title: "Stacks of Wheat (End of Summer)", artist: "Claude Monet", date: "1890–91", source: "https://www.artic.edu/artworks/64818", avg: "#8d867c" }
   ];
-  // Page tints, peach -> pale blue (stripe.press measured base #E2E9F0).
+  // Page tints, peach -> pale blue (base #E2E9F0).
   var TINTS = ['#f3e2d6', '#f1e6dc', '#ede7df', '#e8e8e2', '#e4e8ea', '#e2e9f0', '#e6e5ee', '#efe3e3'];
   // Jacket colours for the procedural cover: [background, ink, foil].
   var JACKETS = [
@@ -361,16 +361,16 @@
     var fm = /^---[ \t]*\r?\n([\s\S]{0,600}?)\r?\n---/.exec(md), meta = {};
     if (fm) fm[1].split(/\r?\n/).forEach(function (l) { var kv = /^\s*([a-zA-Z]+)\s*:\s*([\w-]+)\s*$/.exec(l); if (kv) meta[kv[1]] = kv[2]; });
     var body = fm ? md.slice(fm[0].length) : md;
-    var im = /!\[[^\]\n]{0,300}\]\(\s*<?(media:[\w-]{1,64}|https?:\/\/[^\s)>]{1,500})/.exec(body);
     var book = {
       id: D.id || 'doc', title: D.title || (document.title || '').replace(/ — mdshare$/, ''), lang: D.lang || (isCjk(D.title) ? 'zh' : ''),
-      chars: body.length, topic: '', cover: meta.cover ? '/api/media/' + meta.cover : im ? (im[1].indexOf('media:') === 0 ? '/api/media/' + im[1].slice(6) : im[1]) : '',
+      chars: body.length, topic: '', cover: meta.cover ? '/api/media/' + meta.cover : '', // explicit `cover:` only (topics.js docCoverInfo)
       backdrop: meta.backdrop || '',
     };
     var owner = !!D.authed, handoff = takeHandoff();
     if (handoff && handoff.id !== book.id) handoff = null;
     var p = paintingFor(book.id, book.backdrop);
     d.style.setProperty('--ps-tint', tintFor(book.id));
+    d.setAttribute('data-ps-cover', book.cover ? 'art' : 'procedural');
     var st = stage();
     var right = [];
     if (!owner) right.push(label('SHARED DOCUMENT'));

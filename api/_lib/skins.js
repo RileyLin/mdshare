@@ -28,8 +28,8 @@ const nanoid = (size) => randomBytes(size).toString('base64url').slice(0, size);
 // styled like Anthropic's own section nav, and a Published/Team/Category metadata table right
 // under the title. Opt-in only (frontmatter `skin: research`, the Aa panel, Restyle's generator);
 // ships alongside the unchanged default/warm look (research-skin-2026-12-09/PLAN.md).
-// 'press' (press-2026-12-09): another eleventh-base sibling, Stripe Press (press.stripe.com)
-// inspired -- a book-jacket feel (full-bleed per-doc cover, big serif chapter openers,
+// 'press' (press-2026-12-09): another eleventh-base sibling, a fine-press
+// book-jacket feel (full-bleed per-doc cover, big serif chapter openers,
 // near-chromeless reading). Opt-in only: it is NOT the `warm`/auto default and this file's own
 // DEFAULTS/BASE_DEFAULT_PARTS below give it a safe, standalone, contrast-checked look with no
 // cover image present -- see public/assets/skins-press.css (visual rules) and

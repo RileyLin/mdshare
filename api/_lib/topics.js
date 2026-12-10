@@ -521,8 +521,10 @@ export async function topicDocs(me, slugRaw, { limit = 200 } = {}) {
 }
 
 // ---------- Press shell: the 3D book's cover data (press-full-2026-12-10) ----------
-// docCoverInfo(markdown) -> {chars, cover, backdrop}: thickness ∝ length; cover priority
-// frontmatter `cover:` media id -> the first Markdown image -> '' ("draw the procedural cover").
+// docCoverInfo(markdown) -> {chars, cover, backdrop}: thickness ∝ length; cover art comes ONLY
+// from an explicit frontmatter `cover:` media id, else '' ("draw the procedural cover").
+// The first body image is deliberately NOT used (press-default 2026-12-10): it is usually a
+// screenshot or a chart, and a screenshot of a shelf put other books' titles on this doc's jacket.
 const COVER_FM = /^---[ \t]*\r?\n([\s\S]{0,600}?)\r?\n---[ \t]*(?:\r?\n|$)/;
 const COVER_SLUG = /^[\w-]{1,64}$/;
 function coverFrontmatter(md) {
@@ -535,18 +537,11 @@ function coverFrontmatter(md) {
   }
   return { meta, body: String(md).slice(m[0].length) };
 }
-// First Markdown image: `![alt](media:ID)` (the media API's own embed form) or an http(s) URL.
-// Anything else (data:, javascript:, relative paths) is ignored -- the procedural cover is used.
-const IMG = /!\[[^\]\n]{0,300}\]\(\s*<?(media:[\w-]{1,64}|https?:\/\/[^\s)>]{1,500})>?(?:\s+"[^"\n]{0,200}")?\s*\)/;
 
 export function docCoverInfo(md) {
   const { meta, body } = coverFrontmatter(md);
   let cover = '';
   if (meta.cover && COVER_SLUG.test(meta.cover)) cover = `/api/media/${meta.cover}`;
-  else {
-    const m = IMG.exec(body);
-    if (m) cover = m[1].startsWith('media:') ? `/api/media/${m[1].slice(6)}` : m[1];
-  }
   const backdrop = meta.backdrop && COVER_SLUG.test(meta.backdrop) ? meta.backdrop : '';
   return { chars: body.length, cover, backdrop };
 }

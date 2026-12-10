@@ -48,7 +48,7 @@ stay `font-src 'self'` for them. No glyphs, hinting or metadata were modified.
 Press shell (`public/assets/skins-press-shell.css`, press-full-2026-12-10), Latin subset only,
 Google Fonts' own `latin` unicode-range slice, downloaded 2026-12-10 (wOF2 magic verified):
 - `instrumentserif-italic-latin.woff2` (15 KB) — `Instrument Serif` italic 400, SIL OFL 1.1. The
-  shell's display face (titles, the marquee), standing in for Stripe Press's licensed Cardinal
+  shell's display face (titles, the marquee), standing in for licensed display faces such as Cardinal
   Fruit until Riley decides on buying fonts.
 - `plexmono-400-latin.woff2`, `plexmono-500-latin.woff2` (10 KB each) — `IBM Plex Mono`, SIL OFL
   1.1. The shell's bracket labels (`[ESC] TO SHELF`), standing in for Suisse Mono.

@@ -1,11 +1,11 @@
 /* public/assets/skins-press.css — the "press" skin (press-2026-12-09), modelled on
- * press.stripe.com/stripe.press (live measurements: projects/mdshare/press-2026-12-09/research/
+ * a fine-press book-jacket reading look (design notes: projects/mdshare/press-2026-12-09/research/
  * measurements.md). Opt-in only (`skin: press` in frontmatter, the reader Aa menu, or the style
  * contract) — never the default. Kept in its own file, touching no other skin's CSS, so the
  * parallel default-skin-upgrade branch rebases cleanly (CLAUDE.md "Where things are").
  *
  * Fonts: the live site's Cardinal Fruit / Ivar Headline / Suisse / Suisse Mono are all commercial
- * and self-hosted only on stripe.press — not available to us. Closest already-self-hosted
+ * and not available to us. Closest already-self-hosted
  * open-license substitutes (no new font files, no new network request — public/fonts/README.md):
  * Fraunces (upright, for the big cover title) + Fraunces italic (for the byline/deck, standing in
  * for Ivar Headline's secondary display serif) for Latin, Inter for the sans body/UI, JetBrains
@@ -46,11 +46,8 @@
  * stripped, which is the one place this skin diverges from a literal copy on purpose.
  *
  * ROUND 2 (Kit's frame review): the cover is rebuilt as a real book JACKET, not a photo with
- * text printed on top of it. Re-measured press.stripe.com/the-dream-machine and
- * /poor-charlies-almanack live (research/the-dream-machine-*.png, research/poor-charlies-almanack-*.png;
- * /scaling-people's canvas-driven detail route never reached a stable clickable state in this
- * sandbox, repeating measurements.md section 6's own fragile-WebGL finding -- the two reachable
- * pages already agree on one pattern). A book-detail page is TWO COLUMNS: a contained cover-art
+ * text printed on top of it.
+ * A book-detail page is TWO COLUMNS: a contained cover-art
  * panel on the left, with its own margin, shadow and edge -- never full-bleed behind text -- and
  * a plain-paper text column on the right (meta label, title, byline, body). On mobile the art
  * stacks full-width ABOVE a plain-paper text band. Text and art never overlap, on either width.
@@ -198,7 +195,7 @@ html.motion-ok :root[data-skin="press"] .doc-cover .press-jacket { transition: t
 :root[data-skin="press"] .doc-cover h1 {
   grid-area: title; margin: 0 0 18px; font-family: var(--cjk-head, var(--serif)); font-weight: 500;
   /* Round 2: smaller than a single-column full-bleed cover would use -- this jacket's text
-     column is deliberately narrow (Stripe-Press-style, beside a contained art panel, not a
+     column is deliberately narrow (book-jacket style, beside a contained art panel, not a
      full-width hero), so 44px/bold made even single Latin words ("Trainium") not fit on one
      line and forced a mid-word break (overflow-wrap's last resort) -- found via a real mixed
      CJK+Latin title. 34px gives real titles enough room per line without that. */

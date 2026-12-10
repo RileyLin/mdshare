@@ -77,12 +77,13 @@ test('docShellHint reads only a valid `shell:` frontmatter value', () => {
   assert.equal(docShellHint('# T\n\nshell: press'), '');
 });
 
-test('docCoverInfo: cover priority frontmatter > first image > procedural; length excludes frontmatter', async () => {
+test('docCoverInfo: cover art only from frontmatter `cover:`, never the first body image (a shelf screenshot put other books on the jacket); length excludes frontmatter', async () => {
   process.env.MDSHARE_HMAC_SECRET ||= 'test-hmac-secret';
   const { docCoverInfo } = await import('../api/_lib/topics.js');
   assert.deepEqual(docCoverInfo('---\ncover: abc_123\nbackdrop: cole-niagara\n---\n# T\n\n![x](media:zzz)'), { chars: '# T\n\n![x](media:zzz)'.length, cover: '/api/media/abc_123', backdrop: 'cole-niagara' });
-  assert.equal(docCoverInfo('# T\n\n![a](media:Med_1)').cover, '/api/media/Med_1');
-  assert.equal(docCoverInfo('# T\n\n![a](https://img.example/x.png "t")').cover, 'https://img.example/x.png');
+  assert.equal(docCoverInfo('# T\n\n![a](media:Med_1)').cover, '', 'a body media image is content, not a jacket');
+  assert.equal(docCoverInfo('# T\n\n![a](https://img.example/x.png "t")').cover, '', 'a body URL image is content, not a jacket');
+  assert.equal(docCoverInfo('---\ncover: bad/slug\n---\n# T').cover, '', 'an invalid cover id is ignored');
   assert.equal(docCoverInfo('# T\n\n![a](javascript:alert(1))').cover, '');
   assert.equal(docCoverInfo('# T\n\n![a](data:image/png;base64,AAAA)').cover, '');
   assert.equal(docCoverInfo('# T\n\n![a](./rel.png)').cover, '');

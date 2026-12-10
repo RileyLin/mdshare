@@ -19,6 +19,7 @@ import { startFakeOpenAI } from './fake-openai.mjs';
 import { startServer } from './server.mjs';
 import { installCdnStubs } from './_cdn-stubs.mjs';
 import { runPressShellFlag, runPressShellShelf, runPressShellBook, runPressShellShared, runPressShellFallbacks } from './press-shell.mjs';
+import { runPressDefaultNoThirdParty } from './press-default.mjs';
 import { makeDocs, checkInPage, monkey } from './fuzz.mjs';
 import { FIXTURES as RM_FIXTURES, fixtureConceptRows } from './_reading-modes-fixtures.mjs';
 
@@ -9056,6 +9057,7 @@ const RUNNERS = {
   'press-shell-book': (ctx, ok) => runPressShellBook(ctx, ok, PS_HELPERS),
   'press-shell-shared': (ctx, ok) => runPressShellShared(ctx, ok, PS_HELPERS),
   'press-shell-fallbacks': (ctx, ok) => runPressShellFallbacks(ctx, ok, PS_HELPERS),
+  'press-default-no-third-party': (ctx, ok) => runPressDefaultNoThirdParty(ctx, ok, PS_HELPERS),
   'home-page': runHomePage,
   'create-paste-ui': runCreatePasteUi,
   'anon-private-gate': runAnonPrivateGate,

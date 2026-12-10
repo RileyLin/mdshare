@@ -294,7 +294,7 @@
   },
   {
     "id": "press-skin",
-    "name": "Press skin (press-2026-12-09): opt-in Stripe Press-style book jacket, cover colour derivation, chapter openers, motion",
+    "name": "Press skin (press-2026-12-09): opt-in fine-press book jacket, cover colour derivation, chapter openers, motion",
     "path": "/v/:id",
     "steps": [
       "seed a document with skin: press and a leading cover-image-only paragraph right after the title; seed a second with skin: press and NO image at all",
@@ -1617,6 +1617,21 @@
       "flat mode, one flat cover per book, no canvas",
       "book page shows the flat book",
       "three.js never downloaded"
+    ]
+  },
+  {
+    "id": "press-default-no-third-party",
+    "name": "Press default: no third-party titles; a body image never becomes the jacket",
+    "path": "/v/:id?shell=press",
+    "steps": [
+      "seed a doc whose first image is a screenshot",
+      "shelf covers=1",
+      "open the book page and the shelf at 1440 and 390"
+    ],
+    "assertions": [
+      "covers=1 gives cover '' (procedural jacket) for a body image",
+      "book page data-ps-cover=procedural",
+      "no third-party press title in the book page or shelf DOM (text, alt, title, aria-label)"
     ]
   }
 ]
