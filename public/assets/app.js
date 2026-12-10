@@ -596,9 +596,23 @@
   var BUDOUX_SRC = { parser: '/vendor/budoux-0.10.5/parser.js', model: '/vendor/budoux-0.10.5/data/models/zh-hans.js' };
   var budouxLoading = null;
   function loadBudoux() {
+    // local-mode-2026-12-09 fix (also a real production robustness gap, not local-export-only):
+    // `import()` of an absolute path is fetched against the page's origin root. Under `file:`
+    // that's the literal filesystem root, and Chromium/Firefox both treat a `file:` document as
+    // an opaque ('null') origin for module fetches, so the request is BOTH pointed at a path
+    // that cannot exist there AND blocked by CORS before it could resolve regardless -- the
+    // browser logs "Failed to load resource"/a CORS error to the console the moment the request
+    // is ISSUED, independent of the `.catch`-equivalent rejection handler below (that only stops
+    // an unhandled-rejection error; it can't un-log a request the network layer already failed).
+    // Skip the attempt entirely in that one case, so the only user-visible effect is the exact
+    // same graceful no-wrap fallback the rejection handler already provides for every other
+    // failure (offline, blocked, 404) -- never a console error for something that can never
+    // succeed. Any `http(s):` deployment (hosted or self-hosted) is completely unaffected.
     if (!budouxLoading) {
-      budouxLoading = Promise.all([import(BUDOUX_SRC.parser), import(BUDOUX_SRC.model)])
-        .then(function (mods) { return new mods[0].Parser(mods[1].model); });
+      budouxLoading = typeof location !== 'undefined' && location.protocol === 'file:'
+        ? Promise.reject(new Error('budoux: skipped under file: (dynamic import cannot succeed there)'))
+        : Promise.all([import(BUDOUX_SRC.parser), import(BUDOUX_SRC.model)])
+          .then(function (mods) { return new mods[0].Parser(mods[1].model); });
     }
     return budouxLoading;
   }

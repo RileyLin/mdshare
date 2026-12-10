@@ -8,7 +8,48 @@ Markdown as a beautifully rendered page, read back reader feedback, and restyle 
 looks — all from an MCP client (Claude Code, Codex, Cursor, OpenClaw, ...) or the bundled
 `mdshare-cli`.
 
-## Install
+## Local export (offline, no account, no token)
+
+`mdshare render` turns one Markdown file into one self-contained HTML file that looks exactly
+like the hosted reading page and works with the network fully off -- no sign-up, no token, no
+server at all. It embeds the SAME renderer/skins/blocks client code the hosted page serves (built
+from this monorepo's own source at publish time, never a fork), so blocks, skins, dark mode,
+reduced motion and the opening animation all still work.
+
+```bash
+npx mdshare render report.md                      # -> report.html, one file, open it anywhere
+npx mdshare render report.md -o out.html --skin studio --motion calm
+npx mdshare lint report.md                         # the same checks a hosted publish receipt shows
+npx mdshare init-skill                              # writes generic writing/formatting conventions
+                                                     # into .claude/skills/mdshare-writing/SKILL.md
+                                                     # (not a personal rulebook) so your own agent
+                                                     # can polish Markdown before rendering it
+```
+
+What it does, automatically:
+- **Local images/video are inlined** as `data:` URIs (so one `.html` file is the whole document);
+  above ~20MB of local media it warns and suggests `--no-inline-media`, which copies the files
+  beside the output instead of inlining them.
+- **CJK uses the reader's own system fonts** -- no multi-megabyte Chinese webfont is ever
+  bundled. Self-hosted **Latin** fonts (Studio/Editorial/etc. skins) are inlined only when the
+  individual file is under about 60KB; a larger one is dropped so that font name falls through to
+  a plain system serif/sans/mono instead -- either way, zero network requests.
+- **Mermaid is included only if the document actually uses a ```mermaid block**; `highlight.js`
+  only if it has a code fence. A plain text document therefore ships without either.
+- **Server-only features are hidden, not broken**: no sharing panel, no feedback dock, no inline
+  AI "explain this", no owner account UI. `:::question`/`:::question-multi`/`:::question-text`
+  cards render read-only (exactly like a public reader sees them on the hosted page) with one
+  added "copy my answers" button -- tap a choice, then copy a short text block to paste back to
+  your own agent.
+- **A typical text document is well under a megabyte**; one with several self-hosted skin fonts,
+  a mermaid diagram, or embedded video runs larger -- `mdshare render` prints an exact size
+  breakdown (css/js/media/markdown) every time, never a guess.
+
+Verified with Playwright (zero `page.on('request')` events beyond the file's own load, zero
+console/page errors, at 390px and 1280px, light/dark/reduced-motion) -- see this monorepo's
+`e2e/local-export-check.mjs`.
+
+## Install (the MCP server + token-based tools)
 
 ```bash
 claude mcp add mdshare --env MDSHARE_AGENT_TOKEN=<your-token> -- npx -y mdshare
@@ -108,9 +149,11 @@ any other failure (400/401/404/429) says so plainly instead.
 ## mdshare-cli
 
 A dependency-free CLI covering the same ground without an MCP client: `mdshare-cli login|status|
-search|read|create|publish|feedback|ack|resolve|versions|setup`. Run `npx -y -p mdshare mdshare-cli`
-with no arguments for the full command list. The token is **never** a CLI argument — only
-`MDSHARE_AGENT_TOKEN`, `MDSHARE_AGENT_TOKEN_FILE`, or `--token-file <path>`.
+search|read|create|publish|feedback|ack|resolve|versions|setup|render|lint|init-skill`. Run
+`npx -y -p mdshare mdshare-cli` with no arguments for the full command list. The token is
+**never** a CLI argument — only `MDSHARE_AGENT_TOKEN`, `MDSHARE_AGENT_TOKEN_FILE`, or
+`--token-file <path>`. `render`/`lint`/`init-skill` (see "Local export" above) need none of that
+— they never touch the network at all.
 
 ## License
 

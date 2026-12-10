@@ -18,7 +18,7 @@ export { TOOLS, callTool, resolveAgentToken } from "./tools.js";
 const server = new Server(
   {
     name: "mdshare",
-    version: "1.2.0",
+    version: "1.3.0",
   },
   {
     capabilities: {
@@ -59,8 +59,28 @@ const isDirectRun = process.argv[1] != null && (() => {
   try { return realpathSync(process.argv[1]) === fileURLToPath(import.meta.url); } catch { return false; }
 })();
 if (isDirectRun) {
-  main().catch((err) => {
-    console.error("mdshare fatal error:", err);
-    process.exit(1);
-  });
+  // Local mode (local-mode-2026-12-09, Step 1 only): `npx mdshare render|lint|init-skill ...`
+  // must work from the package's OWN bin name ("mdshare" -> dist/index.js, this file) without
+  // starting the MCP stdio server or needing an agent token/MCP client at all -- these three
+  // commands are fully offline. Checked BEFORE main()/the stdio transport connects: an MCP
+  // client (Claude Code, Codex, OpenClaw, ...) always launches this with NO argv beyond the
+  // bin path itself, so process.argv[2] is undefined for every real MCP launch and this branch
+  // never fires for them; only a human typing `npx mdshare render ...` at a terminal hits it.
+  // Dynamic import (not a static one) so a TypeScript build never needs type info for a sibling
+  // plain-.mjs file outside src/ -- same "resolve at runtime, not compile time" pattern
+  // mdshare-cli.mjs's own mcpToolNames() already uses for dist/tools.js.
+  const localCommand = process.argv[2];
+  if (localCommand === "render" || localCommand === "lint" || localCommand === "init-skill") {
+    import(new URL("../bin/local-render.mjs", import.meta.url).href).then((mod: any) =>
+      mod.runLocalCli(process.argv.slice(2))
+    ).then((code: number) => process.exit(code || 0), (err: unknown) => {
+      console.error(err instanceof Error ? err.message : String(err));
+      process.exit(1);
+    });
+  } else {
+    main().catch((err) => {
+      console.error("mdshare fatal error:", err);
+      process.exit(1);
+    });
+  }
 }

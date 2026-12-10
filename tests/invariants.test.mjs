@@ -734,7 +734,7 @@ for (const [id, label, file, fn] of restyleHtmlMutations) {
 test('invariant "mcp-pack-complete" fails when mcp/package.json has no prepack build script', () => {
   const dir = copyRepo();
   try {
-    edit(dir, 'mcp/package.json', (s) => s.replace('"prepack": "tsc",\n    ', ''));
+    edit(dir, 'mcp/package.json', (s) => s.replace('"prepack": "node scripts/build-local-assets.mjs && tsc",\n    ', ''));
     const r = run(dir);
     assert.equal(r.code, 1, r.out);
     assert.match(r.out, /✗ mcp-pack-complete /, r.out);

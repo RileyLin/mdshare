@@ -13,6 +13,12 @@
 //
 // Usage:
 //   mdshare-cli status
+//   mdshare-cli render <file.md> [-o out.html] [--skin NAME] [--motion calm|lively|off]
+//               [--no-inline-media]   local-mode-2026-12-09: offline, zero-network, one-file
+//               export of the SAME reader page the hosted product serves (bin/local-render.mjs).
+//   mdshare-cli lint <file.md> [--json] [--strict]   same checks a hosted publish receipt shows.
+//   mdshare-cli init-skill [--target claude-skill|agents-md]   writes the bundled, generic
+//               mdshare writing/formatting conventions into this project.
 //   mdshare-cli search "<text>" [--limit N] [--offset N] [--json]   (full text, Chinese too)
 //   mdshare-cli search [--q TERM] [--kind paste|diagram|archify|all] [--limit N] [--offset N]  (catalog)
 //   mdshare-cli recent [--kind K] [--limit N] [--offset N]      (alias for search with no --q)
@@ -690,6 +696,17 @@ async function main() {
     case 'translate': return cmdTranslate(positional, flags);
     case 'collection': return cmdCollection(positional, flags);
     case 'collections': return cmdCollections(positional, flags);
+    // Local mode (local-mode-2026-12-09, Step 1 only): render/lint/init-skill are fully offline,
+    // zero-network, zero-token commands -- implemented in their own file (bin/local-render.mjs)
+    // since none of their logic touches the agent-token/fetch machinery every other command in
+    // THIS file depends on. Dynamic import (same pattern mcpToolNames() below already uses for
+    // ../dist/tools.js) so a broken/unbuilt local-assets bundle never breaks the OTHER commands.
+    case 'render': case 'lint': case 'init-skill': {
+      const { runLocalCli } = await import(new URL('./local-render.mjs', import.meta.url).href);
+      const code = await runLocalCli([command, ...rest]);
+      if (code) process.exitCode = code;
+      return;
+    }
     default:
       process.stderr.write([
         'mdshare-cli — portable CLI for the mdshare agent API',
@@ -731,6 +748,13 @@ async function main() {
         '  publish <id> --kind K --public true|false',
         '  setup <claude-code|codex|cursor|openclaw|curl> [--base-url URL]   print a copy-paste MCP',
         '        config snippet for that agent (never a real token -- always the <your-token> placeholder)',
+        '',
+        '  render <file.md> [-o out.html] [--skin NAME] [--motion calm|lively|off] [--no-inline-media]',
+        '        local-mode-2026-12-09: offline, one-file export of the hosted reader page. No token,',
+        '        no network -- works without ever running `login`.',
+        '  lint <file.md> [--json] [--strict]   the same checks a hosted publish receipt shows.',
+        '  init-skill [--target claude-skill|agents-md]   write the bundled, generic mdshare',
+        '        writing/formatting conventions into this project (not a personal rulebook).',
         '',
         'Token: set MDSHARE_AGENT_TOKEN or MDSHARE_AGENT_TOKEN_FILE (env), or --token-file <path>.',
         'Never pass a token as a bare CLI argument.',
