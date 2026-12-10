@@ -316,11 +316,22 @@ The restyle, before and after.
 :::
 ````
 
-### Explanatory images: diagrams vs. metaphors
+### Explanatory images: real things, diagrams, and metaphors
 
-An agent writing a document picks between two different kinds of image, depending on what the
-picture needs to do:
+An agent writing a document first decides whether it's showing something REAL (a company, a
+product, a page, a job post, a chart someone actually published) or an IDEA. A real thing gets a
+screenshot or the company's own logo, captioned with the source and the capture date; an idea
+gets a diagram or a generated metaphor illustration. **No stock photos** (no Unsplash etc.) — a
+stock photo is generic and never actually about your document.
 
+- **A screenshot**, for a real page: the writing agent runs `mdshare-cli screenshot <url>
+  [--selector CSS] [--highlight "CSS or text"] [--width 1280|390] [--full] [--doc ID]`. It
+  dismisses common cookie banners on a best-effort basis, can draw a highlight box around an
+  element or matched text and crop to one element, and prints the snippet plus a caption line
+  with the source URL and the capture date.
+- **A company logo**, for a real company/product: `mdshare-cli logo <domain>` fetches the
+  logo straight from that company's own site (its apple-touch-icon, `<link rel="icon">`, an
+  `og:image` fallback, or an SVG logo in the page header) — no third-party logo API, no signup.
 - **A diagram**, when the picture must be ACCURATE — a process, an architecture, a before/after
   number. The writing agent generates this itself as an SVG with real text in it, then embeds it
   directly as `![a short description](data:image/svg+xml;base64,<...>)`. No upload step, stays a
@@ -336,7 +347,7 @@ picture needs to do:
   written in the prose around it instead: a one-sentence caption naming the idea, plus real alt
   text describing what's shown.
 
-Every document should carry at least one image of either kind; publishing without one shows a
+Every document should carry at least one image of some kind; publishing without one shows a
 soft reminder, never a block. How many is "enough" depends on the kind of document — a quick
 status update needs one cover-ish image, a longer explainer wants one per major idea (up to
 about four), and a decision memo wants a diagram of the options alongside its cover.

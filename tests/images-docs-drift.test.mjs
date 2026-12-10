@@ -35,6 +35,11 @@ for (const [name, text] of [['agents.md', agents], ['guide.md', guide], ['llms.t
   test(`${name} mentions the image generation command`, () => {
     assert.match(text, /mdshare-cli image|`image`/);
   });
+  test(`${name} documents the real-vs-idea split and the screenshot/logo commands, and says no stock photos`, () => {
+    assert.match(text, /screenshot/i);
+    assert.match(text, /logo/i);
+    assert.match(text, /stock/i);
+  });
 }
 
 test('agents.md mentions imageGuidance on the get_style_contract tool row', () => {
@@ -48,6 +53,11 @@ test('api/_lib/contract.js IMAGE_GUIDANCE has the same core facts the docs descr
   assert.match(IMAGE_GUIDANCE.noTextInGeneratedImages, /text/i);
   assert.match(IMAGE_GUIDANCE.tools.cliImage, /mdshare-cli image/);
   assert.match(IMAGE_GUIDANCE.tools.cliDiagram, /mdshare-cli diagram/);
+  assert.match(IMAGE_GUIDANCE.realVsIdea, /real/i);
+  assert.match(IMAGE_GUIDANCE.realVsIdea, /idea/i);
+  assert.match(IMAGE_GUIDANCE.noStockPhotos, /stock/i);
+  assert.match(IMAGE_GUIDANCE.tools.cliScreenshot, /mdshare-cli screenshot/);
+  assert.match(IMAGE_GUIDANCE.tools.cliLogo, /mdshare-cli logo/);
 });
 
 test('lint.js warns (info, non-blocking) when a document has zero images, and stays quiet with one', () => {

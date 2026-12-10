@@ -422,8 +422,23 @@ ask: review           (dynamic document endings, see below; any short word, defa
 
 ## Explanatory images (images-2026-12-09): every document should carry at least one
 
-Two kinds, different tool for each -- get_style_contract's `imageGuidance` field is the live,
-authoritative version of this.
+FIRST decide: is this document showing a REAL thing (a company, a product, a page, a job post, a
+chart someone actually published), or an IDEA? get_style_contract's `imageGuidance` field is the
+live, authoritative version of this. **No stock photos** (no Unsplash etc. for now).
+
+REAL thing -- screenshot it or grab the company's own logo, captioned with the source + date:
+mdshare-cli screenshot <url> [--selector CSS] [--highlight "CSS or text"] [--width 1280|390]
+  [--full] [--doc ID] [--alt "..."]
+  Dismisses common cookie banners (best effort), can highlight an element/matched text and crop
+  to --selector, uploads, and prints the snippet plus a caption line with the source URL and the
+  capture date. Refuses non-http(s) and private/localhost URLs. In a public doc, capture only a
+  page the source itself makes publicly accessible.
+mdshare-cli logo <domain> [--doc ID]
+  Fetches the company's OWN logo from its site (apple-touch-icon, <link rel="icon">, an og:image
+  fallback, or an SVG logo in the page header), picks the largest square-ish one, uploads it. No
+  third-party logo API, no signup.
+
+IDEA -- two kinds, different tool for each:
 
 DIAGRAM (must be ACCURATE: a process, an architecture, a number comparison) -- write it yourself
 as an SVG with real `<text>` elements and embed it inline, no upload needed:

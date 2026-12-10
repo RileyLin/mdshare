@@ -233,7 +233,23 @@ version of this; the short version:
   cover + 1 per major concept (up to about 4 total); a decision memo wants 1 + a diagram of the
   options being decided between; a research doc wants 1 + a diagram for each comparison/number it
   leans on.
-- **Diagram vs. metaphor -- pick the right tool, not the prettier one:**
+- **Real thing, or idea -- decide this FIRST, before picking a tool** (images-2026-12-09, Riley's
+  decision on cards /v/yeDj9BItHu): a REAL thing -- a company, a product, a page, a job post, a
+  chart someone actually published -- gets a **screenshot or the company's own logo**, captioned
+  with the source URL and the capture date. An **idea** (an abstract point, a feeling, a made-up
+  number) gets a **diagram or a generated metaphor image** (below). **No stock photos** (no
+  Unsplash/Pexels/etc.) -- a stock photo is generic and never actually about your document.
+  - `mdshare-cli screenshot <url> [--selector CSS] [--highlight "CSS or text"] [--width 1280|390]
+    [--full] [--doc ID] [--alt "..."]` captures a real page: dismisses common cookie banners
+    (best effort), optionally highlights an element/matched text or crops to `--selector`,
+    uploads, and prints the snippet plus a caption line with the source URL and capture date.
+    Refuses non-http(s) and private/localhost URLs. In public docs, capture only pages the
+    source itself makes publicly accessible.
+  - `mdshare-cli logo <domain> [--doc ID]` fetches the company's OWN logo from its site
+    (apple-touch-icon, `<link rel="icon">`, an `og:image` fallback, or an SVG logo in the page
+    header), picks the largest square-ish one, and uploads it -- no third-party logo API, no
+    signup.
+- **Diagram vs. metaphor, for an idea -- pick the right tool, not the prettier one:**
   - **Diagram** (must be ACCURATE -- a process, an architecture, a number comparison): write it
     yourself as an SVG with real `<text>` elements, then embed it inline as
     `![alt](data:image/svg+xml;base64,<base64 of the SVG bytes>)` -- no upload needed, stays a
