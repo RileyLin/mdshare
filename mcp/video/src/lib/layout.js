@@ -5,7 +5,7 @@
 import { wrapText, textWidth } from './text.js';
 
 export const BASE_FONT = 28;
-const MIN_FONT = 16; // below this a 720p clip is not readable on a phone
+const MIN_FONT = 18; // below this a 720p clip is not readable on a phone
 
 function sizeNode(label) {
   const maxLine = 250;

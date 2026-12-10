@@ -16,14 +16,14 @@ const str = (v, max, what) => { need(typeof v === 'string' && v.trim(), `${what}
 const optStr = (v, max) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : '');
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-function captionLines(text, size = 34, maxWidth = 1120, maxLines = 2) {
+function captionLines(text, size = 40, maxWidth = 1060, maxLines = 2) {
   const lines = wrapText(text, size, maxWidth);
   if (lines.length <= maxLines) return lines;
   const kept = lines.slice(0, maxLines);
   kept[maxLines - 1] = kept[maxLines - 1].replace(/[\s,.;:，。；：、]*$/, '') + '…';
   return kept;
 }
-function titleLines(text) { return text ? wrapText(text, 40, 1120).slice(0, 2) : []; }
+function titleLines(text) { return text ? wrapText(text, 44, 1120).slice(0, 2) : []; }
 
 function finish(scene) {
   need(scene.durationInFrames <= VIDEO.maxFrames, `video would be ${(scene.durationInFrames / VIDEO.fps).toFixed(1)} s; the limit is ${VIDEO.maxSeconds} s. Use fewer steps.`);
@@ -108,11 +108,11 @@ export function buildTimelineScene(spec) {
   const intro = 36; const stepF = clamp(Math.floor((VIDEO.maxFrames - 40 - intro - 84) / n), 45, 72);
   const events = spec.events.map((e, i) => {
     const title = str(String(e.title ?? ''), 80, `events[${i}].title`);
-    return { when: optStr(String(e.when ?? ''), 24), title, titleLines: wrapText(title, 26, cardW - 28).slice(0, 3), x: Math.round(x0 + gap * i), side: i % 2 === 0 ? 'up' : 'down', start: intro + i * stepF, caption: captionLines(optStr(e.detail, 200) || title) };
+    return { when: optStr(String(e.when ?? ''), 24), title, titleLines: wrapText(title, 26, cardW - 28).slice(0, 2), x: Math.round(x0 + gap * i), side: i % 2 === 0 ? 'up' : 'down', start: intro + i * stepF, caption: captionLines(optStr(e.detail, 200) || title) };
   });
   const total = intro + n * stepF + 84;
   const t = optStr(spec.title, 120);
-  return finish({ template: 'timeline', title: t, titleLines: titleLines(t), events, cardW, baselineY: 372, intro, stepFrames: stepF, durationInFrames: total, posterFrame: total - 12 });
+  return finish({ template: 'timeline', title: t, titleLines: titleLines(t), events, cardW, baselineY: 340, intro, stepFrames: stepF, durationInFrames: total, posterFrame: total - 12 });
 }
 
 // ---------------------------------------------------------------- architecture
@@ -152,7 +152,7 @@ export function buildArchitectureScene(spec) {
   const intro = 36; const N = flows.length; const stepF = clamp(Math.floor((VIDEO.maxFrames - 40 - intro - 84) / N), 36, 72);
   const steps = flows.map((f, i) => {
     const li = lineFor(f.from, f.to); if (f.reply) lines[li].reply = true;
-    return { line: li, from: f.from, to: f.to, label: f.label, reply: f.reply, start: intro + i * stepF, caption: captionLines(f.caption || f.label || `${rect.get(f.from).label} → ${rect.get(f.to).label}`) };
+    return { line: li, from: f.from, to: f.to, label: f.label, reply: f.reply, start: intro + i * stepF, caption: captionLines(f.caption || `${rect.get(f.from).label} → ${rect.get(f.to).label}${f.label ? `: ${f.label}` : ''}`) };
   });
   const total = intro + N * stepF + 84;
   return finish({ template: 'architecture', title: t, titleLines: titleLines(t), layout: { nodes: layout.nodes, fontSize: layout.fontSize }, lines, steps, intro, stepFrames: stepF, durationInFrames: total, posterFrame: total - 12 });
