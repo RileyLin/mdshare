@@ -268,6 +268,50 @@ body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
   .doc-layout > .toc { display: none; }
   .toc-mobile { display: block; }
 }
+/* Bug fix (2026-12-09, polish pass): below 1080px there is no flank/gutter column at all (the
+   query right above collapses `.doc-layout` to one column), so the two floating pills
+   (`#modes-pill`/阅读模式, `#restyle-pill`/✨换个读法 -- reading-modes.css/mdshare.css) sit
+   bottom-right with nothing but the article's own small side padding between them and real text.
+   >=1080px already clears both pills with room to spare (confirmed by measurement: `.prose`'s
+   own right edge sits ~230-280px short of the viewport edge there, far more than either pill's
+   width) -- this is the narrow-width case only, the "collapse into one control (mobile)" half of
+   the task's own prescribed fix, done as a reserved lane instead of a literal DOM merge (see the
+   long comment on `.restyle-pill`'s own icon-only media query for why: merging would need
+   rewiring ~15 existing e2e assertions that click/read these two elements directly at phone
+   widths). Both pills are ALREADY icon-only below 720px (same file, `.restyle-pill`'s own rule;
+   `.modes-pill`'s in reading-modes.css) -- ~43-47px wide, `right: 14px` -- so at a GENUINE 390px
+   device width `#modes-pill`'s own left edge sits at 390-14-43=333px. A first attempt reserved
+   only ~20px here because the obvious manual check (a real document with a wide table, at
+   390x844 under Playwright's mobile emulation) measured `.prose`'s unpadded right edge at 370.5
+   and the pill's left edge at 368 -- a 2.5px gap that read as "basically already clear, 20px is
+   plenty of margin". That check's own `innerWidth` was quietly 425px, not 390 -- confirmed
+   directly (`e2e/run.mjs`'s own `chrome-no-text-overlap` feature, a table-free fixture at the
+   SAME nominal 390px, measures `innerWidth: 390`): a wide, `white-space:nowrap`-cell table
+   (`.prose th`) makes Chromium's mobile-device-metrics emulation report a wider effective layout
+   viewport than the one actually configured -- a testing-harness artifact of this specific
+   emulation path, not something a real phone does (it has an explicit `width=device-width`
+   meta tag; a real device's viewport does not grow to fit a page's content). Sized against the
+   REAL 390px case instead (pill left 333px, `.prose` right edge needs to clear it with a margin,
+   not just touch it) -- confirmed by the same fixture with the final value below: zero overlap.
+   Scoped to the SAME text-ish block list `:root[data-width="wide"]` already narrows above (`p,
+   ul, ol, dl, blockquote, h1-h6, .md-callout, .md-summary, .md-steps-block, .md-block-title,
+   details`), not a blanket `padding-right` on the whole article -- a first version did that and
+   the `chart-theming` feature caught it immediately: shrinking the article's own content-box
+   width shrinks a mermaid diagram's measured container the SAME way, and a diagram meant to fill
+   the full phone width (`chart-theming`'s own `scale.xychart/quadrantChart/sankey >= 0.95`) was
+   reported at 0.94 -- a real, measured regression, not a guess. Tables/diagrams/images already
+   have their own "use the full available width" logic (`placeTable()`, mermaid's own responsive
+   SVG) that this must not compete with, so only the elements that render actual reading TEXT
+   give up width for the pills -- exactly the inverse of the wide-layout rule above (that one
+   narrows these same elements inside a WIDER measure; this one narrows them inside a narrower
+   phone viewport), which is why reusing its own selector list is the correct scope, not a
+   coincidence. */
+@media (max-width: 720px) {
+  .doc-layout > article > .doc-cover > :is(h1, .doc-meta, .ed-deck),
+  .prose > :is(p, ul, ol, dl, blockquote, h1, h2, h3, h4, h5, h6, .md-callout, .md-summary, .md-steps-block, .md-block-title, details) {
+    margin-right: 50px;
+  }
+}
 .doc-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 0 0 16px; font-size: 12.5px; color: var(--ink-3); letter-spacing: .01em; }
 .doc-meta .sep { color: var(--ink-4); }
 /* Structural wrappers every skin gets (public/assets/skins.js's MDShareSkins.build, called from
@@ -337,8 +381,14 @@ body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
 .prose h2 { font: 600 calc(24px * var(--zoom))/1.35 var(--head); color: var(--ink); margin: 2.4em 0 .6em; letter-spacing: -.005em; text-wrap: balance; }
 .prose.cjk h2 { font-family: var(--cjk-head, 'Noto Serif SC'), 'Songti SC', var(--head); }
 .prose h3:lang(zh), .prose.cjk h3 { font-family: var(--cjk-head, var(--head)); }
-.prose h3 { font: 600 calc(18.5px * var(--zoom))/1.45 var(--head); color: var(--ink); margin: 1.9em 0 .5em; }
-.prose h4, .prose h5, .prose h6 { font: 600 calc(15.5px * var(--zoom))/1.5 var(--sans); color: var(--ink); margin: 1.7em 0 .35em; }
+.prose h3 { font: 600 calc(18.5px * var(--zoom))/1.45 var(--head); color: var(--ink); margin: 1.9em 0 .5em; text-wrap: balance; }
+/* Bug fix (2026-12-09, polish pass): h1/h2 already had `text-wrap: balance` (above); h3/h4-h6 did
+   not, so a wrapping subheading could land one lone word/character on its own second line while
+   its sibling h1/h2 never would. `balance` for h3 (still headline-short, usually 1-2 lines) and
+   `pretty` for h4-h6 (longer sub-labels where `balance`'s own line-count cap/engine cost matters
+   less than just avoiding a short orphan line -- `pretty`'s own spec intent) -- both degrade to
+   plain wrapping on engines that don't support the value yet, so this is additive only. */
+.prose h4, .prose h5, .prose h6 { font: 600 calc(15.5px * var(--zoom))/1.5 var(--sans); color: var(--ink); margin: 1.7em 0 .35em; text-wrap: pretty; }
 .prose h4.md-sub { display: flex; align-items: center; gap: 10px; }
 .prose h4.md-sub::before { content: ''; width: 14px; height: 2px; border-radius: 2px; background: var(--accent); flex-shrink: 0; }
 .prose :is(h1, h2, h3, h4) { position: relative; scroll-margin-top: 80px; }
@@ -1357,6 +1407,32 @@ body.editing .view-actions { display: none; }
 .restyle-pill:hover { transform: translateY(-2px); border-color: var(--accent-line); }
 .restyle-pill:active { transform: translateY(0) scale(.96); }
 .restyle-pill[aria-expanded="true"] { border-color: var(--accent); color: var(--accent-ink); }
+/* Bug fix (2026-12-09, polish pass): icon-only below 720px, the SAME breakpoint/treatment
+   `.modes-pill .t` already gets (reading-modes.css) -- shrinks this pill from ~112px down to
+   ~44px. Direct measurement against the real Glean doc at 390px (isMobile emulation; Chromium's
+   own mobile viewport math reports `innerWidth` a little wider than the nominal 390 passed in --
+   confirmed harmless, every existing phone-width assertion already lives with it) found BOTH
+   `#modes-pill` and `#restyle-pill` overlapping the article's own right edge horizontally --
+   `.prose`'s measured right edge, not just its text's natural line length, so this is a real
+   geometric overlap, not merely two boxes that happen to sit near each other -- because there is
+   no flank/gutter column at all below the 1080px breakpoint (`.doc-layout`'s own media query
+   above collapses to one column), unlike >=1080px where both pills already sit entirely past
+   `.prose`'s right edge in the (unused) third grid column, with room to spare. Shrinking BOTH
+   pills to icon-only, plus the small extra right-reservation on `.prose`/article a few lines
+   below, closes that gap down to zero at 390px (measured) while keeping each pill fully
+   independent -- same ids, same click handlers, same children (only the `.t` label span's own
+   `display` changes) -- precisely BECAUSE this codebase already has ~15 existing e2e assertions
+   that click/read `#modes-pill`/`#restyle-pill` directly at phone widths (reading-modes.css's own
+   comment on `reserveBottomForPills`, and the "phone widths" test in e2e/run.mjs that does
+   `getElementById('restyle-pill').getBoundingClientRect()`): folding the two into one new control
+   would need rewiring every one of those for what the task itself calls out as a cosmetic-only
+   gain, and this file already declined that trade once for the SAME two pills (the R3 dock
+   comment right below). Not a layout shift risk -- both are `position: fixed`, already outside
+   the normal flow, so shrinking their own width does not move anything else on the page. */
+@media (max-width: 720px) {
+  .restyle-pill .t { display: none; }
+  .restyle-pill { padding: 0 13px; gap: 0; }
+}
 /* The existing to-top button shares this corner; Restyle takes the resting spot, to-top (which
    only appears after scrolling) lifts above it — same pattern as resume-pill/fb-pill below. */
 body:has(.restyle-pill) .to-top { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }

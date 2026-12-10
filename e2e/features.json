@@ -1389,7 +1389,7 @@
   },
   {
     "id": "wow-signature-a",
-    "name": "Wow restyle preview: Signature A, the opening choreography (NOT merged/shipped -- agent/wow-restyle)",
+    "name": "Wow restyle preview: Signature A, the opening choreography",
     "path": "/v/:id",
     "steps": [
       "seed a plain default-skin document with a two-line title and a :::summary block",
@@ -1406,7 +1406,7 @@
   },
   {
     "id": "wow-signature-c",
-    "name": "Wow restyle preview: Signature C, the AI-answer arrival (NOT merged/shipped -- agent/wow-restyle)",
+    "name": "Wow restyle preview: Signature C, the AI-answer arrival",
     "path": "/v/:id",
     "steps": [
       "select a real passage and click an Explain-here button (the existing local fake-model stack, never a real model call)",
@@ -1421,21 +1421,23 @@
   },
   {
     "id": "heading-no-leading-punct",
-    "name": "Wow restyle preview R2: no heading line starts with CJK-prohibited punctuation (NOT merged/shipped -- agent/wow-restyle)",
+    "name": "CJK heading line breaks: no leading-punctuation kinsoku violation, no break inside a BudouX phrase",
     "path": "/v/:id",
     "steps": [
-      "seed a plain (no titleVariant, no skin) default-direction document whose title and an H2 reproduce the reported bug verbatim",
-      "open at 390 and 1280px, wait for the async BudouX phrase wrap to finish",
-      "walk every visible character of every h1/h2/h3 via Range.getClientRects(), per character"
+      "seed a plain (no titleVariant, no skin) default-direction document whose title and an H2 reproduce the reported bug verbatim, plus 4 real titles pulled from recently-published docs (the real Glean doc this fix was found from, and 3 more)",
+      "open each at 390 and 1280px, in both reduced-motion and real-motion (Signature A own word-wrap), wait for the async BudouX phrase wrap to finish",
+      "walk every visible character of every h1/h2/h3 via Range.getClientRects(), per character; separately, walk every character inside each real .h1-phrase span the app actually built"
     ],
     "assertions": [
-      "no heading line starts with \uff0c\u3002\uff1a\uff1b\uff01\uff1f\u3001\uff09\u300d\u300f at either width",
-      "no horizontal overflow from the fix"
+      "no heading line starts with ，。：；！？、）」』 at either width, either motion state",
+      "no horizontal overflow from the fix",
+      "a CJK title that needed phrase-wrapping actually got it (at least one .h1-phrase span)",
+      "no line break falls inside a BudouX phrase -- every character of a given .h1-phrase span renders on the same line"
     ]
   },
   {
     "id": "scrolly-no-dead-space",
-    "name": "Wow restyle preview R2: the scrolly block has no blank-screen scroll position (NOT merged/shipped -- agent/wow-restyle)",
+    "name": "Wow restyle preview R2: the scrolly block has no blank-screen scroll position",
     "path": "/v/:id",
     "steps": [
       "seed the blocks-showcase fixture's scrolly block",
@@ -1444,6 +1446,49 @@
     ],
     "assertions": [
       "real content (the sticky image or a step's own text) is visible in the centre band at every sampled position, at both widths"
+    ]
+  },
+  {
+    "id": "toc-chapter-numbering",
+    "name": "Default/warm + terminal skin TOC: top-level chapters numbered consecutively, sub-items unnumbered",
+    "path": "/v/:id",
+    "steps": [
+      "seed a document with several top-level (##) chapters, each with multiple (###) sub-items",
+      "open the default/warm skin and the terminal skin at 1280px",
+      "read the CSS counter value actually painted by each top-level TOC link's ::before"
+    ],
+    "assertions": [
+      "the printed chapter numbers are consecutive (1,2,3,... with no gaps) regardless of how many sub-items each chapter has",
+      "sub-items never carry their own printed number"
+    ]
+  },
+  {
+    "id": "first-section-gap",
+    "name": "No oversized gap between the intro/lede and the first ## section heading",
+    "path": "/v/:id",
+    "steps": [
+      "seed the real Glean doc shape: an h1, a date meta line, a lede paragraph, then the first ## heading",
+      "open the default/warm skin at 1280px and 390px",
+      "read the first h2's own margin-top and compare it against a LATER h2's own margin-top"
+    ],
+    "assertions": [
+      "the first ## heading's margin-top is measurably smaller than a later ## heading's margin-top (the first-section exception actually applies, not silently dead)",
+      "the gap between the lede and the first heading is not the full inter-chapter spacing"
+    ]
+  },
+  {
+    "id": "chrome-no-text-overlap",
+    "name": "Bottom dock + floating pills never cover on-screen article text",
+    "path": "/v/:id",
+    "steps": [
+      "seed the real Glean doc (long first bullet, open questions so #mdock is visible immediately)",
+      "open at 390 and 1280px, at scroll position 0 (the reader's own first screenful, no interaction yet)",
+      "intersect every visible .prose p/li/h2/h3's own on-screen box against #mdock/#modes-pill/#restyle-pill's own boxes",
+      "scroll to the true end of the document and recheck the same intersection"
+    ],
+    "assertions": [
+      "at 390px, #modes-pill/#restyle-pill never intersect a visible paragraph/list item (closed by the icon-only + a margin-right reservation on .prose's text blocks, scoped so diagrams/tables keep their own full width)",
+      "at the end of the document (both widths), #mdock never intersects the last visible paragraph (the existing article padding-bottom reservation still holds)"
     ]
   }
 ]

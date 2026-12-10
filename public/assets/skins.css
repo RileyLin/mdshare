@@ -484,7 +484,12 @@ html.motion-ok [data-skin="studio"] .rv:not(.rv-in), html.motion-ok [data-skin="
 :root[data-skin="terminal"] .toc::before { content: 'contents.toc'; display: block; padding: 7px 12px; border-bottom: 1px solid var(--line); font: 600 11px var(--mono); letter-spacing: .05em; color: var(--ink-3); background: var(--card-2); }
 :root[data-skin="terminal"] .toc-h { display: none; }
 :root[data-skin="terminal"] .toc { counter-reset: term-rail; padding-bottom: 6px; }
-:root[data-skin="terminal"] .toc a { counter-increment: term-rail; border-left: 0; padding: 6px 12px; font-size: 12px; }
+/* Bug fix (2026-12-09, polish pass): same root cause as wow.css's own `.toc a` rule (one shared
+   counter incremented on every item, l2 AND l3, while only l2 ever prints it) -- moved the
+   increment onto `.l2` alone so the terminal skin's TOC numbers its chapters consecutively
+   too, instead of skipping ahead by however many sub-items the previous chapter had. */
+:root[data-skin="terminal"] .toc a { border-left: 0; padding: 6px 12px; font-size: 12px; }
+:root[data-skin="terminal"] .toc a.l2 { counter-increment: term-rail; }
 :root[data-skin="terminal"] .toc a.l2::before { content: counter(term-rail) '. '; color: var(--ink-4); }
 :root[data-skin="terminal"] .toc a.l3 { padding-left: 26px; }
 :root[data-skin="terminal"] .toc a.on { color: var(--accent-ink); background: var(--accent-soft); }

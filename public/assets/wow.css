@@ -166,8 +166,30 @@
 /* ---- Section rhythm: 120-160px desktop between ## sections (was ~2.4em ≈ 40px), scaled down
    for mobile. Quiet/Floema-style: a tall gap says "new section" instead of a filled band. ---- */
 :root:not([data-skin]) .prose h2, :root[data-skin="warm"] .prose h2 { margin-top: clamp(64px, 11vw, 148px); margin-bottom: .7em; }
-:root:not([data-skin]) .prose > :first-child + h2, :root:not([data-skin]) .prose h1 + h2,
-:root[data-skin="warm"] .prose > :first-child + h2, :root[data-skin="warm"] .prose h1 + h2 { margin-top: clamp(40px, 7vw, 88px); }
+/* Bug fix (2026-12-09, polish pass): INTENDED to give the very first section heading less of the
+   120-160px "new chapter" gap right after the intro/lede -- the editorial comment one line up
+   explains why a tall gap belongs BETWEEN sections, not immediately under a two-line summary
+   paragraph that has no previous section to separate from. This never actually matched: the
+   real render.js DOM has no `.doc-section` wrapper for this skin (that structural wrapper is only
+   built for skins that need real visual banding -- studio/origin/linear), so every `##` heading
+   is a DIRECT child of `.prose`, a sibling of `.doc-cover` -- `.prose > :first-child + h2`
+   required the first h2 to be the literal next sibling of `.doc-cover`, but `.toc-mobile`
+   (render.js always inserts it right after the meta line, `display:none` on desktop but still a
+   real DOM sibling) sits between them, so the adjacent-sibling combinator never matched; `.prose
+   h1 + h2` never matched either, since h1 lives inside `.doc-cover`, not beside h2 at the `.prose`
+   level. With neither selector ever matching, EVERY `##`, including the very first, silently fell
+   through to the plain `.prose h2` rule above and got the full clamp(64px,11vw,148px) -- 140.8px
+   at 1280px on the real Glean doc, confirmed directly (`h2.matches(...)` against both of the old
+   selectors returned false; only the plain rule was in the matched set) -- reading as "a large
+   empty gap" right under the lede, before the reader has even reached one real section. Fixed by
+   targeting what is actually there: the first `h2` among `.prose`'s own children, however many
+   non-h2 siblings (visible or not) come before it. Same specificity class as the old (dead)
+   selector, so it still wins over the plain `.prose h2` rule above; the clamp() value itself is
+   unchanged (this never touched the DESIGN decision of how much smaller the first gap should be,
+   only the selector standing between that decision and the page). A static CSS value present
+   from first paint, so this introduces no layout shift. */
+:root:not([data-skin]) .prose > h2:first-of-type,
+:root[data-skin="warm"] .prose > h2:first-of-type { margin-top: clamp(40px, 7vw, 88px); }
 
 /* ---- Two radius tokens, backfilled for the default/warm direction (R2, fix #6): --radius
    (12px, the one general-purpose token most of the app's own components still read) collapses
@@ -279,8 +301,18 @@
 :root:not([data-skin]) .toc, :root[data-skin="warm"] .toc { max-width: 184px; counter-reset: wow-toc; }
 :root:not([data-skin]) .toc-h, :root[data-skin="warm"] .toc-h { display: none; }
 :root:not([data-skin]) .toc a, :root[data-skin="warm"] .toc a {
-  counter-increment: wow-toc; border-left: 0; padding: 7px 2px; font-size: 12.5px; line-height: 1.5; color: var(--ink-2);
+  border-left: 0; padding: 7px 2px; font-size: 12.5px; line-height: 1.5; color: var(--ink-2);
 }
+/* Bug fix (2026-12-09, polish pass): this used to read `counter-increment: wow-toc` on EVERY
+   `.toc a` -- top-level chapters (`.l2`) AND their sub-items (`.l3`) alike -- but only `.l2`'s own
+   `::before` (right below) ever PRINTS the counter. A sub-item still silently bumped the shared
+   counter forward even though its own number is never shown, so a chapter with several `.l3`
+   children made the NEXT chapter's displayed number jump by that many (confirmed against the
+   real Glean doc's own TOC: 01, 02, 03, 09, 14 -- the gaps are exactly each chapter's own sub-item
+   count). Moving the increment onto `.l2` alone numbers only the top-level chapters, 1 apart,
+   exactly like `editorial`'s own `.toc a.l2 { counter-increment: ed-rail; }` two files over
+   (skins.css) already does correctly -- this file just never matched it. */
+:root:not([data-skin]) .toc a.l2, :root[data-skin="warm"] .toc a.l2 { counter-increment: wow-toc; }
 :root:not([data-skin]) .toc a.l2::before, :root[data-skin="warm"] .toc a.l2::before {
   content: counter(wow-toc, decimal-leading-zero) '  '; color: var(--ink-3); font-variant-numeric: tabular-nums; font-size: 11px;
 }

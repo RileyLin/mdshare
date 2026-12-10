@@ -2755,6 +2755,46 @@ async function assertNoLeadingPunctuation(ctx, ok, docId, label, viewport, motio
     }, forbidden);
     ok(r.violations.length === 0, `${label}: no heading line starts with CJK "cannot start a line" punctuation (violations: ${JSON.stringify(r.violations)}; headings: ${JSON.stringify(r.texts)})`);
     ok(r.overflow <= 0, `${label}: no horizontal overflow from the fix (${r.overflow}px)`);
+    // Bug fix (2026-12-09, polish pass): the real reported bug (Glean doc h1, "...公司现 / 状，...")
+    // was NOT caught by the leading-punctuation check above -- the break landed INSIDE a BudouX
+    // phrase at a boundary that isn't one of the forbidden kinsoku characters, so the line-start
+    // scan above saw nothing wrong even though the phrase model's whole point (keep these
+    // characters on one line) was defeated. Checked independently of HOW the fix works: every
+    // `.h1-phrase` span app.js's wrapCjkPhrases() actually created in the live DOM (not a
+    // re-derivation of BudouX's own model -- that would only prove the model agrees with itself)
+    // must render every one of its own characters on the SAME line. A per-character Range inside
+    // each phrase span, same measurement technique as the violations scan above, so a phrase that
+    // never got a nowrap box at all (the app.js race this was found from: the vendor script lost
+    // the race to wow-signature.js's own word-wrap and the phrase span was simply never inserted)
+    // is caught the same way a phrase that WAS inserted but still broke would be -- both leave
+    // some of the title's own characters split across two `top` values with no single wrapping
+    // span tying them together.
+    const phraseCheck = await page.evaluate(() => {
+      const h1 = document.querySelector('#content h1');
+      if (!h1) return { ok: true, phrases: 0, broken: [] };
+      const phrases = Array.prototype.slice.call(h1.querySelectorAll('.h1-phrase'));
+      const broken = [];
+      phrases.forEach((span) => {
+        const walker = document.createTreeWalker(span, NodeFilter.SHOW_TEXT);
+        let node, tops = [];
+        while ((node = walker.nextNode())) {
+          for (let i = 0; i < node.nodeValue.length; i++) {
+            if (/\s/.test(node.nodeValue[i])) continue;
+            const rg = document.createRange();
+            rg.setStart(node, i); rg.setEnd(node, i + 1);
+            const rects = rg.getClientRects();
+            if (rects.length) tops.push(Math.round(rects[0].top));
+          }
+        }
+        const uniqueTops = Array.from(new Set(tops));
+        if (uniqueTops.length > 1) broken.push({ text: span.textContent, tops: uniqueTops });
+      });
+      return { ok: broken.length === 0, phrases: phrases.length, broken, hasCjkTitle: /[\u3400-\u9fff]/.test(h1.textContent) };
+    });
+    // A non-CJK title, or one short enough it never needed phrase-wrapping (wrapCjkPhrases()'s own
+    // `phrases.length < 2` early-out), legitimately has zero `.h1-phrase` spans -- not a failure.
+    ok(!phraseCheck.hasCjkTitle || phraseCheck.phrases > 0, `${label}: a CJK title actually got BudouX phrase-wrapped (0 .h1-phrase spans found -- the race this fix closed, or a regression of it)`);
+    ok(phraseCheck.ok, `${label}: no line break falls inside a BudouX phrase (broken: ${JSON.stringify(phraseCheck.broken)})`);
     await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-${viewport.width}.png`) }).catch(() => {});
   }, { viewport, isMobile: viewport.width < 600, hasTouch: viewport.width < 600, reducedMotion: motion });
 }
@@ -2767,6 +2807,167 @@ async function runHeadingPunctuation(ctx, ok) {
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
     await assertNoLeadingPunctuation(ctx, ok, id, `${viewport.width}px, reduced motion`, viewport, 'reduce');
     await assertNoLeadingPunctuation(ctx, ok, id, `${viewport.width}px, real motion (signature A's own word-wrap)`, viewport, 'no-preference');
+  }
+  // Bug fix (2026-12-09, polish pass): the ACTUAL reported bug, verbatim (SCh9XDUns2, the real
+  // Glean doc -- wow3-2026-12-09/glean-top.png) plus three more real titles pulled from other
+  // docs actually published out of this same workspace in the days around this fix (not
+  // fixtures invented for the test -- real titles are where the race this fixes was first found,
+  // and where another one like it would show up again), chosen for a spread of the same risk
+  // shapes: a quoted phrase + colon, an English brand name glued to CJK, numerals, full-width
+  // parentheses.
+  const realTitles = [
+    '# Glean 金融服务 FDPM：岗位要求、公司现状，以及简历怎么改\n\n正文。\n',
+    '# 本地版 mdshare：怎么做，会不会抢了线上的生意\n\n正文。\n',
+    '# 怎样才算"哇"：18 个得奖网站实测，以及 mdshare 该照着学哪几条\n\n正文。\n',
+    '# 为什么你还是觉得不"哇"：我查了真实文档，问题主要不在页面设计\n\n正文。\n',
+  ];
+  for (const md2 of realTitles) {
+    const title = md2.split('\n')[0].slice(2);
+    const { id: id2 } = await seedDoc(ctx, md2);
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+      await assertNoLeadingPunctuation(ctx, ok, id2, `"${title}" @ ${viewport.width}px, reduced motion`, viewport, 'reduce');
+      await assertNoLeadingPunctuation(ctx, ok, id2, `"${title}" @ ${viewport.width}px, real motion`, viewport, 'no-preference');
+    }
+  }
+}
+
+// Bug fix (2026-12-09, polish pass): the real Glean doc's TOC read 01, 02, 03, 09, 14 -- a chapter
+// with N sub-items made the NEXT chapter's printed number jump by N, because wow.css's `.toc a`
+// incremented the shared CSS counter on EVERY item (top-level `.l2` AND sub-item `.l3` alike)
+// while only `.l2`'s own `::before` ever prints it. `content: counter(...)` has no reliable way
+// to read its RESOLVED value back out through automation (`getComputedStyle(el, '::before')`
+// returns the unresolved `counter(wow-toc, decimal-leading-zero) '  '` expression verbatim, not
+// the painted digits, confirmed directly; the accessibility tree isn't available on this
+// playwright-core build either) -- so this checks the actual MECHANISM the bug was in:
+// `getComputedStyle(a).counterIncrement`, which Chrome does resolve (and reports the increment
+// amount, e.g. "wow-toc 1"). That is a complete proof here, not a proxy for one: CSS counters are
+// specified to increment by exactly that amount, in DOM order, for every element that sets it --
+// so "only `.l2` increments, each by exactly 1" IS "the printed numbers are 1,2,3,... with no
+// gaps", not merely correlated with it.
+async function runTocChapterNumbering(ctx, ok) {
+  const chapters = Array.from({ length: 4 }, (_, i) => {
+    const subs = Array.from({ length: i + 1 }, (_, j) => `### 子项 ${i + 1}.${j + 1}\n\n段落内容。段落内容。段落内容。段落内容。`).join('\n\n');
+    return `## 章 ${i + 1}\n\n正文段落。正文段落。正文段落。正文段落。\n\n${subs}`;
+  }).join('\n\n');
+  const md = `# TOC 章节编号测试\n\n${chapters}`;
+  for (const skin of [null, 'terminal']) {
+    const body = skin ? `---\nskin: ${skin}\n---\n${md}` : md;
+    const { id } = await seedDoc(ctx, body);
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${id}`);
+      await waitRendered(page);
+      await page.waitForTimeout(300);
+      const r = await page.evaluate(() => Array.prototype.map.call(document.querySelectorAll('.toc a'), (a) => ({
+        cls: a.classList.contains('l2') ? 'l2' : 'l3',
+        ci: getComputedStyle(a).counterIncrement || getComputedStyle(a).getPropertyValue('counter-increment'),
+      })));
+      const l2 = r.filter((x) => x.cls === 'l2');
+      const l3 = r.filter((x) => x.cls === 'l3');
+      ok(l2.length === 4, `skin=${skin || 'default/warm'}: 4 top-level chapters found in the TOC (got ${l2.length})`);
+      ok(l2.every((x) => /\b1\b/.test(x.ci) && x.ci !== 'none'), `skin=${skin || 'default/warm'}: every top-level chapter increments the counter by exactly 1 (${JSON.stringify(l2)})`);
+      ok(l3.every((x) => x.ci === 'none'), `skin=${skin || 'default/warm'}: no sub-item increments any counter -- it never carries its own printed number (${JSON.stringify(l3)})`);
+      await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-${skin || 'default'}.png`) }).catch(() => {});
+    }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+  }
+}
+
+// Bug fix (2026-12-09, polish pass): wow.css's own `:first-child + h2`/`h1 + h2` selector, meant
+// to give the first ## section LESS of the 120-160px inter-chapter gap right after the lede, never
+// actually matched real render.js output (h2 is a direct child of `.prose`, not an immediate
+// sibling of `.doc-cover`/h1 -- `.toc-mobile` sits between them even when hidden) -- so every h2,
+// including the first, silently fell through to the full clamp(64px,11vw,148px). Confirmed
+// directly against the real Glean doc at 1280px: 140.8px before this fix, 88px after. This seeds
+// the same shape (h1 + meta + lede immediately followed by the first ##, then more sections
+// after it) and checks the fixed selector actually applies -- a smaller margin-top on the FIRST
+// h2 than on a later one -- rather than re-deriving the exact clamp() numbers, so the test keeps
+// passing if the design tunes the two values later and only breaks if the exception stops
+// applying again.
+async function runFirstSectionGap(ctx, ok) {
+  const md = '# 标题文档\n\n*前言段落，模拟 lede。前言段落，模拟 lede。*\n\n## 第一节\n\n正文。正文。正文。\n\n## 第二节\n\n正文。正文。正文。\n';
+  const { id } = await seedDoc(ctx, md);
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 390, height: 844 }]) {
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${id}`);
+      await waitRendered(page);
+      await page.waitForTimeout(300);
+      const r = await page.evaluate(() => {
+        const h2s = Array.prototype.slice.call(document.querySelectorAll('.prose h2'));
+        return h2s.map((h) => parseFloat(getComputedStyle(h).marginTop));
+      });
+      ok(r.length >= 2, `${viewport.width}px: at least two ## headings found (got ${r.length})`);
+      ok(r[0] < r[1], `${viewport.width}px: the FIRST section heading's margin-top (${r[0]}px) is smaller than a later one's (${r[1]}px) -- the first-section exception actually applies`);
+      ok(r[0] < r[1] * 0.85, `${viewport.width}px: the first gap is a meaningfully smaller fraction of the inter-chapter gap, not a rounding difference (${r[0]}px vs ${r[1]}px)`);
+    }, { viewport, reducedMotion: 'reduce' });
+  }
+}
+
+// Bug fix (2026-12-09, polish pass): the real Glean doc, viewed with no scrolling at all (the
+// reader's own first screenful), already showed the bottom dock (#mdock, "N/M 已回答") and the
+// two floating pills (#modes-pill/阅读模式, #restyle-pill/✨换个读法) drawn on top of real
+// bullet text -- confirmed by direct measurement (not just a screenshot read): at 390px, both
+// pills' own boxes overlapped `.prose`'s own right edge (a horizontal gap of -2.5px/-6.5px);
+// `#mdock` overlapped the article's own `<li>` elements at the viewport's bottom edge, at BOTH
+// 390 and 1280px, because the document is far taller than one screen and nothing had ever
+// reserved room for the dock at the TOP of the scroll range (only `.doc-layout > article`'s own
+// `padding-bottom: calc(var(--mdock-h) + 24px)` reserves room, and only at the very END of the
+// document -- that part was already correct and is pinned by the second check below). Clips every
+// candidate box to the viewport first (`.prose` paragraphs have no `overflow:hidden` ancestor of
+// their own to clip against, unlike the concept-graph/timeline nodes `anyPillOverlapsBox`, above,
+// already handles that way), so a paragraph scrolled fully above or below the viewport isn't
+// flagged as "covered" just because its raw `getBoundingClientRect()` still reports a box there.
+async function chromeOverlapViolations(page) {
+  return page.evaluate(() => {
+    function clip(n) {
+      let r = n.getBoundingClientRect();
+      let rect = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      return { left: Math.max(rect.left, 0), top: Math.max(rect.top, 0), right: Math.min(rect.right, innerWidth), bottom: Math.min(rect.bottom, innerHeight) };
+    }
+    const chromeEls = ['#mdock', '#modes-pill', '#restyle-pill'].map((sel) => document.querySelector(sel)).filter((el) => {
+      if (!el) return false;
+      if (el.hidden) return false;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') return false;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+    const chromeBoxes = chromeEls.map((el) => ({ id: el.id, box: clip(el) }));
+    const textEls = Array.prototype.filter.call(document.querySelectorAll('.prose p, .prose li, .prose h2, .prose h3'), (n) => {
+      const r = n.getBoundingClientRect();
+      return r.bottom > 0 && r.top < innerHeight && r.width > 0 && r.height > 0;
+    });
+    const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const violations = [];
+    textEls.forEach((el) => {
+      const box = clip(el);
+      chromeBoxes.forEach((c) => {
+        if (overlaps(box, c.box)) violations.push({ by: c.id, text: (el.textContent || '').slice(0, 40) });
+      });
+    });
+    return violations;
+  });
+}
+async function runChromeNoTextOverlap(ctx, ok) {
+  // Self-contained fixture reproducing the real doc's own risk shape (a very long first bullet
+  // immediately under the lede, three open questions so #mdock is visible with no interaction) --
+  // not a copy of the real doc's actual content, which is private.
+  const md = '# Chrome overlap test doc\n\n*前言段落，模拟真实文档的 lede。*\n\n## 先说结论\n\n- **这个岗位要的人：** ' + Array.from({ length: 20 }, () => '段落内容重复文字').join('，') + '。\n- 第二条。\n- 第三条。\n\n## 第二节\n\n' + Array.from({ length: 40 }, () => '正文段落').join('。') + '。\n\n:::question\nid: q1\ntype: pickOne\nprompt: 问题一\noptions:\n  - 选项 A\n  - 选项 B\n:::\n\n:::question\nid: q2\ntype: pickOne\nprompt: 问题二\noptions:\n  - 选项 A\n  - 选项 B\n:::\n\n:::question\nid: q3\ntype: pickOne\nprompt: 问题三\noptions:\n  - 选项 A\n  - 选项 B\n:::\n';
+  const { id } = await seedDoc(ctx, md);
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${id}`);
+      await waitRendered(page);
+      await page.waitForFunction(() => { const d = document.getElementById('mdock'); return d && !d.hidden; }, null, { timeout: 5000 }).catch(() => {});
+      await page.waitForTimeout(400);
+      const v0 = await chromeOverlapViolations(page);
+      const pillViolations = v0.filter((x) => x.by === 'modes-pill' || x.by === 'restyle-pill');
+      ok(pillViolations.length === 0, `${viewport.width}px, scroll=0 (the reader's first screenful): no floating pill overlaps a visible paragraph/list item (violations: ${JSON.stringify(pillViolations)})`);
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await page.waitForTimeout(300);
+      const vEnd = await chromeOverlapViolations(page);
+      const dockEndViolations = vEnd.filter((x) => x.by === 'mdock');
+      ok(dockEndViolations.length === 0, `${viewport.width}px, scrolled to the document's true end: #mdock does not overlap the last visible paragraph (the article padding-bottom reservation holds) (violations: ${JSON.stringify(dockEndViolations)})`);
+      await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-${viewport.width}.png`) }).catch(() => {});
+    }, { viewport, isMobile: viewport.width < 600, hasTouch: viewport.width < 600, reducedMotion: 'reduce' });
   }
 }
 
@@ -8585,6 +8786,9 @@ const RUNNERS = {
   'wow-signature-a': runWowSignatureA,
   'wow-signature-c': runWowSignatureC,
   'heading-no-leading-punct': runHeadingPunctuation,
+  'toc-chapter-numbering': runTocChapterNumbering,
+  'first-section-gap': runFirstSectionGap,
+  'chrome-no-text-overlap': runChromeNoTextOverlap,
   'scrolly-no-dead-space': runScrollyNoDeadSpace,
 };
 

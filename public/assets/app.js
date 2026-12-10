@@ -633,12 +633,37 @@
       }
     }
   }
+  // Bug fix (2026-12-09, polish pass): MUST return a promise that settles only once the title's
+  // own text nodes are either phrase-wrapped or deliberately left alone -- wow-signature.js's
+  // openCeremony() awaits this exact promise before it runs its OWN word-splitting pass over the
+  // SAME h1 (see afterRender() below). Before this fix, both passes raced: wrapCjkPhrases()'s own
+  // BudouX load is async (a dynamic import), and openCeremony() was fired in the same tick,
+  // itself waiting on document.fonts.ready/a 1200ms timeout -- so whichever settled first tore
+  // apart the title's child nodes out from under the other. Confirmed directly (a throwaway
+  // Playwright probe against the real Glean doc, reducedMotion left at its default so Signature
+  // A's real motion path runs): wow-signature's wrapWords() usually wins the race and replaces
+  // h1's plain-text child nodes with one `<span class="wow-word">` per character BEFORE BudouX's
+  // phrase-wrap ever runs -- so when wrapCjkPhrases()'s own `.then()` callback finally runs, the
+  // `node.nodeType !== 3` guard below skips every one of those (now element, not text) nodes, the
+  // forEach body never executes, and `data-cjk-phrased` is still set to '1' regardless -- a
+  // SILENT no-op. The title then renders as a flat sequence of individually-breakable one-
+  // character boxes with no `.h1-phrase` nowrap wrapper ever applied, so the browser's own UAX#14
+  // ideograph-pair break opportunity (the one BudouX exists to close off) reopens and a real
+  // title breaks mid-phrase ("...公司现 / 状，...") even though every other kinsoku/quote-nowrap
+  // guard in this file is intact. Returning a real promise here, and awaiting it in afterRender()
+  // before calling openCeremony(), makes the two passes run in a fixed, deterministic ORDER
+  // instead of racing -- BudouX's phrase spans exist (or the title is confirmed non-CJK/already
+  // marked-inline) before wow-signature's wrapWords() ever looks at the same child nodes, so it
+  // recurses INTO each `.h1-phrase` span (as its own comment already documents) rather than
+  // finding plain text there. The extra wait is the BudouX dynamic import's own load time -- a
+  // local vendor asset, already warm after the first title on the page -- not a second network
+  // fetch per document.
   function wrapCjkPhrases(h1) {
-    if (!h1) return;
+    if (!h1) return Promise.resolve();
     // No CJK, or inline markup (same guard as wrapQuotedSpans -- never risk splitting a tag): mark
     // ready with nothing to do, so a caller waiting on the readiness attribute isn't left hanging.
-    if (!CJK_RE.test(h1.textContent) || h1.querySelector('a, code, strong, em, b, i')) { h1.setAttribute('data-cjk-phrased', '1'); return; }
-    loadBudoux().then(function (parser) {
+    if (!CJK_RE.test(h1.textContent) || h1.querySelector('a, code, strong, em, b, i')) { h1.setAttribute('data-cjk-phrased', '1'); return Promise.resolve(); }
+    return loadBudoux().then(function (parser) {
       if (h1.isConnected) {
         Array.prototype.slice.call(h1.childNodes).forEach(function (node) {
           if (node.nodeType !== 3 || !CJK_RE.test(node.nodeValue)) return; // text nodes only, and only ones with CJK left to segment (not wrapQuotedSpans' own quote span, not a plain-Latin run)
@@ -676,9 +701,13 @@
     // (and did) break with a piece of CJK punctuation starting line 2. Both functions already
     // guard themselves (no-op on non-CJK/no-quote text, on inline markup, on a stale/disconnected
     // h1), so calling them unconditionally is safe for every document, variant or not.
-    wrapQuotedSpans(h1); wrapCjkPhrases(h1);
+    wrapQuotedSpans(h1);
+    // Bug fix (2026-12-09): capture the promise -- Signature A (below) must not start its own
+    // word-wrap on this SAME h1 until this settles (see wrapCjkPhrases()'s own comment above for
+    // why racing the two silently breaks phrase integrity).
+    var h1PhraseReady = wrapCjkPhrases(h1);
     // Section headings (##/###) can carry the same CJK+punctuation mix as the title -- same fix,
-    // same guards, just plural.
+    // same guards, just plural. Signature A never touches h2/h3, so there is no race to order here.
     Array.prototype.forEach.call(c.querySelectorAll('h2, h3'), wrapCjkPhrases);
     var crumb = $('crumb-title'); if (crumb && h1) crumb.textContent = h1.textContent;
     if (h1) D.title = h1.textContent.trim();
@@ -701,7 +730,12 @@
     // Wow restyle preview (2026-12-08, agent/wow-restyle): Signature A, the opening choreography.
     // Optional-global hook, same pattern as MDShareBlocks/MDShareSkins -- called once per real
     // render, after the skin/motion attributes and the doc-cover/toc DOM are all settled.
-    if (window.MDShareWow) window.MDShareWow.openCeremony(c);
+    // Bug fix (2026-12-09): wait for h1PhraseReady (above) first -- see wrapCjkPhrases()'s own
+    // comment for why starting this in parallel silently broke the BudouX phrase-nowrap fix on a
+    // real-motion page load. `c` is read from the closure at call time, not captured early, so a
+    // later rerender() before this settles still opens the ceremony on the CURRENT content (and
+    // openCeremony()'s own `h1.isConnected`/`data-wow-done` guards drop a now-stale call safely).
+    if (window.MDShareWow) h1PhraseReady.then(function () { window.MDShareWow.openCeremony(c); });
   }
 
   // ---------- Tables: widen, scroll, cards, expand, copy ----------
