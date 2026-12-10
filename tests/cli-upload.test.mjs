@@ -131,3 +131,12 @@ test('attachLocalMedia: the SAME local file referenced twice is uploaded only on
   assert.equal(out, '![one](media:dedup0001) and again ![two](media:dedup0001)');
   assert.equal(calls.filter((c) => c.opts.method === 'POST' && c.url.endsWith('/api/media')).length, 1, 'only one create call for the same file');
 });
+
+test('attachLocalMedia: a :::video block\'s own bare local path line is uploaded and rewritten to media:<id>, caption line untouched', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cli-attach-video-'));
+  writeFileSync(join(dir, 'clip.mp4'), readFileSync(join(FIXTURE_DIR, 'tiny.mp4')));
+  mockUploadFlow({ id: 'vidE2E0009', mime: 'video/mp4' });
+  const md = '# T\n\n:::video autoplay\n./clip.mp4\nA caption line.\n:::\n';
+  const out = await cli.attachLocalMedia(md, dir, {});
+  assert.match(out, /:::video autoplay\nmedia:vidE2E0009\nA caption line\.\n:::/);
+});

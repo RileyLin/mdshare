@@ -382,29 +382,47 @@ async function cmdUpload(positional, flags) {
 // whose extension isn't one of the allowed media types, is left exactly as written (it may be a
 // real external URL, or deliberately not meant to be attached) — never an error on its own.
 const MD_IMAGE_RE = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
+const VIDEO_OPEN_RE = /^:::video\b/;
 async function attachLocalMedia(markdown, baseDir, flags) {
-  const seen = new Map(); // localPath -> media:<id> (never upload the same file twice in one document)
-  const matches = [...markdown.matchAll(MD_IMAGE_RE)];
-  let out = markdown;
-  for (const m of matches) {
-    const [whole, alt, rawPath] = m;
-    if (/^(media:|https?:\/\/|data:)/.test(rawPath)) continue; // already attached, remote, or inline data — leave it
-    if (!mimeForFile(rawPath)) continue; // not a type this feature accepts — leave it (could be a real local asset for something else)
+  const seen = new Map(); // localPath -> id (never upload the same file twice in one document)
+  const uploadOnce = async (rawPath) => {
+    if (/^(media:|https?:\/\/|data:)/.test(rawPath)) return null; // already attached, remote, or inline data -- leave it
+    if (!mimeForFile(rawPath)) return null; // not a type this feature accepts -- leave it
     let resolved;
-    try { resolved = join(baseDir, rawPath); } catch { continue; }
+    try { resolved = join(baseDir, rawPath); } catch { return null; }
     if (!seen.has(resolved)) {
       let exists = true;
       try { readFileSync(resolved); } catch { exists = false; }
-      if (!exists) continue; // not actually a local file on disk — leave it as written
+      if (!exists) return null; // not actually a local file on disk -- leave it as written
       const uploaded = await uploadMediaFile(resolved, { docId: null, flags });
       seen.set(resolved, uploaded.id);
-      process.stderr.write(`attached: ${rawPath} -> media:${uploaded.id} (${uploaded.mime}, ${uploaded.bytes}B)
-`);
+      process.stderr.write('attached: ' + rawPath + ' -> media:' + uploaded.id + ' (' + uploaded.mime + ', ' + uploaded.bytes + 'B)\n');
     }
-    const id = seen.get(resolved);
-    out = out.replace(whole, `![${alt}](media:${id})`);
+    return seen.get(resolved);
+  };
+
+  // Pass 1: ordinary markdown images (![alt](path)) anywhere in the document, including inside
+  // a :::gallery block -- those are just plain images as far as this pass is concerned.
+  let out = markdown;
+  for (const m of [...markdown.matchAll(MD_IMAGE_RE)]) {
+    const [whole, alt, rawPath] = m;
+    const id = await uploadOnce(rawPath);
+    if (id) out = out.replace(whole, `![${alt}](media:${id})`);
   }
-  return out;
+
+  // Pass 2: a :::video block's own first content line is a bare local path (or already a
+  // media:<id>, left alone) -- not `![alt](path)` syntax, so it needs its own, separate scan.
+  const lines = out.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (!VIDEO_OPEN_RE.test(lines[i])) continue;
+    let j = i + 1;
+    while (j < lines.length && lines[j].trim() === '') j++;
+    if (j >= lines.length) continue;
+    const rawPath = lines[j].trim();
+    const id = await uploadOnce(rawPath);
+    if (id) lines[j] = `media:${id}`;
+  }
+  return lines.join('\n');
 }
 
 async function cmdCreate(positional, flags) {
