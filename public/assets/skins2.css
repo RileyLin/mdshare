@@ -454,3 +454,120 @@ html.motion-ok :root[data-skin="origin"] .doc-cover .doc-meta::before { animatio
 :root[data-skin="raft"] code:not(pre code) { background: var(--accent-soft); color: var(--accent-ink); border: 1.5px solid var(--ink); border-radius: 6px; }
 :root[data-skin="raft"] .btn.primary { border: 2px solid var(--ink); box-shadow: 2px 2px 0 var(--ink); }
 
+/* =====================================================================================
+   RESEARCH (research-skin-2026-12-09) -- reference: anthropic.com/research/* (tracing-thoughts-
+   language-model, components-of-agent-memory, server-firmware-vulnerability), measured LIVE via
+   Playwright getComputedStyle at 390 and 1280px -- projects/mdshare/research-skin-2026-12-09/
+   measurements/*.json has the raw JSON this block's numbers come from. Opt-in only (`skin:
+   research`, the Aa panel, Restyle); the default/warm look above is untouched by this file.
+
+   What the measurement actually said, and the open-licence substitute used for each:
+     - paper rgb(250,249,245) / ink rgb(20,20,19) -- their EXACT values, not approximated.
+     - headings: a proprietary "anthropicSans" -- substituted with Inter (already self-hosted,
+       OFL), which is the same humanist-geometric grotesque family at a glance.
+     - body copy: a proprietary "anthropicSerif" -- substituted with Newsreader (already self-
+       hosted for the wow-restyle preview, OFL, a TEXT serif built for screen reading, not a
+       display face like Fraunces/Instrument Serif used by editorial).
+     - h1 ~31px/36px desktop, 25px/30px mobile; h2 ~25.5px/30.5px desktop, 22px/27.5px mobile;
+       body ~16.6px/25.4px desktop, 16px/24.5px mobile; column measure ~54ch desktop, ~32ch
+       mobile (545px / 311px) -- this skin's own numbers below are the closest round values.
+     - a left contents rail (mdshare already has one: `.toc`), near-zero colour anywhere except
+       one clay/terracotta accent, a Published/Team/Category metadata table right under the
+       title (built in app.js's rebuildDocMeta() -- a document fact, not decoration, so it is
+       real DOM text, not a CSS pseudo-element), and no gradient/card-shadow chrome anywhere.
+   ===================================================================================== */
+:root[data-skin="research"] {
+  --sans: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --head: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif;
+  --serif: 'Newsreader', 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', Georgia, serif;
+  --cjk-head: 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif;
+  --measure: 600px; --radius: 4px; --shadow-1: none; --shadow-2: none;
+}
+:root[data-theme="light"][data-skin="research"], :root[data-skin="research"]:not([data-theme]) {
+  --paper: #faf9f5; --paper-2: #f2f0e8; --card: #faf9f5; --card-2: #f2f0e8;
+  --ink: #141413; --ink-2: #5c5a53; --ink-3: #85827a; --ink-4: #b2afa5;
+  --line: #e4e1d8; --line-2: #d6d2c5;
+}
+:root[data-skin="research"]:not([data-accent]):not([data-theme="dark"]) { --accent: #c2694a; --accent-ink: #a8502f; --accent-soft: #f6e9e2; --accent-line: #e4c2b2; --accent-2: #7a6a4f; }
+:root[data-theme="dark"][data-skin="research"] {
+  --paper: #16150f; --paper-2: #1c1b14; --card: #1c1b14; --card-2: #23221a;
+  --ink: #efece3; --ink-2: #c7c2b3; --ink-3: #999585; --ink-4: #686455;
+  --line: #2d2b22; --line-2: #39372a;
+}
+:root[data-theme="dark"][data-skin="research"]:not([data-accent]) { --accent: #e08a68; --accent-ink: #f0a483; --accent-soft: #332420; --accent-line: #4a362e; --accent-2: #a89a78; }
+
+/* ---- Cover: plain, left-aligned, no hero-mesh gradient -- the reference has no decorative
+   gradient anywhere. A document's own first image (or an `mdshare-cli image --style ink` hero)
+   sits in the normal prose flow right after the metadata table, full-measure, same as any other
+   skin's inline image -- no special hero slot, matching the reference's own plain inline figure
+   placement (it never floats a hero above the metadata the way studio/origin do). ---- */
+:root[data-skin="research"] .doc-cover { padding: clamp(32px, 6vw, 56px) 0 8px; display: flex; flex-direction: column; }
+:root[data-skin="research"] .doc-cover .hero-mesh { display: none; }
+:root[data-skin="research"] .doc-cover h1 {
+  order: 0; font-family: var(--sans); font-weight: 700; letter-spacing: -.014em;
+  font-size: calc(32px * var(--zoom)); line-height: 1.16; max-width: 48ch; margin: 0;
+}
+:root[data-skin="research"] .doc-cover h1:lang(zh), :root[data-skin="research"] .doc-cover.cjk h1, :root[data-skin="research"] .doc-cover h1.cjk {
+  font-family: var(--cjk-head, var(--sans)); font-weight: 700; font-size: calc(30px * var(--zoom)); line-height: 1.32; letter-spacing: 0;
+}
+@media (max-width: 720px) {
+  :root[data-skin="research"] .doc-cover h1 { font-size: calc(25px * var(--zoom)); line-height: 1.22; }
+  :root[data-skin="research"] .doc-cover h1:lang(zh), :root[data-skin="research"] .doc-cover.cjk h1, :root[data-skin="research"] .doc-cover h1.cjk { font-size: calc(23px * var(--zoom)); line-height: 1.34; }
+}
+/* ---- Metadata table (built in app.js's rebuildDocMeta()): a row of label/value columns, the
+   measured reference's own "Published / Team / Topics" treatment -- small-caps labels, plain
+   values, a hairline rule above (never a card). .doc-meta-table is the ONLY class this skin ever
+   checks on #doc-meta (set/cleared by app.js) -- every OTHER skin keeps the plain .doc-meta text
+   line untouched. ---- */
+:root[data-skin="research"] .doc-cover .doc-meta { order: 1; margin-top: 20px; }
+:root[data-skin="research"] .doc-cover .doc-meta.doc-meta-table {
+  display: flex; flex-wrap: wrap; gap: 18px 36px; align-items: flex-start;
+  padding-top: 18px; border-top: 1px solid var(--line); font-size: 13px;
+}
+:root[data-skin="research"] .meta-col { display: flex; flex-direction: column; gap: 4px; min-width: 64px; }
+:root[data-skin="research"] .meta-k { font: 600 10.5px var(--sans); letter-spacing: .09em; text-transform: uppercase; color: var(--ink-3); }
+:root[data-skin="research"] .meta-v { font: 500 13.5px var(--sans); color: var(--ink); }
+:root[data-skin="research"] .doc-cover .ed-deck { order: 2; margin-top: 18px; max-width: 54ch; font-family: var(--serif); font-size: 1.1em; line-height: 1.5; color: var(--ink-2); }
+
+/* ---- Body: the measured serif/sans split -- h1/h2/h3 stay the sans --head/--sans stack (set
+   above, overriding mdshare.css's own default of var(--serif) for h1), every OTHER text element
+   (p, li, blockquote, table cells) is the Newsreader serif body, the reference's own split. ---- */
+:root[data-skin="research"] .prose h2 {
+  font-family: var(--head); font-weight: 700; letter-spacing: -.006em; color: var(--ink);
+  font-size: calc(25.5px * var(--zoom)); line-height: 1.2; border-top: 0; padding-top: 0; margin: 2.4em 0 .7em;
+}
+:root[data-skin="research"] .prose h3 { font-family: var(--head); font-weight: 600; }
+@media (max-width: 720px) { :root[data-skin="research"] .prose h2 { font-size: calc(22px * var(--zoom)); } }
+:root[data-skin="research"] .prose p, :root[data-skin="research"] .prose li, :root[data-skin="research"] .prose blockquote {
+  font-family: var(--serif); font-size: calc(16.5px * var(--zoom)); line-height: 1.54;
+}
+@media (max-width: 720px) { :root[data-skin="research"] .prose p, :root[data-skin="research"] .prose li { font-size: calc(16px * var(--zoom)); line-height: 1.53; } }
+/* CJK body: Newsreader has no CJK glyphs, so Chinese text already falls through to the system
+   serif stack automatically (no override needed) -- this just keeps the measured line-height. */
+:root[data-skin="research"] .prose.cjk { line-height: 1.75; }
+:root[data-skin="research"] .prose a { color: var(--ink); text-decoration: underline; text-decoration-color: var(--accent-line); text-underline-offset: 2px; text-decoration-thickness: 1px; }
+:root[data-skin="research"] .prose a:hover { text-decoration-color: var(--accent); color: var(--accent-ink); }
+
+/* ---- No card chrome anywhere -- the reference is flat paper throughout, hairlines only (the
+   same "framing by line, not by fill" discipline the default/warm skin already uses, applied
+   here as this skin's OWN explicit rule so it never depends on wow.css, which is scoped away
+   from every named skin on purpose). ---- */
+:root[data-skin="research"] .md-summary, :root[data-skin="research"] .md-callout, :root[data-skin="research"] .md-recap,
+:root[data-skin="research"] .md-stat, :root[data-skin="research"] .md-compare > section, :root[data-skin="research"] .md-cards > section,
+:root[data-skin="research"] ol.md-steps > li, :root[data-skin="research"] .table-wrap, :root[data-skin="research"] .md-tabs,
+:root[data-skin="research"] .md-glossary, :root[data-skin="research"] .prose details, :root[data-skin="research"] .mermaid, :root[data-skin="research"] .code-block {
+  background: var(--card); border-color: var(--line); box-shadow: none; border-radius: var(--radius);
+}
+:root[data-skin="research"] .md-summary { border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 14px 0; }
+:root[data-skin="research"] .md-summary > .md-label, :root[data-skin="research"] .md-callout > .md-label { color: var(--accent-ink); font: 600 11px var(--sans); letter-spacing: .08em; text-transform: uppercase; }
+:root[data-skin="research"] .prose th { color: var(--ink); background: var(--card-2); border-bottom-color: var(--line); font-family: var(--sans); }
+:root[data-skin="research"] .prose td { color: var(--ink); border-bottom-color: var(--line); font-family: var(--serif); }
+:root[data-skin="research"] code:not(pre code) { background: var(--card-2); color: var(--accent-ink); font-family: var(--mono, monospace); }
+
+/* ---- Contents rail (`.toc`, already shared structure every skin reuses): quiet small-caps
+   labels, the measured accent as the active-item rule -- the reference's own left nav look,
+   with zero new DOM. ---- */
+:root[data-skin="research"] .toc-h { font-family: var(--sans); color: var(--ink-3); }
+:root[data-skin="research"] .toc a { font-family: var(--sans); font-size: 12.5px; }
+:root[data-skin="research"] .toc a.on { color: var(--ink); border-left-color: var(--accent); }
+

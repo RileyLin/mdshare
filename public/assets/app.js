@@ -62,7 +62,7 @@
     // 'custom': a one-sentence generated skin (Restyle, public/assets/restyle.js); its tokens are
     // cached separately (mdshare-skin-custom) since there can be many saved custom skins but only
     // one active at a time on this device.
-    skin: ['mdshare-skin', 'auto', ['auto', 'warm', 'studio', 'editorial', 'terminal', 'notion', 'digest', 'origin', 'linear', 'raft', 'custom']],
+    skin: ['mdshare-skin', 'auto', ['auto', 'warm', 'studio', 'editorial', 'terminal', 'notion', 'digest', 'origin', 'linear', 'raft', 'research', 'custom']],
   };
   function pref(name) { var p = PREFS[name], v = store.get(p[0]); return p[2].indexOf(v) >= 0 ? v : p[1]; }
   var mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
@@ -245,8 +245,59 @@
     }
     return { skin: v === 'auto' ? (docMeta.skin || 'warm') : v, tokens: null, backdrop: 'none', id: null };
   }
+  // research-skin-2026-12-09: builds the #doc-meta line. Every skin BUT research keeps the exact
+  // plain "date · N min read" text it always had; research alone gets a small Published/Author/
+  // Category/Read-time table (the plan's "metadata table", modelled on Anthropic's own). Callable
+  // any time #content already has its rendered DOM (afterRender, and every later live skin
+  // switch through applySkinResolved) -- resolveSkin() is read fresh each time so switching INTO
+  // or OUT OF research via the Aa panel/Restyle rebuilds this line immediately, with no reload.
+  function rebuildDocMeta() {
+    var meta = $('doc-meta'); var c = $('content');
+    if (!meta || !c) return;
+    var txt = c.textContent || '', cjk = (txt.match(/[\u3400-\u9fff]/g) || []).length, words = (txt.replace(/[\u3400-\u9fff]/g, ' ').match(/[A-Za-z0-9]+/g) || []).length;
+    var mins = Math.max(1, Math.round(cjk / 400 + words / 220));
+    var metaSkin = resolveSkin(pref('skin')).skin;
+    meta.innerHTML = '';
+    if (metaSkin === 'research') {
+      meta.classList.add('doc-meta-table');
+      var isZh = cjk > 30;
+      // A fixed, bilingual label for the 4 documented `ask:` values (public/llms.txt); any other
+      // short word an agent wrote is title-cased and shown as-is in both languages -- the same
+      // "never reject, just show it" posture `ask`'s own FRONT_KEYS regex already has.
+      var ASK_LABELS = { decide: ['Decision', '决定'], review: ['Review', '审阅'], learn: ['Explainer', '讲解'], fyi: ['FYI', '速览'] };
+      var askRaw = (docMeta.ask || 'review');
+      var askPair = ASK_LABELS[askRaw] || [askRaw.charAt(0).toUpperCase() + askRaw.slice(1), askRaw];
+      var cols = [];
+      if (D.createdAt) cols.push([isZh ? '发布' : 'Published', new Date(D.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })]);
+      // D.agentLabel (api/render.js resolveAgentLabel(), already length-capped server-side): the
+      // OpenClaw agent/session that created this doc, or the creating token's own name -- exactly
+      // the name loop.js's dock button already shows as "发给 <agent>", reused here as the
+      // "author". Absent for an anonymous/no-origin create -- that column is just skipped, never
+      // a placeholder. Set with textContent (never innerHTML) -- an owner-chosen token name is
+      // free text up to 40 chars and must never be treated as markup.
+      if (D.agentLabel) cols.push([isZh ? '作者' : 'Author', D.agentLabel]);
+      cols.push([isZh ? '类型' : 'Category', isZh ? askPair[1] : askPair[0]]);
+      cols.push([isZh ? '阅读时间' : 'Read time', mins + (isZh ? ' 分钟' : ' min')]);
+      cols.forEach(function (col) {
+        var cell = document.createElement('div'); cell.className = 'meta-col';
+        var k = document.createElement('span'); k.className = 'meta-k'; k.textContent = col[0];
+        var v = document.createElement('span'); v.className = 'meta-v'; v.textContent = col[1];
+        cell.appendChild(k); cell.appendChild(v); meta.appendChild(cell);
+      });
+    } else {
+      meta.classList.remove('doc-meta-table');
+      var parts = [];
+      if (D.createdAt) parts.push(new Date(D.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: new Date(D.createdAt).getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined }));
+      parts.push(mins + ' min read');
+      parts.forEach(function (p, i) {
+        if (i > 0) { var sep = document.createElement('span'); sep.className = 'sep'; sep.textContent = '·'; meta.appendChild(sep); }
+        var span = document.createElement('span'); span.textContent = p; meta.appendChild(span);
+      });
+    }
+  }
   function applySkinResolved(r) {
     if (r.skin && r.skin !== 'warm') root.setAttribute('data-skin', r.skin); else root.removeAttribute('data-skin');
+    rebuildDocMeta();
     var c = $('content');
     if (c && window.MDShareSkins) {
       window.MDShareSkins.build(c, r.skin);
@@ -714,12 +765,7 @@
     tagMorphSummary(c);
     var meta = chrome.meta || $('doc-meta');
     if (meta) {
-      var txt = c.textContent || '', cjk = (txt.match(/[\u3400-\u9fff]/g) || []).length, words = (txt.replace(/[\u3400-\u9fff]/g, ' ').match(/[A-Za-z0-9]+/g) || []).length;
-      var mins = Math.max(1, Math.round(cjk / 400 + words / 220));
-      var parts = [];
-      if (D.createdAt) parts.push(new Date(D.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: new Date(D.createdAt).getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined }));
-      parts.push(mins + ' min read');
-      meta.innerHTML = parts.map(function (p) { return '<span>' + p + '</span>'; }).join('<span class="sep">·</span>');
+      rebuildDocMeta();
       if (h1) h1.parentNode.insertBefore(meta, h1.nextSibling);
       var mob = chrome.mob || $('toc-mobile'); if (mob && meta.parentNode) meta.parentNode.insertBefore(mob, meta.nextSibling);
     }

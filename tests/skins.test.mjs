@@ -491,7 +491,31 @@ test('reserveGeneration: 10 concurrent callers racing for the last slot at 199/2
 
 test('BASES: nine layouts, the five new ones real and selectable', () => {
   for (const b of ['notion', 'digest', 'origin', 'linear', 'raft']) assert.ok(skins.BASES.includes(b), `${b} is a real base`);
-  assert.equal(skins.BASES.length, 9);
+  assert.equal(skins.BASES.length, 10, 'research-skin-2026-12-09 adds a tenth base');
+});
+
+// research-skin-2026-12-09: a tenth, opt-in base closely modelled on an Anthropic research post
+// (research-skin-2026-12-09/REPORT.md). Same contract every other base gets: a real, selectable
+// BASES entry, its own BASE_DEFAULT_PARTS (no decorative motif/colour-field, a sharp card edge),
+// and validateTokens() producing a fully contrast-safe, ready-to-apply token set from nothing but
+// `{ base: 'research' }`.
+test('BASES: research is real, selectable, and resolves to its own measured defaults', () => {
+  assert.ok(skins.BASES.includes('research'));
+  const v = skins.validateTokens({ base: 'research' }).value;
+  assert.equal(v.css.motif, 'none');
+  assert.equal(v.css['color-field'], 'none');
+  assert.equal(v.css['card-shape'], 'sharp');
+  assert.match(v.css['cjk-head'], /Noto Serif SC Display/, "research's default CJK heading is the self-hosted display serif, matching its Latin serif body");
+  assert.equal(v.css.paper, '#faf9f5', "research's paper is the exact measured Anthropic value, not approximated");
+  assert.equal(v.css.ink, '#141413', "research's ink is the exact measured Anthropic value, not approximated");
+  assert.ok(skins.contrastRatio(v.css.ink, v.css.paper) >= 7, 'ink/paper still clears the AAA floor every base must clear');
+  assert.ok(skins.contrastRatio(v.css['ink-2'], v.css.paper) >= 4.5, 'ink-2/paper still clears the AA floor every base must clear');
+});
+
+test('BODY_FONTS: Newsreader (a text serif, not a display face) is real and selectable, for research\'s body copy', () => {
+  assert.ok(skins.BODY_FONTS.includes('Newsreader'));
+  const v = skins.validateTokens({ base: 'warm', bodyFont: 'Newsreader' }).value;
+  assert.match(v.css.sans, /Newsreader/);
 });
 
 test("validateTokens: 'auto' (or missing) cjkHead/motif/colorField/cardShape resolve to the CHOSEN base's own default, not a single global default", () => {

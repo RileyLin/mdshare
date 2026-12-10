@@ -409,7 +409,11 @@ accent: teal          (terracotta | amber | teal | indigo)
 toc: false
 layout: wide
 tables: cards         (auto | table | cards | compact)
-skin: editorial       (warm | studio | editorial | terminal; a reader's own Aa choice overrides this)
+skin: editorial       (warm | studio | editorial | terminal | notion | digest | origin | linear |
+                       raft | research; a reader's own Aa choice overrides this -- see
+                       get_style_contract for the current full list and a one-line description of
+                       each; `research` closely matches an Anthropic research-post look: serif
+                       body, left contents rail, a Published/Author/Category metadata table)
 motion: lively        (calm | lively | off; the showcase blocks' default choreography — a reader's
                        own Aa "Motion style" choice overrides this per device, and the Motion
                        on/off switch, or the OS's reduced-motion setting, always wins over both)

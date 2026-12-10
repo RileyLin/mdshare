@@ -882,6 +882,155 @@ async function runSkins(ctx, ok) {
   }, { viewport: { width: 1280, height: 900 } });
 }
 
+// ===== research-skin-2026-12-09: the opt-in `skin: research` base =====
+// A dedicated spoofed IP (seedSkin()'s own precedent above) -- this feature seeds several
+// documents and runs late in a full-suite run.
+const RESEARCH_XFF = '10.44.55.9';
+async function seedResearch(ctx, markdown) {
+  const r = await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': RESEARCH_XFF }, body: JSON.stringify({ markdown }) });
+  if (!r.ok) throw new Error(`seedResearch failed: ${r.status} ${await r.text()}`);
+  return r.json();
+}
+// Reuses blocks.md's 3 well-formed showcase blocks (scrolly/stat/before-after, already proven
+// generically by the `blocks-showcase` feature) plus a table and a question card -- "all blocks
+// look right under research" (task brief) means THIS skin's own CSS doesn't clip/overflow them,
+// not re-proving their interaction behaviour a second time.
+const RESEARCH_BLOCKS_BODY = fixture('blocks.md').replace(/^# [^\n]*\n\n[^\n]*\n[^\n]*\n[^\n]*\n\n/, '');
+const RESEARCH_BODY = `${RESEARCH_BLOCKS_BODY}
+
+| Region | Q1 | Q2 |
+| --- | --- | --- |
+| North | 10 | 12 |
+| South | 8 | 9 |
+
+:::question
+这个结论可以采纳吗？
+
+- [ ] 可以
+- [ ] 还需要补充数据
+
+Recommended: 可以
+Intent: decision
+:::
+`;
+function researchDoc({ skin, ask } = {}) {
+  const fm = [];
+  if (skin) fm.push(`skin: ${skin}`);
+  if (ask) fm.push(`ask: ${ask}`);
+  const front = fm.length ? `---\n${fm.join('\n')}\n---\n` : '';
+  return `${front}# 研究文档皮肤测试：模型的思维链路
+
+这是导语段，用来验证 research 皮肤下的正文排排和元数据表。
+
+${RESEARCH_BODY}`;
+}
+
+async function runResearchSkin(ctx, ok) {
+  const research = await seedResearch(ctx, researchDoc({ skin: 'research', ask: 'decide' }));
+  // Same `ask: decide` on BOTH documents -- `ask` changes the rendered ending (the verdict bar)
+  // independently of skin, so comparing research against a doc with a DIFFERENT ask value would
+  // conflate that with a skin difference. Only `skin` varies here.
+  const warm = await seedResearch(ctx, researchDoc({ ask: 'decide' }));
+  const unknownAsk = await seedResearch(ctx, researchDoc({ skin: 'research', ask: 'offtopic-note' }));
+
+  const texts = {};
+  for (const width of [1280, 390]) {
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${research.id}`);
+      await waitRendered(page);
+      await page.waitForSelector('mdshare-scrolly, mdshare-stat-row, mdshare-before-after', { timeout: 8000 }).catch(() => {});
+      const r = await page.evaluate(() => {
+        const strip = (c) => { c.querySelectorAll('.doc-meta, .toc-mobile, .anchor, .code-head, .table-tools').forEach((e) => e.remove()); return c.textContent.replace(/\s+/g, ''); };
+        const meta = document.getElementById('doc-meta');
+        const cols = Array.from(meta ? meta.querySelectorAll('.meta-col') : []).map((c) => ({ k: c.querySelector('.meta-k').textContent, v: c.querySelector('.meta-v').textContent }));
+        const blocks = ['mdshare-scrolly', 'mdshare-stat-row', 'mdshare-before-after'].map((sel) => {
+          const el = document.querySelector(sel);
+          if (!el) return { sel, present: false };
+          const rect = el.getBoundingClientRect();
+          return { sel, present: true, clipped: rect.width > innerWidth + 1, overlapsRight: rect.right > innerWidth + 1 };
+        });
+        const table = document.querySelector('#content .table-wrap, #content table');
+        const question = document.querySelector('#content .md-question, #content [data-kind="question"], #content .q-card');
+        return {
+          skin: document.documentElement.getAttribute('data-skin'),
+          overflow: document.documentElement.scrollWidth - innerWidth,
+          hasMetaTable: !!meta && meta.classList.contains('doc-meta-table'),
+          cols,
+          blocks,
+          tableRect: table ? table.getBoundingClientRect() : null,
+          questionPresent: !!question,
+          text: strip(document.getElementById('content').cloneNode(true)),
+        };
+      });
+      ok(r.skin === 'research', `${width}px: skin: research sets data-skin=research (got ${JSON.stringify(r.skin)})`);
+      ok(r.overflow <= 0, `${width}px: no horizontal overflow under research (${r.overflow}px) -- no layout shift from the skin's own CSS`);
+      ok(r.hasMetaTable, `${width}px: research builds a #doc-meta metadata table (.doc-meta-table), not the plain date line`);
+      const published = r.cols.find((c) => /published|发布/i.test(c.k));
+      const category = r.cols.find((c) => /category|类型/i.test(c.k));
+      const readTime = r.cols.find((c) => /read time|阅读/i.test(c.k));
+      ok(!!published && /\d/.test(published.v), `${width}px: the metadata table has a Published column with a real date (${JSON.stringify(published)})`);
+      ok(!!category && /decision|决定/i.test(category.v), `${width}px: the metadata table's Category column reflects \`ask: decide\` (${JSON.stringify(category)})`);
+      ok(!!readTime, `${width}px: the metadata table has a Read time column (${JSON.stringify(readTime)})`);
+      for (const b of r.blocks) ok(b.present && !b.clipped && !b.overlapsRight, `${width}px: ${b.sel} is present and not clipped/overflowing under research (${JSON.stringify(b)})`);
+      ok(r.tableRect && r.tableRect.right <= width + 1, `${width}px: the markdown table stays inside the viewport under research`);
+      ok(r.questionPresent, `${width}px: the :::question card renders under research`);
+      if (width === 1280) texts.research = r.text;
+    }, { viewport: { width, height: width < 600 ? 900 : 1000 }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: 'reduce' });
+  }
+
+  // Text equivalence: the SAME body under research vs. no skin reads identically (the skin never
+  // changes the words), same precedent as runSkins()'s warm/studio/editorial/terminal check above.
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${warm.id}`);
+    await waitRendered(page);
+    const text = await page.evaluate(() => { const c = document.getElementById('content').cloneNode(true); c.querySelectorAll('.doc-meta, .toc-mobile, .anchor, .code-head, .table-tools').forEach((e) => e.remove()); return c.textContent.replace(/\s+/g, ''); });
+    ok(!!texts.research && texts.research === text, `readable text is identical under research vs. no skin (${texts.research ? texts.research.length : 0} characters)`);
+  }, { viewport: { width: 1280, height: 1000 } });
+
+  // Reduced motion (every context above already set reducedMotion: 'reduce'): research adds no
+  // skin-specific motion of its own (no hero-mesh/cursor-blink/pulse like studio/terminal/origin),
+  // so there is nothing new to disable -- assert that directly, not just "nothing visibly moves".
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${research.id}`);
+    await waitRendered(page);
+    const running = await page.evaluate(() => {
+      const names = [];
+      document.querySelectorAll('#content *, .doc-cover *').forEach((el) => {
+        const a = getComputedStyle(el).animationName;
+        if (a && a !== 'none') names.push(a);
+      });
+      return names;
+    });
+    ok(running.length === 0, `research under prefers-reduced-motion: no running CSS animation anywhere in the document (got ${JSON.stringify(running)})`);
+  }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+
+  // An `ask:` value outside the 4 documented ones still shows (title-cased), never dropped --
+  // same "never reject, just show it" posture the rest of the contract already has.
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${unknownAsk.id}`);
+    await waitRendered(page);
+    const category = await page.evaluate(() => {
+      const meta = document.getElementById('doc-meta');
+      const col = Array.from(meta ? meta.querySelectorAll('.meta-col') : []).find((c) => /category|类型/i.test(c.querySelector('.meta-k').textContent));
+      return col ? col.querySelector('.meta-v').textContent : null;
+    });
+    ok(!!category && category.length > 0, `an unrecognised ask: value still renders a non-empty Category cell under research (got ${JSON.stringify(category)})`);
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // Live switch via the Aa panel: switching INTO research rebuilds the metadata table with no
+  // reload (app.js's rebuildDocMeta(), called from applySkinResolved()).
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${warm.id}`);
+    await waitRendered(page);
+    const before = await page.evaluate(() => document.getElementById('doc-meta').classList.contains('doc-meta-table'));
+    ok(before === false, 'before switching: the plain date line, not a metadata table');
+    await page.click('#btn-aa');
+    await page.click('#skin-seg [data-v="research"]');
+    await page.waitForFunction(() => document.getElementById('doc-meta').classList.contains('doc-meta-table'), null, { timeout: 3000 });
+    ok(true, 'switching to research via the Aa panel rebuilds the metadata table with no reload');
+  }, { viewport: { width: 1280, height: 900 } });
+}
+
 // ===== Component variants (layer 2, 2026-12-02): title block + summary/TL;DR =====
 // seedVariant uses its own spoofed IP, same reasoning as seedSkin/seedChrome's (anon create is
 // rate-limited per IP, api/share.js).
@@ -1522,7 +1671,7 @@ async function pickMode(page, label) {
   await openModesMenu(page);
   await page.locator(`${RM.menu} button`, { hasText: label }).click();
 }
-const SKINS = ['warm', 'studio', 'editorial', 'terminal', 'notion', 'digest', 'origin', 'linear', 'raft'];
+const SKINS = ['warm', 'studio', 'editorial', 'terminal', 'notion', 'digest', 'origin', 'linear', 'raft', 'research'];
 
 // v3b follow-up (2026-12-02, owner review of reading-modes-2026-12-01/v3/shots/graph-wide-1280.png
 // and graph-deep-390-fullscreen.png): a node title must never be clipped/ellipsized as long as it
@@ -8724,6 +8873,7 @@ const RUNNERS = {
   'text-equivalence': runTextEquivalence,
   'directives': runDirectives,
   'skins': runSkins,
+  'research-skin': runResearchSkin,
   'title-variants': runTitleVariants,
   'summary-variants': runSummaryVariants,
   'reading-modes': runReadingModes,

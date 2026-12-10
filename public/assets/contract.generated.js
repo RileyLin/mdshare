@@ -23,7 +23,8 @@ window.MDShareContract = {
         "digest",
         "origin",
         "linear",
-        "raft"
+        "raft",
+        "research"
       ],
       "default": "warm"
     },
@@ -108,7 +109,8 @@ window.MDShareContract = {
         "JetBrains Mono": "'JetBrains Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', ui-monospace, monospace",
         "Space Grotesk": "'Space Grotesk', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif",
         "Archivo": "'Archivo', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif",
-        "Space Mono": "'Space Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', ui-monospace, monospace"
+        "Space Mono": "'Space Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', ui-monospace, monospace",
+        "Newsreader": "'Newsreader', 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', Georgia, serif"
       }
     },
     "bodyFont": {
@@ -119,7 +121,8 @@ window.MDShareContract = {
         "JetBrains Mono",
         "Space Grotesk",
         "Archivo",
-        "Space Mono"
+        "Space Mono",
+        "Newsreader"
       ],
       "default": "DM Sans",
       "stacks": {
@@ -130,7 +133,8 @@ window.MDShareContract = {
         "JetBrains Mono": "'JetBrains Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', ui-monospace, monospace",
         "Space Grotesk": "'Space Grotesk', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif",
         "Archivo": "'Archivo', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif",
-        "Space Mono": "'Space Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', ui-monospace, monospace"
+        "Space Mono": "'Space Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', ui-monospace, monospace",
+        "Newsreader": "'Newsreader', 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', Georgia, serif"
       }
     }
   },
@@ -262,6 +266,10 @@ window.MDShareContract = {
     {
       "id": "raft",
       "info": "playful nostalgic chat feel"
+    },
+    {
+      "id": "research",
+      "info": "a calm, quiet research-paper/essay feel -- serif body, a left contents rail, a small Published/Team/Category metadata table, almost no colour"
     }
   ]
 };

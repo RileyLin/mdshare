@@ -274,6 +274,25 @@
     ]
   },
   {
+    "id": "research-skin",
+    "name": "research-skin-2026-12-09: opt-in `skin: research` (close copy of an Anthropic research post) -- metadata table, blocks, no layout shift, reduced motion",
+    "path": "/v/:id",
+    "steps": [
+      "seed the same blocks.md body (scrolly/stat/before-after) + a table + a :::question card with skin: research + ask: decide, and again with no skin",
+      "render each at 390 and 1280; switch skins live via the Aa panel"
+    ],
+    "assertions": [
+      "skin: research sets data-skin=research",
+      "no horizontal overflow at 390 or 1280 (no layout shift from the skin's own CSS)",
+      "#doc-meta becomes a real metadata table (.doc-meta-table) with Published/Category/Read time columns, Category reflecting ask: decide -- every other skin keeps the plain date line untouched",
+      "the 3 showcase blocks, the markdown table and the :::question card are all present and not clipped/overflowing under research",
+      "readable text is identical under research vs. no skin (the skin never changes the words)",
+      "no running CSS animation anywhere in the document under prefers-reduced-motion (research adds no hero-mesh/cursor-blink/pulse of its own)",
+      "an ask: value outside the 4 documented ones still renders a non-empty Category cell, never dropped",
+      "switching into/out of research via the Aa panel rebuilds the metadata table immediately, with no reload"
+    ]
+  },
+  {
     "id": "title-variants",
     "name": "Component variants (layer 2): title block plain/cover/boot, decoupled from skin",
     "path": "/v/:id",
