@@ -420,6 +420,10 @@ motion: lively        (calm | lively | off; the showcase blocks' default choreog
                        own Aa "Motion style" choice overrides this per device, and the Motion
                        on/off switch, or the OS's reduced-motion setting, always wins over both)
 ask: review           (dynamic document endings, see below; any short word, default review)
+shell: classic        (press | classic; press — the book look — is the DEFAULT, leave it out
+                       unless the document needs the classic look; a `skin:` line keeps that skin
+                       on classic by itself. Readers switch with Aa → Style; ?shell= in a link;
+                       get_style_contract `shells` has the current list)
 ---
 
 ## Explanatory images (images-2026-12-09): every document should carry at least one

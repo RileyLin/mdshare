@@ -62,7 +62,7 @@
     // block valid (an unknown key drops the whole block, see splitFrontmatter). `shell`: opt this
     // document into the press shell (or pin it to the default); `cover`: a media id for its 3D
     // book cover; `backdrop`: one painting slug from the shell's PAINTINGS manifest.
-    shell: /^(press|default)$/, cover: /^[\w-]{1,64}$/, backdrop: /^[\w-]{1,64}$/,
+    shell: /^(press|classic|default)$/, cover: /^[\w-]{1,64}$/, backdrop: /^[\w-]{1,64}$/, // default = alias of classic
   };
   // Adversarial review L6 (2026-12-02): window.MDShareContract is a mutable global property
   // NAME, and a rendered document's own content can create a same-named global through DOM

@@ -7,6 +7,9 @@ import vm from 'node:vm';
 import fs from 'node:fs';
 import path from 'node:path';
 import { head, shellBootFn, docShellHint, DEFAULT_SHELL, defaultShell } from '../api/_lib/ui.js';
+process.env.MDSHARE_HMAC_SECRET ||= 'test-hmac-secret';
+process.env.SUPABASE_SERVICE_KEY ||= 'test-service-key';
+const { SHELLS, buildContract } = await import('../api/_lib/contract.js');
 
 const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
 function boot({ meta = 'doc', url = 'https://x.test/v/abc', stored = null, dflt = DEFAULT_SHELL } = {}) {
@@ -79,4 +82,21 @@ test('static public/*.html pages carry an identical copy of the boot + the press
     assert.ok(s.includes(`<meta name="mds-shell" content="page" data-default="${DEFAULT_SHELL}">`), `${f}.html: data-default must equal DEFAULT_SHELL (${DEFAULT_SHELL})`);
     assert.match(s, /<link rel="stylesheet" href="\/assets\/skins-press-shell\.css(\?v=\w+)?">/, `${f}.html: link the press CSS`);
   }
+});
+
+test('press is the site default (Riley, 2026-12-10), and the style contract says so', () => {
+  assert.equal(DEFAULT_SHELL, 'press');
+  assert.equal(SHELLS.default, DEFAULT_SHELL, 'contract.js SHELLS.default must equal ui.js DEFAULT_SHELL');
+  assert.deepEqual(Object.keys(buildContract().shells.choices), ['press', 'classic']);
+  assert.equal(boot({}).shell, 'press', 'a first-time visitor (nothing saved, no hint) gets press');
+});
+
+test('the four agent/human docs document the default and how to choose another', () => {
+  for (const f of ['guide.md', 'agents.md', 'llms.txt']) {
+    const s = fs.readFileSync(path.join(ROOT, 'public', f), 'utf8');
+    assert.match(s, /shell: classic/, `${f}: show the frontmatter opt-out`);
+    assert.match(s, /Style/, `${f}: name the Aa → Style picker`);
+    assert.match(s, /\?shell=/, `${f}: mention the ?shell= link form`);
+  }
+  assert.match(SHELLS.howToChoose, /shell: classic/);
 });

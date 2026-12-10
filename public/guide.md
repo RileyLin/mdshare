@@ -364,6 +364,10 @@ soft reminder, never a block. How many is "enough" depends on the kind of docume
 status update needs one cover-ish image, a longer explainer wants one per major idea (up to
 about four), and a decision memo wants a diagram of the options alongside its cover.
 
+## Looks: press (default) and classic
+
+Every page opens in the **press** look by default: the document as a book (a 3D jacket over a painting, the text beside it on desktop, the book above the text on a phone) with mono `[ BRACKET ]` labels. Without WebGL, or with reduced motion, the book is a flat jacket; nothing else changes. To pick another look, open **Aa → Style**: **Press**, **Classic** (the previous default look), or any skin (Research, Editorial, Studio …). The choice is saved on this device. A document can choose for every reader with `shell: classic` (or `shell: press`) in its page settings; a document that sets `skin:` keeps that skin, on the classic look. A link can carry `?shell=classic` or `?shell=press`. The local export (`npx mdshare render`) uses the classic look.
+
 ## Page settings
 
 An optional block at the very top sets the accent color, turns off the contents sidebar, uses a wider page, or picks a skin.
@@ -374,6 +378,7 @@ accent: teal
 toc: false
 layout: wide
 skin: editorial
+shell: classic
 ---
 # My document
 ```

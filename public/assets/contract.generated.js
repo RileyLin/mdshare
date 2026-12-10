@@ -249,6 +249,14 @@ window.MDShareContract = {
       "limits": "10-30 s, 720p H.264, about 0.1-3 MB, muted. Flow up to 24 nodes, compare 2-6 items, timeline 2-8 events, architecture up to 12 nodes and 16 flows."
     }
   },
+  "shells": {
+    "default": "press",
+    "choices": {
+      "press": "The default: the document as a book (3D jacket over a painting, the text beside it), mono [ BRACKET ] chrome. Falls back to a flat jacket without WebGL or with reduced motion.",
+      "classic": "The previous default look; every skin (skin: research, editorial ...) renders on it."
+    },
+    "howToChoose": "Readers: Aa menu -> Style (Press, Classic, or a skin), saved on their device. A document: frontmatter `shell: classic` (or `shell: press`); a document that sets `skin:` keeps that skin on the classic shell. A link: ?shell=classic or ?shell=press. Local export (npx mdshare render) uses classic."
+  },
   "builtInSkins": [
     {
       "id": "warm",

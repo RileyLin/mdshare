@@ -47,7 +47,14 @@ Small and one-directional where possible:
 
 Per `docs/COORDINATION.md` §1–6: agents still only write Markdown; new visual directives are new entries in `render.js`'s `DIRECTIVES` + `blocks.js`'s custom-element registry; they read tokens, respect the `motion` axis, embed media through the media API, and must degrade for local export. The press shell does not add a second parser — it is purely a frame around the one directive engine's output.
 
-## The flag, concretely (P1)
+## Default = press (2026-12-10, Riley approved)
+
+- Resolution (api/_lib/ui.js `shellBootFn`): the document's own hint (`shell: press|classic`; any `skin:`, frontmatter or stored, means classic so a styled document keeps its look) > `?shell=press|classic` (persisted; `default` is an alias of classic) > `localStorage.mds_shell` (the reader's Aa → Style choice) > the site default `DEFAULT_SHELL` = `press` (`MDSHARE_DEFAULT_SHELL=classic` reverts server-rendered pages without a code change).
+- Every page now carries the boot: doc/shelf build the frame; every other page is role `page` (press tokens + chrome only). The static `public/*.html` pages carry a copy of the boot (tests/press-default.test.mjs keeps it identical), except `/enter` (it may read nothing but its fragment).
+- e2e: `withContext` starts each context with the saved choice = classic so the classic suites keep testing classic; `pressDefault: true` gives a first-time visitor (e2e/press-default.mjs).
+- Local export (`npx mdshare render`) stays classic.
+
+## The flag, concretely (P1, historical)
 
 - `?shell=press` on `/`, `/topic/:slug`, or `/v/:id` → sets `<html data-shell="press">`, writes `localStorage.mds_shell='press'`, strips the query param from the URL (`history.replaceState`) so sharing a plain link doesn't force the shell on a visitor.
 - `?shell=default` clears the stored preference (escape hatch).

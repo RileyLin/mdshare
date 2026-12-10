@@ -185,6 +185,13 @@ your own reply explaining why not -- never silence.
 
 ## Customizing how a document looks
 
+**Default look: press.** Every document opens in the press shell (a 3D book over a painting, the
+text beside it, mono bracket chrome) unless it says otherwise. Leave it alone for most documents.
+To choose another: frontmatter `shell: classic` (the previous default look), or `skin: <name>`,
+which keeps that skin on the classic shell. Readers pick their own with Aa → Style; a link can
+carry `?shell=classic|press`. `get_style_contract` returns `shells` (default + choices + how to
+choose). The local export (`npx mdshare render`) uses the classic look.
+
 Most restyling is done by agents now, not by a human clicking the Aa menu. Always start with
 `get_style_contract` -- it is the only source of the current allowed values, so a later mdshare
 release can add axes/skins without this page or your own memory going stale:

@@ -57,7 +57,7 @@ export function docShellHint(md, storedSkin = '') {
 
 // The site default when a page has no document hint and the reader saved no choice.
 // MDSHARE_DEFAULT_SHELL=classic reverts every server-rendered page without a code change.
-export const DEFAULT_SHELL = 'classic';
+export const DEFAULT_SHELL = 'press'; // Riley approved press as the default, 2026-12-10 12:57 PST
 export function defaultShell() { return process.env.MDSHARE_DEFAULT_SHELL === 'classic' ? 'classic' : (process.env.MDSHARE_DEFAULT_SHELL === 'press' ? 'press' : DEFAULT_SHELL); }
 
 // Browser code: stringified into an inline <script> by api/_lib/ui.js head() (and copied verbatim

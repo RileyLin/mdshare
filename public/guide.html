@@ -16,7 +16,7 @@
 <script>(function(){try{var d=document.documentElement,s=localStorage,m=function(q){return matchMedia(q).matches;};var t=s.getItem('mdshare-theme');if(t!=='light'&&t!=='dark'&&t!=='paper')t=m('(prefers-color-scheme: dark)')?'dark':'light';d.setAttribute('data-theme',t);var z=parseFloat(s.getItem('mdshare-zoom'));if(z>=0.85&&z<=1.6)d.style.setProperty('--zoom',z);var w=s.getItem('mdshare-width');if(w==='wide')d.setAttribute('data-width','wide');var f=s.getItem('mdshare-font');if(f==='serif')d.setAttribute('data-font','serif');var l=s.getItem('mdshare-leading');if(l==='compact'||l==='loose')d.setAttribute('data-leading',l);if(s.getItem('mdshare-motion')==='off')d.setAttribute('data-motion','off');else if(!m('(prefers-reduced-motion: reduce)')&&'IntersectionObserver' in window)d.classList.add('motion-ok');var sk=s.getItem('mdshare-skin');if(sk==='warm'||sk==='studio'||sk==='editorial')d.setAttribute('data-skin',sk);}catch(e){}})();</script>
 <!-- press-shell:begin -->
 <link rel="stylesheet" href="/assets/skins-press-shell.css?v=20261210pd1">
-<meta name="mds-shell" content="page" data-default="classic">
+<meta name="mds-shell" content="page" data-default="press">
 <script>(function shellBootFn() {
   try {
     var d = document.documentElement, m = document.querySelector('meta[name="mds-shell"]');

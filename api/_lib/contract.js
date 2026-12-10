@@ -324,6 +324,19 @@ export function validateStyleMeta(raw) {
 // (skins.js listSkins(me)) — never baked into the static asset below, always fetched live, so an
 // anonymous or non-style:read caller simply gets an empty list, never an error (no leak of
 // "does this owner have saved skins").
+// The two page shells (press-default 2026-12-10). `press` (the book shell: a 3D book over a
+// painting beside the text, mono bracket chrome) is the default; `classic` is the previous default
+// look, and every skin above renders on it. Kept equal to api/_lib/ui.js DEFAULT_SHELL by
+// tests/press-default.test.mjs.
+export const SHELLS = {
+  default: 'press',
+  choices: {
+    press: 'The default: the document as a book (3D jacket over a painting, the text beside it), mono [ BRACKET ] chrome. Falls back to a flat jacket without WebGL or with reduced motion.',
+    classic: 'The previous default look; every skin (skin: research, editorial ...) renders on it.',
+  },
+  howToChoose: 'Readers: Aa menu -> Style (Press, Classic, or a skin), saved on their device. A document: frontmatter `shell: classic` (or `shell: press`); a document that sets `skin:` keeps that skin on the classic shell. A link: ?shell=classic or ?shell=press. Local export (npx mdshare render) uses classic.',
+};
+
 export function buildContract({ savedSkins = [] } = {}) {
   // L4: structuredClone() so the caller always gets an independent copy, never a path back to
   // the frozen module-level constants above (or, before deepFreeze(), the live objects
@@ -339,6 +352,7 @@ export function buildContract({ savedSkins = [] } = {}) {
     neverTouch: NEVER_TOUCH,
     blocks: BLOCKS,
     imageGuidance: IMAGE_GUIDANCE,
+    shells: SHELLS,
   });
 }
 
