@@ -255,7 +255,7 @@
         // Media blocks (media-2026-12-09): ":::video" -- body is "media:<id>" on its own line
         // (whitespace trimmed), then an OPTIONAL caption, rendered as inline markdown (a link,
         // `**bold**`, etc. all still work). `t.arg` carries space-separated flags, today only
-        // "autoplay" (muted+loop, gated by reduced-motion/motion-off in blocks.js -- never a
+        // "autoplay" and "poster=<media id>" (muted+loop, gated by reduced-motion/motion-off in blocks.js -- never a
         // bare un-muted autoplay, which browsers block anyway and which would be jarring even if
         // they didn't). Malformed (no recognisable media:<id> first line) renders as a plain,
         // fully readable callout-less box -- never blank -- so a typo'd id still shows the
@@ -267,7 +267,10 @@
           var vId = vMatch ? vMatch[1] : '';
           var vCaptionMd = vLines.join('\n').trim();
           var vFlags = (t.arg || '').trim().split(/\s+/).filter(Boolean).filter(function (f) { return f === 'autoplay'; });
-          return '<div class="md-dir" data-dir="video"' + (vId ? ' data-media="' + esc(vId) + '"' : '') + (vFlags.length ? ' data-flags="' + esc(vFlags.join(' ')) + '"' : '') + '>' +
+          // `poster=<media id>` (diagram-motion-2026-12-10): a still shown before play, and to readers
+          // who never autoplay (reduced motion / Motion off). Absent -> output identical to before.
+          var vPosterM = /(?:^|\s)poster=([A-Za-z0-9_-]{1,64})(?=\s|$)/.exec(t.arg || '');
+          return '<div class="md-dir" data-dir="video"' + (vId ? ' data-media="' + esc(vId) + '"' : '') + (vId && vPosterM ? ' data-poster="' + esc(vPosterM[1]) + '"' : '') + (vFlags.length ? ' data-flags="' + esc(vFlags.join(' ')) + '"' : '') + '>' +
             (vId ? '' : '<p>' + esc(vFirst || '(no media id)') + '</p>') +
             (vCaptionMd ? '<p class="md-video-caption-raw">' + marked.parseInline(vCaptionMd) + '</p>' : '') + '</div>\n';
         }

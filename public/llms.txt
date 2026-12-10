@@ -390,8 +390,10 @@ ordinary image; its alt text becomes the caption, both in the grid and in the li
 
 A video player (controls, native poster frame, playsinline). First line is the `media:<id>` an
 upload printed; an optional second line is a caption (shown under the player, inline markdown
-allowed). `:::video autoplay` additionally autoplays MUTED and LOOPED, for a short clip — like
-every other block's motion, this is disabled under reduced motion or the reader's Motion switch:
+allowed). `:::video autoplay` additionally autoplays MUTED and LOOPED, for a short clip, only while it
+is scrolled into view — like every other block's motion, this is disabled under reduced motion or the
+reader's Motion switch. `:::video autoplay poster=<media id>` adds a still image shown before play and
+to readers who never autoplay (`mdshare-cli video` prints this form):
 :::video
 media:abc1234567
 The restyle, before and after.
@@ -459,6 +461,24 @@ NEVER ask for words/numbers/a caption drawn INSIDE a metaphor image -- image mod
 (worst of all Chinese) as garbled nonsense. `mdshare-cli image` refuses prompts phrased that way
 up front. Put the explanation in your prose instead: a one-sentence caption right next to the
 image, plus real alt text describing what's shown.
+
+VIDEO (only for change over time: a sequence, a flow, something moving) -- you pick a template and
+pass data, you never write animation code:
+mdshare-cli video <flow|compare|timeline|architecture|metaphor> (--data spec.json | --from diagram.mmd)
+  [--doc ID] [--skin BASE] [--theme light|dark] [--caption "..."] [--force] [--no-upload]
+Renders a 10-30 s muted 720p MP4 locally with Remotion (one-time: `mdshare-cli video --setup`),
+reads colours/fonts from the doc's skin, uploads video + poster through the media API, caches by a
+hash of (template, data, skin), logs to ~/.mdshare/video-log.jsonl and prints a ready block:
+:::video autoplay poster=<poster id>
+media:<id>
+<caption: the point of the video, in words>
+:::
+Templates: flow (a Mermaid flowchart walked node by node; `%% caption: A = text` lines in the .mmd
+set step captions), compare (bars + count-up: {items:[{label,value}],prefix:"$"}), timeline
+({events:[{when,title,detail}]}), architecture ({nodes:[{id,label}],flows:[{from,to,label,reply?}]}),
+metaphor ({image:"./a.png"|"media:ID",captions:[...]}). Use at most 1-2 videos per document, never as
+the cover; a single state (chart, glance comparison, feeling) stays an image/diagram. The video is
+baked and muted: always give a caption that states the point, and keep the key fact in the prose.
 
 How many, by doc type: brief/fyi = 1 cover-ish image. explainer/learn = 1 cover + 1 per major
 concept, up to ~4 total. decision memo = 1 + a diagram of the options being decided between.

@@ -45,6 +45,8 @@
   "files": [
     "dist/",
     "bin/",
+    "lib/",
+    "video/",
     "README.md"
   ]
 }

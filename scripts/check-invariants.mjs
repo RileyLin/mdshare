@@ -1437,6 +1437,33 @@ const checks = [
     },
   },
   {
+    id: 'video-deps-isolated',
+    why: 'diagram-motion-2026-12-10 (Riley approved /v/3oNUK8g12q): Remotion videos must not put Remotion or React into the web app\'s or mdshare-cli\'s dependencies, nor into any CLI entrypoint\'s imports -- they are installed on demand into their own runtime folder (`mdshare-cli video --setup`, mcp/video/package.json), so the zero-dependency CLI commands and every Vercel build stay light and a missing runtime only affects `video`.',
+    run() {
+      const errs = [];
+      const banned = (name) => name === 'remotion' || name === 'react' || name === 'react-dom' || name.startsWith('@remotion/');
+      for (const f of ['package.json', 'mcp/package.json']) {
+        if (!exists(f)) continue;
+        const pkg = JSON.parse(read(f));
+        for (const k of ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies']) {
+          for (const d of Object.keys(pkg[k] || {})) if (banned(d)) errs.push(`${f} lists "${d}" in ${k}. Remotion/React belong only in mcp/video/package.json (installed by \`mdshare-cli video --setup\`), never in the app or CLI dependencies.`);
+        }
+      }
+      if (!exists('mcp/video/package.json')) errs.push('mcp/video/package.json is missing: the Remotion templates need their own package.json.');
+      for (const dir of ['mcp/bin', 'mcp/lib', 'mcp/src', 'api', 'public/assets']) {
+        for (const f of walk(dir, (x) => /\.(m?js|ts)$/.test(x))) {
+          lines(f).forEach((l, i) => {
+            if (isCommentLine(l)) return;
+            if (/^\s*(import|export)\b[^'"]*\bfrom\s+['"](remotion|react|react-dom|@remotion\/[^'"]*)['"]/.test(l) || /^\s*import\s+['"](remotion|react|react-dom|@remotion\/[^'"]*)['"]/.test(l)) {
+              errs.push(`${f}:${i + 1}: static import of Remotion/React. Only mcp/video/** may import them; the CLI reaches them through the runtime folder (spawn render.mjs).`);
+            }
+          });
+        }
+      }
+      return errs;
+    },
+  },
+  {
     id: 'license-split',
     why: '2026-12-04 (Riley approved /v/cwniY0KxiC): mcp/ (the published agent-facing npm package) stays MIT; everything else moves to FSL-1.1-MIT, forward-only. A mismatch here would silently relicense the wrong half, or drop the notice that already-published code stays MIT and that forked third-party code keeps its own licence.',
     run() {

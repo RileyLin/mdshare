@@ -859,3 +859,24 @@ test('invariant "license-split": the real repo passes', () => {
     assert.equal(r.code, 0, r.out);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('invariant "video-deps-isolated": the real repo passes', () => {
+  const r = run(ROOT);
+  assert.doesNotMatch(r.out, /✗ video-deps-isolated/, r.out);
+});
+
+test('invariant "video-deps-isolated" fails when Remotion/React reach the CLI or app dependencies, or a CLI entrypoint imports them statically', () => {
+  for (const [file, fn] of [
+    ['package.json', (t) => { const v = JSON.parse(t); v.dependencies = { ...(v.dependencies || {}), react: '19.0.0' }; return JSON.stringify(v, null, 2); }],
+    ['mcp/package.json', (t) => { const v = JSON.parse(t); v.dependencies = { ...(v.dependencies || {}), remotion: '4.0.549' }; return JSON.stringify(v, null, 2); }],
+    ['mcp/bin/mdshare-video.mjs', (t) => `import { bundle } from '@remotion/bundler';\n${t}`],
+  ]) {
+    const dir = copyRepo();
+    try {
+      edit(dir, file, fn);
+      const r = run(dir);
+      assert.equal(r.code, 1, `${file}: ${r.out}`);
+      assert.match(r.out, /✗ video-deps-isolated /, `${file}: ${r.out}`);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+});

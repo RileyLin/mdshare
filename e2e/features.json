@@ -1410,7 +1410,7 @@
     "name": "Media 2026-12-09: :::gallery/:::video blocks, real <video> playback, reduced-motion autoplay gating, private-media access",
     "path": "/v/:id",
     "steps": [
-      "seed 2 ready mdshare_media image rows + 1 ready video row (real tiny.png/tiny.mp4 bytes, into the fake Storage) and a private document referencing them via :::gallery / two :::video blocks (one plain, one autoplay)",
+      "seed 2 ready mdshare_media image rows + 1 ready video row (real tiny.png/tiny.mp4 bytes, into the fake Storage) and a private document referencing them via :::gallery / three :::video blocks (plain, autoplay, autoplay with poster=<media id>)",
       "open at 390 and 1280 as the owner",
       "click a gallery thumbnail, navigate the lightbox with ArrowRight/Escape, open it keyboard-only (Tab+Enter), swipe at 390",
       "wait past the autoplay attempt window",
@@ -1421,7 +1421,8 @@
       "the gallery upgrades to the real grid, every image actually decodes (not broken), alt text becomes the visible caption",
       "clicking/Enter-ing a thumbnail opens the lightbox on that image; ArrowRight advances; Escape closes and returns focus to the thumbnail",
       "at 390px, a left swipe inside the open lightbox advances to the next image",
-      "both :::video blocks render a real <video> with controls+playsinline; the plain one never autoplays",
+      "all three :::video blocks render a real <video> with controls+playsinline; the plain one never autoplays",
+      "diagram-motion: only the block with poster=<media id> gets <video poster=\"/api/media/ID\">; the others have no poster attribute (existing docs render identically)",
       "the autoplay one is muted+looped+autoplay under normal motion, but never plays at all under prefers-reduced-motion: reduce",
       "the caption line renders under the player",
       "anonymous gets the sign-in gate for the document AND a 401 from a direct GET /api/media/:id; the owner still gets 200 from the same direct GET"

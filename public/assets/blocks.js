@@ -539,6 +539,8 @@
     video.setAttribute('controls', '');
     video.setAttribute('playsinline', '');
     video.setAttribute('preload', 'metadata'); // shows a real first frame without a separate generated poster image
+    var posterId = box.getAttribute('data-poster');
+    if (posterId && /^[A-Za-z0-9_-]{1,64}$/.test(posterId)) video.setAttribute('poster', '/api/media/' + posterId); // optional `poster=<media id>` flag
     var caption = box.querySelector('.md-video-caption-raw');
     if (caption) {
       var capId = 'mds-video-cap-' + Math.random().toString(36).slice(2, 9);

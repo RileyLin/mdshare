@@ -2649,7 +2649,7 @@ async function runMediaBlocks(ctx, ok) {
   const vidBuf = mediaFixture('tiny.mp4');
   const img1 = 'imgE2E0001', img2 = 'imgE2E0002', vid1 = 'vidE2E0001';
 
-  const markdown = `# Media blocks\n\n:::gallery\n![First picture](media:${img1})\n![Second picture](media:${img2})\n:::\n\n:::video\nmedia:${vid1}\nA plain video with a caption.\n:::\n\n:::video autoplay\nmedia:${vid1}\nAn autoplaying muted loop.\n:::\n`;
+  const markdown = `# Media blocks\n\n:::gallery\n![First picture](media:${img1})\n![Second picture](media:${img2})\n:::\n\n:::video\nmedia:${vid1}\nA plain video with a caption.\n:::\n\n:::video autoplay\nmedia:${vid1}\nAn autoplaying muted loop.\n:::\n\n:::video autoplay poster=${img2}\nmedia:${vid1}\nA clip with a poster still.\n:::\n`;
   const { id } = await seedPaste(ctx.serverUrl, markdown, { forwardedFor: '10.63.21.95' });
   for (const [mediaId, buf, mime] of [[img1, imgBuf, 'image/png'], [img2, imgBuf, 'image/png'], [vid1, vidBuf, 'video/mp4']]) {
     const storagePath = `u/${mediaId}.${mime.startsWith('image') ? 'png' : 'mp4'}`;
@@ -2712,13 +2712,18 @@ async function runMediaBlocks(ctx, ok) {
 
       // ---------- video: plain (controls, no autoplay) + autoplay (muted+loop, normal motion) ----------
       const videos = page.locator('mdshare-video video');
-      ok((await videos.count()) === 2, `${width}px: both :::video blocks render a real <video> element`);
+      ok((await videos.count()) === 3, `${width}px: all three :::video blocks render a real <video> element`);
       const vInfo = await page.evaluate(() => [...document.querySelectorAll('mdshare-video video')].map((v) => ({ controls: v.controls, playsInline: v.playsInline, preload: v.preload, paused: v.paused, muted: v.muted, loop: v.loop, src: v.currentSrc })));
       ok(vInfo.every((v) => v.controls && v.playsInline), `${width}px: every video has controls + playsinline (${JSON.stringify(vInfo)})`);
       ok(vInfo[0].paused === true && vInfo[0].muted === false, `${width}px: the PLAIN video never autoplays (${JSON.stringify(vInfo[0])})`);
       await page.waitForTimeout(300); // let the autoplay attempt settle
       const v2 = await page.evaluate(() => { const v = document.querySelectorAll('mdshare-video video')[1]; return { paused: v.paused, muted: v.muted, loop: v.loop, autoplay: v.autoplay }; });
       ok(v2.muted === true && v2.loop === true && v2.autoplay === true, `${width}px: the AUTOPLAY video is muted+looped+autoplay under normal motion (${JSON.stringify(v2)})`);
+      // diagram-motion-2026-12-10: `poster=<media id>` -> <video poster=/api/media/ID>; blocks without the flag render exactly as before (no poster attribute)
+      const posters = await page.evaluate(() => [...document.querySelectorAll('mdshare-video video')].map((v) => v.getAttribute('poster')));
+      ok(posters[0] === null && posters[1] === null && posters[2] === `/api/media/${img2}`, `${width}px: only the block with poster=<id> gets a poster attribute (${JSON.stringify(posters)})`);
+      const posterLoads = await page.evaluate(async (src) => { const r = await fetch(src); return r.status; }, posters[2]);
+      ok(posterLoads === 200, `${width}px: the poster URL is a real, readable media image (status ${posterLoads})`);
       const captionEls = await page.evaluate(() => [...document.querySelectorAll('.mds-video-caption')].map((c) => c.textContent.trim()));
       ok(captionEls[0] === 'A plain video with a caption.', `${width}px: the caption line renders under the player (${JSON.stringify(captionEls)})`);
 

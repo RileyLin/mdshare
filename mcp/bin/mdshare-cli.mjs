@@ -718,6 +718,14 @@ async function main() {
       if (command === 'diagram') return runDiagramCli([command, ...rest], { uploadMediaFile });
       return runImageCli([command, ...rest], { uploadMediaFile });
     }
+    // Explainer videos (diagram-motion-2026-12-10): `video` renders a short muted Remotion clip
+    // locally and uploads it through the same uploadMediaFile(). Own file + its own runtime folder
+    // (Remotion/React are NOT dependencies of this package) so a missing runtime only ever affects
+    // this one command.
+    case 'video': {
+      const { runVideoCli } = await import(new URL('./mdshare-video.mjs', import.meta.url).href);
+      return runVideoCli([command, ...rest], { uploadMediaFile, baseUrl: BASE_URL, authHeaders });
+    }
     // Real images (images-2026-12-09, decision cards on /v/yeDj9BItHu: AI images + screenshots
     // only, no stock photos): `screenshot` captures a real page (optionally cropped/highlighted)
     // and `logo` fetches a company's own icon from its site, both via the same Playwright
@@ -757,6 +765,11 @@ async function main() {
         '      defaults to ink (Riley\'s picked default, 2026-12-09; oil/paper also selectable). Cached by',
         '      (prompt,style,model,aspect) hash, cost logged to ~/.mdshare/image-costs.jsonl. Refuses',
         '      prompts asking for text/words drawn INSIDE the image -- see public/agents.md image guidance.',
+        '  video <flow|compare|timeline|architecture|metaphor> (--data spec.json | --from diagram.mmd) [--doc ID]',
+        '      [--skin BASE] [--theme light|dark] [--caption "..."] [--force] [--no-upload]   render a 10-30 s muted',
+        '      720p explainer video locally (Remotion; one-time `mdshare-cli video --setup`), upload it and print a',
+        '      ready `:::video` block. Colours/fonts come from the doc\'s skin. Only for change over time / flows,',
+        '      max 1-2 per doc. `mdshare-cli video --help` lists every template\'s data shape.',
         '  diagram <file.svg> [--doc ID]   rasterize an agent-written SVG to PNG and upload it (for a',
         '      :::gallery slot only -- an inline ![alt](data:image/svg+xml;base64,...) needs no upload)',
         '  screenshot <url> [--selector CSS] [--highlight "CSS or text"] [--width 1280|390] [--full]',

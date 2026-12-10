@@ -307,7 +307,9 @@ Escape on a keyboard). Each line is a normal image; its alt text becomes the cap
 **Video** — a real `<video>` player with controls, a poster frame and inline playback on a
 phone. The first line is the `media:<id>` an upload step printed you; an optional second line is
 a caption shown underneath. Add `autoplay` to loop a short clip muted — like every other block's
-motion, a reader's reduced-motion setting or their Motion switch being off always disables it:
+motion, a reader's reduced-motion setting or their Motion switch being off always disables it (autoplay
+only runs while the video is on screen and pauses when you scroll past). `autoplay poster=<media id>` also
+shows a still image before play, for readers who never autoplay:
 
 ````markdown
 :::video
@@ -346,6 +348,16 @@ stock photo is generic and never actually about your document.
   render text, especially Chinese, as garbled nonsense. Whatever the image is explaining is
   written in the prose around it instead: a one-sentence caption naming the idea, plus real alt
   text describing what's shown.
+
+- **An explainer video**, only where the point is change over time — a request travelling through
+  services, a process step by step, a number growing, events in order. The writing agent runs
+  `mdshare-cli video <flow|compare|timeline|architecture|metaphor>` with a template and some data
+  (it never writes animation code): for example `mdshare-cli video flow --from diagram.mmd` walks a
+  Mermaid flowchart, lighting each step with a caption. It renders a 10–30 second muted clip on its own
+  machine, in the colours and fonts of the document's skin, uploads it and pastes a `:::video` block.
+  A document gets at most one or two; a single state (a chart, a comparison you read at a glance, a
+  feeling) stays an image. The clip is baked — a reader who switches skin does not get a re-coloured
+  video — so it always carries a caption saying the point in words.
 
 Every document should carry at least one image of some kind; publishing without one shows a
 soft reminder, never a block. How many is "enough" depends on the kind of document — a quick

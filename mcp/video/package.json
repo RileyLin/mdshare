@@ -1,0 +1,15 @@
+{
+  "name": "mdshare-video",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Remotion explainer-video templates for `mdshare-cli video`. Kept out of the web app and out of mdshare-cli's zero-dependency entrypoints; install with `mdshare-cli video --setup`.",
+  "license": "MIT",
+  "dependencies": {
+    "@remotion/bundler": "4.0.549",
+    "@remotion/renderer": "4.0.549",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.549"
+  }
+}

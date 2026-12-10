@@ -142,6 +142,21 @@ export const IMAGE_GUIDANCE = {
     cliLogo: 'mdshare-cli logo <domain> [--doc ID] -- fetches the company\u2019s OWN logo from its site (apple-touch-icon, <link rel="icon">, og:image fallback, or a header SVG logo), picks the largest square-ish one, uploads it. No third-party logo API, no signup.',
     cliImage: 'mdshare-cli image "<scene prompt>" [--style oil|ink|paper] [--doc ID] [--model ID] [--aspect 16:9] [--force] -- generates via Bedrock, defaults to --style ink (Riley\'s picked default, 2026-12-09; oil and paper stay selectable), refuses text-in-image prompts, uploads, caches by prompt hash, logs cost.',
     cliDiagram: 'mdshare-cli diagram file.svg [--doc ID] -- rasterizes an SVG you wrote to PNG and uploads it, for a :::gallery slot only; prefer an inline data: URI for anywhere else.',
+    cliVideo: 'mdshare-cli video <flow|compare|timeline|architecture|metaphor> (--data spec.json | --from diagram.mmd) [--doc ID] [--skin BASE] [--theme light|dark] [--caption "..."] [--force] [--no-upload] -- renders a 10-30 s muted 720p explainer video locally (Remotion; one-time `mdshare-cli video --setup`), reads colours/fonts from the doc\'s skin, uploads video + poster through the media API, caches by hash, logs to ~/.mdshare/video-log.jsonl, and prints a ready `:::video autoplay poster=ID` block. You pick a template and pass data; you never write animation code.',
+  },
+  // diagram-motion-2026-12-10 (Riley approved, cards on /v/3oNUK8g12q): when a VIDEO beats a picture.
+  video: {
+    whenToUse: 'Use a video ONLY where the point is change over time, a sequence, or something flowing: a request travelling through services, a process step by step, a number growing, events in order. Everything that is a single state (a comparison you can read at a glance, a chart, a feeling) stays an image or diagram.',
+    maxPerDoc: 'At most 1-2 videos per document, usually after the paragraph that introduces the flow, never as the cover.',
+    templates: {
+      flow: 'a Mermaid flowchart walked node by node (same diagram you can also place statically with ```mermaid) -- use `mdshare-cli video flow --from diagram.mmd`',
+      compare: 'bars that grow with count-up numbers (e.g. uncached $0.32 vs cached $0.06)',
+      timeline: 'events appearing one after another along a line',
+      architecture: 'request/reply packets moving between service boxes',
+      metaphor: 'slow Ken Burns over an existing image (e.g. from `mdshare-cli image`) with captions',
+    },
+    captionRequired: 'The video is baked: a reader who switches skin does not get a re-coloured video, and the video is muted. Always pass a caption that states the point in words (it renders under the player), and keep the key fact in the surrounding prose too.',
+    limits: '10-30 s, 720p H.264, about 0.1-3 MB, muted. Flow up to 24 nodes, compare 2-6 items, timeline 2-8 events, architecture up to 12 nodes and 16 flows.',
   },
 };
 deepFreeze(IMAGE_GUIDANCE);
@@ -170,7 +185,7 @@ export const BLOCKS = {
     example: ':::gallery\n![Awards wall, 2024](media:abc1234567)\n![Founder photo at launch](media:def1234567)\n:::',
   },
   video: {
-    summary: 'A video player (controls, native poster frame, playsinline). First line is media:<ID> from the upload step; an optional second line is a caption, shown under the player. ":::video autoplay" additionally autoplays muted+looped for a short clip — disabled under reduced motion or the reader\'s Motion switch, same as every other block\'s choreography.',
+    summary: 'A video player (controls, native poster frame, playsinline). First line is media:<ID> from the upload step; an optional second line is a caption, shown under the player. ":::video autoplay" additionally autoplays muted+looped for a short clip, only while scrolled into view (paused offscreen) — disabled under reduced motion or the reader\'s Motion switch, same as every other block\'s choreography. Optional flag `poster=<media id>` (":::video autoplay poster=ID") shows a still image before play and to readers who never autoplay. `mdshare-cli video` prints this block ready to paste.',
     example: ':::video\nmedia:abc1234567\nThe restyle, before and after.\n:::',
   },
 };
