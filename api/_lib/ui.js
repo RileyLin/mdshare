@@ -2,7 +2,7 @@
 // card, and message pages. Visual styles live in /assets/mdshare.css; behaviour in /assets/app.js.
 // Underscore directory: not a Vercel function.
 
-export const ASSET_V = '20261208p1';
+export const ASSET_V = '20261210ps1';
 
 export function esc(s) {
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -20,6 +20,69 @@ export function jsonForScript(value) {
 export function dataBlock(value) {
   return `<script type="application/json" id="mdshare-data">${jsonForScript(value)}</script>`;
 }
+
+// ---------- Press shell (press-full-2026-12-10, docs/ARCHITECTURE.md) ----------
+// shellBootFn: the inline <head> boot that resolves which shell a page shows (flag order: the
+// document's own `shell:` frontmatter > `?shell=` > localStorage.mds_shell > 'default'). It only
+// ever sets <html data-shell="press"> on a page that declared it can host the shell
+// (`<meta name="mds-shell" content="doc|doc:press|doc:default|shelf">`, written by head()). The
+// default is 'default' and nothing here changes it: promoting press needs Riley's approval.
+// docShellHint(markdown): 'press' | 'default' | '' from the frontmatter `shell:` key.
+// The same leading-frontmatter shape public/assets/render.js's splitFrontmatter() accepts (a
+// `---` block of at most 600 chars of `key: value` lines). We only read three keys from it; an
+// invalid block simply yields nothing, exactly like the renderer ignoring it.
+const FM = /^---[ \t]*\r?\n([\s\S]{0,600}?)\r?\n---[ \t]*(?:\r?\n|$)/;
+
+function frontmatter(md) {
+  const m = FM.exec(String(md || ''));
+  if (!m) return { meta: {}, body: String(md || '') };
+  const meta = {};
+  for (const line of m[1].split(/\r?\n/)) {
+    const kv = /^\s*([a-zA-Z]+)\s*:\s*([\w-]+)\s*$/.exec(line);
+    if (kv) meta[kv[1]] = kv[2];
+  }
+  return { meta, body: String(md).slice(m[0].length) };
+}
+
+export function docShellHint(md) {
+  const v = frontmatter(md).meta.shell;
+  return v === 'press' || v === 'default' ? v : '';
+}
+
+
+// Browser code: stringified into an inline <script> by api/_lib/ui.js head(), never called here.
+/* eslint-disable no-undef */
+export function shellBootFn() {
+  try {
+    var d = document.documentElement, m = document.querySelector('meta[name="mds-shell"]');
+    if (!m) return;
+    var parts = String(m.getAttribute('content') || '').split(':'), page = parts[0], doc = parts[1] || '';
+    if (page !== 'doc' && page !== 'shelf') return;
+    var s = window.localStorage, v = '';
+    var u = new URL(location.href), q = u.searchParams.get('shell');
+    if (q === 'press' || q === 'default') {
+      try { if (q === 'press') s.setItem('mds_shell', 'press'); else s.removeItem('mds_shell'); } catch (e) { /* private mode */ }
+      u.searchParams.delete('shell');
+      history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+    }
+    if (doc === 'press' || doc === 'default') v = doc;
+    else if (q === 'press' || q === 'default') v = q;
+    else { try { if (s.getItem('mds_shell') === 'press') v = 'press'; } catch (e) { /* private mode */ } }
+    window.MDS_SHELL = v === 'press' ? 'press' : 'default';
+    if (window.MDS_SHELL === 'press') {
+      d.setAttribute('data-shell', 'press');
+      d.setAttribute('data-shell-page', page);
+      // Cross-document view transitions between press pages only (both sides must opt in), so the
+      // default shell's navigation is untouched.
+      var vt = document.createElement('style'); vt.textContent = '@view-transition { navigation: auto; }'; document.head.appendChild(vt);
+      // A cross-document transition can be skipped by the browser (e.g. the viewport changed);
+      // that rejects its promises, which is expected, not an error.
+      var quiet = function (e) { var t = e && e.viewTransition; if (t) [t.ready, t.finished, t.updateCallbackDone].forEach(function (p) { if (p && p.catch) p.catch(function () {}); }); };
+      window.addEventListener('pageswap', quiet); window.addEventListener('pagereveal', quiet);
+    }
+  } catch (e) { /* never block first paint on the shell flag; the default shell just shows */ }
+}
+/* eslint-enable no-undef */
 
 const FONTS = 'https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;1,9..40,400&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Noto+Serif+SC:wght@600&display=swap';
 
@@ -89,11 +152,16 @@ function prefsBootFn() {
 }
 /* eslint-enable no-undef */
 const PREFS_BOOT = `(${prefsBootFn.toString()})();`;
+const SHELL_BOOT = `(${shellBootFn.toString()})();`;
 
 // `alternate`: the raw Markdown URL, only for a page the viewer is allowed to read (api/render.js).
 // `extraHead`: additional markup appended just before `</head>` (e.g. a page-specific stylesheet
 // link); never raw user content.
-export function head({ title, description = '', alternate = '', extraHead = '' }) {
+// `shell` (press-full-2026-12-10, docs/ARCHITECTURE.md): '' (this page never hosts the press
+// shell -- the default), 'shelf', or 'doc' / 'doc:press' / 'doc:default' (a document page, plus
+// its own `shell:` frontmatter). Only pages that pass it can ever show the press shell; the boot
+// (shellBootFn above) keeps every other page on the default shell.
+export function head({ title, description = '', alternate = '', extraHead = '', shell = '' }) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -118,6 +186,7 @@ ${alternate ? `<link rel="alternate" type="text/markdown" href="${esc(alternate)
 <link rel="stylesheet" href="/assets/variants.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/blocks.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/wow.css?v=${ASSET_V}">
+${shell ? `<link rel="stylesheet" href="/assets/skins-press-shell.css?v=${ASSET_V}">\n<meta name="mds-shell" content="${esc(shell)}">\n<script>${SHELL_BOOT}</script>` : ''}
 ${extraHead}
 <script>${PREFS_BOOT}</script>
 <script src="/assets/errors.js?v=${ASSET_V}"></script>
@@ -173,8 +242,15 @@ export function scripts(list) {
     // Optional-global hook (window.MDShareWow), same pattern as 'blocks' -- loaded after 'app' so
     // app.js's afterRender() can call it once the real DOM/motion attributes are settled.
     wow: `/assets/wow-signature.js?v=${ASSET_V}`,
+    // Press shell (press-full-2026-12-10, docs/ARCHITECTURE.md): the opt-in reading shell's frame
+    // (shelf + book page). A no-op unless <html data-shell="press"> was set by the head boot; it
+    // lazy-imports press-shell/scene.mjs (+ vendored three.js) only when WebGL2 and motion allow.
+    pressShell: `/assets/press-shell/shell.js?v=${ASSET_V}`,
   };
-  return list.map((k) => `<script src="${map[k]}"></script>`).join('\n');
+  // pressShell: an inline loader, so the default shell downloads none of the press shell's JS.
+  return list.map((k) => (k === 'pressShell'
+    ? `<script>if(document.documentElement.getAttribute('data-shell')==='press'){var s=document.createElement('script');s.src='${map[k]}';document.body.appendChild(s);}</script>`
+    : `<script src="${map[k]}"></script>`)).join('\n');
 }
 
 // media-2026-12-09: `:::video`/<video src="/api/media/:id"> needs media-src to allow both the

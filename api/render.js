@@ -10,7 +10,7 @@
 // gets the stored Markdown through api/_lib/raw.js, under exactly the /raw/:id rules.
 import { isVisible, viewerOwns, isKept, setPrivacyHeaders, notVisibleHtml } from './_lib/access.js';
 import { readForView, withTimeout, sessionOwner } from './_lib/tenant.js';
-import { head, header, ownerControls, readerControls, toast, dataBlock, scripts, CSP_PAGE, unavailablePage, esc } from './_lib/ui.js';
+import { head, header, docShellHint, ownerControls, readerControls, toast, dataBlock, scripts, CSP_PAGE, unavailablePage, esc } from './_lib/ui.js';
 import { classicDocHtml } from './_lib/classic.js';
 import { renderDiagram } from './_lib/diagram-page.js';
 import { renderCollection } from './_lib/collection-page.js';
@@ -142,7 +142,7 @@ function docPage({ id, title, markdown, owner, row, version, structure, docStyle
     agentTokenOrigin: !!agentTokenOrigin,
   };
   // Only reached after isVisible(): the viewer may read /raw/:id, so advertising it leaks nothing.
-  return `${head({ title: `${title} — mdshare`, alternate: `/raw/${encodeURIComponent(id)}` })}
+  return `${head({ title: `${title} — mdshare`, alternate: `/raw/${encodeURIComponent(id)}`, shell: docShellHint(markdown) ? `doc:${docShellHint(markdown)}` : 'doc' })}
 <body>
 <div class="progress" aria-hidden="true"><i id="progress"></i></div>
 ${header({ crumbs, right })}
@@ -162,6 +162,7 @@ ${owner ? `<div class="editor" id="editor"><div class="editor-pane"><div class="
 ${toast()}
 ${dataBlock(data)}
 ${scripts(owner ? ['marked', 'purify', 'hljs', 'contract', 'qblocks', 'render', 'app', 'skins', 'press', 'restyle', 'modes', 'labels', 'loop', 'qcards', 'cards', 'blocks', 'wow'] : ['marked', 'purify', 'hljs', 'contract', 'qblocks', 'render', 'app', 'skins', 'press', 'restyle', 'modes', 'cards', 'blocks', 'wow'])}
+${scripts(['pressShell'])}
 </body></html>`;
 }
 

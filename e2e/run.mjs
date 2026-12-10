@@ -18,6 +18,7 @@ import { startFakeSupabase } from './fake-supabase.mjs';
 import { startFakeOpenAI } from './fake-openai.mjs';
 import { startServer } from './server.mjs';
 import { installCdnStubs } from './_cdn-stubs.mjs';
+import { runPressShellFlag, runPressShellShelf, runPressShellBook, runPressShellShared, runPressShellFallbacks } from './press-shell.mjs';
 import { makeDocs, checkInPage, monkey } from './fuzz.mjs';
 import { FIXTURES as RM_FIXTURES, fixtureConceptRows } from './_reading-modes-fixtures.mjs';
 
@@ -9046,7 +9047,15 @@ async function runPressSkin(ctx, ok) {
   ok(builtInIds.includes('press'), `get_style_contract lists press as a built-in skin (got ${JSON.stringify(builtInIds)})`);
 }
 
+// Press shell P1 (e2e/press-shell.mjs): its runners reuse this file's own helpers.
+const PS_HELPERS = { seedPaste, withContext, openOwner, openAnon, waitRendered, ownerApi, gotoResilient, selectText };
+
 const RUNNERS = {
+  'press-shell-flag': (ctx, ok) => runPressShellFlag(ctx, ok, PS_HELPERS),
+  'press-shell-shelf': (ctx, ok) => runPressShellShelf(ctx, ok, PS_HELPERS),
+  'press-shell-book': (ctx, ok) => runPressShellBook(ctx, ok, PS_HELPERS),
+  'press-shell-shared': (ctx, ok) => runPressShellShared(ctx, ok, PS_HELPERS),
+  'press-shell-fallbacks': (ctx, ok) => runPressShellFallbacks(ctx, ok, PS_HELPERS),
   'home-page': runHomePage,
   'create-paste-ui': runCreatePasteUi,
   'anon-private-gate': runAnonPrivateGate,

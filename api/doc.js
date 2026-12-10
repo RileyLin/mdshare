@@ -525,8 +525,10 @@ const ACTIONS = {
   },
   shelf: {
     auth: 'owner|documents:read', httpMethod: 'GET', rate: readLimiter('shelf lookups'),
-    async run({ me }) {
-      return [200, await shelfData(me)];
+    // `covers=1` (press shell, press-full-2026-12-10): also return each listed doc's
+    // {chars, cover, backdrop} for the 3D shelf; one extra bounded query, same owner scope.
+    async run({ query, me }) {
+      return [200, await shelfData(me, { covers: query.covers === '1' })];
     },
   },
   retag: {

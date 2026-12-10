@@ -1530,5 +1530,93 @@
       "at 390px, #modes-pill/#restyle-pill never intersect a visible paragraph/list item (closed by the icon-only + a margin-right reservation on .prose's text blocks, scoped so diagrams/tables keep their own full width)",
       "at the end of the document (both widths), #mdock never intersects the last visible paragraph (the existing article padding-bottom reservation still holds)"
     ]
+  },
+  {
+    "id": "press-shell-flag",
+    "name": "Press shell: opt-in flag; the default shell is unchanged",
+    "path": "/v/:id?shell=press",
+    "steps": [
+      "open a doc with no flag",
+      "?shell=press",
+      "reopen",
+      "/dashboard",
+      "?shell=default",
+      "frontmatter shell: press / shell: default"
+    ],
+    "assertions": [
+      "no flag -> no press frame, no press JS or three.js downloaded",
+      "?shell=press turns it on, is stripped from the URL and persists",
+      "reader text identical in both shells",
+      "non-shell pages stay default",
+      "?shell=default clears it",
+      "frontmatter shell/backdrop keys keep the block valid; shell: default wins"
+    ]
+  },
+  {
+    "id": "press-shell-shelf",
+    "name": "Press shell: the shelf (library, marquee, scroll focus, open a book)",
+    "path": "/shelf?shell=press",
+    "steps": [
+      "shelf covers=1 API",
+      "open the shelf at 1440 and 390",
+      "ArrowRight",
+      "[ ENTER ] TO OPEN"
+    ],
+    "assertions": [
+      "covers=1 returns chars/cover/backdrop, never content; default shelf call unchanged",
+      "every doc is a marquee title, one focused, caption follows",
+      "WebGL mode when WebGL2 exists (three.js lazy), else flat",
+      "no horizontal overflow",
+      "opening lands on the book page in the shell"
+    ]
+  },
+  {
+    "id": "press-shell-book",
+    "name": "Press shell: book page with every block and the feedback UI inside the shell",
+    "path": "/v/:id?shell=press",
+    "steps": [
+      "open at 1440 and 390",
+      "answer a question card",
+      "select text",
+      "Escape twice"
+    ],
+    "assertions": [
+      "table/code/callout/question render inside the text column",
+      "owner chrome and [ESC] TO SHELF in the column; stage left of (desktop) / above (phone) the text",
+      "tokens set by the shell; + by … + byline",
+      "question card answers and the dock counts it; label toolbar opens inside the viewport",
+      "CLS < 0.1; no overflow",
+      "Escape returns to the shelf focused on that book"
+    ]
+  },
+  {
+    "id": "press-shell-shared",
+    "name": "Press shell: shared-link visitor",
+    "path": "/v/:id?shell=press (anon)",
+    "steps": [
+      "make a doc public",
+      "open as anon at 390",
+      "open a private shell: press doc as anon"
+    ],
+    "assertions": [
+      "visitor reads the whole doc in the shell",
+      "no shelf link, [ SHARED DOCUMENT ], no library request",
+      "private doc still shows only the gate"
+    ]
+  },
+  {
+    "id": "press-shell-fallbacks",
+    "name": "Press shell: NoWebGL, reduced motion and Motion off fall back to flat covers",
+    "path": "/shelf?shell=press",
+    "steps": [
+      "NoWebGL (MDS_PRESS_NOGL)",
+      "prefers-reduced-motion",
+      "Aa Motion off at 390"
+    ],
+    "assertions": [
+      "flat mode, one flat cover per book, no canvas",
+      "book page shows the flat book",
+      "three.js never downloaded"
+    ]
   }
 ]

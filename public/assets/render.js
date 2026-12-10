@@ -56,6 +56,13 @@
     // skips it explicitly too, so a document's declared `ask` can only ever come from its own
     // authored frontmatter text, never a reader's/caller's per-document style override.
     ask: /^[\w-]{1,32}$/,
+    // Press shell (press-full-2026-12-10, docs/ARCHITECTURE.md): read only by the SHELL (the
+    // server's api/_lib/press-shell.js and public/assets/press-shell/shell.js), never by this
+    // renderer's enhance(); listed here only so a document that sets them keeps its frontmatter
+    // block valid (an unknown key drops the whole block, see splitFrontmatter). `shell`: opt this
+    // document into the press shell (or pin it to the default); `cover`: a media id for its 3D
+    // book cover; `backdrop`: one painting slug from the shell's PAINTINGS manifest.
+    shell: /^(press|default)$/, cover: /^[\w-]{1,64}$/, backdrop: /^[\w-]{1,64}$/,
   };
   // Adversarial review L6 (2026-12-02): window.MDShareContract is a mutable global property
   // NAME, and a rendered document's own content can create a same-named global through DOM

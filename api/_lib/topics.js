@@ -520,13 +520,45 @@ export async function topicDocs(me, slugRaw, { limit = 200 } = {}) {
   return { slug: topic.slug, label: topic.label, total: out.length, families: out, agentMemory: null, _droppedMissing: links.length - docs.filter((d) => byId.has(d.id)).length };
 }
 
+// ---------- Press shell: the 3D book's cover data (press-full-2026-12-10) ----------
+// docCoverInfo(markdown) -> {chars, cover, backdrop}: thickness ∝ length; cover priority
+// frontmatter `cover:` media id -> the first Markdown image -> '' ("draw the procedural cover").
+const COVER_FM = /^---[ \t]*\r?\n([\s\S]{0,600}?)\r?\n---[ \t]*(?:\r?\n|$)/;
+const COVER_SLUG = /^[\w-]{1,64}$/;
+function coverFrontmatter(md) {
+  const m = COVER_FM.exec(String(md || ''));
+  if (!m) return { meta: {}, body: String(md || '') };
+  const meta = {};
+  for (const line of m[1].split(/\r?\n/)) {
+    const kv = /^\s*([a-zA-Z]+)\s*:\s*([\w-]+)\s*$/.exec(line);
+    if (kv) meta[kv[1]] = kv[2];
+  }
+  return { meta, body: String(md).slice(m[0].length) };
+}
+// First Markdown image: `![alt](media:ID)` (the media API's own embed form) or an http(s) URL.
+// Anything else (data:, javascript:, relative paths) is ignored -- the procedural cover is used.
+const IMG = /!\[[^\]\n]{0,300}\]\(\s*<?(media:[\w-]{1,64}|https?:\/\/[^\s)>]{1,500})>?(?:\s+"[^"\n]{0,200}")?\s*\)/;
+
+export function docCoverInfo(md) {
+  const { meta, body } = coverFrontmatter(md);
+  let cover = '';
+  if (meta.cover && COVER_SLUG.test(meta.cover)) cover = `/api/media/${meta.cover}`;
+  else {
+    const m = IMG.exec(body);
+    if (m) cover = m[1].startsWith('media:') ? `/api/media/${m[1].slice(6)}` : m[1];
+  }
+  const backdrop = meta.backdrop && COVER_SLUG.test(meta.backdrop) ? meta.backdrop : '';
+  return { chars: body.length, cover, backdrop };
+}
+
+
 // ---------- Shelf (Bookshelf home) ----------
 const RECENT_LIMIT = 16;
 const CONTINUE_LIMIT = 8;
 const SHELF_SAMPLE = 4; // v0.1 fix round 2 (design-critic: page is "too vertically long" with repetitive rows) -- was 6
 const MAX_SHELVES = 12;
 
-export async function shelfData(me) {
+export async function shelfData(me, { covers = false } = {}) {
   const [recentRaw, readsRaw, { topics }] = await Promise.all([
     selectOwned('mdshare_pastes', me, `select=${PASTE_COLS}&order=created_at.desc&limit=${RECENT_LIMIT * 2}`),
     selectOwned('mdshare_reads', me, 'select=doc_id,max_scroll,open_count,last_opened_at&order=last_opened_at.desc&limit=60'),
@@ -552,5 +584,20 @@ export async function shelfData(me) {
   const taggedIds = new Set((await selectOwned('mdshare_doc_topics', me, 'select=doc_id&limit=10000')).map((l) => l.doc_id));
   const untaggedCount = allIds.filter((d) => !taggedIds.has(d.id)).length;
 
-  return { recent, continueReading, shelves, untaggedCount, totalDocs: allIds.length };
+  const out = { recent, continueReading, shelves, untaggedCount, totalDocs: allIds.length };
+  if (covers) out.covers = await shelfCovers(me, [...recent, ...continueReading, ...shelves.flatMap((x) => x.docs)].map((d) => d.id));
+  return out;
+}
+
+// Press shell: {id: {chars, cover, backdrop}} for the docs already on the shelf -- ONE query,
+// capped (RECENT_LIMIT + CONTINUE_LIMIT + MAX_SHELVES * SHELF_SAMPLE = 72 ids at most), same
+// owner scope as every other read here. Only the derived fields leave the server, never content.
+const COVERS_MAX = RECENT_LIMIT + CONTINUE_LIMIT + MAX_SHELVES * SHELF_SAMPLE;
+async function shelfCovers(me, idsIn) {
+  const ids = idList([...new Set(idsIn)].slice(0, COVERS_MAX));
+  if (!ids.length) return {};
+  const rows = await selectOwned('mdshare_pastes', me, `id=in.(${ids})&select=id,content&limit=${COVERS_MAX}`);
+  const out = {};
+  for (const r of rows) out[r.id] = docCoverInfo(r.content);
+  return out;
 }

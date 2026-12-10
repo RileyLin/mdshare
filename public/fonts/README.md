@@ -44,3 +44,13 @@ are the only way they ever reach a page.
 All seven font families are downloaded as-is from `fonts.gstatic.com` (the same files Google Fonts
 serves), only re-hosted here so the page doesn't depend on a third-party request and the CSP can
 stay `font-src 'self'` for them. No glyphs, hinting or metadata were modified.
+
+Press shell (`public/assets/skins-press-shell.css`, press-full-2026-12-10), Latin subset only,
+Google Fonts' own `latin` unicode-range slice, downloaded 2026-12-10 (wOF2 magic verified):
+- `instrumentserif-italic-latin.woff2` (15 KB) — `Instrument Serif` italic 400, SIL OFL 1.1. The
+  shell's display face (titles, the marquee), standing in for Stripe Press's licensed Cardinal
+  Fruit until Riley decides on buying fonts.
+- `plexmono-400-latin.woff2`, `plexmono-500-latin.woff2` (10 KB each) — `IBM Plex Mono`, SIL OFL
+  1.1. The shell's bracket labels (`[ESC] TO SHELF`), standing in for Suisse Mono.
+Headings reuse `newsreader-*` above, body reuses `inter-*`, CJK titles reuse
+`cjk/noto-serif-sc/` (unicode-range slices, so only the glyphs a page uses download).

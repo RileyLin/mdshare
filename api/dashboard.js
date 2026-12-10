@@ -10,9 +10,9 @@ import { head, header, libraryNav, toast, scripts, loginPage, CSP_PAGE, ASSET_V,
 import { withErrors } from './_lib/events.js';
 import { ALLOWED_SCOPES, SCOPE_UI } from './_lib/agent-tokens.js';
 
-function shell({ current, body, title, extraHead = '', scriptList = ['app', 'library'] }) {
+function shell({ current, body, title, extraHead = '', scriptList = ['app', 'library'], pressShell = false }) {
   const right = '<a class="btn primary" href="/#new" id="btn-new">New</a>';
-  return `${head({ title: `${title} — mdshare`, extraHead })}
+  return `${head({ title: `${title} — mdshare`, extraHead, shell: pressShell ? 'shelf' : '' })}
 <body data-view="${current}">
 ${header({ nav: libraryNav(current), right })}
 ${body}
@@ -279,7 +279,7 @@ async function handler(req, res) {
     return res.status(200).send(shell({ current: 'inbox', title: 'Inbox', body: INBOX, scriptList: ['app', 'inbox'], extraHead: `<link rel="stylesheet" href="/assets/inbox.css?v=${ASSET_V}">` }));
   }
   if (view === 'shelf') {
-    return res.status(200).send(shell({ current: 'shelf', title: 'Bookshelf', body: SHELF, scriptList: ['app', 'shelf'], extraHead: `<link rel="stylesheet" href="/assets/shelf.css?v=${ASSET_V}">` }));
+    return res.status(200).send(shell({ current: 'shelf', title: 'Bookshelf', body: SHELF, pressShell: true, scriptList: ['app', 'shelf', 'pressShell'], extraHead: `<link rel="stylesheet" href="/assets/shelf.css?v=${ASSET_V}">` }));
   }
   if (view === 'topic') {
     const slug = typeof req.query.slug === 'string' ? req.query.slug.trim().toLowerCase() : '';

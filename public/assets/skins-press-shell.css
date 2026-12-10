@@ -1,0 +1,220 @@
+/* public/assets/skins-press-shell.css — the press reading SHELL (press-full-2026-12-10, P1, opt-in).
+ * Linked only on pages that can host the shell (doc + shelf, api/_lib/ui.js head({shell})); every
+ * rule is keyed off html[data-shell="press"], which only the head boot sets, so the default shell
+ * is byte-for-byte unaffected. docs/ARCHITECTURE.md: the shell defines TOKENS (the reader and
+ * every block read only those) plus its own frame (.ps-*); it never styles block internals by
+ * class except to put shared chrome (buttons, pills, cards) into the bracket-label language. */
+
+@font-face { font-family: 'Press Display'; font-style: italic; font-weight: 400; font-display: swap; src: url(/fonts/instrumentserif-italic-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Press Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/plexmono-400-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212, U+2215, U+25B8, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Press Mono'; font-style: normal; font-weight: 500; font-display: swap; src: url(/fonts/plexmono-500-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212, U+2215, U+25B8, U+FEFF, U+FFFD; }
+
+/* ---------- Tokens: the shell sets them, the reader and blocks read them ---------- */
+html[data-shell="press"] {
+  --ps-tint: #e2e9f0;
+  --ps-base: #e2e9f0;
+  --ps-ink: #18191b;
+  --ps-hair: rgba(24, 25, 27, .82);
+  --ps-display: 'Press Display', 'Instrument Serif', 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', Georgia, serif;
+  --ps-bar-h: 44px;
+  --ps-strip-h: 128px;
+  --paper: var(--ps-base) !important;
+  --paper-2: color-mix(in oklab, var(--ps-tint) 70%, #fff) !important;
+  --card: color-mix(in oklab, var(--ps-tint) 45%, #fff) !important;
+  --card-2: color-mix(in oklab, var(--ps-tint) 70%, #fff) !important;
+  --ink: #18191b !important; --ink-2: #393b3f !important; --ink-3: #5f6166 !important; --ink-4: #8a8c91 !important;
+  --line: rgba(24, 25, 27, .16) !important; --line-2: rgba(24, 25, 27, .3) !important;
+  --chrome-ink: #18191b !important; --chrome-ink-2: #5f6166 !important; --chrome-line: rgba(24, 25, 27, .2) !important;
+  --accent: #2b3350 !important; --accent-ink: #232a44 !important;
+  --accent-soft: rgba(43, 51, 80, .08) !important; --accent-line: rgba(43, 51, 80, .28) !important; --accent-2: #8a5a3c !important;
+  --serif: 'Newsreader', 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', Georgia, serif !important;
+  --head: 'Newsreader', 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', Georgia, serif !important;
+  --sans: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif !important;
+  --mono: 'Press Mono', 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', monospace !important;
+  --radius: 2px !important;
+  --ease: cubic-bezier(.2, .7, .1, 1) !important;
+  --dur-ui: 180ms; --dur-reveal: 620ms;
+  --shadow-1: none !important; --shadow-2: 0 18px 40px -24px rgba(20, 20, 30, .35) !important;
+  background: var(--ps-base);
+  color-scheme: light;
+}
+html[data-shell="press"][data-theme="dark"] {
+  --ps-base: #16171a; --ps-tint: #1d1f24; --ps-ink: #ebe6dc; --ps-hair: rgba(235, 230, 220, .7);
+  --paper: #16171a !important; --paper-2: #1d1f24 !important; --card: #202227 !important; --card-2: #26282e !important;
+  --ink: #ebe6dc !important; --ink-2: #cfcac0 !important; --ink-3: #a29e96 !important; --ink-4: #7b7872 !important;
+  --line: rgba(235, 230, 220, .16) !important; --line-2: rgba(235, 230, 220, .3) !important;
+  --chrome-ink: #ebe6dc !important; --chrome-ink-2: #a29e96 !important; --chrome-line: rgba(235, 230, 220, .2) !important;
+  --accent: #c9cff0 !important; --accent-ink: #dde1fa !important; --accent-soft: rgba(201, 207, 240, .1) !important; --accent-line: rgba(201, 207, 240, .3) !important;
+  color-scheme: dark;
+}
+html[data-shell="press"] body { background: transparent; color: var(--ink); }
+html[data-shell="press"][data-shell-page="doc"] body { background: linear-gradient(180deg, var(--ps-base) 0, var(--ps-tint) 70vh, var(--ps-tint) 100%); min-height: 100vh; }
+html[data-shell="press"][data-theme="dark"][data-shell-page="doc"] body { background: var(--ps-base); }
+html[data-shell="press"] :lang(zh), html[data-shell="press"] :lang(zh) *, html[data-shell="press"] .cjk { font-style: normal; }
+
+/* ---------- Bracket labels (one chrome language for the whole shell) ---------- */
+html[data-shell="press"] .ps-label, html[data-shell="press"] .ps-kicker {
+  font: 500 11px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); text-decoration: none; white-space: nowrap;
+}
+html[data-shell="press"] a.ps-label:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---------- Top bar ---------- */
+html[data-shell="press"] .ps-bar {
+  position: sticky; top: 0; z-index: 40; height: var(--ps-bar-h); display: flex; align-items: center; gap: 16px;
+  padding: 0 10px; margin: 0 10px; background: var(--ps-base); border-bottom: 1px solid var(--ps-hair);
+}
+html[data-shell="press"] .ps-wordmark { font: 400 17px/1 var(--mono); letter-spacing: .06em; color: var(--ink); text-decoration: none; }
+html[data-shell="press"] .ps-bar-right { margin-left: auto; display: flex; gap: 18px; align-items: center; }
+
+/* ---------- Strip: section label + the title marquee ---------- */
+html[data-shell="press"] .ps-strip { position: relative; height: calc(var(--ps-strip-h) - 10px); margin: 0 10px; padding: 10px 10px 0; overflow: hidden; }
+html[data-shell="press"] .ps-marquee { position: absolute; left: 0; right: 0; bottom: 6px; overflow: hidden; height: 78px;
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
+html[data-shell="press"] .ps-mq-track { display: flex; gap: 44px; align-items: baseline; white-space: nowrap; will-change: transform; position: absolute; left: 0; bottom: 8px; }
+html[data-shell="press"] .ps-mq-item { display: inline-flex; align-items: flex-start; gap: 4px; color: var(--ink-4); text-decoration: none; transition: color var(--dur-ui) var(--ease); }
+html[data-shell="press"] .ps-mq-title { font: italic 400 58px/1 var(--ps-display); letter-spacing: -.01em; }
+html[data-shell="press"] .ps-mq-title:lang(zh) { font-family: 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', serif; font-weight: 600; font-style: normal; font-size: 46px; letter-spacing: 0; }
+html[data-shell="press"] .ps-mq-item.is-focus { color: var(--ink); }
+html[data-shell="press"] .ps-mq-item.is-focus .ps-mq-title:not(:lang(zh)) { font-style: normal; font-family: 'Newsreader', var(--ps-display); font-weight: 400; letter-spacing: -.025em; }
+html[data-shell="press"] .ps-mq-sup { font: 400 10px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); margin-top: 6px; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; }
+html[data-shell="press"] .ps-mq-item:focus-visible { outline: 1px solid var(--ink); outline-offset: 4px; }
+
+/* ---------- Stage: the painting panel + the WebGL canvas ---------- */
+html[data-shell="press"] .ps-stage { position: relative; overflow: hidden; border-radius: 4px; background: #9aa0a6; isolation: isolate; }
+html[data-shell="press"] .ps-paint, html[data-shell="press"] .ps-paint-img { position: absolute; inset: 0; width: 100%; height: 100%; }
+html[data-shell="press"] .ps-paint-img { object-fit: cover; opacity: 0; transition: opacity 700ms var(--ease); filter: saturate(.72) contrast(.78) brightness(1.16); }
+html[data-shell="press"] .ps-paint-img.is-on { opacity: 1; }
+html[data-shell="press"] .ps-paint::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(226, 233, 240, .42), rgba(226, 233, 240, .16) 55%, rgba(20, 20, 24, .14)); }
+html[data-shell="press"] .ps-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 2; touch-action: pan-y; }
+html[data-shell="press"][data-shell-mode="flat"] .ps-canvas { display: none; }
+html[data-shell="press"] .ps-caption { position: absolute; left: 12px; right: 12px; bottom: 10px; z-index: 3; display: flex; gap: 10px; align-items: baseline;
+  font: 500 11px/1.3 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: #fff; text-shadow: 0 1px 8px rgba(0, 0, 0, .45); pointer-events: none; }
+html[data-shell="press"] .ps-cap-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+html[data-shell="press"] .ps-caption .ps-open { color: #fff; margin-left: auto; pointer-events: auto; }
+html[data-shell="press"] .ps-credit { position: absolute; right: 12px; top: 10px; z-index: 3; font: 400 9.5px/1.3 var(--mono); letter-spacing: .04em; color: rgba(255, 255, 255, .78); text-decoration: none; text-shadow: 0 1px 6px rgba(0, 0, 0, .5); max-width: 46%; text-align: right; }
+
+/* ---------- Shelf page ---------- */
+html[data-shell="press"][data-shell-page="shelf"] body > .app-header,
+html[data-shell="press"][data-shell-page="shelf"] #shelf { display: none !important; }
+html[data-shell="press"] .ps-shelf .ps-bar, html[data-shell="press"] .ps-shelf .ps-strip { position: fixed; left: 0; right: 0; z-index: 40; }
+html[data-shell="press"] .ps-shelf .ps-bar { top: 0; }
+html[data-shell="press"] .ps-shelf .ps-strip { top: var(--ps-bar-h); background: var(--ps-base); }
+html[data-shell="press"] .ps-shelf .ps-stage { position: fixed; z-index: 10; top: calc(var(--ps-bar-h) + var(--ps-strip-h)); left: 10px; right: 10px; bottom: 10px; }
+html[data-shell="press"] .ps-scroll { pointer-events: none; }
+html[data-shell="press"][data-shell-mode="flat"] .ps-shelf .ps-stage { overflow-y: auto; }
+html[data-shell="press"] .ps-flat { position: relative; z-index: 2; display: flex; gap: 22px; align-items: flex-end; padding: 34px 26px 54px; overflow-x: auto; scroll-snap-type: x mandatory; height: 100%; }
+html[data-shell="press"] .ps-flat-book { flex: none; scroll-snap-align: center; width: clamp(150px, 22vh, 220px); aspect-ratio: 2 / 3; display: block; box-shadow: 0 24px 40px -18px rgba(0, 0, 0, .55), 0 2px 0 rgba(0, 0, 0, .2); border-radius: 1px 3px 3px 1px; outline-offset: 6px; }
+html[data-shell="press"] .ps-flat-book img { width: 100%; height: 100%; display: block; border-radius: inherit; }
+html[data-shell="press"] .ps-flat-book:focus-visible { outline: 2px solid #fff; }
+html[data-shell="press"][data-shell-mode="gl"] .ps-shelf .ps-flat { display: none; }
+html[data-shell="press"].ps-flying .ps-caption, html[data-shell="press"].ps-flying .ps-credit { opacity: 0; transition: opacity 200ms var(--ease); }
+
+/* ---------- Book page: sticky painted stage (left) + the reader's column (right) ---------- */
+html[data-shell="press"][data-shell-page="doc"] .ps-book {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 0 10px 10px; align-items: start;
+}
+html[data-shell="press"][data-shell-page="doc"] .ps-strip { position: sticky; top: var(--ps-bar-h); z-index: 39; background: var(--ps-base); }
+html[data-shell="press"][data-shell-page="doc"] .ps-book > .ps-stage {
+  position: sticky; top: calc(var(--ps-bar-h) + var(--ps-strip-h)); height: calc(100vh - var(--ps-bar-h) - var(--ps-strip-h) - 10px); margin-top: 0;
+}
+html[data-shell="press"][data-shell-page="doc"] .ps-col { min-width: 0; padding: 0 clamp(12px, 3vw, 48px) 80px 10px; animation: ps-col-in 420ms var(--ease) both 80ms; }
+html[data-shell="press"].ps-leaving .ps-col { opacity: 0; transition: opacity 240ms var(--ease); }
+@keyframes ps-col-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+html[data-shell="press"][data-shell-page="doc"] .ps-col-head { display: flex; flex-direction: column; gap: 14px; padding: 4px 0 0; }
+html[data-shell="press"] .ps-esc { align-self: flex-start; }
+html[data-shell="press"] .ps-kicker { margin: 0; padding-top: 8px; border-top: 1px solid var(--ps-hair); color: var(--ink); }
+html[data-shell="press"][data-shell-page="doc"] .ps-col .app-header {
+  position: static; height: auto; min-height: 0; margin: 0 0 6px; padding: 0 0 10px; background: none; border: 0; box-shadow: none; backdrop-filter: none;
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+}
+html[data-shell="press"][data-shell-page="doc"] .ps-col .app-header .wordmark,
+html[data-shell="press"][data-shell-page="doc"] .ps-col .app-header .crumb,
+html[data-shell="press"][data-shell-page="doc"] .ps-col .app-header .hdr-spacer { display: none; }
+html[data-shell="press"][data-shell-page="doc"] .ps-col .hdr-actions { margin-left: 0; flex-wrap: wrap; gap: 8px; }
+html[data-shell="press"][data-shell-page="doc"] .doc-layout { display: block; max-width: 640px; margin: 0; padding: 0; }
+html[data-shell="press"][data-shell-page="doc"] .doc-layout > .toc { display: none !important; }
+html[data-shell="press"][data-shell-page="doc"] .doc-layout article { max-width: none; margin: 0; padding: 0; }
+html[data-shell="press"][data-shell-page="doc"] .toc-mobile:not([hidden]) { display: block; border-radius: 0; border: 0; border-top: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); background: none; }
+html[data-shell="press"][data-shell-page="doc"] .toc-mobile summary { font: 500 11px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; padding: 12px 0; }
+html[data-shell="press"][data-shell-page="doc"] .progress { display: none; }
+html[data-shell="press"][data-shell-page="doc"] .to-top { border-radius: 0; }
+html[data-shell="press"][data-shell-page="doc"] .ps-book .ps-flat { position: absolute; inset: 0; display: grid; place-items: center; padding: 0; overflow: visible; pointer-events: none; }
+html[data-shell="press"] .ps-flat-cover { height: 61%; width: auto; aspect-ratio: 2 / 3; transform: perspective(1400px) rotateX(6deg) rotateY(-26deg) rotateZ(-5deg); box-shadow: -10px 0 0 -2px #e9e3d4, 0 30px 50px -22px rgba(0, 0, 0, .6); border-radius: 1px 3px 3px 1px; }
+html[data-shell="press"].ps-gl-live .ps-book .ps-flat { opacity: 0; transition: opacity 120ms linear; }
+
+/* The reader's text, set as the book page's text column. */
+html[data-shell="press"][data-shell-page="doc"] .prose { font-family: var(--sans); font-size: 16px; line-height: 1.6; color: var(--ink); }
+html[data-shell="press"][data-shell-page="doc"] .prose :is(h1) , html[data-shell="press"][data-shell-page="doc"] .doc-cover h1 {
+  font: 400 clamp(38px, 3.6vw, 56px)/1.04 var(--head); letter-spacing: -.025em; margin: 18px 0 0; color: var(--ink); text-wrap: balance;
+}
+html[data-shell="press"][data-shell-page="doc"] #content h1:first-of-type::after {
+  content: var(--ps-byline, '+ mdshare +'); display: block; margin: 12px 0 22px; padding-bottom: 22px; border-bottom: 1px solid var(--ps-hair);
+  font: italic 400 22px/1.2 var(--ps-display); letter-spacing: 0; color: var(--ink-2);
+}
+html[data-shell="press"][data-shell-page="doc"] .prose :is(h2, h3, h4) { font-family: var(--head); font-weight: 500; letter-spacing: -.015em; }
+html[data-shell="press"][data-shell-page="doc"] .prose h2 { font-size: 28px; line-height: 1.15; padding-top: 18px; border-top: 1px solid var(--line-2); }
+html[data-shell="press"][data-shell-page="doc"] .prose :is(h1, h2, h3):lang(zh), html[data-shell="press"][data-shell-page="doc"] .prose .cjk :is(h1, h2, h3) { font-family: 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', var(--head); font-weight: 600; letter-spacing: 0; }
+html[data-shell="press"][data-shell-page="doc"] .prose a { color: var(--ink); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+html[data-shell="press"][data-shell-page="doc"] .prose hr { border: 0; border-top: 1px solid var(--ps-hair); }
+html[data-shell="press"][data-shell-page="doc"] .prose :is(table, pre, blockquote, .md-callout, .md-question, .table-wrap) { border-radius: 0; }
+html[data-shell="press"][data-shell-page="doc"] .doc-meta { font: 500 11px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+html[data-shell="press"][data-shell-page="doc"] .doc-footer { font: 400 11px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; border-top: 1px solid var(--ps-hair); }
+
+/* ---------- Feedback + chrome UI inside the shell, in bracket-label language ---------- */
+html[data-shell="press"] :is(.btn, .pill, .ic-btn, .qc-pill, .tt-btn, .resume-pill, .restyle-pill, .modes-pill, .seg button, .fb-bar button, .verdict-bar button, .mdock button) {
+  font-family: var(--mono) !important; font-size: 11px; font-weight: 500; letter-spacing: .07em; text-transform: uppercase; border-radius: 0 !important; box-shadow: none !important; white-space: nowrap;
+}
+/* Brackets are drawn as two SVG strokes (not ::before/::after text): mdshare.css already uses
+   .btn::before as the 44px touch hit-slop under (pointer: coarse), so the pseudo-elements stay
+   free and a bracket can never become a stray flex item. */
+html[data-shell="press"] :is(.btn:not(.icon), .pill) {
+  --ps-brk-l: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='14'%3E%3Cpath d='M5 .5H1v13h4' fill='none' stroke='%2318191b'/%3E%3C/svg%3E");
+  --ps-brk-r: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='14'%3E%3Cpath d='M1 .5h4v13H1' fill='none' stroke='%2318191b'/%3E%3C/svg%3E");
+  background: var(--ps-brk-l) left 6px center / 6px 14px no-repeat, var(--ps-brk-r) right 6px center / 6px 14px no-repeat !important;
+  border-color: transparent !important; color: var(--ink) !important; padding-left: 18px; padding-right: 18px;
+}
+html[data-shell="press"][data-theme="dark"] :is(.btn:not(.icon), .pill) {
+  --ps-brk-l: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='14'%3E%3Cpath d='M5 .5H1v13h4' fill='none' stroke='%23ebe6dc'/%3E%3C/svg%3E");
+  --ps-brk-r: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='14'%3E%3Cpath d='M1 .5h4v13H1' fill='none' stroke='%23ebe6dc'/%3E%3C/svg%3E");
+}
+html[data-shell="press"] .btn.primary:not(.icon) { background: var(--ps-brk-l) left 6px center / 6px 14px no-repeat, var(--ps-brk-r) right 6px center / 6px 14px no-repeat, linear-gradient(var(--accent-soft), var(--accent-soft)) !important; }
+html[data-shell="press"] .btn:not(.icon):hover, html[data-shell="press"] .pill:hover { text-decoration: underline; text-underline-offset: 3px; }
+html[data-shell="press"] .btn.icon { background: transparent; border-color: var(--line-2); color: var(--ink); }
+html[data-shell="press"] .pill .dot { display: none; }
+html[data-shell="press"] .popover { border-radius: 0; border: 1px solid var(--ps-hair); box-shadow: 0 18px 40px -24px rgba(0, 0, 0, .35); background: var(--card); }
+html[data-shell="press"] :is(.popover .pop-title, .aa-label, .menu-item) { font-family: var(--mono); letter-spacing: .05em; }
+html[data-shell="press"] .aa-label, html[data-shell="press"] .pop-title { text-transform: uppercase; font-size: 11px; }
+html[data-shell="press"] :is(.md-question, .fb-bar, .verdict-bar, .rs-card, .reading-card, .ic-answer, .fb-receipt, .fb-item, .toast) { border-radius: 0 !important; box-shadow: none !important; }
+html[data-shell="press"] .md-question { border: 1px solid var(--ps-hair); background: var(--card); }
+html[data-shell="press"] .mq-choice { border-radius: 0 !important; }
+html[data-shell="press"] .mdock { border-radius: 0 !important; border: 1px solid var(--ps-hair) !important; background: var(--ps-base) !important; box-shadow: 0 -12px 30px -24px rgba(0, 0, 0, .4) !important; }
+html[data-shell="press"] .toast { font-family: var(--mono); letter-spacing: .04em; }
+html[data-shell="press"] :is(.modes-pill, .restyle-pill) { border-radius: 0 !important; background: var(--ps-base) !important; border: 1px solid var(--ps-hair) !important; color: var(--ink) !important; box-shadow: none !important; }
+
+/* ---------- Phones: the book on top (lighter 3D), the text below ---------- */
+@media (max-width: 759px) {
+  html[data-shell="press"] { --ps-strip-h: 104px; }
+  html[data-shell="press"] .ps-mq-title { font-size: 38px; }
+  html[data-shell="press"] .ps-mq-title:lang(zh) { font-size: 30px; }
+  html[data-shell="press"] .ps-marquee { height: 54px; }
+  html[data-shell="press"] .ps-bar-right { gap: 10px; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-book { grid-template-columns: minmax(0, 1fr); }
+  html[data-shell="press"][data-shell-page="doc"] .ps-strip { position: relative; top: 0; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-book > .ps-stage { position: relative; top: 0; height: 56vh; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-col { padding: 0 6px 96px; }
+  html[data-shell="press"][data-shell-page="doc"] .prose h1, html[data-shell="press"][data-shell-page="doc"] .doc-cover h1 { font-size: 36px; }
+  html[data-shell="press"] .ps-credit { max-width: 70%; }
+}
+
+/* Cross-document view transition (injected by the head boot only when the press shell is on):
+   the shared frame stays put, so only the changed parts cross-fade. */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: 180ms; }
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
+
+/* ---------- Reduced motion / Motion off: no choreography ---------- */
+@media (prefers-reduced-motion: reduce) {
+  html[data-shell="press"] .ps-col { animation: none; }
+  html[data-shell="press"] .ps-paint-img { transition: none; }
+}
+html[data-shell="press"][data-motion="off"] .ps-col { animation: none; }
+html[data-shell="press"][data-motion="off"] .ps-paint-img { transition: none; }

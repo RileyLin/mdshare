@@ -14,3 +14,15 @@ Vendored, unmodified browser builds (same-origin so pages don't depend on third-
   `index.js`'s own bundle pulls in ja/ja_word/th/zh-hant too, which this feature doesn't need).
   Loaded on demand (same lazy-script pattern as mermaid above), only when an explicit
   `titleVariant` h1 actually contains a CJK character (`public/assets/app.js`'s `wrapCjkPhrases`).
+
+- three-press-0.169.0.min.js — npm `three@0.169.0` (MIT, © 2010-2024 three.js authors), a
+  tree-shaken ESM bundle of only the classes the press shell uses (entry:
+  `export { WebGLRenderer, Scene, PerspectiveCamera, BoxGeometry, PlaneGeometry, Mesh,
+  MeshStandardMaterial, MeshBasicMaterial, ShaderMaterial, CanvasTexture, Texture, Group,
+  AmbientLight, DirectionalLight, SRGBColorSpace, Color, Vector2, Vector3, MathUtils, Raycaster,
+  LinearFilter, LinearMipmapLinearFilter } from 'three'`), built with
+  `esbuild entry.js --bundle --format=esm --minify --legal-comments=eof` (esbuild 0.24.0):
+  482 KB raw / 121 KB gzip, vs 687 KB / 170 KB for the full `build/three.module.min.js`.
+  Loaded ONLY by `public/assets/press-shell/scene.mjs`, itself a dynamic `import()` that runs
+  only when the press shell is on, WebGL2 works and motion is allowed. The default shell never
+  requests it.
