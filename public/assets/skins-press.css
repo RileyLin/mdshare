@@ -1,0 +1,216 @@
+/* public/assets/skins-press.css — the "press" skin (press-2026-12-09), modelled on
+ * press.stripe.com/stripe.press (live measurements: projects/mdshare/press-2026-12-09/research/
+ * measurements.md). Opt-in only (`skin: press` in frontmatter, the reader Aa menu, or the style
+ * contract) — never the default. Kept in its own file, touching no other skin's CSS, so the
+ * parallel default-skin-upgrade branch rebases cleanly (CLAUDE.md "Where things are").
+ *
+ * Fonts: the live site's Cardinal Fruit / Ivar Headline / Suisse / Suisse Mono are all commercial
+ * and self-hosted only on stripe.press — not available to us. Closest already-self-hosted
+ * open-license substitutes (no new font files, no new network request — public/fonts/README.md):
+ * Fraunces (upright, for the big cover title) + Fraunces italic (for the byline/deck, standing in
+ * for Ivar Headline's secondary display serif) for Latin, Inter for the sans body/UI, JetBrains
+ * Mono for the uppercase bracket-style meta labels, and the already self-hosted 'Noto Serif SC
+ * Display' (CJK_HEAD_STACKS.notoserif, api/_lib/skins.js) for CJK headings — wired generically via
+ * BASE_DEFAULT_PARTS.press's `cjkHead: 'notoserif'` so this file never needs its own @font-face.
+ *
+ * Type scale (measurements.md §2 — book title/meta/byline/body): title ~50px desktop / ~40px
+ * mobile with tight negative tracking; meta labels 11px uppercase mono, FIXED across viewports
+ * (never scale down); byline ~21px/1.3 weight 300; body 16px/1.5. Measure (§3): ~44ch desktop,
+ * ~34ch mobile — set on `--measure` below, read by mdshare.css's own `.prose` width rule.
+ *
+ * Colour (§4): press.js (standalone, this pass's other new file) samples each document's own
+ * cover image client-side via <canvas> and sets --press-bg/--press-accent/--press-ink from it,
+ * contrast-checked. The literal hex values below are ONLY the fallback for a document with no
+ * cover image yet (api/_lib/skins.js's DEFAULTS.press mirrors them for the Restyle generator) —
+ * contrastRatio('#1f1b16','#f3efe4') = 13.9:1, well over the 7:1 floor every other skin holds to.
+ *
+ * Paper texture (§5): the real site has NONE (confirmed live) — the "aged" feel there comes
+ * entirely from cover art. Riley's brief still asks for "a subtle paper texture (CSS only,
+ * light)" as part of the book-like body feel independent of matching the reference 1:1, so one is
+ * added here, deliberately faint (2.2% opacity, a single inline SVG feTurbulence data: URI, no
+ * network, no extra request) so it reads as paper grain, not noise.
+ *
+ * Motion (§6): the real site's book-tilt is WebGL/canvas-driven, not CSS — not reproducible here
+ * and fragile even in the reference's own sandboxed captures. press.js reproduces the FEELING
+ * with a plain CSS 3D transform (perspective + rotateX/Y) driven by scroll position and pointer
+ * position, written only when `html.motion-ok` is already true (the app's own global motion gate
+ * — reader's Motion switch on AND no prefers-reduced-motion AND IntersectionObserver support) —
+ * when it is false, press.js never attaches a listener at all, so the cover is simply static,
+ * with no transform, no transition, and nothing left running. Chapter openers reuse render.js's
+ * existing generic .rv/.rv-in top-level reveal (mdshare.css) — already motion-ok-gated — for free.
+ *
+ * Chrome (§7): real site is wordmark + cart + locale, nothing else, pinned, no menu at all. This
+ * app's header must keep every existing control (sign-in state, the Aa menu, owner actions) for
+ * every other skin and every e2e assertion that depends on it — so here it is only toned down
+ * (transparent until scroll, a plain serif wordmark, secondary buttons ghosted) rather than
+ * stripped, which is the one place this skin diverges from a literal copy on purpose.
+ */
+
+:root[data-skin="press"] {
+  --serif: 'Fraunces', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif;
+  --head: 'Fraunces', 'Noto Serif SC', 'Songti SC', 'Source Han Serif SC', Georgia, serif;
+  --sans: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --mono: 'JetBrains Mono', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', ui-monospace, monospace;
+  --radius: 2px; --shadow-1: none; --shadow-2: 0 22px 48px -26px rgba(20, 14, 10, .32);
+  --measure: 46ch;
+  /* Fallback cover tokens (no image yet) — press.js overwrites all three the moment a cover
+     image loads and is sampled; contrast-checked against each other (see file header). */
+  --press-bg: #f3efe4; --press-bg-2: #ece5d2; --press-accent: #7a2328; --press-accent-ink: #5e1a1e;
+  --press-cover-ink: #f3efe4; --press-cover-ink-soft: rgba(243, 239, 228, .82);
+  /* No cover photo yet: a plain cloth-colour fill, not a broken image. */
+  --press-cover-url: none;
+}
+:root[data-theme="light"][data-skin="press"], :root[data-skin="press"]:not([data-theme]) {
+  --paper: #f3efe4; --paper-2: #ece5d2; --card: #fffdf8; --card-2: #f8f4ea;
+  --ink: #1f1b16; --ink-2: #4d4537; --ink-3: #7a7262; --ink-4: #b4ab96;
+  --line: #ddd4bf; --line-2: #cfc4a9;
+}
+:root[data-skin="press"]:not([data-accent]):not([data-theme="dark"]) { --accent: #7a2328; --accent-ink: #5e1a1e; --accent-soft: #f1e2e1; --accent-line: #ddbdbc; --accent-2: #3a4a63; }
+/* Dark theme: a cloth-bound night edition, not a recoloured light page — near-black "binding"
+   paper, warm cream ink, the same deep red accent (contrastRatio('#efe6d4', '#17130f') = 15.1:1). */
+:root[data-theme="dark"][data-skin="press"] {
+  --paper: #17130f; --paper-2: #1d1812; --card: #221b14; --card-2: #291f16;
+  --ink: #efe6d4; --ink-2: #c9bba0; --ink-3: #9c8e74; --ink-4: #635847;
+  --line: #3a2e21; --line-2: #4a3b29;
+  --accent: #c25a5e; --accent-ink: #e59ea1; --accent-soft: #2e1c1c; --accent-line: #4a2626;
+  --press-bg: #17130f; --press-bg-2: #1d1812; --press-accent: #c25a5e; --press-accent-ink: #e59ea1;
+}
+
+/* ---------- Chrome: present, but quiet (§7) ---------- */
+:root[data-skin="press"] .app-header {
+  background: color-mix(in oklab, var(--paper) 70%, transparent); border-bottom-color: transparent;
+  box-shadow: none; transition: background var(--dur-ui) var(--ease), border-color var(--dur-ui) var(--ease);
+}
+:root[data-skin="press"] .app-header:hover, :root[data-skin="press"] .app-header:focus-within { border-bottom-color: var(--line); background: color-mix(in oklab, var(--paper) 92%, transparent); }
+:root[data-skin="press"] .wordmark { font-style: italic; }
+:root[data-skin="press"] .hdr-nav a { opacity: .78; }
+:root[data-skin="press"] .hdr-nav a:hover, :root[data-skin="press"] .hdr-nav a[aria-current="page"] { opacity: 1; }
+:root[data-skin="press"] .btn:not(.primary):not(.accent) { background: transparent; border-color: transparent; box-shadow: none; }
+:root[data-skin="press"] .btn:not(.primary):not(.accent):hover { background: var(--card-2); border-color: var(--line); }
+
+/* ---------- Paper texture (§5): one faint inline SVG turbulence layer, press only ---------- */
+:root[data-skin="press"] body {
+  background-color: var(--paper);
+  background-image: url("data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.022'/%3E%3C/svg%3E");
+  background-attachment: fixed;
+}
+
+/* ---------- The cover: full-bleed photo + scrim + big serif title (§1-4) ---------- */
+:root[data-skin="press"] .doc-cover {
+  position: relative; isolation: isolate; overflow: hidden;
+  margin: 0 clamp(-40px, -4vw, -16px) 56px; padding: clamp(80px, 16vw, 180px) clamp(16px, 4vw, 40px) clamp(36px, 5vw, 56px);
+  display: flex; flex-direction: column; align-items: flex-start;
+  background-color: var(--press-bg);
+  background-image:
+    linear-gradient(180deg, transparent 0%, transparent 30%, color-mix(in oklab, var(--press-bg) 55%, transparent) 78%, color-mix(in oklab, var(--press-bg) 72%, transparent) 100%),
+    var(--press-cover-url);
+  background-size: cover; background-position: center;
+  color: var(--press-cover-ink);
+  transition: background-color var(--dur-reveal) var(--ease);
+  will-change: transform; transform-style: preserve-3d;
+}
+/* The tilt (§6) is applied to the WHOLE cover box (background + title together), the same way
+   the reference's own book model tilts as one object -- not just the photo underneath the text.
+   press.js only ever writes --press-tilt-* while html.motion-ok is true; the var()'s own 0deg
+   fallback keeps this rule a harmless no-op the instant that stops being the case. */
+html.motion-ok :root[data-skin="press"] .doc-cover { transition: background-color var(--dur-reveal) var(--ease), transform .5s var(--ease); }
+:root[data-skin="press"] .doc-cover { transform: perspective(1400px) rotateX(var(--press-tilt-x, 0deg)) rotateY(var(--press-tilt-y, 0deg)) scale(var(--press-tilt-s, 1)); }
+/* The real <img> exists only so press.js can sample its pixels on a <canvas> (needs a decoded
+   bitmap) -- it is never the VISIBLE art (that is .doc-cover's own background-image above, which
+   -- unlike an absolutely-positioned child's height:100%, which only resolves against an
+   EXPLICIT parent height -- always correctly covers this auto-height box no matter how tall the
+   title grows it). Kept at a real size (not display:none) so decoding/layout still happens. */
+:root[data-skin="press"] .doc-cover .cover-art { position: absolute; inset: 0; z-index: -1; display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; }
+:root[data-skin="press"] .doc-cover .doc-meta {
+  order: 1; font: 600 11px/1.6 var(--mono); letter-spacing: .26em; text-transform: uppercase;
+  color: var(--press-cover-ink-soft);
+}
+:root[data-skin="press"] .doc-cover .doc-meta::before { content: '[ '; } 
+:root[data-skin="press"] .doc-cover .doc-meta::after { content: ' ]'; }
+:root[data-skin="press"] .doc-cover h1 {
+  order: 2; margin-top: 18px; font-family: var(--cjk-head, var(--serif)); font-weight: 500;
+  font-size: calc(42px * var(--zoom)); line-height: 1.1; letter-spacing: -.02em; max-width: 100%; min-width: 0;
+  color: var(--press-cover-ink); text-shadow: 0 1px 24px rgba(0, 0, 0, .18);
+}
+/* render.js's own CJK detection adds `.cjk` to #content (an ANCESTOR of .doc-cover), not to
+   .doc-cover or h1 themselves -- a plain `.doc-cover.cjk`/`h1.cjk` selector (what digest's own
+   CSS already uses) never actually matches; `#content.cjk .doc-cover h1` is the real descendant
+   shape that does. max-width is deliberately just 100% (the padded content width already caps
+   it responsively) rather than a per-script ch/em budget -- a fixed character budget caused a
+   real CJK title ("本地版") to wrap mid-word, because `ch`/`em` are sized off the Latin "0"
+   glyph and a full-width CJK line is far denser than that budget assumes for the same count. */
+:root[data-skin="press"] #content.cjk .doc-cover h1, :root[data-skin="press"] .doc-cover h1:lang(zh) { font-weight: 700; }
+@media (max-width: 720px) {
+  :root[data-skin="press"] .doc-cover h1 { font-size: calc(clamp(2rem, 10vw, 2.5rem) * var(--zoom)); }
+}
+:root[data-skin="press"] .doc-cover .ed-deck {
+  order: 3; margin-top: 18px; max-width: min(34ch, 100%); min-width: 0; font-family: var(--serif); font-style: italic;
+  font-weight: 400; font-size: 1.1em; line-height: 1.45; color: var(--press-cover-ink-soft);
+}
+:root[data-skin="press"] .doc-cover .ed-deck:lang(zh), :root[data-skin="press"] .cjk .ed-deck { font-style: normal; }
+:root[data-skin="press"] .doc-cover .hero-mesh { display: none; }
+/* The "by <author/agent>" jacket credit line press.js appends after the deck/meta. Plain element,
+   built the same way skins.js's own decorative nodes are (createElement + textContent only). */
+:root[data-skin="press"] .doc-cover .press-byline {
+  order: 4; margin-top: 22px; max-width: 100%; min-width: 0; font: 300 21px/1.3 var(--serif); letter-spacing: .01em;
+  color: var(--press-cover-ink-soft);
+}
+:root[data-skin="press"] .doc-cover { min-width: 0; }
+:root[data-skin="press"] .doc-cover .press-byline::before { content: '— '; }
+
+/* ---------- Chapter openers: big numeral (generic `numerals` motif, reused) + drop cap ---------- */
+:root[data-skin="press"] .prose h2 { font-family: var(--cjk-head, var(--serif)); font-weight: 500; font-size: calc(27px * var(--zoom)); letter-spacing: -.01em; }
+:root[data-skin="press"] .prose { counter-reset: press-ch; }
+:root[data-skin="press"] .prose h2 { counter-increment: press-ch; }
+:root[data-skin="press"] .prose h2::before { content: counter(press-ch, decimal-leading-zero); display: block; font-family: var(--mono); font-weight: 500; font-size: 15px; letter-spacing: .32em; color: var(--press-accent); margin-bottom: 14px; }
+:root[data-skin="press"] .prose h2 + p:not(.ed-deck)::first-letter {
+  float: left; font-family: var(--cjk-head, var(--serif)); font-weight: 600; font-size: 3.6em;
+  line-height: .78; padding: .04em .07em 0 0; margin-top: -.02em; color: var(--press-accent);
+}
+:root[data-skin="press"] .prose h3 { font-family: var(--serif); font-weight: 500; font-style: italic; }
+:root[data-skin="press"] .prose h3:lang(zh), :root[data-skin="press"] .cjk h3 { font-style: normal; font-weight: 600; }
+
+/* ---------- Body: a generous measure, small-caps metadata where it recurs ---------- */
+:root[data-skin="press"] .prose { font-size: 16.5px; line-height: 1.68; }
+:root[data-skin="press"] .doc-footer { font: 600 11px/1.6 var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--ink-3); }
+
+/* ---------- Footnote-style sidenotes: the existing .md-term/.md-term-pop glossary mechanism
+   (render.js, "Term hints" reading setting), restyled as a book footnote card rather than a
+   generic tooltip -- true per-document true margin sidenotes would need its own positioning
+   engine; this keeps the same proven DOM/JS and only changes how the note itself looks. ---------- */
+:root[data-skin="press"] .md-term { text-decoration-color: color-mix(in oklab, var(--press-accent) 70%, transparent); }
+:root[data-skin="press"] .md-term-pop {
+  border-radius: 2px; border-color: var(--line-2); background: var(--card); font-family: var(--serif);
+  box-shadow: var(--shadow-2);
+}
+:root[data-skin="press"] .md-term-pop-t { font: 600 11px/1.5 var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--press-accent-ink); }
+:root[data-skin="press"] .md-term-pop-d { font-size: 15px; font-style: italic; }
+:root[data-skin="press"] .md-term-pop-d:lang(zh) { font-style: normal; }
+
+/* ---------- Blocks (scrolly/stat/before-after/gallery/video/question cards/inline answers):
+   sharp corners -- a dust-jacket card, not a rounded web card. Set directly (the same explicit,
+   per-selector shape terminal's own CSS already uses for its own `border-radius: 0`), not via
+   the generic `[data-card-shape="sharp"]` layer, which (like `[data-motif]`) only ever activates
+   for a Restyle-GENERATED custom skin, never a built-in `skin: press` picked directly. ---------- */
+:root[data-skin="press"] .md-summary, :root[data-skin="press"] .md-callout, :root[data-skin="press"] .md-recap,
+:root[data-skin="press"] .md-stat, :root[data-skin="press"] .md-cards > section, :root[data-skin="press"] .table-wrap,
+:root[data-skin="press"] .mermaid, :root[data-skin="press"] .code-block, :root[data-skin="press"] ol.md-steps > li,
+:root[data-skin="press"] .btn, :root[data-skin="press"] .pill, :root[data-skin="press"] .tag, :root[data-skin="press"] .seg, :root[data-skin="press"] .input {
+  border-radius: 2px; border-color: var(--line-2); box-shadow: none;
+}
+:root[data-skin="press"] .md-summary > .md-label, :root[data-skin="press"] .md-callout > .md-label {
+  font: 600 10.5px/1.5 var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--press-accent-ink);
+}
+:root[data-skin="press"] .md-block-title { font-family: var(--serif); font-style: italic; }
+:root[data-skin="press"] .md-block-title:lang(zh) { font-style: normal; }
+:root[data-skin="press"] .qc-card, :root[data-skin="press"] .inline-answer { border-radius: 2px; }
+
+/* ---------- Reduced motion / motion off: never animate, never leave a transform running ---------- */
+@media (prefers-reduced-motion: reduce) {
+  :root[data-skin="press"] .doc-cover { transition: none !important; transform: none !important; }
+}
+
+@media print {
+  :root[data-skin="press"] .doc-cover { background-image: none; color: var(--ink); padding: 24px 0; }
+  :root[data-skin="press"] .app-header { display: none; }
+}

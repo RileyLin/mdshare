@@ -1671,7 +1671,7 @@ async function pickMode(page, label) {
   await openModesMenu(page);
   await page.locator(`${RM.menu} button`, { hasText: label }).click();
 }
-const SKINS = ['warm', 'studio', 'editorial', 'terminal', 'notion', 'digest', 'origin', 'linear', 'raft', 'research'];
+const SKINS = ['warm', 'studio', 'editorial', 'terminal', 'notion', 'digest', 'origin', 'linear', 'raft', 'research', 'press'];
 
 // v3b follow-up (2026-12-02, owner review of reading-modes-2026-12-01/v3/shots/graph-wide-1280.png
 // and graph-deep-390-fullscreen.png): a node title must never be clipped/ellipsized as long as it
@@ -8852,6 +8852,160 @@ async function runInlineCards(ctx, ok) {
   }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 }
 
+async function runPressSkin(ctx, ok) {
+  const imgBuf = fs.readFileSync(path.join(path.dirname(FIXTURES), '..', 'tests', 'fixtures', 'media', 'tiny.png'));
+  const seedCover = async (mediaId, docId) => {
+    ctx.sb.seed('mdshare_media', { id: mediaId, owner_id: 1, doc_id: docId, storage_path: `u/${mediaId}.png`, mime: 'image/png', bytes: imgBuf.length, status: 'ready', finalized_at: new Date().toISOString() });
+    ctx.sb.storage.put(`u/${mediaId}.png`, imgBuf, 'image/png');
+  };
+
+  const withCoverBody = `# Press Cover Doc\n\n![a book cover](media:imgPRESSA1)\n\n${SKIN_BODY.replace(/^# [^\n]+\n\n/, '')}\n\n## A real chapter\n\nThe first letter of this paragraph gets a drop cap under press. RAG（一种检索增强生成技术）shows a glossary term for the footnote-style check.\n`;
+  const withCover = await seedPaste(ctx.serverUrl, `---\nskin: press\n---\n${withCoverBody}`, { forwardedFor: '10.91.3.17' });
+  await seedCover('imgPRESSA1', withCover.id);
+
+  const noImageBody = `# Press No-Cover Doc\n\nJust plain text, no image anywhere.\n`;
+  const noImage = await seedPaste(ctx.serverUrl, `---\nskin: press\n---\n${noImageBody}`, { forwardedFor: '10.91.3.18' });
+
+  const auto = await seedPaste(ctx.serverUrl, `# No declared skin\n\nPlain body.\n`, { forwardedFor: '10.91.3.19' });
+
+  // Same tiny luminance/ratio helper several other e2e features already define inline inside
+  // their own page.evaluate() -- called with explicit (accent, paperHex, cardHex) arguments so
+  // it never needs a dynamically-built function body (no-new-func).
+  function contrastRatioInBrowser({ accent, paperHex, cardHex }) {
+    function lum(c) { var g = document.createElement('canvas').getContext('2d'); g.fillStyle = '#000'; g.fillStyle = c; g.fillRect(0, 0, 1, 1); var d = g.getImageData(0, 0, 1, 1).data; var f = function (u) { u /= 255; return u <= 0.04045 ? u / 12.92 : Math.pow((u + 0.055) / 1.055, 2.4); }; return 0.2126 * f(d[0]) + 0.7152 * f(d[1]) + 0.0722 * f(d[2]); }
+    function ratio(a, b) { var x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+    return { vsPaper: ratio(accent, paperHex), vsCard: ratio(accent, cardHex) };
+  }
+
+  // ---------- withCover, light theme, both widths: structure + colour + blocks + text identity ----------
+  // Key phrases from the markdown SOURCE that must all still be readable once rendered -- not a
+  // full source-vs-rendered string equality (directives like :::stats/:::steps render into a
+  // visually restructured DOM, so that comparison is the wrong tool here; runSkins() above
+  // already proves full text identity ACROSS skins on a plain fixture).
+  const keyPhrases = ['ShipMonday', 'Supportloaddoubled', 'Arealchapter', 'dropcapunderpress', 'RAG'];
+  for (const width of [1280, 390]) {
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${withCover.id}`);
+      await waitRendered(page);
+      await page.waitForTimeout(400); // the cover <img>'s own load event drives colour derivation
+      const r = await page.evaluate(() => {
+        const cover = document.querySelector('#content > .doc-cover');
+        const art = cover && cover.querySelector(':scope > img.cover-art');
+        const strip = (c) => { c.querySelectorAll('.mermaid').forEach((m) => m.replaceWith(document.createTextNode('[diagram]'))); c.querySelectorAll('.doc-meta, .toc-mobile, .anchor, .code-head, .table-tools, .md-reveal-bar, .md-question').forEach((e) => e.remove()); return c.textContent.replace(/\s+/g, ''); };
+        return {
+          skin: document.documentElement.getAttribute('data-skin'),
+          overflow: document.documentElement.scrollWidth - innerWidth,
+          hasCoverArt: !!art,
+          edDeckGone: !cover.querySelector('.ed-deck'),
+          summaryPresent: !!document.querySelector('.md-summary'),
+          stepsPresent: !!document.querySelector('.md-steps-block, ol.md-steps'),
+          pressBg: getComputedStyle(document.documentElement).getPropertyValue('--press-bg').trim(),
+          pressAccent: getComputedStyle(document.documentElement).getPropertyValue('--press-accent').trim(),
+          text: strip(document.getElementById('content').cloneNode(true)),
+        };
+      });
+      ok(r.skin === 'press', `${width}px: data-skin is "press" (got ${JSON.stringify(r.skin)})`);
+      ok(r.overflow <= 0, `${width}px: no horizontal overflow (${r.overflow}px)`);
+      ok(r.hasCoverArt, `${width}px: the leading cover-image paragraph was promoted to .cover-art`);
+      ok(r.edDeckGone, `${width}px: the now-empty .ed-deck wrapper is gone, not left behind empty`);
+      ok(r.summaryPresent && r.stepsPresent, `${width}px: blocks from the shared directive fixture (summary/steps) still render under press`);
+      ok(/^#[0-9a-f]{6}$/i.test(r.pressBg) && /^#[0-9a-f]{6}$/i.test(r.pressAccent), `${width}px: --press-bg/--press-accent were derived from the cover image (got bg=${r.pressBg} accent=${r.pressAccent})`);
+      const contrast = await page.evaluate(contrastRatioInBrowser, { accent: r.pressAccent, paperHex: '#f3efe4', cardHex: '#fffdf8' });
+      ok(contrast.vsPaper >= 4.5, `${width}px: derived --press-accent passes WCAG AA against the page background (${contrast.vsPaper}:1)`);
+      ok(contrast.vsCard >= 4.5, `${width}px: derived --press-accent passes WCAG AA against the card surface (${contrast.vsCard}:1)`);
+      for (const phrase of keyPhrases) ok(r.text.includes(phrase), `${width}px: the rendered text still contains "${phrase}" (no text lost to the cover promotion)`);
+      if (width === 1280) await page.screenshot({ path: ctx.proofPath, fullPage: true });
+    }, { viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: 'reduce' });
+  }
+
+  // ---------- withCover, dark theme: its own static surfaces, same contrast floor ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${withCover.id}`);
+    await page.evaluate(() => localStorage.setItem('mdshare-theme', 'dark'));
+    await page.reload({ waitUntil: 'load' });
+    await waitRendered(page);
+    await page.waitForTimeout(400);
+    const r = await page.evaluate(() => ({
+      theme: document.documentElement.getAttribute('data-theme'),
+      pressAccent: getComputedStyle(document.documentElement).getPropertyValue('--press-accent').trim(),
+    }));
+    ok(r.theme === 'dark', 'dark theme applied');
+    const contrast = await page.evaluate(contrastRatioInBrowser, { accent: r.pressAccent, paperHex: '#17130f', cardHex: '#221b14' });
+    ok(contrast.vsPaper >= 4.5 && contrast.vsCard >= 4.5, `dark theme: derived --press-accent passes WCAG AA against press's own dark paper/card (${contrast.vsPaper}:1, ${contrast.vsCard}:1)`);
+  }, { viewport: { width: 1280, height: 900 }, colorScheme: 'dark' });
+
+  // ---------- noImage: fallback palette, no broken image, data-skin still applies ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${noImage.id}`);
+    await waitRendered(page);
+    const r = await page.evaluate(() => ({
+      skin: document.documentElement.getAttribute('data-skin'),
+      coverArt: !!document.querySelector('.cover-art'),
+      brokenImg: Array.from(document.images).some((im) => im.naturalWidth === 0 && im.complete),
+      pressBg: getComputedStyle(document.documentElement).getPropertyValue('--press-bg').trim(),
+    }));
+    ok(r.skin === 'press', 'a coverless press document still gets data-skin="press"');
+    ok(!r.coverArt, 'no .cover-art is fabricated when the document has no leading image');
+    ok(!r.brokenImg, 'no broken <img> anywhere');
+    ok(r.pressBg === '' || r.pressBg === '#f3efe4', `the fallback palette's --press-bg is the default, not left over from another document (got ${JSON.stringify(r.pressBg)})`);
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- reduced motion: the cover art never gets a running transform/listener ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${withCover.id}`);
+    await waitRendered(page);
+    await page.waitForTimeout(300);
+    const before = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--press-tilt-x'));
+    await page.evaluate(() => scrollTo(0, 600));
+    await page.waitForTimeout(300);
+    const after = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--press-tilt-x'));
+    ok(before.trim() === '' && after.trim() === '', `reduced motion: scrolling never writes --press-tilt-x (before=${JSON.stringify(before)}, after=${JSON.stringify(after)})`);
+    const transform = await page.evaluate(() => { const a = document.querySelector('.doc-cover'); return a ? getComputedStyle(a).transform : null; });
+    ok(transform === 'none' || transform === 'matrix(1, 0, 0, 1, 0, 0)', `reduced motion: the cover has no running transform (got ${transform})`);
+  }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+
+  // ---------- motion ON: the scroll tilt actually engages (proves the mechanism isn't just inert) ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${withCover.id}`);
+    await waitRendered(page);
+    await page.waitForTimeout(300);
+    await page.evaluate(() => scrollTo(0, 500));
+    await page.waitForTimeout(300);
+    const tilt = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--press-tilt-x').trim());
+    ok(tilt !== '' && tilt !== '0.00deg', `motion on: scrolling engages the cover tilt (got ${JSON.stringify(tilt)})`);
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- live skin switch: press -> warm -> press never leaks a stale custom property or a
+  // duplicated byline/cover-art node ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${auto.id}`);
+    await waitRendered(page);
+    await page.evaluate(() => { localStorage.setItem('mdshare-skin', 'press'); });
+    await page.reload({ waitUntil: 'load' });
+    await waitRendered(page);
+    const afterPress = await page.evaluate(() => document.documentElement.getAttribute('data-skin'));
+    ok(afterPress === 'press', 'press selectable live via a reader preference on a document with no declared skin');
+    await page.evaluate(() => { localStorage.setItem('mdshare-skin', 'warm'); });
+    await page.reload({ waitUntil: 'load' });
+    await waitRendered(page);
+    const r = await page.evaluate(() => ({
+      skin: document.documentElement.getAttribute('data-skin'),
+      pressBg: getComputedStyle(document.documentElement).getPropertyValue('--press-bg').trim(),
+      coverArtCount: document.querySelectorAll('.cover-art').length,
+      bylineCount: document.querySelectorAll('.press-byline').length,
+    }));
+    ok(r.skin === null, 'switching back to warm clears data-skin');
+    ok(r.pressBg === '', `switching back to warm clears --press-bg, no stale custom property left (got ${JSON.stringify(r.pressBg)})`);
+    ok(r.coverArtCount === 0 && r.bylineCount === 0, 'no leftover .cover-art/.press-byline node after switching away from press');
+  }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- press is a real, listed built-in skin ----------
+  const contractRes = await fetch(`${ctx.serverUrl}/api/doc?action=contract`, { headers: { cookie: ctx.ownerCookie } });
+  const contractJson = await contractRes.json();
+  const builtInIds = ((contractJson.skins && contractJson.skins.builtIn) || []).map((s) => s.id);
+  ok(builtInIds.includes('press'), `get_style_contract lists press as a built-in skin (got ${JSON.stringify(builtInIds)})`);
+}
+
 const RUNNERS = {
   'home-page': runHomePage,
   'create-paste-ui': runCreatePasteUi,
@@ -8874,6 +9028,7 @@ const RUNNERS = {
   'directives': runDirectives,
   'skins': runSkins,
   'research-skin': runResearchSkin,
+  'press-skin': runPressSkin,
   'title-variants': runTitleVariants,
   'summary-variants': runSummaryVariants,
   'reading-modes': runReadingModes,

@@ -34,6 +34,7 @@ export const SKIN_BASE_INFO = {
   // research-skin-2026-12-09: opt-in, closely modelled on an Anthropic research post -- see
   // skins.js's own BASES comment and projects/mdshare/research-skin-2026-12-09/REPORT.md.
   research: 'a calm, quiet research-paper/essay feel -- serif body, a left contents rail, a small Published/Team/Category metadata table, almost no colour',
+  press: 'literary book-jacket feel: a full-bleed cover per document, big serif chapter openers, near-chromeless reading',
 };
 
 // Skin-level axes, described from skins.js's own enums — no re-declaration of the lists

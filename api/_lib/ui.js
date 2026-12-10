@@ -56,8 +56,8 @@ function prefsBootFn() {
     if (l === 'compact' || l === 'loose') d.setAttribute('data-leading', l);
     if (s.getItem('mdshare-motion') === 'off') d.setAttribute('data-motion', 'off');
     else if (!m('(prefers-reduced-motion: reduce)') && 'IntersectionObserver' in window) d.classList.add('motion-ok');
-    // Kept in lockstep with api/_lib/skins.js's BASES (style-v2 adds notion/digest/origin/linear/raft; research-skin-2026-12-09 adds research).
-    var BASES = ['warm', 'studio', 'editorial', 'terminal', 'notion', 'digest', 'origin', 'linear', 'raft', 'research'];
+    // Kept in lockstep with api/_lib/skins.js's BASES (style-v2 adds notion/digest/origin/linear/raft; research-skin-2026-12-09 adds research; press-2026-12-09 adds press).
+    var BASES = ['warm', 'studio', 'editorial', 'terminal', 'notion', 'digest', 'origin', 'linear', 'raft', 'research', 'press'];
     var sk = s.getItem('mdshare-skin');
     if (BASES.indexOf(sk) > -1) d.setAttribute('data-skin', sk);
     else if (sk === 'custom') {
@@ -112,6 +112,7 @@ ${alternate ? `<link rel="alternate" type="text/markdown" href="${esc(alternate)
 <link rel="stylesheet" href="/assets/skins.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/cjk-fonts.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/skins2.css?v=${ASSET_V}">
+<link rel="stylesheet" href="/assets/skins-press.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/reading-modes.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/inline-cards.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/variants.css?v=${ASSET_V}">
@@ -140,6 +141,10 @@ export function scripts(list) {
     qblocks: `/assets/question-blocks.js?v=${ASSET_V}`,
     app: `/assets/app.js?v=${ASSET_V}`,
     skins: `/assets/skins.js?v=${ASSET_V}`,
+    // press (press-2026-12-09): the 'press' skin's own cover/colour/motion behaviour -- a no-op
+    // for every other skin (public/assets/press.js). Loaded for every doc viewer, same list
+    // position as 'skins' (which it calls alongside, from app.js's applySkinResolved()).
+    press: `/assets/press.js?v=${ASSET_V}`,
     restyle: `/assets/restyle.js?v=${ASSET_V}`,
     library: `/assets/library.js?v=${ASSET_V}`,
     shelf: `/assets/shelf.js?v=${ASSET_V}`,
@@ -205,7 +210,7 @@ export function aaControl({ settingsLink = false } = {}) {
 <div class="popover wide" id="aa-pop" role="dialog" aria-label="Reading settings">
   <div class="aa-group"><div class="aa-label">Text size</div><div class="aa-row"><div class="aa-size"><button type="button" id="zoom-out" aria-label="Smaller text">A−</button><output id="zoom-val">100%</output><button type="button" id="zoom-in" aria-label="Larger text">A+</button></div><button class="btn sm ghost" type="button" id="zoom-reset">Reset</button></div></div>
   <div class="aa-group"><div class="aa-label">Theme</div><div class="seg" id="theme-seg"><button type="button" data-v="light">Light</button><button type="button" data-v="paper">Paper</button><button type="button" data-v="dark">Dark</button><button type="button" data-v="system">System</button></div></div>
-  <div class="aa-group"><div class="aa-label">Skin</div><div class="seg wrap" id="skin-seg"><button type="button" data-v="auto">Auto</button><button type="button" data-v="warm">Warm</button><button type="button" data-v="studio">Studio</button><button type="button" data-v="editorial">Editorial</button><button type="button" data-v="terminal">Terminal</button><button type="button" data-v="notion">Notion</button><button type="button" data-v="digest">Digest</button><button type="button" data-v="origin">Origin</button><button type="button" data-v="linear">Linear</button><button type="button" data-v="raft">Raft</button><button type="button" data-v="research">Research</button></div><a class="aa-more" id="aa-restyle-link" href="#">Restyle…<span aria-hidden="true">→</span></a></div>
+  <div class="aa-group"><div class="aa-label">Skin</div><div class="seg wrap" id="skin-seg"><button type="button" data-v="auto">Auto</button><button type="button" data-v="warm">Warm</button><button type="button" data-v="studio">Studio</button><button type="button" data-v="editorial">Editorial</button><button type="button" data-v="terminal">Terminal</button><button type="button" data-v="notion">Notion</button><button type="button" data-v="digest">Digest</button><button type="button" data-v="origin">Origin</button><button type="button" data-v="linear">Linear</button><button type="button" data-v="raft">Raft</button><button type="button" data-v="research">Research</button><button type="button" data-v="press">Press</button></div><a class="aa-more" id="aa-restyle-link" href="#">Restyle…<span aria-hidden="true">→</span></a></div>
   <div class="aa-group"><div class="aa-label">Line spacing</div><div class="seg" id="leading-seg"><button type="button" data-v="compact">Compact</button><button type="button" data-v="comfortable">Comfortable</button><button type="button" data-v="loose">Loose</button></div></div>
   <div class="aa-group"><div class="aa-label">Layout</div><div class="aa-row"><div class="seg" id="width-seg"><button type="button" data-v="standard">Standard</button><button type="button" data-v="wide">Wide</button></div><div class="seg" id="font-seg"><button type="button" data-v="sans">Sans</button><button type="button" data-v="serif">Serif</button></div></div></div>
   <div class="aa-group"><div class="aa-label">Tables</div><div class="seg" id="tables-seg"><button type="button" data-v="auto">Auto</button><button type="button" data-v="table">Table</button><button type="button" data-v="cards">Cards</button></div></div>

@@ -489,12 +489,12 @@ test('reserveGeneration: 10 concurrent callers racing for the last slot at 199/2
 // had an opinion on these keeps its exact pre-style-v2 look when a generated skin leaves them
 // alone, while the five new bases get their own hand-picked default "feel" for free.
 
-test('BASES: nine layouts, the five new ones real and selectable', () => {
-  for (const b of ['notion', 'digest', 'origin', 'linear', 'raft']) assert.ok(skins.BASES.includes(b), `${b} is a real base`);
-  assert.equal(skins.BASES.length, 10, 'research-skin-2026-12-09 adds a tenth base');
+test('BASES: eleven layouts, the five style-v2 ones plus research plus press real and selectable', () => {
+  for (const b of ['notion', 'digest', 'origin', 'linear', 'raft', 'research', 'press']) assert.ok(skins.BASES.includes(b), `${b} is a real base`);
+  assert.equal(skins.BASES.length, 11);
 });
 
-// research-skin-2026-12-09: a tenth, opt-in base closely modelled on an Anthropic research post
+// research-skin-2026-12-09: an eleventh, opt-in base closely modelled on an Anthropic research post
 // (research-skin-2026-12-09/REPORT.md). Same contract every other base gets: a real, selectable
 // BASES entry, its own BASE_DEFAULT_PARTS (no decorative motif/colour-field, a sharp card edge),
 // and validateTokens() producing a fully contrast-safe, ready-to-apply token set from nothing but
@@ -532,6 +532,19 @@ test("validateTokens: 'auto' (or missing) cjkHead/motif/colorField/cardShape res
   const origin = skins.validateTokens({ base: 'origin' }).value;
   assert.match(origin.css['cjk-head'], /Smiley Sans/);
   assert.equal(origin.css['color-field'], 'full-bleed');
+});
+
+test("validateTokens: press's own defaults (numerals motif, sharp cards, Noto Serif SC Display CJK head) and a safe fallback palette with no cover image", () => {
+  const press = skins.validateTokens({ base: 'press' }).value;
+  assert.equal(press.css.motif, 'numerals', "press's chapter openers reuse the generic numerals motif");
+  assert.equal(press.css['card-shape'], 'sharp', 'a dust-jacket, not a rounded web card');
+  assert.match(press.css['cjk-head'], /Noto Serif SC Display/);
+  // The built-in fallback palette (skins-press.css's own :root[data-skin="press"] literal
+  // values mirror these) must pass the same floors every other base's DEFAULTS does, since a
+  // press document with no cover image yet shows exactly this, forever if it never gets one.
+  assert.ok(skins.contrastRatio(press.css.ink, press.css.paper) >= 7, `ink/paper >= 7:1 (got ${skins.contrastRatio(press.css.ink, press.css.paper)})`);
+  assert.ok(skins.contrastRatio(press.css['ink-2'], press.css.paper) >= 4.5, `ink-2/paper >= 4.5:1 (got ${skins.contrastRatio(press.css['ink-2'], press.css.paper)})`);
+  assert.ok(skins.contrastRatio(press.css['accent-ink'], press.css.paper) >= 4.5, `accent-ink/paper >= 4.5:1 (got ${skins.contrastRatio(press.css['accent-ink'], press.css.paper)})`);
 });
 
 test('validateTokens: an EXPLICIT cjkHead/motif/colorField/cardShape choice always wins over the base default, on ANY of the 9 bases — real composability, not just per-base defaults', () => {

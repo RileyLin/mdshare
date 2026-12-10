@@ -316,7 +316,7 @@ const FRONT_KEY_RE = {
   toc: /^(true|false)$/,
   layout: /^(wide|standard)$/,
   tables: /^(auto|table|cards|compact)$/,
-  skin: /^(warm|studio|editorial|terminal|notion|digest|origin|linear|raft|research)$/,
+  skin: /^(warm|studio|editorial|terminal|notion|digest|origin|linear|raft|research|press)$/,
   titleVariant: /^(auto|plain|cover|boot)$/,
   summaryVariant: /^(auto|box|chips|quote)$/,
   ask: ASK_RE,

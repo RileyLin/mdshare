@@ -24,7 +24,8 @@ window.MDShareContract = {
         "origin",
         "linear",
         "raft",
-        "research"
+        "research",
+        "press"
       ],
       "default": "warm"
     },
@@ -274,6 +275,10 @@ window.MDShareContract = {
     {
       "id": "research",
       "info": "a calm, quiet research-paper/essay feel -- serif body, a left contents rail, a small Published/Team/Category metadata table, almost no colour"
+    },
+    {
+      "id": "press",
+      "info": "literary book-jacket feel: a full-bleed cover per document, big serif chapter openers, near-chromeless reading"
     }
   ]
 };

@@ -62,7 +62,7 @@
     // 'custom': a one-sentence generated skin (Restyle, public/assets/restyle.js); its tokens are
     // cached separately (mdshare-skin-custom) since there can be many saved custom skins but only
     // one active at a time on this device.
-    skin: ['mdshare-skin', 'auto', ['auto', 'warm', 'studio', 'editorial', 'terminal', 'notion', 'digest', 'origin', 'linear', 'raft', 'research', 'custom']],
+    skin: ['mdshare-skin', 'auto', ['auto', 'warm', 'studio', 'editorial', 'terminal', 'notion', 'digest', 'origin', 'linear', 'raft', 'research', 'press', 'custom']],
   };
   function pref(name) { var p = PREFS[name], v = store.get(p[0]); return p[2].indexOf(v) >= 0 ? v : p[1]; }
   var mq = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
@@ -304,6 +304,11 @@
       window.MDShareSkins.applyTokens(r.tokens, r.backdrop, { skipColors: !!r.skipColors });
       window.MDShareSkins.reflowMermaid(c);
     }
+    // press-2026-12-09: press.js's own cover/colour/motion sync -- a no-op for every skin except
+    // 'press' (public/assets/press.js's sync()). Guarded the same way the MDShareSkins calls
+    // above are (an early call before press.js has loaded simply skips; afterRender()'s later
+    // call, once everything has loaded, is the one that actually applies).
+    if (window.MDSharePress) window.MDSharePress.sync(r.skin, c);
   }
   function applySkin(v) { applySkinResolved(resolveSkin(v)); }
   // Live preview only — no localStorage write (browsing the Restyle panel, before "用这个" commits).

@@ -22,13 +22,20 @@ const nanoid = (size) => randomBytes(size).toString('base64url').slice(0, size);
 // palette (the direction doc's finding #4: "the generated skin can only pick 1 of 4 layouts" —
 // this widens that one axis to 9, see CJK_HEAD_FONTS/MOTIFS/COLOR_FIELDS/CARD_SHAPES below for the
 // three brand-new independent axes).
-// 'research' (research-skin-2026-12-09): a tenth base, a close copy of an Anthropic research
+// 'research' (research-skin-2026-12-09): an eleventh base, a close copy of an Anthropic research
 // post (measured live via Playwright getComputedStyle — see projects/mdshare/research-skin-
 // 2026-12-09/measurements/*.json) — Inter headings + Newsreader serif body, a left contents rail
 // styled like Anthropic's own section nav, and a Published/Team/Category metadata table right
 // under the title. Opt-in only (frontmatter `skin: research`, the Aa panel, Restyle's generator);
 // ships alongside the unchanged default/warm look (research-skin-2026-12-09/PLAN.md).
-export const BASES = ['warm', 'studio', 'editorial', 'terminal', 'notion', 'digest', 'origin', 'linear', 'raft', 'research'];
+// 'press' (press-2026-12-09): another eleventh-base sibling, Stripe Press (press.stripe.com)
+// inspired -- a book-jacket feel (full-bleed per-doc cover, big serif chapter openers,
+// near-chromeless reading). Opt-in only: it is NOT the `warm`/auto default and this file's own
+// DEFAULTS/BASE_DEFAULT_PARTS below give it a safe, standalone, contrast-checked look with no
+// cover image present -- see public/assets/skins-press.css (visual rules) and
+// public/assets/press.js (the per-document cover + colour-from-cover-art derivation), both new,
+// standalone files so this pass never touches public/assets/wow.css or any other skin's own CSS.
+export const BASES = ['warm', 'studio', 'editorial', 'terminal', 'notion', 'digest', 'origin', 'linear', 'raft', 'research', 'press'];
 export const BACKDROPS = ['none', 'glow', 'sunset', 'grid', 'paper-grain', 'scanlines'];
 export const FONT_STACKS = {
   Inter: "'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Source Han Sans SC', 'Microsoft YaHei', system-ui, sans-serif",
@@ -95,6 +102,11 @@ export const BASE_DEFAULT_PARTS = {
   // only signature device is the left contents rail (built from the existing `.toc`, not a new
   // motif) and the hairline rule under the metadata table.
   research: { cjkHead: 'notoserif', motif: 'none', colorField: 'none', cardShape: 'sharp' },
+  // press: numerals for the chapter-opener big numeral (editorial's own generic motif, reused
+  // verbatim -- no new motif primitive needed), Noto Serif SC Display (the self-hosted CJK face
+  // closest to the measured Cardinal Fruit/Ivar Headline pairing, press-2026-12-09/research/
+  // measurements.md §1), sharp corners (a dust-jacket, not a rounded web card).
+  press: { cjkHead: 'notoserif', motif: 'numerals', colorField: 'none', cardShape: 'sharp' },
 };
 
 // Strips control characters and angle brackets (plain text only; this is never rendered as HTML,
@@ -180,7 +192,14 @@ export function validateTokens(raw) {
     // the hairline `line` are picked to clear the same ensureContrast() floors every other base
     // already passes. `accent` is Anthropic's own public clay/terracotta brand colour.
     research: { paper: '#faf9f5', card: '#faf9f5', ink: '#141413', ink2: '#5c5a53', line: '#e4e1d8', accent: '#c2694a' },
-  }[base];
+    // press (2026-12-09): the FALLBACK palette only -- used when a press document has no cover
+    // image to derive from, so it must pass the same contrast floors on its own. A warm, pale
+    // ivory "dust-jacket without art yet" paper, near-black ink (contrastRatio('#1f1b16',
+    // '#f3efe4') = 13.9:1, well over the 7:1 floor), and the one accent book-jackets reach for
+    // when there's no cover to sample -- a deep cloth-binding red. The real per-document look
+    // (press.js) replaces --press-bg/--press-accent from the cover art's own colours client-side;
+    // this fallback is what shows before a cover loads and what a coverless document keeps.
+    press: { paper: '#f3efe4', card: '#fffdf8', ink: '#1f1b16', ink2: '#4d4537', line: '#ddd4bf', accent: '#7a2328' },  }[base];
   const paper = safeHex(r.paper, DEFAULTS.paper);
   const card = safeHex(r.card, DEFAULTS.card);
   let ink = safeHex(r.ink, DEFAULTS.ink);
@@ -288,7 +307,7 @@ const SCHEMA = {
 };
 // A senior editorial/UI designer's brief: bold and specific to the vibe, never generic blue/gray,
 // choose the base layout deliberately (it is not just a palette), reply in the user's language.
-const SYSTEM_PROMPT = `You are a senior editorial and UI designer restyling a long-form reading app (mdshare) in one shot from a short, casual description of a vibe. The documents are often long and Chinese-heavy. Pick a "base" layout deliberately: "editorial" for a magazine/print feel, "studio" for a product/launch feel, "terminal" for a code/TUI/retro-computing feel, "notion" for a calm personal workspace feel, "digest" for a luxurious design-magazine feel, "origin" for a dark fintech/SaaS marketing feel, "linear" for a precise dark developer-tool feel, "raft" for a playful nostalgic chat feel, "research" for a calm, quiet research-paper/essay feel (serif body text, a left contents rail, almost no colour, a small Published/Team/Category metadata table), "warm" for a plain readable feel when nothing bolder fits. Choose real, specific, named colours — never generic blue or gray, never a default Bootstrap/Tailwind palette, never beige-and-navy unless the prompt is literally about paper. Push the palette to actually match the vibe (neon can be neon; muted can be properly muted). "dark" should usually be true when the paper colour you chose is dark. Pick headFont/bodyFont from the given enum to match the mood (a serif display font for editorial/elegant moods — Fraunces sturdier, Instrument Serif more delicate; a geometric sans for clean/modern — Inter or DM Sans by default, Space Grotesk for a more technical/startup edge, Archivo for a neutral Swiss-poster/brutalist grotesk; mono for code/terminal/retro — JetBrains Mono for a modern-coder look, Space Mono for a typewriter/vintage NASA-manual or zine feel; Newsreader, a body-text serif rather than a display face, for quiet academic/research-paper body copy, usually paired with Inter for its headings). For a document whose headings are Chinese, also pick cjkHead — "smiley" (得意黑, modern/techy/condensed), "wenkai" (霎麜文楷, calm handwritten brush script), "notoserif" (思源宋体, formal/editorial serif), "zcool" (站酷庆科黄油体, bold/playful/rounded), or "auto" to just use the base layout's own default. motif is ONE signature decorative element for the skin ("numerals" big section numbers, "prompt" a command-line prefix, "seal" an ink-stamp mark, "rule-marks" thin ruled lines, "corner-mark" a luxury corner bracket, "bubble" a chat-bubble shape, "none", or "auto"). colorField controls how much of the page is a solid colour ("full-bleed" the whole page, "band" just the title band, "duotone" two solid zones, "none", or "auto"). cardShape is the shape language for cards/callouts ("rounded", "sharp", "pill", "bracket", or "auto"). Leave cjkHead/motif/colorField/cardShape as "auto" unless the prompt gives you a real reason to override the base layout's own default — these exist so a confident, specific vibe (e.g. "like an ink-stamped scroll" -> motif: "seal") can reach past the base layout's own look, not so every generation touches all four. "why" is one short, specific sentence in the same language as the user's prompt, explaining the one or two choices that make this skin match their words — not a generic design-system blurb.`;
+const SYSTEM_PROMPT = `You are a senior editorial and UI designer restyling a long-form reading app (mdshare) in one shot from a short, casual description of a vibe. The documents are often long and Chinese-heavy. Pick a "base" layout deliberately: "editorial" for a magazine/print feel, "studio" for a product/launch feel, "terminal" for a code/TUI/retro-computing feel, "notion" for a calm personal workspace feel, "digest" for a luxurious design-magazine feel, "origin" for a dark fintech/SaaS marketing feel, "linear" for a precise dark developer-tool feel, "raft" for a playful nostalgic chat feel, "research" for a calm, quiet research-paper/essay feel (serif body text, a left contents rail, almost no colour, a small Published/Team/Category metadata table), "warm" for a plain readable feel when nothing bolder fits, "press" for a literary book-jacket feel (a full-bleed cover, big serif chapter openers) when the vibe is about a book/publication/literary presentation rather than an app or a magazine. Choose real, specific, named colours — never generic blue or gray, never a default Bootstrap/Tailwind palette, never beige-and-navy unless the prompt is literally about paper. Push the palette to actually match the vibe (neon can be neon; muted can be properly muted). "dark" should usually be true when the paper colour you chose is dark. Pick headFont/bodyFont from the given enum to match the mood (a serif display font for editorial/elegant moods — Fraunces sturdier, Instrument Serif more delicate; a geometric sans for clean/modern — Inter or DM Sans by default, Space Grotesk for a more technical/startup edge, Archivo for a neutral Swiss-poster/brutalist grotesk; mono for code/terminal/retro — JetBrains Mono for a modern-coder look, Space Mono for a typewriter/vintage NASA-manual or zine feel; Newsreader, a body-text serif rather than a display face, for quiet academic/research-paper body copy, usually paired with Inter for its headings). For a document whose headings are Chinese, also pick cjkHead — "smiley" (得意黑, modern/techy/condensed), "wenkai" (霎麜文楷, calm handwritten brush script), "notoserif" (思源宋体, formal/editorial serif), "zcool" (站酷庆科黄油体, bold/playful/rounded), or "auto" to just use the base layout's own default. motif is ONE signature decorative element for the skin ("numerals" big section numbers, "prompt" a command-line prefix, "seal" an ink-stamp mark, "rule-marks" thin ruled lines, "corner-mark" a luxury corner bracket, "bubble" a chat-bubble shape, "none", or "auto"). colorField controls how much of the page is a solid colour ("full-bleed" the whole page, "band" just the title band, "duotone" two solid zones, "none", or "auto"). cardShape is the shape language for cards/callouts ("rounded", "sharp", "pill", "bracket", or "auto"). Leave cjkHead/motif/colorField/cardShape as "auto" unless the prompt gives you a real reason to override the base layout's own default — these exist so a confident, specific vibe (e.g. "like an ink-stamped scroll" -> motif: "seal") can reach past the base layout's own look, not so every generation touches all four. "why" is one short, specific sentence in the same language as the user's prompt, explaining the one or two choices that make this skin match their words — not a generic design-system blurb.`;
 const MODELS = [{ model: 'gpt-5.5', reasoning_effort: 'low' }, { model: 'gpt-4o' }];
 const TIMEOUT_MS = 20000;
 // A generous cap for a schema this small (name/why are the only free-text fields, 40/120 chars):

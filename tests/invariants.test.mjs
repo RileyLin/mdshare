@@ -315,8 +315,8 @@ test('invariant "qcards-owner-only" fails when render.js offers qcards to non-ow
   const dir = copyRepo();
   try {
     edit(dir, 'api/render.js', (s) => s.replace(
-      "['marked', 'purify', 'hljs', 'contract', 'qblocks', 'render', 'app', 'skins', 'restyle', 'modes', 'cards', 'blocks', 'wow'])}",
-      "['marked', 'purify', 'hljs', 'contract', 'qblocks', 'render', 'app', 'skins', 'restyle', 'modes', 'cards', 'blocks', 'wow', 'qcards'])}",
+      "['marked', 'purify', 'hljs', 'contract', 'qblocks', 'render', 'app', 'skins', 'press', 'restyle', 'modes', 'cards', 'blocks', 'wow'])}",
+      "['marked', 'purify', 'hljs', 'contract', 'qblocks', 'render', 'app', 'skins', 'press', 'restyle', 'modes', 'cards', 'blocks', 'wow', 'qcards'])}",
     ));
     const r = run(dir);
     assert.equal(r.code, 1, r.out);

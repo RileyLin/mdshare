@@ -37,7 +37,7 @@
   // key off data-variant-title/[data-variant] only when the value is NOT auto, so an old document
   // that never sets these keys renders byte-identical to before this feature existed.
   var FRONT_KEYS = {
-    accent: /^(amber|terracotta|teal|indigo)$/, toc: /^(true|false)$/, layout: /^(wide|standard)$/, tables: /^(auto|table|cards|compact)$/, skin: /^(warm|studio|editorial|terminal|notion|digest|origin|linear|raft|research)$/,
+    accent: /^(amber|terracotta|teal|indigo)$/, toc: /^(true|false)$/, layout: /^(wide|standard)$/, tables: /^(auto|table|cards|compact)$/, skin: /^(warm|studio|editorial|terminal|notion|digest|origin|linear|raft|research|press)$/,
     titleVariant: /^(auto|plain|cover|boot)$/, summaryVariant: /^(auto|box|chips|quote)$/,
     // `motion` (blocks P1, 2026-12-08): the showcase blocks' (scrolly/stat/before-after) default
     // choreography level, contract-axis-backed exactly like titleVariant/summaryVariant above

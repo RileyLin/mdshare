@@ -293,6 +293,26 @@
     ]
   },
   {
+    "id": "press-skin",
+    "name": "Press skin (press-2026-12-09): opt-in Stripe Press-style book jacket, cover colour derivation, chapter openers, motion",
+    "path": "/v/:id",
+    "steps": [
+      "seed a document with skin: press and a leading cover-image-only paragraph right after the title; seed a second with skin: press and NO image at all",
+      "render both at 390 and 1280, light and dark theme, with motion on and with prefers-reduced-motion",
+      "select press live via the reader's Aa menu on a document with no declared skin"
+    ],
+    "assertions": [
+      "data-skin=\"press\" is set; readable text is byte-for-byte identical to the no-skin render (press never changes the words)",
+      "the leading cover-image paragraph is moved into .doc-cover as .cover-art and the wrapping <p> is gone; a document with no leading image shows the plain fallback palette, never a broken image",
+      "the cover's derived --press-accent and --press-bg custom properties pass WCAG AA (>=4.5:1) against both the static light/dark paper AND card, for a vivid cover colour and a pale/low-contrast one alike",
+      "no horizontal overflow at 390 or 1280",
+      "every block kind (scrolly/stat/before-after/gallery/video/question cards/inline answers) still renders and reads correctly under press",
+      "under prefers-reduced-motion (or Motion switched off), the cover art has no transform and no running transition, and no scroll/pointermove listener is left attached",
+      "switching skins live (press -> warm -> press) never leaves a stale --press-* custom property or a duplicated .press-byline/.cover-art node behind",
+      "press is selectable from the reader Aa menu and from Settings -> Reading, and is listed in get_style_contract's built-in skins"
+    ]
+  },
+  {
     "id": "title-variants",
     "name": "Component variants (layer 2): title block plain/cover/boot, decoupled from skin",
     "path": "/v/:id",
