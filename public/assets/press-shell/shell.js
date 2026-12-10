@@ -466,9 +466,11 @@
       document.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape' || e.defaultPrevented) return;
         var t = e.target; if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
-        if (document.querySelector('.popover.open, .popover[open], dialog[open], .editor.open')) return;
+        // Capture phase: this runs BEFORE a popover/menu's own Escape closer, so an Escape that
+        // closes something is never also read as "back to the shelf".
+        if (document.querySelector('.popover.open, .popover[open], dialog[open], .editor.open, #fb-bar:not([hidden]), .modes-menu.show, .rm-panel, #restyle-panel:not([hidden])')) return;
         back();
-      });
+      }, true);
       // The library marquee (same titles as the shelf), fetched after the page is idle.
       var idle = window.requestIdleCallback || function (f) { return setTimeout(f, 600); };
       idle(function () {

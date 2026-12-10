@@ -96,3 +96,93 @@ export async function runPressDefaultPhoneTitle(ctx, ok, h) {
     }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
   }
 }
+
+// ---------- 3. press is the default; the resolution order; the [ STYLE ] picker ----------
+const st = (page) => page.evaluate(() => ({ shell: document.documentElement.getAttribute('data-shell'), page: document.documentElement.getAttribute('data-shell-page'), skin: document.documentElement.getAttribute('data-skin'), saved: localStorage.getItem('mds_shell'), frame: !!document.querySelector('.ps-stage') }));
+async function pickStyle(page, v) {
+  await page.click('#btn-aa');
+  await page.waitForSelector('#style-seg button[data-v="press"]', { state: 'visible', timeout: 4000 });
+  await Promise.all([page.waitForEvent('load', { timeout: 10000 }), page.click(`#style-seg button[data-v="${v}"]`)]);
+}
+export async function runPressDefaultResolution(ctx, ok, h) {
+  const plain = await h.seedPaste(ctx.serverUrl, '# Plain doc\n\nNo page settings at all. PLAINMARK', { forwardedFor: '10.94.3.1' });
+  const styled = await h.seedPaste(ctx.serverUrl, '---\nskin: research\n---\n# Research styled\n\nBody.', { forwardedFor: '10.94.3.2' });
+  const pinned = await h.seedPaste(ctx.serverUrl, '---\nshell: classic\n---\n# Pinned classic\n\nBody.', { forwardedFor: '10.94.3.3' });
+  await h.ownerApi(ctx, 'PATCH', '/api/pin', { id: plain.id, kind: 'paste', is_public: true });
+  // a first-time visitor (nothing saved): press everywhere
+  await h.withContext(ctx, async (context) => {
+    const anon = await h.openAnon(ctx, context, `/v/${plain.id}`);
+    await h.waitRendered(anon);
+    await anon.waitForSelector('.ps-stage', { timeout: 6000 });
+    const a = await st(anon);
+    ok(a.shell === 'press' && a.page === 'doc' && a.frame, `a shared-link visitor with nothing saved gets press by default (${JSON.stringify(a)})`);
+    ok(await anon.evaluate(() => document.getElementById('content').innerText.includes('PLAINMARK')), 'the visitor reads the document');
+    await anon.close();
+  }, { viewport: { width: 1280, height: 900 }, pressDefault: true });
+  await h.withContext(ctx, async (context) => {
+    const page = await h.openOwner(ctx, context, `/v/${plain.id}`);
+    await h.waitRendered(page);
+    let s = await st(page);
+    ok(s.shell === 'press' && s.saved === null, `owner, nothing saved -> press (${JSON.stringify(s)})`);
+    for (const [path, name] of [['/settings', 'Settings'], ['/inbox', 'Inbox'], ['/v/zzzzzzzzzz', '404'], ['/guide', 'the guide']]) {
+      await h.gotoResilient(page, `${ctx.serverUrl}${path}`, { waitUntil: 'load' });
+      const p = await st(page);
+      ok(p.shell === 'press' && p.page === 'page' && !p.frame, `${name} takes the press look by default (${JSON.stringify(p)})`);
+    }
+    // sweep items: no emoji tile on the 404, no orange dot in the wordmark, no rounded cards
+    await h.gotoResilient(page, `${ctx.serverUrl}/v/zzzzzzzzzz`, { waitUntil: 'load' });
+    const sw = await page.evaluate(() => ({
+      glyph: (() => { const g = document.querySelector('.msg .glyph'); return g ? getComputedStyle(g).display : 'none'; })(),
+      dot: (() => { const d = document.querySelector('.wordmark i'); return d ? getComputedStyle(d).display : 'none'; })(),
+      radius: getComputedStyle(document.querySelector('.msg .btn, .msg a') || document.body).borderTopLeftRadius,
+      kicker: getComputedStyle(document.querySelector('.msg h1'), '::before').content,
+    }));
+    ok(sw.glyph === 'none' && sw.dot === 'none' && sw.radius === '0px' && /MDSHARE/.test(sw.kicker), `404 in the press language: no emoji tile, no dot, square, [ MDSHARE ] kicker (${JSON.stringify(sw)})`);
+    // a styled document keeps its look; `shell: classic` pins classic
+    await h.gotoResilient(page, `${ctx.serverUrl}/v/${styled.id}`, { waitUntil: 'load' }); await h.waitRendered(page);
+    s = await st(page);
+    ok(s.shell === null && s.skin === 'research', `a document with skin: research keeps it on the classic shell (${JSON.stringify(s)})`);
+    await h.gotoResilient(page, `${ctx.serverUrl}/v/${pinned.id}`, { waitUntil: 'load' }); await h.waitRendered(page);
+    ok((await st(page)).shell === null, 'frontmatter shell: classic pins classic');
+    // the picker: Press is current; Classic; a skin; back to Press
+    await h.gotoResilient(page, `${ctx.serverUrl}/v/${plain.id}`, { waitUntil: 'load' }); await h.waitRendered(page);
+    await page.click('#btn-aa');
+    const cur = await page.evaluate(() => [...document.querySelectorAll('#style-seg button')].map((b) => b.getAttribute('data-v') + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')));
+    ok(cur[0] === 'press*' && cur.includes('classic') && cur.includes('research'), `Aa → Style lists Press (current), Classic and the skins (${cur})`);
+    ok(await page.evaluate(() => getComputedStyle(document.getElementById('skin-seg').closest('.aa-group')).display === 'none'), 'the separate Skin row is hidden while press is on');
+    await page.keyboard.press('Escape');
+    await pickStyle(page, 'classic'); await h.waitRendered(page);
+    s = await st(page);
+    ok(s.shell === null && s.saved === 'classic' && !s.frame, `Style → Classic: the previous default look, saved (${JSON.stringify(s)})`);
+    await h.gotoResilient(page, `${ctx.serverUrl}/settings`, { waitUntil: 'load' });
+    ok((await st(page)).shell === null && await page.locator('#style-seg button[data-v="classic"][aria-pressed="true"]').count() === 1, 'the choice follows to other pages and Settings shows it');
+    await h.gotoResilient(page, `${ctx.serverUrl}/v/${plain.id}`, { waitUntil: 'load' }); await h.waitRendered(page);
+    await pickStyle(page, 'research'); await h.waitRendered(page);
+    s = await st(page);
+    ok(s.shell === null && s.skin === 'research', `Style → Research: that skin on the classic shell (${JSON.stringify(s)})`);
+    await pickStyle(page, 'press'); await h.waitRendered(page);
+    await page.waitForSelector('.ps-stage', { timeout: 6000 });
+    s = await st(page);
+    ok(s.shell === 'press' && s.saved === 'press' && s.skin === null, `Style → Press brings the book back (${JSON.stringify(s)})`);
+    // ?shell= links
+    await h.gotoResilient(page, `${ctx.serverUrl}/v/${plain.id}?shell=classic`, { waitUntil: 'load' }); await h.waitRendered(page);
+    s = await st(page);
+    ok(s.shell === null && s.saved === 'classic', '?shell=classic switches and persists');
+    await h.gotoResilient(page, `${ctx.serverUrl}/v/${plain.id}?shell=press`, { waitUntil: 'load' }); await h.waitRendered(page);
+    ok((await st(page)).shell === 'press', '?shell=press switches back');
+  }, { viewport: { width: 1280, height: 900 }, pressDefault: true });
+  // the folded pills: on a phone nothing floats over the text; the ⋯ menu carries them
+  await h.withContext(ctx, async (context) => {
+    const page = await h.openOwner(ctx, context, `/v/${plain.id}`);
+    await h.waitRendered(page);
+    await page.waitForSelector('.ps-stage', { timeout: 6000 });
+    await page.waitForFunction(() => !!document.getElementById('modes-pill') || !!document.getElementById('restyle-pill'), null, { timeout: 6000 }).catch(() => {});
+    const r = await page.evaluate(() => ({
+      pills: ['modes-pill', 'restyle-pill'].map((id) => document.getElementById(id)).filter((e) => e && e.getBoundingClientRect().width > 0).length,
+      exist: ['modes-pill', 'restyle-pill'].filter((id) => document.getElementById(id)).length,
+    }));
+    await page.click('#btn-more');
+    const items = await page.evaluate(() => [...document.querySelectorAll('#more-pop .ps-fold')].filter((b) => !b.hidden).length);
+    ok(r.pills === 0 && items === r.exist, `the floating pills fold into ⋯ (${r.exist} pill(s) -> ${items} menu item(s), ${r.pills} still floating)`);
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, pressDefault: true });
+}

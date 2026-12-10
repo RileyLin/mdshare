@@ -19,7 +19,7 @@ import { startFakeOpenAI } from './fake-openai.mjs';
 import { startServer } from './server.mjs';
 import { installCdnStubs } from './_cdn-stubs.mjs';
 import { runPressShellFlag, runPressShellShelf, runPressShellBook, runPressShellShared, runPressShellFallbacks } from './press-shell.mjs';
-import { runPressDefaultNoThirdParty, runPressDefaultPhoneTitle } from './press-default.mjs';
+import { runPressDefaultNoThirdParty, runPressDefaultPhoneTitle, runPressDefaultResolution } from './press-default.mjs';
 import { makeDocs, checkInPage, monkey } from './fuzz.mjs';
 import { FIXTURES as RM_FIXTURES, fixtureConceptRows } from './_reading-modes-fixtures.mjs';
 
@@ -119,8 +119,15 @@ function watchErrors(context, ctx) {
   });
 }
 
+// Press is the site default (press-default 2026-12-10). The suites written for the classic
+// look keep testing it: every context starts with the reader's saved choice = classic, exactly
+// as Aa → Style → Classic (or ?shell=classic) leaves it, unless the reader already chose (a
+// ?shell=press visit persists press as usual). `pressDefault: true` gives a first-time visitor
+// with nothing saved, for the features that pin the default itself (e2e/press-default.mjs).
 async function withContext(ctx, fn, options = {}) {
-  const context = await ctx.browser.newContext(options);
+  const { pressDefault = false, ...contextOptions } = options;
+  const context = await ctx.browser.newContext(contextOptions);
+  if (!pressDefault) await context.addInitScript(() => { try { if (!localStorage.getItem('mds_shell')) localStorage.setItem('mds_shell', 'classic'); } catch { /* opaque origin */ } });
   watchErrors(context, ctx);
   await installCdnStubs(context);
   try {
@@ -4758,6 +4765,9 @@ async function runQuickLabels(ctx, ok) {
       // 3b (screenshot review): a warm label (verify, 'warn') and a blue/teal label (ask, 'info')
       // must render VISIBLY DIFFERENT highlight colours, not just each individually pass WCAG AA
       // against the page -- the ratio check above proves readability, not distinctness.
+      // The marks are painted after the page's feedback fetch; wait for them (CI read null here).
+      await page.waitForSelector('mark.fb-mark[data-color="warn"]', { timeout: 10000 }).catch(() => { /* asserted below */ });
+      await page.waitForSelector('mark.fb-mark[data-color="info"]', { timeout: 5000 }).catch(() => { /* asserted below */ });
       const marks = await page.evaluate(() => {
         const warn = document.querySelector('mark.fb-mark[data-color="warn"]');
         const info = document.querySelector('mark.fb-mark[data-color="info"]');
@@ -6032,7 +6042,7 @@ async function runPreviewTool(ctx, ok) {
   ok(bad.json && bad.code === 1 && bad.json.ok === false, `preview exits 1 and reports ok:false for a broken document${bad.json ? '' : ` (${bad.err.slice(0, 200)})`}`);
   ok(bad.json && bad.json.checks.warnings.some((w) => w.rule === 'unclosed-fence'), 'it includes the publish checks');
   const good = await runPreview('wide-tables.md');
-  ok(good.json && good.json.widths.length === 2 && good.json.widths.every((w) => w.jsErrors.length === 0 && w.overflowPx <= 0 && fs.existsSync(w.screenshot)), 'a good document renders at both widths with no errors, no sideways scroll, and a screenshot each');
+  ok(good.json && good.json.widths.length === 2 && good.json.widths.every((w) => w.jsErrors.length === 0 && w.overflowPx <= 0 && fs.existsSync(w.screenshot)), 'a good document renders at both widths with no errors, no sideways scroll, and a screenshot each' + (good.json ? '' : ` (${good.err.slice(0, 300)})`));
   ok(good.json && good.json.widths[0].tables.some((t) => t.view === 'cards') && good.json.widths[1].tables.every((t) => t.view !== undefined), 'it reports which layout each table chose (cards on a phone)');
   if (good.json) fs.copyFileSync(good.json.widths[0].screenshot, ctx.proofPath);
 }
@@ -9094,6 +9104,7 @@ const RUNNERS = {
   'press-shell-fallbacks': (ctx, ok) => runPressShellFallbacks(ctx, ok, PS_HELPERS),
   'press-default-no-third-party': (ctx, ok) => runPressDefaultNoThirdParty(ctx, ok, PS_HELPERS),
   'press-default-phone-title': (ctx, ok) => runPressDefaultPhoneTitle(ctx, ok, PS_HELPERS),
+  'press-default-resolution': (ctx, ok) => runPressDefaultResolution(ctx, ok, PS_HELPERS),
   'home-page': runHomePage,
   'create-paste-ui': runCreatePasteUi,
   'anon-private-gate': runAnonPrivateGate,

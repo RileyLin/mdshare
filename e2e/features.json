@@ -1651,5 +1651,27 @@
       "CJK wraps by BudouX phrase",
       "the painting caption is >= 4.5:1 on any painting (scrim)"
     ]
+  },
+  {
+    "id": "press-default-resolution",
+    "name": "Press default: press is the default; resolution order; the [ STYLE ] picker; the sweep",
+    "path": "/v/:id",
+    "steps": [
+      "first-time visitor and owner with nothing saved",
+      "settings/inbox/404/guide",
+      "skin: research doc; shell: classic doc",
+      "Aa → Style → Classic / Research / Press",
+      "?shell=classic / ?shell=press",
+      "390: ⋯ menu"
+    ],
+    "assertions": [
+      "nothing saved -> press (doc frame; other pages press look without a frame)",
+      "404: no emoji tile, no wordmark dot, square, [ MDSHARE ] kicker",
+      "skin: keeps its skin on classic; shell: classic pins classic",
+      "picker lists Press (current), Classic, skins; Skin row hidden in press",
+      "each choice is saved, follows to other pages and Settings, and Press brings the book back",
+      "?shell= switches and persists",
+      "the floating pills fold into the ⋯ menu"
+    ]
   }
 ]
