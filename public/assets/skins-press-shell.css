@@ -204,6 +204,21 @@ html[data-shell="press"] :is(.modes-pill, .restyle-pill) { border-radius: 0 !imp
   html[data-shell="press"][data-shell-page="doc"] .ps-col { padding: 0 6px 96px; }
   html[data-shell="press"][data-shell-page="doc"] .prose h1, html[data-shell="press"][data-shell-page="doc"] .doc-cover h1 { font-size: 36px; }
   html[data-shell="press"] .ps-credit { max-width: 70%; }
+  /* Phone title (press-default, Riley 2026-12-10: "the title is not that visible on the phone"):
+     the doc page's strip is a SOLID band and the doc's own title wraps in full inside it
+     (no scrolling marquee, no edge fade, no clipping), sized for CJK. Other library titles stay
+     a desktop-only marquee; on a phone they were clipped fragments of unrelated titles. */
+  html[data-shell="press"][data-shell-page="doc"] .ps-strip { height: auto; overflow: visible; padding: 10px 10px 14px; background: var(--ps-base); border-bottom: 1px solid var(--line); }
+  html[data-shell="press"][data-shell-page="doc"] .ps-marquee { position: static; height: auto; overflow: visible; -webkit-mask-image: none; mask-image: none; margin-top: 10px; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-mq-track { position: static; display: block; white-space: normal; transform: none !important; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-mq-item:not(.is-focus) { display: none; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-mq-item.is-focus { display: block; color: var(--ps-ink); }
+  html[data-shell="press"][data-shell-page="doc"] .ps-mq-item .ps-mq-sup { display: none; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-mq-title { display: block; font-size: 32px; line-height: 1.08; overflow-wrap: anywhere; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-mq-title:lang(zh) { font-size: 26px; line-height: 1.3; line-break: strict; overflow-wrap: anywhere; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-mq-title .h1-phrase { white-space: nowrap; }
+  /* The caption over the painting sits on its own solid scrim so it reads on any painting. */
+  html[data-shell="press"] .ps-caption { left: 0; right: 0; bottom: 0; padding: 8px 12px; background: rgba(16, 17, 20, .78); text-shadow: none; }
 }
 
 /* Cross-document view transition (injected by the head boot only when the press shell is on):

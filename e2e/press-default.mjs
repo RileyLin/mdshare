@@ -38,3 +38,61 @@ export async function runPressDefaultNoThirdParty(ctx, ok, h) {
     }, { viewport: { width: w, height: hgt }, ...(w < 760 ? { isMobile: true, hasTouch: true } : {}) });
   }
 }
+
+// ---------- 2. the book-page title is readable on a phone (AA, light + dark, CJK sized) ----------
+const TITLE_DOCS = [
+  ['zh-long', '# 本地版 mdshare：怎么做，会不会抢了线上的生意，以及简历怎么改才对\n\n正文。'],
+  ['en-long', '# The long report on everything we learned shipping the press shell to production this quarter\n\nBody.'],
+  ['short', '# Notes\n\nBody.'],
+];
+// Contrast of an rgb(a) colour over an opaque background (alpha composited), WCAG 2.x.
+export const CONTRAST_FN = `(() => {
+  const parse = (c) => { const m = String(c).match(/[\\d.]+/g) || [0, 0, 0]; return { r: +m[0], g: +m[1], b: +m[2], a: m[3] == null ? 1 : +m[3] }; };
+  const over = (f, b) => ({ r: f.r * f.a + b.r * (1 - f.a), g: f.g * f.a + b.g * (1 - f.a), b: f.b * f.a + b.b * (1 - f.a), a: 1 });
+  const lum = (c) => { const ch = [c.r, c.g, c.b].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2]; };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  // The first opaque-ish background up the tree, composited over the page base.
+  const bgOf = (el) => { const layers = []; for (let e = el; e; e = e.parentElement) { const c = parse(getComputedStyle(e).backgroundColor); if (c.a > 0) { layers.push(c); if (c.a >= 1) break; } } let base = layers.length && layers[layers.length - 1].a >= 1 ? layers.pop() : { r: 255, g: 255, b: 255, a: 1 }; while (layers.length) base = over(layers.pop(), base); return base; };
+  return { parse, over, ratio, bgOf };
+})()`;
+export async function runPressDefaultPhoneTitle(ctx, ok, h) {
+  const docs = [];
+  for (const [name, md] of TITLE_DOCS) docs.push([name, await h.seedPaste(ctx.serverUrl, md, { forwardedFor: '10.94.2.1' })]);
+  for (const scheme of ['light', 'dark']) {
+    await h.withContext(ctx, async (context) => {
+      for (const [name, doc] of docs) {
+        const page = await h.openOwner(ctx, context, `/v/${doc.id}?shell=press`);
+        await h.waitRendered(page);
+        await page.waitForSelector('[data-ps-title] .ps-mq-item.is-focus .ps-mq-title', { timeout: 6000 });
+        if (name === 'zh-long') await page.waitForFunction(() => document.querySelector('[data-ps-title] .is-focus .ps-mq-title').getAttribute('data-cjk-phrased') === '1', null, { timeout: 6000 });
+        await page.waitForTimeout(700); // the owner's library marquee swaps in after idle
+        const r = await page.evaluate((fn) => {
+          const C = eval(fn); // eslint-disable-line no-eval
+          const t = document.querySelector('[data-ps-title] .ps-mq-item.is-focus .ps-mq-title');
+          const tr = t.getBoundingClientRect(), cs = getComputedStyle(t);
+          const cap = document.querySelector('.ps-caption'), capCs = getComputedStyle(cap), capBg = C.parse(capCs.backgroundColor);
+          const capInk = C.parse(capCs.color);
+          // worst case for a translucent scrim: the painting behind it is pure white or pure black
+          const capRatio = Math.min(C.ratio(capInk, C.over(capBg, { r: 255, g: 255, b: 255, a: 1 })), C.ratio(capInk, C.over(capBg, { r: 0, g: 0, b: 0, a: 1 })));
+          const rg = document.createRange(); rg.selectNodeContents(t);
+          const lines = new Set([...rg.getClientRects()].filter((x) => x.width > 0).map((x) => Math.round(x.bottom))).size;
+          return {
+            ratio: C.ratio(C.parse(cs.color), C.bgOf(t)), px: parseFloat(cs.fontSize), left: tr.left, right: tr.right, w: innerWidth,
+            clipped: t.scrollWidth > t.clientWidth + 1, text: t.textContent, full: t.textContent === document.querySelector('#content h1').textContent.trim(),
+            visible: tr.height > 0 && tr.top >= 0 && tr.bottom <= innerHeight, lines, phrases: t.querySelectorAll('.h1-phrase').length, capRatio,
+            others: [...document.querySelectorAll('[data-ps-title] .ps-mq-item:not(.is-focus)')].filter((e) => e.getBoundingClientRect().width > 0).length,
+          };
+        }, CONTRAST_FN);
+        const tag = `${scheme} ${name}`;
+        ok(r.ratio >= 4.5, `${tag}: title contrast ${r.ratio.toFixed(2)}:1 >= 4.5 against its band`);
+        ok(r.visible && r.left >= 0 && r.right <= r.w && !r.clipped, `${tag}: the whole title is inside the first viewport, unclipped (${JSON.stringify({ l: r.left, r: r.right, clipped: r.clipped })})`);
+        ok(r.full, `${tag}: the band shows the full title text (${r.text})`);
+        ok(r.px >= (name === 'zh-long' ? 24 : 28) && r.px <= 40, `${tag}: title size ${r.px}px`);
+        ok(r.others === 0, `${tag}: no other library titles are shown beside it on a phone (${r.others})`);
+        if (name === 'zh-long') ok(r.phrases > 1 && r.lines >= 2, `${tag}: CJK wraps by phrase (${r.phrases} phrases, ${r.lines} lines)`);
+        ok(r.capRatio >= 4.5, `${tag}: the caption over the painting is ${r.capRatio.toFixed(2)}:1 on any painting`);
+        await page.close();
+      }
+    }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: scheme });
+  }
+}

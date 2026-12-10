@@ -746,6 +746,8 @@
       if (h1.isConnected) h1.setAttribute('data-cjk-phrased', '1');
     });
   }
+  // The press shell's phone title band (press-default) reuses this exact phrase wrap.
+  window.MDSharePhrase = { wrap: wrapCjkPhrases };
   function afterRender(c) {
     if (docMeta.accent && docMeta.accent !== 'terracotta') root.setAttribute('data-accent', docMeta.accent); else root.removeAttribute('data-accent');
     if (docMeta.titleVariant && docMeta.titleVariant !== 'auto') root.setAttribute('data-variant-title', docMeta.titleVariant); else root.removeAttribute('data-variant-title');

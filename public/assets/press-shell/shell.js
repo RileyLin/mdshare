@@ -222,6 +222,11 @@
     st.credit.textContent = p.artist + ', ' + p.title + ' (' + p.date + ') · CC0';
     st.credit.href = p.source; st.credit.title = LICENCE;
   }
+  // CJK titles wrap by phrase (BudouX, app.js) so the phone title band never breaks inside a word.
+  function phrase(t) {
+    var go = function () { if (window.MDSharePhrase && t && t.isConnected) window.MDSharePhrase.wrap(t); };
+    if (window.MDSharePhrase) go(); else window.addEventListener('DOMContentLoaded', go, { once: true });
+  }
   function marquee(books, onPick) {
     var wrap = el('nav', 'ps-marquee'); wrap.setAttribute('aria-label', 'Library');
     var track = el('div', 'ps-mq-track');
@@ -380,6 +385,7 @@
     var single = el('div', 'ps-mq-track'), a0 = el('span', 'ps-mq-item is-focus'), t0 = el('span', 'ps-mq-title', book.title);
     if (book.lang) t0.lang = book.lang;
     a0.appendChild(t0); single.appendChild(a0); mqHost.appendChild(single); strip.appendChild(mqHost);
+    mqHost.setAttribute('data-ps-title', '');
     var grid = el('div', 'ps-book'); grid.id = 'ps-book';
     var col = el('div', 'ps-col');
     var head = el('div', 'ps-col-head');
@@ -404,6 +410,7 @@
     var progress = document.querySelector('.progress');
     document.body.insertBefore(root, progress ? progress.nextSibling : document.body.firstChild);
     document.body.classList.add('ps-ready');
+    phrase(t0);
     setPainting(st, p);
     if (handoff) d.classList.add('ps-arrived');
 
@@ -443,7 +450,7 @@
           if (me < 0) { books.unshift(book); me = 0; }
           var mq = marquee(books, null);
           mq.items[me].classList.add('is-focus'); mq.items[me].setAttribute('aria-current', 'page');
-          strip.replaceChild(mq.root, mqHost);
+          strip.replaceChild(mq.root, mqHost); mq.root.setAttribute('data-ps-title', ''); phrase(mq.items[me].querySelector('.ps-mq-title'));
           var it = mq.items[me]; mq.track.style.transform = 'translate3d(' + (mq.root.clientWidth / 2 - (it.offsetLeft + it.offsetWidth / 2)).toFixed(1) + 'px,0,0)';
         }).catch(function () { /* keep the single-title strip */ });
       });

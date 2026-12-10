@@ -1635,5 +1635,21 @@
       "book page data-ps-cover=procedural",
       "no third-party press title in the book page or shelf DOM (text, alt, title, aria-label)"
     ]
+  },
+  {
+    "id": "press-default-phone-title",
+    "name": "Press default: the book-page title is readable on a phone",
+    "path": "/v/:id?shell=press (390)",
+    "steps": [
+      "seed a long CJK, a long English and a short title",
+      "open each at 390 in light and dark"
+    ],
+    "assertions": [
+      "title >= 4.5:1 against its solid band",
+      "whole title in the first viewport, unclipped, full text",
+      "24-40px; no other library titles beside it on a phone",
+      "CJK wraps by BudouX phrase",
+      "the painting caption is >= 4.5:1 on any painting (scrim)"
+    ]
   }
 ]
