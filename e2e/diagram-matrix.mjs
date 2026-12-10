@@ -65,7 +65,7 @@ try {
       const mark = facts.length;
       try {
       const ctx = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: 'reduce', colorScheme: theme, ignoreHTTPSErrors: true });
-      await ctx.addInitScript((o) => { try { localStorage.setItem('mdshare-theme', o.t); if (o.shell) localStorage.setItem('mds_shell', 'press'); } catch (e) { /* none */ } }, { t: theme, shell: !!v.shell });
+      await ctx.addInitScript((o) => { try { localStorage.setItem('mdshare-theme', o.t); localStorage.setItem('mds_shell', o.shell ? 'press' : 'classic'); } catch (e) { /* none */ } }, { t: theme, shell: !!v.shell });
       await ctx.route(/^https:\/\//, (r) => (/^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(r.request().url()) ? r.fulfill({ status: 200, body: '' }) : r.abort()));
       await ctx.addCookies([cookie]);
       const page = await ctx.newPage();
