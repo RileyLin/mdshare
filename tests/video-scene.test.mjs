@@ -148,10 +148,20 @@ test('scene building is deterministic (same spec -> identical JSON), which the c
 
 test('skins: the video skin list matches api/_lib/skins.js BASES; unknown and saved skins fall back to warm with a note', () => {
   assert.deepEqual(SKIN_BASES, BASES);
-  assert.deepEqual(resolveSkin('press'), { base: 'press', note: '' });
-  assert.equal(resolveSkin('').base, 'warm');
+  assert.deepEqual(resolveSkin('press'), { base: 'press', shell: '', label: 'press', note: '' });
+  assert.deepEqual(resolveSkin('warm'), { base: 'warm', shell: '', label: 'warm', note: '' });
   assert.match(resolveSkin('sk_abc123').note, /not supported/);
   assert.match(resolveSkin('nope').note, /unknown skin/);
+  assert.equal(resolveSkin('sk_abc123').shell, '');
+});
+
+test('skins: the DEFAULT look is the press shell (Riley, 2026-12-10); an explicit skin or `shell: default` means the classic look', () => {
+  for (const v of ['', undefined, null, 'press-shell']) assert.deepEqual(resolveSkin(v), { base: 'warm', shell: 'press', label: 'press-shell', note: '' });
+  assert.equal(resolveSkin('', 'default').shell, '');
+  assert.equal(resolveSkin('', 'default').label, 'warm');
+  assert.equal(resolveSkin('', 'press').shell, 'press');
+  assert.equal(resolveSkin('classic').shell, '');
+  assert.equal(resolveSkin('research', 'press').shell, '', 'an explicit skin beats the shell: the shell\'s !important tokens would otherwise hide it');
 });
 
 // ---------------------------------------------------------------- CLI (fake render + fake upload)
@@ -204,7 +214,7 @@ test('video CLI: render -> upload video + poster -> prints the :::video block; s
   let c = await run();
   assert.equal(c.out.join(''), ':::video autoplay poster=POSTER0001\nmedia:VIDEO00001\nCaching cuts the cost by 81%.\n:::\n');
   assert.equal(renders, 1); assert.equal(uploads.length, 2); assert.equal(uploads[0].doc, 'DOC123');
-  assert.equal(lastJob.payload.skin.base, 'press'); assert.equal(lastJob.payload.scene.template, 'compare');
+  assert.equal(lastJob.payload.skin.base, 'press'); assert.equal(lastJob.payload.skin.shell, ''); assert.equal(lastJob.payload.scene.template, 'compare');
   assert.match(c.err.join(''), /rendered 10s video in 1\.5s/);
   c = await run();
   assert.equal(renders, 1, 'cache hit must not render'); assert.equal(uploads.length, 2, 'cache hit must not upload');
@@ -234,7 +244,14 @@ test('video CLI: --no-upload prints local paths; a failed upload keeps the rende
   globalThis.fetch = async (url) => ({ ok: true, text: async () => `---\nskin: research\n---\n# T\n` });
   try {
     c = capture(); try { await runVideoCli(['video', 'compare', '--data', join(home, 'd.json'), '--doc', 'D1', '--force', '--no-upload'], { ...baseDeps, baseUrl: 'https://example.test', authHeaders: () => ({}) }); } finally { c.done(); }
-    assert.equal(job.payload.skin.base, 'research');
+    assert.equal(job.payload.skin.base, 'research'); assert.equal(job.payload.skin.shell, '');
+    globalThis.fetch = async () => ({ ok: true, text: async () => '---\nshell: default\n---\n# T\n' });
+    c = capture(); try { await runVideoCli(['video', 'compare', '--data', join(home, 'd.json'), '--doc', 'D2', '--force', '--no-upload'], { ...baseDeps, baseUrl: 'https://example.test', authHeaders: () => ({}) }); } finally { c.done(); }
+    assert.deepEqual([job.payload.skin.base, job.payload.skin.shell], ['warm', ''], '`shell: default` in the doc = classic');
+    globalThis.fetch = async () => ({ ok: true, text: async () => '# T\n\nno frontmatter\n' });
+    c = capture(); try { await runVideoCli(['video', 'compare', '--data', join(home, 'd.json'), '--doc', 'D3', '--force', '--no-upload'], { ...baseDeps, baseUrl: 'https://example.test', authHeaders: () => ({}) }); } finally { c.done(); }
+    assert.deepEqual([job.payload.skin.base, job.payload.skin.shell], ['warm', 'press'], 'no skin anywhere = the press shell default');
+    assert.match(c.err.join(''), /press-shell\/light/);
   } finally { globalThis.fetch = realFetch; }
 }));
 

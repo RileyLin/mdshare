@@ -354,7 +354,7 @@ stock photo is generic and never actually about your document.
   `mdshare-cli video <flow|compare|timeline|architecture|metaphor>` with a template and some data
   (it never writes animation code): for example `mdshare-cli video flow --from diagram.mmd` walks a
   Mermaid flowchart, lighting each step with a caption. It renders a 10–30 second muted clip on its own
-  machine, in the colours and fonts of the document's skin, uploads it and pastes a `:::video` block.
+  machine, in the colours and fonts of the page's look (the press shell by default, or the document's own skin), uploads it and pastes a `:::video` block.
   A document gets at most one or two; a single state (a chart, a comparison you read at a glance, a
   feeling) stays an image. The clip is baked — a reader who switches skin does not get a re-coloured
   video — so it always carries a caption saying the point in words.

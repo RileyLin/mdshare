@@ -467,7 +467,7 @@ pass data, you never write animation code:
 mdshare-cli video <flow|compare|timeline|architecture|metaphor> (--data spec.json | --from diagram.mmd)
   [--doc ID] [--skin BASE] [--theme light|dark] [--caption "..."] [--force] [--no-upload]
 Renders a 10-30 s muted 720p MP4 locally with Remotion (one-time: `mdshare-cli video --setup`),
-reads colours/fonts from the doc's skin, uploads video + poster through the media API, caches by a
+reads colours/fonts from the page's look (default: the press shell; `--skin` or the doc's `skin:` = that classic skin), uploads video + poster through the media API, caches by a
 hash of (template, data, skin), logs to ~/.mdshare/video-log.jsonl and prints a ready block:
 :::video autoplay poster=<poster id>
 media:<id>

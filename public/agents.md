@@ -276,7 +276,7 @@ version of this; the short version:
   `mdshare-cli video <flow|compare|timeline|architecture|metaphor> (--data spec.json | --from
   diagram.mmd) [--doc ID] [--skin BASE] [--caption "..."] [--force] [--no-upload]` renders a
   10-30 s muted 720p MP4 locally (Remotion; one-time `mdshare-cli video --setup`), reads colours and
-  fonts from the doc's skin (a `skin: press` doc gets the press look), uploads the video + a poster
+  fonts from the look the page will have (default: the press shell; a doc with `skin: research` or `--skin warm` gets that classic look), uploads the video + a poster
   through the media API, caches by hash (same data = no re-render) and prints a ready block:
   `:::video autoplay poster=ID` / `media:ID` / caption / `:::`. You pick a template and pass data --
   you never write animation code. `flow` walks a Mermaid flowchart (`--from diagram.mmd`; add

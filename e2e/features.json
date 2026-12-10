@@ -1425,6 +1425,7 @@
       "diagram-motion: only the block with poster=<media id> gets <video poster=\"/api/media/ID\">; the others have no poster attribute (existing docs render identically)",
       "the autoplay one is muted+looped+autoplay under normal motion, but never plays at all under prefers-reduced-motion: reduce",
       "the caption line renders under the player",
+      "diagram-motion: inside the press shell (?shell=press) at 390 and 1280, :::video players stay inside the column, keep controls, take the shell radius token, captions sit below, no sideways scroll, poster= still works",
       "anonymous gets the sign-in gate for the document AND a 401 from a direct GET /api/media/:id; the owner still gets 200 from the same direct GET"
     ]
   },

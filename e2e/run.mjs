@@ -2740,6 +2740,36 @@ async function runMediaBlocks(ctx, ok) {
     ok(v2.paused === true && v2.autoplay === false, `prefers-reduced-motion: the autoplay video never attempts to play (${JSON.stringify(v2)})`);
   }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
 
+  // ---------- diagram-motion: :::video inside the PRESS SHELL (the new default look), 390 + 1280 ----------
+  for (const width of [390, 1280]) {
+    await withContext(ctx, async (context) => {
+      const page = await openOwner(ctx, context, `/v/${id}?shell=press`);
+      await waitRendered(page);
+      await page.waitForTimeout(400);
+      const f = await page.evaluate(() => {
+        const vs = [...document.querySelectorAll('mdshare-video')];
+        const col = document.querySelector('#content').getBoundingClientRect();
+        return {
+          shell: document.documentElement.getAttribute('data-shell'),
+          overflow: document.documentElement.scrollWidth - innerWidth,
+          n: vs.length,
+          boxes: vs.map((el) => { const v = el.querySelector('video').getBoundingClientRect(); const c = el.querySelector('.mds-video-caption'); const cb = c ? c.getBoundingClientRect() : null; return { left: Math.round(v.left), right: Math.round(v.right), w: Math.round(v.width), h: Math.round(v.height), capBelow: cb ? cb.top >= v.bottom - 1 : null, capVisible: cb ? cb.width > 0 && getComputedStyle(c).visibility !== 'hidden' : null, radius: getComputedStyle(el.querySelector('video')).borderTopLeftRadius, poster: el.querySelector('video').getAttribute('poster'), ctrls: el.querySelector('video').controls }; }),
+          colLeft: Math.round(col.left), colRight: Math.round(col.right), vw: innerWidth,
+        };
+      });
+      ok(f.shell === 'press' && f.n === 3, `press shell ${width}px: the doc is in the press shell and all 3 :::video blocks upgraded (${JSON.stringify({ shell: f.shell, n: f.n })})`);
+      ok(f.overflow <= 0, `press shell ${width}px: no sideways scroll from the video blocks (${f.overflow}px)`);
+      ok(f.boxes.every((b) => b.left >= 0 && b.right <= f.vw && b.w > 200 && b.h > 100), `press shell ${width}px: every player fits the viewport (${JSON.stringify(f.boxes[0])})`);
+      ok(f.boxes.every((b) => b.right <= f.colRight + 2 && b.left >= f.colLeft - 2), `press shell ${width}px: players stay inside the text column (${f.colLeft}-${f.colRight} vs ${f.boxes[0].left}-${f.boxes[0].right})`);
+      ok(f.boxes.every((b) => b.capBelow && b.capVisible), `press shell ${width}px: the caption sits below the player and is visible`);
+      ok(f.boxes.every((b) => b.ctrls) && f.boxes.every((b) => b.radius === '2px'), `press shell ${width}px: players keep controls and take the shell's --radius token (${f.boxes[0].radius})`);
+      ok(f.boxes[2].poster === `/api/media/${img2}` && f.boxes[0].poster === null, `press shell ${width}px: poster=<id> still maps to <video poster> under the shell`);
+      await page.locator('mdshare-video').nth(1).scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: path.join(path.dirname(ctx.proofPath), `video-press-shell-${width}.png`) });
+    }, { viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600 });
+  }
+
   // ---------- private media: denied to anon, even though the owner can see it ----------
   await withContext(ctx, async (context) => {
     const page = await openAnon(ctx, context, `/v/${id}`);

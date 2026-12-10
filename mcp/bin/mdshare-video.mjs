@@ -48,8 +48,9 @@ export function usage() {
     `  architecture  --data {title?, nodes:[{id,label}], flows:[{from,to,label?,reply?}]}  (request/reply packets between service boxes)`,
     `  metaphor      --data {image:"./a.png"|"media:ID", captions:[...], title?}  (slow Ken Burns over an existing image, e.g. from \`mdshare-cli image\`)`,
     '',
-    `--skin BASE   one of ${SKIN_BASES.join('|')}; defaults to the skin: in --doc's frontmatter, else warm. Colours and`,
-    '              fonts are READ from that skin\'s tokens at render time (press doc -> press look).',
+    `--skin BASE   one of ${SKIN_BASES.join('|')} (the classic look of that skin). Default: the press shell, mdshare's default`,
+    '              look (or the skin: in --doc\'s frontmatter if it sets one). Colours and fonts are READ from the tokens at',
+    '              render time, so the video matches the page.',
     '--force       re-render and re-upload even if an identical (template, data, skin) is cached.',
     '--no-upload   render only; prints the local file paths.',
     '',
@@ -61,16 +62,17 @@ export function usage() {
 
 function fail(msg, code = 1) { process.stderr.write(msg.replace(/\n?$/, '\n')); process.exitCode = code; return null; }
 
-async function docSkin(docId, deps, flags) {
-  if (!docId || !deps.baseUrl || !deps.authHeaders) return '';
+async function docLook(docId, deps, flags) {
+  const none = { skin: '', shell: '' };
+  if (!docId || !deps.baseUrl || !deps.authHeaders) return none;
   try {
     const res = await fetch(`${deps.baseUrl}/raw/${encodeURIComponent(docId)}`, { headers: deps.authHeaders(flags) });
-    if (!res.ok) return '';
+    if (!res.ok) return none;
     const md = await res.text();
     const fm = /^---[ \t]*\r?\n([\s\S]{0,800}?)\r?\n---/.exec(md);
-    const m = fm && /^\s*skin\s*:\s*(\S+)/m.exec(fm[1]);
-    return m ? m[1].replace(/^["']|["']$/g, '') : '';
-  } catch { return ''; }
+    const pick = (k) => { const m = fm && new RegExp(`^\\s*${k}\\s*:\\s*(\\S+)`, 'm').exec(fm[1]); return m ? m[1].replace(/^["']|["']$/g, '') : ''; };
+    return { skin: pick('skin'), shell: pick('shell') };
+  } catch { return none; }
 }
 
 async function loadImage(ref, deps, flags) {
@@ -130,8 +132,10 @@ export async function runVideoCli(argv, deps = {}) {
 
   // ---- skin
   const docId = typeof flags.doc === 'string' ? flags.doc : null;
-  const skinInput = typeof flags.skin === 'string' ? flags.skin : await docSkin(docId, deps, flags);
-  const skin = resolveSkin(skinInput);
+  // Look: --skin wins, then the doc's `skin:` (classic look of that skin), then `shell: default` (classic warm),
+  // else the press shell, which is the default look of mdshare since 2026-12-10.
+  const look = typeof flags.skin === 'string' ? { skin: flags.skin, shell: '' } : await docLook(docId, deps, flags);
+  const skin = resolveSkin(look.skin, look.shell);
   if (skin.note) process.stderr.write(`note: ${skin.note}\n`);
   const theme = typeof flags.theme === 'string' ? flags.theme : 'light';
   if (!THEMES.includes(theme)) return fail(`--theme must be one of ${THEMES.join(', ')}`);
@@ -139,7 +143,7 @@ export async function runVideoCli(argv, deps = {}) {
 
   let srcHash;
   try { srcHash = sourceHash(); } catch (e) { return fail(e.message); }
-  const key = cacheKey({ template, scene, skin: skin.base, theme, site, srcHash });
+  const key = cacheKey({ template, scene, skin: skin.label, theme, site, srcHash });
   const seconds = Math.round((scene.durationInFrames / scene.fps) * 10) / 10;
   const caption = (typeof flags.caption === 'string' ? flags.caption : (typeof spec.blockCaption === 'string' ? spec.blockCaption : scene.title || '')).trim().replace(/\s*\n\s*/g, ' ');
   const block = (videoId, posterId) => [`:::video autoplay${posterId ? ` poster=${posterId}` : ''}`, `media:${videoId}`, ...(caption ? [caption] : []), ':::'].join('\n');
@@ -152,7 +156,7 @@ export async function runVideoCli(argv, deps = {}) {
   const upload = deps.uploadMediaFile;
   if (!flags.force && hit && (noUpload ? existsSync(mp4) : hit.mediaId)) {
     process.stderr.write(`cache hit (${key.slice(0, 12)}…): ${noUpload ? 'local file' : `reusing media:${hit.mediaId}`}, no render, no upload\n`);
-    appendLog({ ts: new Date().toISOString(), template, skin: skin.base, theme, renderSeconds: 0, bytes: hit.bytes ?? null, seconds, mediaId: hit.mediaId ?? null, posterId: hit.posterId ?? null, docId, cacheHit: true, key });
+    appendLog({ ts: new Date().toISOString(), template, skin: skin.label, theme, renderSeconds: 0, bytes: hit.bytes ?? null, seconds, mediaId: hit.mediaId ?? null, posterId: hit.posterId ?? null, docId, cacheHit: true, key });
     process.stdout.write((noUpload ? `${mp4}\n${poster}` : block(hit.mediaId, hit.posterId)) + '\n');
     return;
   }
@@ -166,16 +170,16 @@ export async function runVideoCli(argv, deps = {}) {
   try {
     result = await (deps.render || renderInRuntime)({
       workDir: join(cacheDir(), 'work', key.slice(0, 12)),
-      payload: { scene, skin: { site, base: skin.base, theme }, imageDataUrl: image ? image.dataUrl : '', outMp4: mp4, outPoster: poster, srcHash, browserExecutable: process.env.MDSHARE_VIDEO_BROWSER || null },
+      payload: { scene, skin: { site, base: skin.base, shell: skin.shell, theme }, imageDataUrl: image ? image.dataUrl : '', outMp4: mp4, outPoster: poster, srcHash, browserExecutable: process.env.MDSHARE_VIDEO_BROWSER || null },
     });
   } catch (e) { return fail(`render failed: ${e.message}`); }
   const renderSeconds = result.renderSeconds ?? Math.round((Date.now() - t0) / 100) / 10;
   const bytes = result.bytes ?? statSync(mp4).size;
-  process.stderr.write(`rendered ${seconds}s video in ${renderSeconds}s (${(bytes / 1048576).toFixed(2)} MB, ${skin.base}/${theme})\n`);
+  process.stderr.write(`rendered ${seconds}s video in ${renderSeconds}s (${(bytes / 1048576).toFixed(2)} MB, ${skin.label}/${theme})\n`);
 
   if (typeof flags.out === 'string') { copyFileSync(mp4, resolve(flags.out)); copyFileSync(poster, resolve(flags.out).replace(/\.mp4$/i, '') + '.poster.jpg'); }
   if (noUpload) {
-    appendLog({ ts: new Date().toISOString(), template, skin: skin.base, theme, renderSeconds, bytes, seconds, mediaId: null, posterId: null, docId, cacheHit: false, key });
+    appendLog({ ts: new Date().toISOString(), template, skin: skin.label, theme, renderSeconds, bytes, seconds, mediaId: null, posterId: null, docId, cacheHit: false, key });
     manifest[key] = { bytes, seconds, createdAt: new Date().toISOString() }; saveManifest(manifest);
     process.stdout.write(`${mp4}\n${poster}\n`);
     return;
@@ -186,8 +190,8 @@ export async function runVideoCli(argv, deps = {}) {
     return fail(`rendered the video but upload failed: ${e.message}\nIt is saved at ${mp4}; retry the same command (the render is cached) or run \`mdshare-cli upload ${mp4}\`.`);
   }
   try { pup = await upload(poster, { docId, flags }); } catch (e) { process.stderr.write(`note: poster upload failed (${e.message}); the block works without it\n`); }
-  manifest[key] = { mediaId: up.id, posterId: pup ? pup.id : null, bytes, seconds, template, skin: skin.base, createdAt: new Date().toISOString() };
+  manifest[key] = { mediaId: up.id, posterId: pup ? pup.id : null, bytes, seconds, template, skin: skin.label, createdAt: new Date().toISOString() };
   saveManifest(manifest);
-  appendLog({ ts: new Date().toISOString(), template, skin: skin.base, theme, renderSeconds, bytes, seconds, mediaId: up.id, posterId: pup ? pup.id : null, docId, cacheHit: false, key });
+  appendLog({ ts: new Date().toISOString(), template, skin: skin.label, theme, renderSeconds, bytes, seconds, mediaId: up.id, posterId: pup ? pup.id : null, docId, cacheHit: false, key });
   process.stdout.write(block(up.id, pup ? pup.id : null) + '\n');
 }
