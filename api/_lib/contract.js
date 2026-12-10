@@ -196,7 +196,7 @@ export const DIAGRAM_RECIPES = {
 };
 // What get_style_contract returns for diagrams: the authoring hints and what each reader sees.
 export const DIAGRAM_GUIDANCE = {
-  summary: 'Write a normal ```mermaid block; do not style it. The diagram takes the look of the skin the reader sees: fonts, colours, line weight, corner radius, card or transparent background and drawing style all come from that skin\u2019s design tokens, in light and dark. The classic look (base warm) is unchanged; the press shell uses the Press recipe.',
+  summary: 'Write a normal ```mermaid block; do not style it. The diagram takes the look of the skin the reader sees: fonts, colours, line weight, corner radius, card or transparent background and drawing style all come from that skin\u2019s design tokens, in light and dark. The classic look (base warm) is unchanged; the press shell uses the Press recipe. Motion (draw-on, highlight, %% flow: on) applies under every skin and the press shell, not under the classic look; %% look: works everywhere.',
   hints: {
     look: 'First line of the diagram, a Mermaid comment: `%% look: hand` | `%% look: classic` | `%% look: neo`. Forces that drawing style for this one diagram (hand-drawn is already the default only for ink-like skins). Unknown values are ignored.',
     flow: 'Second hint line: `%% flow: on` puts small dots moving along the edges of a flowchart (data flow). Off by default; skipped when the reader has Motion off.',

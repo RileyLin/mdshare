@@ -261,6 +261,7 @@ Answer feedback by revising the passage it quotes, not by rewriting the whole do
    Research is near-monochrome Inter, Terminal is mono, ink-like skins like Raft draw by hand), in
    light and dark. It draws itself on when it scrolls into view and lights its connected path on
    hover or tap; the motion setting (calm | lively | off) and prefers-reduced-motion are respected.
+   That motion (draw-on, highlight, %% flow: on) applies under every skin and the press shell, not under the classic look (base warm); %% look: works everywhere.
    So never put colours, fonts or %%{init}%% themes in a diagram to match a skin. Two optional hint
    lines go FIRST in the diagram: `%% look: hand` (or `classic`, `neo`) picks the drawing style for
    that one diagram (unknown values are ignored); `%% flow: on` adds dots travelling along a

@@ -237,7 +237,7 @@ background and the drawing style all come from that skin's design tokens, in lig
 draws on the paper with hairlines and mono `[ bracket ]` labels, Research is near-monochrome Inter,
 Terminal is mono, ink-like skins draw by hand). The classic look (base `warm`) is unchanged, and the press shell uses the Press recipe. It draws on when it
 scrolls into view, lights its connected path on hover or tap, and honours the motion setting and
-reduced-motion. Never hard-code colours, fonts or `%%{init}%%` themes in a diagram. Two optional
+reduced-motion. That motion (draw-on, highlight, `%% flow: on`) applies under every skin and the press shell, not under the classic look (base `warm`); `%% look:` works everywhere. Never hard-code colours, fonts or `%%{init}%%` themes in a diagram. Two optional
 hints go on the first lines, as Mermaid comments: `%% look: hand` (or `classic`, `neo`) for this
 one diagram (unknown values are ignored), and `%% flow: on` for dots travelling along a
 flowchart's edges. `get_style_contract` returns the current `diagramGuidance` and per-skin

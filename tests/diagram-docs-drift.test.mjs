@@ -34,6 +34,9 @@ for (const [name, text] of Object.entries(docs)) {
     assert.match(prose, /reduced.motion/i);
     assert.match(prose, /hover or tap/i);
   });
+  test(`${name} says the motion applies under every skin and the press shell, not the classic look`, () => {
+    assert.match(prose.replace(/`/g, ''), /motion \(draw-on, highlight, %% flow: on\) applies under every skin and the press shell, not under the classic look/);
+  });
   test(`${name} tells authors never to hard-code colours, fonts or init themes in a diagram`, () => {
     assert.match(text, /%%\{init\}%%/);
   });
@@ -53,6 +56,7 @@ test('DIAGRAM_GUIDANCE (get_style_contract) carries the same hints, motion rule 
   assert.match(DIAGRAM_GUIDANCE.motion, /calm \| lively \| off/);
   assert.match(DIAGRAM_GUIDANCE.motion, /prefers-reduced-motion/);
   assert.match(DIAGRAM_GUIDANCE.neverWrite, /%%\{init\}%%/);
+  assert.match(DIAGRAM_GUIDANCE.summary, /Motion \(draw-on, highlight, %% flow: on\) applies under every skin and the press shell, not under the classic look/);
   assert.match(DIAGRAM_GUIDANCE.summary, /classic look \(base warm\) is unchanged; the press shell uses the Press recipe/);
   assert.ok(DIAGRAM_RECIPES.press && DIAGRAM_RECIPES.research && DIAGRAM_RECIPES.terminal);
 });
