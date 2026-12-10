@@ -8890,8 +8890,17 @@ async function runPressSkin(ctx, ok) {
       await page.waitForTimeout(400); // the cover <img>'s own load event drives colour derivation
       const r = await page.evaluate(() => {
         const cover = document.querySelector('#content > .doc-cover');
-        const art = cover && cover.querySelector(':scope > img.cover-art');
+        const jacket = cover && cover.querySelector(':scope > .press-jacket');
+        const art = jacket && jacket.querySelector('img.cover-art');
         const strip = (c) => { c.querySelectorAll('.mermaid').forEach((m) => m.replaceWith(document.createTextNode('[diagram]'))); c.querySelectorAll('.doc-meta, .toc-mobile, .anchor, .code-head, .table-tools, .md-reveal-bar, .md-question').forEach((e) => e.remove()); return c.textContent.replace(/\s+/g, ''); };
+        // Round 2, item 1: text must never overlap the jacket image box, at either width. Checks
+        // every real text node the cover carries (title/meta/deck/byline) against the jacket's
+        // own rect -- not just "are they siblings in the DOM", an actual geometric intersection.
+        const jacketRect = jacket ? jacket.getBoundingClientRect() : null;
+        const intersects = (a, b) => a && b && a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+        const textEls = Array.prototype.filter.call(cover.querySelectorAll('.doc-meta, h1, .ed-deck, .press-byline'), (el) => el.textContent.trim().length > 0);
+        const overlaps = textEls.filter((el) => intersects(jacketRect, el.getBoundingClientRect())).map((el) => el.className || el.tagName);
+        const pressInk = getComputedStyle(document.documentElement).getPropertyValue('--press-cover-ink').trim();
         return {
           skin: document.documentElement.getAttribute('data-skin'),
           overflow: document.documentElement.scrollWidth - innerWidth,
@@ -8901,18 +8910,23 @@ async function runPressSkin(ctx, ok) {
           stepsPresent: !!document.querySelector('.md-steps-block, ol.md-steps'),
           pressBg: getComputedStyle(document.documentElement).getPropertyValue('--press-bg').trim(),
           pressAccent: getComputedStyle(document.documentElement).getPropertyValue('--press-accent').trim(),
+          pressInk,
+          overlaps,
           text: strip(document.getElementById('content').cloneNode(true)),
         };
       });
       ok(r.skin === 'press', `${width}px: data-skin is "press" (got ${JSON.stringify(r.skin)})`);
       ok(r.overflow <= 0, `${width}px: no horizontal overflow (${r.overflow}px)`);
-      ok(r.hasCoverArt, `${width}px: the leading cover-image paragraph was promoted to .cover-art`);
+      ok(r.hasCoverArt, `${width}px: the leading cover-image paragraph was promoted to .cover-art inside .press-jacket`);
       ok(r.edDeckGone, `${width}px: the now-empty .ed-deck wrapper is gone, not left behind empty`);
       ok(r.summaryPresent && r.stepsPresent, `${width}px: blocks from the shared directive fixture (summary/steps) still render under press`);
       ok(/^#[0-9a-f]{6}$/i.test(r.pressBg) && /^#[0-9a-f]{6}$/i.test(r.pressAccent), `${width}px: --press-bg/--press-accent were derived from the cover image (got bg=${r.pressBg} accent=${r.pressAccent})`);
+      ok(r.overlaps.length === 0, `${width}px: no cover text element intersects the jacket image box (overlapping: ${JSON.stringify(r.overlaps)})`);
       const contrast = await page.evaluate(contrastRatioInBrowser, { accent: r.pressAccent, paperHex: '#f3efe4', cardHex: '#fffdf8' });
       ok(contrast.vsPaper >= 4.5, `${width}px: derived --press-accent passes WCAG AA against the page background (${contrast.vsPaper}:1)`);
       ok(contrast.vsCard >= 4.5, `${width}px: derived --press-accent passes WCAG AA against the card surface (${contrast.vsCard}:1)`);
+      const inkContrast = await page.evaluate(contrastRatioInBrowser, { accent: r.pressInk, paperHex: r.pressBg, cardHex: r.pressBg });
+      ok(inkContrast.vsPaper >= 4.5, `${width}px: round 2 -- derived --press-cover-ink (the title/meta/byline colour) passes WCAG AA against the ACTUAL --press-bg tint those sit on now (${inkContrast.vsPaper}:1)`);
       for (const phrase of keyPhrases) ok(r.text.includes(phrase), `${width}px: the rendered text still contains "${phrase}" (no text lost to the cover promotion)`);
       if (width === 1280) await page.screenshot({ path: ctx.proofPath, fullPage: true });
     }, { viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: 'reduce' });
@@ -8928,10 +8942,14 @@ async function runPressSkin(ctx, ok) {
     const r = await page.evaluate(() => ({
       theme: document.documentElement.getAttribute('data-theme'),
       pressAccent: getComputedStyle(document.documentElement).getPropertyValue('--press-accent').trim(),
+      pressBg: getComputedStyle(document.documentElement).getPropertyValue('--press-bg').trim(),
+      pressInk: getComputedStyle(document.documentElement).getPropertyValue('--press-cover-ink').trim(),
     }));
     ok(r.theme === 'dark', 'dark theme applied');
     const contrast = await page.evaluate(contrastRatioInBrowser, { accent: r.pressAccent, paperHex: '#17130f', cardHex: '#221b14' });
     ok(contrast.vsPaper >= 4.5 && contrast.vsCard >= 4.5, `dark theme: derived --press-accent passes WCAG AA against press's own dark paper/card (${contrast.vsPaper}:1, ${contrast.vsCard}:1)`);
+    const inkContrast = await page.evaluate(contrastRatioInBrowser, { accent: r.pressInk, paperHex: r.pressBg, cardHex: r.pressBg });
+    ok(inkContrast.vsPaper >= 4.5, `dark theme: round 2 -- derived --press-cover-ink passes WCAG AA against the ACTUAL --press-bg those sit on (${inkContrast.vsPaper}:1)`);
   }, { viewport: { width: 1280, height: 900 }, colorScheme: 'dark' });
 
   // ---------- noImage: fallback palette, no broken image, data-skin still applies ----------
@@ -8941,14 +8959,36 @@ async function runPressSkin(ctx, ok) {
     const r = await page.evaluate(() => ({
       skin: document.documentElement.getAttribute('data-skin'),
       coverArt: !!document.querySelector('.cover-art'),
+      jacket: !!document.querySelector('.press-jacket'),
       brokenImg: Array.from(document.images).some((im) => im.naturalWidth === 0 && im.complete),
       pressBg: getComputedStyle(document.documentElement).getPropertyValue('--press-bg').trim(),
+      pressInk: getComputedStyle(document.documentElement).getPropertyValue('--press-cover-ink').trim(),
     }));
     ok(r.skin === 'press', 'a coverless press document still gets data-skin="press"');
     ok(!r.coverArt, 'no .cover-art is fabricated when the document has no leading image');
+    ok(!r.jacket, 'no empty .press-jacket hole is left in the grid when there is no cover image (round 2)');
     ok(!r.brokenImg, 'no broken <img> anywhere');
     ok(r.pressBg === '' || r.pressBg === '#f3efe4', `the fallback palette's --press-bg is the default, not left over from another document (got ${JSON.stringify(r.pressBg)})`);
+    // Round 2 regression pin: the no-image LIGHT theme fallback used to set --press-cover-ink to
+    // the same cream value as --press-bg (both #f3efe4) -- invisible title text, 1:1 contrast.
+    const bg = r.pressBg || '#f3efe4';
+    const inkContrast = await page.evaluate(contrastRatioInBrowser, { accent: r.pressInk || '#1f1b16', paperHex: bg, cardHex: bg });
+    ok(inkContrast.vsPaper >= 4.5, `no-image, light theme: --press-cover-ink (${r.pressInk || '(unset, falls back to stylesheet default)'}) passes WCAG AA against --press-bg (${bg}) (${inkContrast.vsPaper}:1) -- regression pin for the invisible-title bug`);
   }, { viewport: { width: 1280, height: 900 } });
+
+  // ---------- noImage, dark theme: same regression pin, the other theme's fallback pair ----------
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, `/v/${noImage.id}`);
+    await page.evaluate(() => localStorage.setItem('mdshare-theme', 'dark'));
+    await page.reload({ waitUntil: 'load' });
+    await waitRendered(page);
+    const r = await page.evaluate(() => ({
+      pressBg: getComputedStyle(document.documentElement).getPropertyValue('--press-bg').trim() || '#17130f',
+      pressInk: getComputedStyle(document.documentElement).getPropertyValue('--press-cover-ink').trim() || '#f3efe4',
+    }));
+    const inkContrast = await page.evaluate(contrastRatioInBrowser, { accent: r.pressInk, paperHex: r.pressBg, cardHex: r.pressBg });
+    ok(inkContrast.vsPaper >= 4.5, `no-image, dark theme: --press-cover-ink (${r.pressInk}) passes WCAG AA against --press-bg (${r.pressBg}) (${inkContrast.vsPaper}:1)`);
+  }, { viewport: { width: 1280, height: 900 }, colorScheme: 'dark' });
 
   // ---------- reduced motion: the cover art never gets a running transform/listener ----------
   await withContext(ctx, async (context) => {
@@ -8960,8 +9000,8 @@ async function runPressSkin(ctx, ok) {
     await page.waitForTimeout(300);
     const after = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--press-tilt-x'));
     ok(before.trim() === '' && after.trim() === '', `reduced motion: scrolling never writes --press-tilt-x (before=${JSON.stringify(before)}, after=${JSON.stringify(after)})`);
-    const transform = await page.evaluate(() => { const a = document.querySelector('.doc-cover'); return a ? getComputedStyle(a).transform : null; });
-    ok(transform === 'none' || transform === 'matrix(1, 0, 0, 1, 0, 0)', `reduced motion: the cover has no running transform (got ${transform})`);
+    const transform = await page.evaluate(() => { const a = document.querySelector('.press-jacket'); return a ? getComputedStyle(a).transform : null; });
+    ok(transform === 'none' || transform === 'matrix(1, 0, 0, 1, 0, 0)', `reduced motion: the jacket has no running transform (got ${transform})`);
   }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
 
   // ---------- motion ON: the scroll tilt actually engages (proves the mechanism isn't just inert) ----------

@@ -303,11 +303,12 @@
     ],
     "assertions": [
       "data-skin=\"press\" is set; readable text is byte-for-byte identical to the no-skin render (press never changes the words)",
-      "the leading cover-image paragraph is moved into .doc-cover as .cover-art and the wrapping <p> is gone; a document with no leading image shows the plain fallback palette, never a broken image",
-      "the cover's derived --press-accent and --press-bg custom properties pass WCAG AA (>=4.5:1) against both the static light/dark paper AND card, for a vivid cover colour and a pale/low-contrast one alike",
+      "round 2: the cover is a JACKET -- a cover-art panel (.press-jacket) beside/above a plain-paper text column; no cover text element (meta/title/deck/byline) geometrically intersects the jacket image's box, at 1280 or 390",
+      "the leading cover-image paragraph is moved into .doc-cover as .press-jacket > img.cover-art and the wrapping <p> is gone; a document with no leading image shows the plain fallback palette (and no empty jacket-shaped grid hole), never a broken image",
+      "the cover's derived --press-accent and --press-bg custom properties pass WCAG AA (>=4.5:1) against both the static light/dark paper AND card, for a vivid cover colour and a pale/low-contrast one alike; the derived --press-cover-ink (round 2: the ink for text ON the flat --press-bg tint, since text no longer sits on the photo) separately passes AA against that same --press-bg, with AND without a cover image, in both themes",
       "no horizontal overflow at 390 or 1280",
       "every block kind (scrolly/stat/before-after/gallery/video/question cards/inline answers) still renders and reads correctly under press",
-      "under prefers-reduced-motion (or Motion switched off), the cover art has no transform and no running transition, and no scroll/pointermove listener is left attached",
+      "under prefers-reduced-motion (or Motion switched off), the jacket panel has no transform and no running transition, and no scroll/pointermove listener is left attached",
       "switching skins live (press -> warm -> press) never leaves a stale --press-* custom property or a duplicated .press-byline/.cover-art node behind",
       "press is selectable from the reader Aa menu and from Settings -> Reading, and is listed in get_style_contract's built-in skins"
     ]

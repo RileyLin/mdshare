@@ -138,12 +138,17 @@ function mix(hexA, hexB, pctB) {
   const a = hexToRgb(hexA), b = hexToRgb(hexB);
   return rgbToHex(a.map((v, i) => v + (b[i] - v) * pctB));
 }
-// Pushes `hex` toward whichever of black/white is FARTHER from `bg`'s luminance (so it has a
-// chance to pass), in small steps, until it contrasts with `bg` at least `min`:1 or reaches that
-// extreme (which always passes `min`:1 up to 21:1, the theoretical max, for any bg).
+// Pushes `hex` toward whichever of black/white actually contrasts MORE with `bg` (checked by the
+// real contrast-ratio formula, not a `luminance(bg) < 0.5` cutoff -- that cutoff is wrong for any
+// bg in roughly the 0.18-0.5 luminance range, because the WCAG ratio's own +0.05 offset makes the
+// true white/black crossover point ~0.179, not 0.5; a medium-luminance bg there picked white when
+// black was the far-better choice, found 2026-12-10 when press-2026-12-09's round 2 started
+// feeding this a dynamically-derived medium-gray bg instead of only ever a fixed light/dark one),
+// in small steps, until it contrasts with `bg` at least `min`:1 or reaches that extreme (which
+// always passes `min`:1 up to 21:1, the theoretical max, for any bg).
 function ensureContrast(hex, bg, min) {
   if (contrastRatio(hex, bg) >= min) return hex;
-  const bias = luminance(bg) < 0.5 ? '#ffffff' : '#000000';
+  const bias = contrastRatio('#ffffff', bg) >= contrastRatio('#000000', bg) ? '#ffffff' : '#000000';
   for (let step = 1; step <= 20; step++) {
     const candidate = mix(hex, bias, step / 20);
     if (contrastRatio(candidate, bg) >= min) return candidate;

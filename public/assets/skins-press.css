@@ -44,6 +44,26 @@
  * every other skin and every e2e assertion that depends on it — so here it is only toned down
  * (transparent until scroll, a plain serif wordmark, secondary buttons ghosted) rather than
  * stripped, which is the one place this skin diverges from a literal copy on purpose.
+ *
+ * ROUND 2 (Kit's frame review): the cover is rebuilt as a real book JACKET, not a photo with
+ * text printed on top of it. Re-measured press.stripe.com/the-dream-machine and
+ * /poor-charlies-almanack live (research/the-dream-machine-*.png, research/poor-charlies-almanack-*.png;
+ * /scaling-people's canvas-driven detail route never reached a stable clickable state in this
+ * sandbox, repeating measurements.md section 6's own fragile-WebGL finding -- the two reachable
+ * pages already agree on one pattern). A book-detail page is TWO COLUMNS: a contained cover-art
+ * panel on the left, with its own margin, shadow and edge -- never full-bleed behind text -- and
+ * a plain-paper text column on the right (meta label, title, byline, body). On mobile the art
+ * stacks full-width ABOVE a plain-paper text band. Text and art never overlap, on either width.
+ * `.press-jacket` (new; built by press.js, wraps the cover-art <img>) is a grid item
+ * (`grid-area: art`) sized to a real jacket aspect-ratio (2:3 per the brief -- the reference
+ * paintings themselves are closer to 4:3 only because those two particular paintings are
+ * landscape-oriented, not because the brief wants that ratio copied) with a shadow, a faint
+ * left-edge spine gradient and a faint sheen (CSS only, no WebGL -- see section 6 above).
+ * `.doc-cover` itself is now a flat PAPER box (`background: var(--press-bg)`, no image, no scrim);
+ * title/meta/deck/byline sit on that flat tint in their own grid-area, so contrast only has to
+ * clear ONE floor (ink vs. this flat tint), never "ink vs. an arbitrary photograph" -- see
+ * `deriveCoverInkForBg()` in press.js. A document with no cover image at all drops to
+ * `.doc-cover:not(:has(.press-jacket))`, a single-column "title page", no empty jacket-shaped hole.
  */
 
 :root[data-skin="press"] {
@@ -62,8 +82,20 @@
 }
 :root[data-theme="light"][data-skin="press"], :root[data-skin="press"]:not([data-theme]) {
   --paper: #f3efe4; --paper-2: #ece5d2; --card: #fffdf8; --card-2: #f8f4ea;
-  --ink: #1f1b16; --ink-2: #4d4537; --ink-3: #7a7262; --ink-4: #b4ab96;
+  /* --ink-3 (round 2 fix): was #7a7262 (4.14:1 vs this paper -- under the 4.5:1 AA floor, found
+     by a shared cross-skin e2e check once the no-image fallback fix below raised that check's
+     own dynamically-measured baseline high enough to stop masking it). Darkened the same warm
+     grey to #6e6555 (5.0:1), everywhere --ink-3 is read, not just the one case that exposed it. */
+  --ink: #1f1b16; --ink-2: #4d4537; --ink-3: #6e6555; --ink-4: #b4ab96;
   --line: #ddd4bf; --line-2: #cfc4a9;
+  /* No-cover-image-YET fallback ink for LIGHT theme (round 2 fix): the :root default a few lines
+     up (#f3efe4, cream) is only correct against the DARK theme's near-black fallback --press-bg;
+     left unset here, a light-theme document with no cover image rendered cream title text on the
+     cream fallback --press-bg -- invisible, not just low-contrast (contrastRatio('#f3efe4',
+     '#f3efe4') = 1:1). press.js's applyCoverColours() always overwrites this with an inline style
+     the instant a real cover image loads and is sampled (inline wins over any stylesheet rule
+     regardless of specificity), so this only ever matters for the true no-image case. */
+  --press-cover-ink: #1f1b16; --press-cover-ink-soft: rgba(31, 27, 22, .76);
 }
 :root[data-skin="press"]:not([data-accent]):not([data-theme="dark"]) { --accent: #7a2328; --accent-ink: #5e1a1e; --accent-soft: #f1e2e1; --accent-line: #ddbdbc; --accent-2: #3a4a63; }
 /* Dark theme: a cloth-bound night edition, not a recoloured light page — near-black "binding"
@@ -95,43 +127,97 @@
   background-attachment: fixed;
 }
 
-/* ---------- The cover: full-bleed photo + scrim + big serif title (§1-4) ---------- */
+/* ---------- The cover, round 2: a JACKET (left) + a plain-paper text column (right); mobile
+   stacks jacket-above-text. Text and art never share a box, so contrast only has to clear ONE
+   floor (ink vs. the flat --press-bg tint), not "ink vs. an arbitrary photo" (§1-4). ---------- */
 :root[data-skin="press"] .doc-cover {
-  position: relative; isolation: isolate; overflow: hidden;
-  margin: 0 clamp(-40px, -4vw, -16px) 56px; padding: clamp(80px, 16vw, 180px) clamp(16px, 4vw, 40px) clamp(36px, 5vw, 56px);
-  display: flex; flex-direction: column; align-items: flex-start;
-  background-color: var(--press-bg);
-  background-image:
-    linear-gradient(180deg, transparent 0%, transparent 30%, color-mix(in oklab, var(--press-bg) 55%, transparent) 78%, color-mix(in oklab, var(--press-bg) 72%, transparent) 100%),
-    var(--press-cover-url);
-  background-size: cover; background-position: center;
-  color: var(--press-cover-ink);
+  position: relative;
+  /* Desktop-only wider bleed (round 2): a 2-column jacket+text cover needs real width for the
+     text column -- the old v1 full-bleed-photo cover's modest +/-40px bleed left only ~150px
+     for text here, too narrow for a single BudouX non-breaking phrase span (mdshare.css's
+     `.h1-phrase { white-space: nowrap }`, which deliberately never breaks mid-phrase elsewhere
+     in the app) and the title overflowed the cover box outright on a real mixed CJK+Latin title
+     ("Merlin 和 Trainium：") -- found via a dark-theme real-doc screenshot. Checked against the
+     TOC rail's own right-aligned box in `.doc-layout`'s 1fr gutter at 1280px: this bleed amount
+     stays inside that gutter's slack with the TOC's own narrower round-2 width, confirmed by
+     measuring both rects together (no overlap) rather than by estimate alone. Mobile (<=720px)
+     overrides this back to edge-to-edge below, unaffected. */
+  margin: 0 clamp(-64px, -3vw, -16px) 56px;
+  display: grid; align-items: start; min-width: 0;
+  grid-template-columns: minmax(170px, 34%) 1fr;
+  grid-template-areas: "art meta" "art title" "art deck" "art byline" "art .";
+  grid-template-rows: auto auto auto auto 1fr;
+  column-gap: clamp(24px, 3.5vw, 56px);
+  padding: clamp(56px, 9vw, 110px) clamp(16px, 4vw, 40px) clamp(48px, 7vw, 72px);
+  background: var(--press-bg); color: var(--press-cover-ink);
   transition: background-color var(--dur-reveal) var(--ease);
-  will-change: transform; transform-style: preserve-3d;
 }
-/* The tilt (§6) is applied to the WHOLE cover box (background + title together), the same way
-   the reference's own book model tilts as one object -- not just the photo underneath the text.
-   press.js only ever writes --press-tilt-* while html.motion-ok is true; the var()'s own 0deg
-   fallback keeps this rule a harmless no-op the instant that stops being the case. */
-html.motion-ok :root[data-skin="press"] .doc-cover { transition: background-color var(--dur-reveal) var(--ease), transform .5s var(--ease); }
-:root[data-skin="press"] .doc-cover { transform: perspective(1400px) rotateX(var(--press-tilt-x, 0deg)) rotateY(var(--press-tilt-y, 0deg)) scale(var(--press-tilt-s, 1)); }
-/* The real <img> exists only so press.js can sample its pixels on a <canvas> (needs a decoded
-   bitmap) -- it is never the VISIBLE art (that is .doc-cover's own background-image above, which
-   -- unlike an absolutely-positioned child's height:100%, which only resolves against an
-   EXPLICIT parent height -- always correctly covers this auto-height box no matter how tall the
-   title grows it). Kept at a real size (not display:none) so decoding/layout still happens. */
-:root[data-skin="press"] .doc-cover .cover-art { position: absolute; inset: 0; z-index: -1; display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; pointer-events: none; }
+/* No cover image at all: single column, no empty jacket-shaped hole left in the grid. */
+:root[data-skin="press"] .doc-cover:not(:has(.press-jacket)) {
+  grid-template-columns: 1fr; grid-template-areas: "meta" "title" "deck" "byline";
+}
+:root[data-skin="press"] .doc-cover .hero-mesh { display: none; }
+
+/* The jacket panel itself: press.js wraps the real cover <img> in this div (round 2 -- a bare
+   <img> can't take ::before/::after spine/sheen layers in every engine). A real book-jacket
+   proportion (2:3), not the two reference paintings' own ~4:3 crop -- those happen to be
+   landscape paintings; the brief asks for a jacket shape here regardless. */
+:root[data-skin="press"] .doc-cover .press-jacket {
+  grid-area: art; position: relative; isolation: isolate; overflow: hidden;
+  aspect-ratio: 2 / 3; border-radius: 3px; background: var(--press-bg-2);
+  box-shadow: var(--shadow-2);
+  will-change: transform; transform-style: preserve-3d;
+  transform: perspective(1200px) rotateX(var(--press-tilt-x, 0deg)) rotateY(var(--press-tilt-y, 0deg)) scale(var(--press-tilt-s, 1));
+}
+/* press.js only ever writes --press-tilt-* while html.motion-ok is true (round 2: now scoped to
+   the jacket panel alone, not the whole cover -- the text column beside it stays put; tilting
+   the reader's own title text along with the art read as a bug, not a book). The var()'s own
+   0deg/1 fallback keeps this rule a harmless no-op the instant motion-ok stops being true. */
+html.motion-ok :root[data-skin="press"] .doc-cover .press-jacket { transition: transform .5s var(--ease); }
+:root[data-skin="press"] .doc-cover .press-jacket::before {
+  content: ''; position: absolute; inset: 0 auto 0 0; width: 9%; z-index: 2; pointer-events: none;
+  background: linear-gradient(90deg, rgba(0, 0, 0, .32), rgba(0, 0, 0, 0) 100%);
+}
+:root[data-skin="press"] .doc-cover .press-jacket::after {
+  content: ''; position: absolute; inset: 0; z-index: 2; pointer-events: none; mix-blend-mode: soft-light;
+  background: linear-gradient(160deg, rgba(255, 255, 255, .16), transparent 40%);
+}
+/* The cover-art <img> itself is now the real VISIBLE art again (round 2 -- no longer an
+   opacity:0 sampling-only node sitting behind a separate background-image declaration). */
+:root[data-skin="press"] .doc-cover .press-jacket img.cover-art {
+  position: relative; z-index: 1; display: block; width: 100%; height: 100%; object-fit: cover;
+  opacity: 1; pointer-events: none;
+}
 :root[data-skin="press"] .doc-cover .doc-meta {
-  order: 1; font: 600 11px/1.6 var(--mono); letter-spacing: .26em; text-transform: uppercase;
+  grid-area: meta; margin: 0 0 16px; padding-top: 14px; border-top: 1px solid var(--line);
+  font: 600 11px/1.6 var(--mono); letter-spacing: .26em; text-transform: uppercase; min-width: 0;
   color: var(--press-cover-ink-soft);
 }
 :root[data-skin="press"] .doc-cover .doc-meta::before { content: '[ '; } 
 :root[data-skin="press"] .doc-cover .doc-meta::after { content: ' ]'; }
 :root[data-skin="press"] .doc-cover h1 {
-  order: 2; margin-top: 18px; font-family: var(--cjk-head, var(--serif)); font-weight: 500;
-  font-size: calc(42px * var(--zoom)); line-height: 1.1; letter-spacing: -.02em; max-width: 100%; min-width: 0;
-  color: var(--press-cover-ink); text-shadow: 0 1px 24px rgba(0, 0, 0, .18);
+  grid-area: title; margin: 0 0 18px; font-family: var(--cjk-head, var(--serif)); font-weight: 500;
+  /* Round 2: smaller than a single-column full-bleed cover would use -- this jacket's text
+     column is deliberately narrow (Stripe-Press-style, beside a contained art panel, not a
+     full-width hero), so 44px/bold made even single Latin words ("Trainium") not fit on one
+     line and forced a mid-word break (overflow-wrap's last resort) -- found via a real mixed
+     CJK+Latin title. 34px gives real titles enough room per line without that. */
+  font-size: calc(34px * var(--zoom)); line-height: 1.16; letter-spacing: -.015em; max-width: 100%; min-width: 0;
+  color: var(--press-cover-ink);
+  text-wrap: wrap;
 }
+/* Defense in depth for the SAME bug (not just the text-wrap fix above): mdshare.css's BudouX
+   phrase-nowrap treatment (`.h1-phrase`/`.h1-nowrap`, `white-space: nowrap`) deliberately never
+   breaks WITHIN a phrase it identified -- correct for a normal, wide reading-column heading, but
+   this jacket's text column is deliberately much narrower (a real mixed CJK+Latin phrase like
+   "Merlin 和 Trainium：" measured ~442px wide as one atomic nowrap unit, wider than any
+   reasonable jacket column short of crowding the Contents rail) -- a phrase wider than the
+   column still overflows the cover box outright, which is worse than the plain-space break
+   BudouX exists to avoid (that guard is about never breaking WITHIN a word/compound, not about
+   never breaking AT a real space). `keep-all`/`line-break: strict`/`overflow-wrap: break-word`
+   (inherited from `.prose h1`) still apply underneath, so this only re-enables breaking AT the
+   actual space/script-boundary positions BudouX's phrase spans contain -- never mid-CJK-word. */
+:root[data-skin="press"] .doc-cover h1 .h1-phrase, :root[data-skin="press"] .doc-cover h1 .h1-nowrap { white-space: normal; }
 /* render.js's own CJK detection adds `.cjk` to #content (an ANCESTOR of .doc-cover), not to
    .doc-cover or h1 themselves -- a plain `.doc-cover.cjk`/`h1.cjk` selector (what digest's own
    CSS already uses) never actually matches; `#content.cjk .doc-cover h1` is the real descendant
@@ -140,23 +226,59 @@ html.motion-ok :root[data-skin="press"] .doc-cover { transition: background-colo
    real CJK title ("本地版") to wrap mid-word, because `ch`/`em` are sized off the Latin "0"
    glyph and a full-width CJK line is far denser than that budget assumes for the same count. */
 :root[data-skin="press"] #content.cjk .doc-cover h1, :root[data-skin="press"] .doc-cover h1:lang(zh) { font-weight: 700; }
-@media (max-width: 720px) {
-  :root[data-skin="press"] .doc-cover h1 { font-size: calc(clamp(2rem, 10vw, 2.5rem) * var(--zoom)); }
-}
 :root[data-skin="press"] .doc-cover .ed-deck {
-  order: 3; margin-top: 18px; max-width: min(34ch, 100%); min-width: 0; font-family: var(--serif); font-style: italic;
+  grid-area: deck; margin: 0 0 18px; max-width: min(34ch, 100%); min-width: 0; font-family: var(--serif); font-style: italic;
   font-weight: 400; font-size: 1.1em; line-height: 1.45; color: var(--press-cover-ink-soft);
 }
 :root[data-skin="press"] .doc-cover .ed-deck:lang(zh), :root[data-skin="press"] .cjk .ed-deck { font-style: normal; }
-:root[data-skin="press"] .doc-cover .hero-mesh { display: none; }
 /* The "by <author/agent>" jacket credit line press.js appends after the deck/meta. Plain element,
    built the same way skins.js's own decorative nodes are (createElement + textContent only). */
 :root[data-skin="press"] .doc-cover .press-byline {
-  order: 4; margin-top: 22px; max-width: 100%; min-width: 0; font: 300 21px/1.3 var(--serif); letter-spacing: .01em;
+  grid-area: byline; margin: 0; max-width: 100%; min-width: 0; font: 300 21px/1.3 var(--serif); letter-spacing: .01em;
   color: var(--press-cover-ink-soft);
 }
-:root[data-skin="press"] .doc-cover { min-width: 0; }
 :root[data-skin="press"] .doc-cover .press-byline::before { content: '— '; }
+
+/* Mobile (§1 of the round-2 brief): jacket full-bleed at the top (edge to edge, no shadow/spine
+   -- those read as decoration on a small viewport, not structure), title block BELOW it on the
+   same flat paper tint, never on the art. */
+@media (max-width: 720px) {
+  :root[data-skin="press"] .doc-cover {
+    /* Reset to the original modest edge-to-edge bleed -- the wider desktop-only bleed above
+       (clamp floor -110px) would, at a 390px viewport with .doc-layout's own ~16-32px outer
+       padding, push the cover wider than the viewport itself (horizontal scroll). */
+    margin: 0 clamp(-40px, -4vw, -16px) 56px;
+  }
+  :root[data-skin="press"] .doc-cover:has(.press-jacket) {
+    grid-template-columns: 1fr; grid-template-rows: auto auto auto auto auto;
+    grid-template-areas: "art" "meta" "title" "deck" "byline";
+    padding: 0 0 clamp(32px, 8vw, 44px);
+  }
+  :root[data-skin="press"] .doc-cover:not(:has(.press-jacket)) {
+    padding: clamp(40px, 9vw, 64px) clamp(16px, 5vw, 24px) clamp(32px, 7vw, 44px);
+  }
+  :root[data-skin="press"] .doc-cover .press-jacket { aspect-ratio: 5 / 4; border-radius: 0; box-shadow: none; }
+  :root[data-skin="press"] .doc-cover .press-jacket::before, :root[data-skin="press"] .doc-cover .press-jacket::after { display: none; }
+  :root[data-skin="press"] .doc-cover:has(.press-jacket) .doc-meta { margin: 26px clamp(16px, 5vw, 24px) 14px; }
+  :root[data-skin="press"] .doc-cover:has(.press-jacket) h1 { margin: 0 clamp(16px, 5vw, 24px) 16px; }
+  :root[data-skin="press"] .doc-cover:has(.press-jacket) .ed-deck { margin: 0 clamp(16px, 5vw, 24px) 16px; }
+  :root[data-skin="press"] .doc-cover:has(.press-jacket) .press-byline { margin: 0 clamp(16px, 5vw, 24px); }
+  :root[data-skin="press"] .doc-cover h1 { font-size: calc(clamp(2rem, 10vw, 2.5rem) * var(--zoom)); }
+}
+
+/* ---------- Contents rail (§3 of the round-2 brief): quiet, top-level chapters only -- "chrome
+   hidden while reading", not a long sub-heading rail dominating the left column. CSS-only (no
+   DOM/JS change to the rail itself -- app.js's buildToc() keeps building the full h2+h3 list the
+   same way for every skin; this only narrows the box and hides the l3 sub-items under press). */
+:root[data-skin="press"] .toc { max-width: 190px; opacity: .62; transition: opacity var(--dur-ui) var(--ease); }
+:root[data-skin="press"] .toc:hover, :root[data-skin="press"] .toc:focus-within { opacity: 1; }
+:root[data-skin="press"] .toc .toc-h {
+  font: 600 10.5px/1.6 var(--mono); letter-spacing: .22em; text-transform: uppercase; color: var(--ink-3);
+}
+:root[data-skin="press"] .toc a { font-family: var(--serif); font-style: italic; font-size: 14px; padding-left: 0; border-left: none; }
+:root[data-skin="press"] .toc a:lang(zh), :root[data-skin="press"] .cjk .toc a { font-style: normal; }
+:root[data-skin="press"] .toc a.on { border-left: none; text-decoration: underline; text-decoration-color: var(--press-accent); text-underline-offset: 3px; }
+:root[data-skin="press"] .toc a.l3 { display: none; }
 
 /* ---------- Chapter openers: big numeral (generic `numerals` motif, reused) + drop cap ---------- */
 :root[data-skin="press"] .prose h2 { font-family: var(--cjk-head, var(--serif)); font-weight: 500; font-size: calc(27px * var(--zoom)); letter-spacing: -.01em; }
@@ -166,6 +288,15 @@ html.motion-ok :root[data-skin="press"] .doc-cover { transition: background-colo
 :root[data-skin="press"] .prose h2 + p:not(.ed-deck)::first-letter {
   float: left; font-family: var(--cjk-head, var(--serif)); font-weight: 600; font-size: 3.6em;
   line-height: .78; padding: .04em .07em 0 0; margin-top: -.02em; color: var(--press-accent);
+}
+/* Round 2, item 5: a Latin drop cap on a Chinese paragraph looks wrong (CJK glyphs are already
+   full-width/square -- floating one at 3.6em reads as an oversized stray character, not a
+   capital). #content.cjk is the real "this document is Chinese" selector (see the h1 comment
+   above); the chapter already gets the big mono numeral above (h2::before, unconditional), so
+   simply un-floating/resetting the first letter here leaves that numeral as the sole opener
+   device for CJK chapters, never a drop cap. */
+:root[data-skin="press"] #content.cjk .prose h2 + p:not(.ed-deck)::first-letter {
+  float: none; font: inherit; padding: 0; margin: 0; color: inherit; line-height: inherit;
 }
 :root[data-skin="press"] .prose h3 { font-family: var(--serif); font-weight: 500; font-style: italic; }
 :root[data-skin="press"] .prose h3:lang(zh), :root[data-skin="press"] .cjk h3 { font-style: normal; font-weight: 600; }
@@ -207,10 +338,11 @@ html.motion-ok :root[data-skin="press"] .doc-cover { transition: background-colo
 
 /* ---------- Reduced motion / motion off: never animate, never leave a transform running ---------- */
 @media (prefers-reduced-motion: reduce) {
-  :root[data-skin="press"] .doc-cover { transition: none !important; transform: none !important; }
+  :root[data-skin="press"] .doc-cover .press-jacket { transition: none !important; transform: none !important; }
 }
 
 @media print {
-  :root[data-skin="press"] .doc-cover { background-image: none; color: var(--ink); padding: 24px 0; }
+  :root[data-skin="press"] .doc-cover { background: var(--paper); color: var(--ink); padding: 24px 0; grid-template-columns: 1fr; grid-template-areas: "meta" "title" "deck" "byline"; }
+  :root[data-skin="press"] .doc-cover .press-jacket { display: none; }
   :root[data-skin="press"] .app-header { display: none; }
 }

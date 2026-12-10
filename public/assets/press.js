@@ -1,18 +1,23 @@
-/* public/assets/press.js — the "press" skin's own behaviour (press-2026-12-09): per-document
- * full-bleed cover + cover-art colour derivation + a quiet scroll/hover tilt on the cover. A
- * standalone file (CLAUDE.md "Where things are" / the brief: "keep the press work in its own
- * files"), called from exactly ONE new line in public/assets/app.js's applySkinResolved() and
- * otherwise touching no other skin's code. No-ops completely for every skin except 'press'.
+/* public/assets/press.js — the "press" skin's own behaviour (press-2026-12-09, round 2
+ * press-2026-12-09b): per-document JACKET cover + cover-art colour derivation + a quiet
+ * scroll/hover tilt on the jacket panel. A standalone file (CLAUDE.md "Where things are" / the
+ * brief: "keep the press work in its own files"), called from exactly ONE new line in
+ * public/assets/app.js's applySkinResolved() and otherwise touching no other skin's code.
+ * No-ops completely for every skin except 'press'.
  *
  * Structure: skins.js's generic build() already wraps every skin's h1+meta(+deck) into one
- * `.doc-cover` div (public/assets/skins.js, unchanged by this file). This file ADDS exactly one
- * more structural move, same convention as skins.js itself ("only moves already-sanitised
- * element nodes, never creates or edits a text node"): if the very next sibling after
- * `.doc-cover` is a `<p>` whose ONLY child is a single `<img>` (an author convention: "put one
- * cover image right after the title"), that `<img>` is moved into `.doc-cover` as the full-bleed
- * cover art and the now-empty wrapping `<p>` is removed (it held nothing readable). A document
+ * `.doc-cover` div (public/assets/skins.js, unchanged by this file). This file ADDS structural
+ * moves on top, same convention as skins.js itself ("only moves already-sanitised element nodes,
+ * never creates or edits a text node"): if the very next sibling after `.doc-cover` is a `<p>`
+ * whose ONLY child is a single `<img>` (an author convention: "put one cover image right after
+ * the title"), that `<img>` is moved into `.doc-cover`, wrapped in a new `.press-jacket` div
+ * (round 2: a plain element this file creates, same posture as its own `.press-byline` below --
+ * holds the visible cover art as an actual JACKET PANEL, CSS grid-positioned beside the title
+ * column, never full-bleed behind the text; see skins-press.css's cover-section header comment
+ * for why), and the now-empty wrapping `<p>` is removed (it held nothing readable). A document
  * with no such leading image keeps the plain fallback palette (api/_lib/skins.js's
- * DEFAULTS.press) — never a broken image, never a crash.
+ * DEFAULTS.press) — never a broken image, never a crash, and no empty jacket-shaped hole in the
+ * grid (skins-press.css's `.doc-cover:not(:has(.press-jacket))` single-column fallback).
  *
  * Colour (press-2026-12-09/research/measurements.md §4): once the cover image is in the DOM, a
  * small offscreen <canvas> samples its average colour client-side (no upload, no server round
@@ -21,16 +26,23 @@
  * written as inline custom properties on :root exactly the way skins.js's own applyTokens()
  * writes a Restyle skin's colours — same technique, independent implementation (this file has no
  * server import; duplicating the small contrast-math helpers, same posture skins.js's own client
- * half already has relative to its server half, is deliberate, not an oversight).
+ * half already has relative to its server half, is deliberate, not an oversight). Round 2 adds
+ * `deriveCoverInkForBg()`: since the title/meta/deck/byline now sit on the flat --press-bg tint
+ * (never on the photo itself — that's the whole point of the jacket redesign), the ink colour for
+ * that text is explicitly checked against --bg, not just inferred from the raw photo average
+ * (deriveCoverInk() below, kept as-is/still independently tested) the way round 1 had to when
+ * text sat directly on the image.
  *
  * Motion (§6): the reference site tilts its covers via WebGL, not CSS — not reproducible or even
  * reliably measurable here (see measurements.md's own "Known gaps"). This reproduces the FEELING
- * with a plain CSS 3D transform on a `.cover-art` <img>, driven by scroll position (every skin's
- * cover) and pointer position (desktop, hover-capable only) — but ONLY ever starts listening when
- * `html.motion-ok` is already true at the moment a document's cover is built; it is reevaluated
- * every time sync() runs (skin switch, live Aa menu change), so turning Motion off or triggering
- * prefers-reduced-motion mid-session tears the listeners down on the very next sync(), and no
- * transform is ever written once motion is off — the cover is simply static.
+ * with a plain CSS 3D transform on the `.press-jacket` panel (round 2: scoped to the jacket
+ * alone, not the whole cover -- the text column stays still; see skins-press.css), driven by
+ * scroll position (every skin's cover) and pointer position (desktop, hover-capable only) — but
+ * ONLY ever starts listening when `html.motion-ok` is already true at the moment a document's
+ * cover is built; it is reevaluated every time sync() runs (skin switch, live Aa menu change), so
+ * turning Motion off or triggering prefers-reduced-motion mid-session tears the listeners down on
+ * the very next sync(), and no transform is ever written once motion is off — the jacket is
+ * simply static.
  */
 (function () {
   'use strict';
@@ -61,7 +73,16 @@
   }
   function ensureContrast(hex, bg, min) {
     if (contrastRatio(hex, bg) >= min) return hex;
-    var bias = luminance(bg) < 0.5 ? '#ffffff' : '#000000';
+    // Round 2 fix: the bias used to be picked by `luminance(bg) < 0.5 ? white : black` -- but the
+    // actual luminance where white/black give EQUAL contrast (the WCAG ratio formula's own
+    // +0.05 offset) is around 0.179, not 0.5. Every pre-existing call site only ever targeted a
+    // fixed, clearly-light (~0.86) or clearly-dark (~0.02) surface, so the wrong cutoff never
+    // showed a wrong answer there -- but deriveCoverInkForBg (round 2) checks against a
+    // dynamically-derived --press-bg that can land anywhere, including medium grays in the
+    // 0.18-0.5 range the old cutoff gets backwards (it picked white for a bg where black is
+    // actually the far-better choice). Picking whichever of white/black objectively contrasts
+    // more is correct for every luminance, not just the two extremes.
+    var bias = contrastRatio('#ffffff', bg) >= contrastRatio('#000000', bg) ? '#ffffff' : '#000000';
     for (var step = 1; step <= 20; step++) {
       var candidate = mix(hex, bias, step / 20);
       if (contrastRatio(candidate, bg) >= min) return candidate;
@@ -109,6 +130,31 @@
     var base = useLight ? light : dark;
     var other = useLight ? dark : light;
     return contrastRatio(base, avg) >= contrastRatio(other, avg) ? base : other;
+  }
+
+  // Round 2: title/meta/deck/byline now sit on the flat --press-bg tint (deriveFromAverage's own
+  // `bg` above), never directly on the photo -- the jacket redesign's whole point. deriveCoverInk
+  // picks a candidate against the raw photo average (kept unchanged, still independently tested
+  // above); this wraps it with one explicit ensureContrast floor against the ACTUAL surface that
+  // text now sits on, so the two can never drift apart (bg is a blend toward a light paper, which
+  // in practice only ever makes deriveCoverInk's own choice contrast MORE, not less -- but this
+  // makes that guarantee explicit and provable instead of relying on that happening to hold).
+  //
+  // Tried (and reverted) also flooring against the fixed static --paper here, to satisfy a
+  // shared cross-skin e2e check that reads a skin's meta-line colour against `document.body`'s
+  // background: for an extreme near-black cover average, bg lands around luminance 0.16 (needs a
+  // LIGHT ink to clear 4.5:1 -- black itself only reaches ~4.1:1 there) while the static light
+  // --paper sits at luminance 0.86 (needs a DARK ink) -- no single colour clears both floors at
+  // once, so chaining a second ensureContrast() call there didn't produce a safer colour, it
+  // produced one that satisfied paper by sacrificing bg down to a near-1:1 pair (proven by a unit
+  // test before reverting it). bg is what the reader ACTUALLY sees behind this text; that check's
+  // own `document.body`-background assumption is the thing that doesn't hold for press (every
+  // other skin's cover has no background of its own, so body IS the right proxy there) -- fixed
+  // on the e2e side instead (e2e/run.mjs's contrast helper), not here.
+  function deriveCoverInkForBg(rgb, isDarkTheme) {
+    var ink = deriveCoverInk(rgb);
+    var bg = deriveFromAverage(rgb, isDarkTheme).bg;
+    return ensureContrast(ink, bg, 4.5);
   }
 
   // Only ever a same-origin upload path, a data: image, or an https URL -- the exact set a
@@ -170,13 +216,19 @@
     teardownMotion();
     if (!motionOk() || !artEl) return;
     var d = document.documentElement;
+    // Round 2: the tilt target is the `.press-jacket` wrapper, not the whole `.doc-cover` --
+    // only the jacket panel tilts now, the text column beside/below it stays put (see
+    // skins-press.css's cover-section header comment). Falls back to `.doc-cover` if, somehow,
+    // no jacket wrapper is present (defensive only -- sync() below always wraps art before
+    // calling this; kept so a future caller shape change degrades gracefully, not silently).
+    var jacket = artEl.closest('.press-jacket') || artEl.closest('.doc-cover');
     var ticking = false;
     function onScroll() {
       if (ticking) return;
       ticking = true;
       requestAnimationFrame(function () {
         ticking = false;
-        var r = artEl.closest('.doc-cover').getBoundingClientRect();
+        var r = jacket.getBoundingClientRect();
         var vh = window.innerHeight || document.documentElement.clientHeight;
         // -1 (cover far below viewport) .. 0 (centred) .. 1 (scrolled well past) -- clamped so
         // the tilt never exceeds a few degrees even on a very tall page.
@@ -186,23 +238,22 @@
       });
     }
     function onMove(e) {
-      var r = artEl.getBoundingClientRect();
+      var r = jacket.getBoundingClientRect();
       var px = (e.clientX - r.left) / r.width - 0.5, py = (e.clientY - r.top) / r.height - 0.5;
       d.style.setProperty('--press-tilt-y', (px * 5).toFixed(2) + 'deg');
       d.style.setProperty('--press-tilt-x', (py * -5).toFixed(2) + 'deg');
     }
     function onLeave() { onScroll(); }
     addEventListener('scroll', onScroll, { passive: true });
-    var cover = artEl.closest('.doc-cover');
     var hoverCapable = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-    if (hoverCapable && cover) {
-      cover.addEventListener('mousemove', onMove);
-      cover.addEventListener('mouseleave', onLeave);
+    if (hoverCapable && jacket) {
+      jacket.addEventListener('mousemove', onMove);
+      jacket.addEventListener('mouseleave', onLeave);
     }
     onScroll();
     state.listeners = [
       function () { removeEventListener('scroll', onScroll); },
-      function () { if (cover) { cover.removeEventListener('mousemove', onMove); cover.removeEventListener('mouseleave', onLeave); } },
+      function () { if (jacket) { jacket.removeEventListener('mousemove', onMove); jacket.removeEventListener('mouseleave', onLeave); } },
     ];
   }
 
@@ -231,7 +282,7 @@
     var d = document.documentElement;
     var isDark = d.getAttribute('data-theme') === 'dark';
     var t = deriveFromAverage(rgb, isDark);
-    var ink = deriveCoverInk(rgb);
+    var ink = deriveCoverInkForBg(rgb, isDark); // round 2: checked against --bg, text's real surface now
     d.style.setProperty('--press-bg', t.bg);
     d.style.setProperty('--press-bg-2', t.bg2);
     d.style.setProperty('--press-accent', t.accent);
@@ -267,6 +318,16 @@
     var cover = document.querySelector('#content > .doc-cover');
     var byline = cover && cover.querySelector('.press-byline');
     if (byline) byline.remove();
+    // Round 2: unwrap the `.press-jacket` div this file added (move the <img> back out as a
+    // direct child of `.doc-cover`, same shape round 1 always left it in) before any OTHER
+    // skin's own dissolveCover()/rebuild runs on this DOM -- leaves no press-only wrapper behind
+    // for a skin that doesn't know about it.
+    var jacket = cover && cover.querySelector(':scope > .press-jacket');
+    if (jacket) {
+      var img = jacket.querySelector('img.cover-art');
+      if (img) cover.insertBefore(img, jacket);
+      jacket.remove();
+    }
     state.coverImg = null; state.artEl = null;
   }
 
@@ -278,15 +339,21 @@
     if (!cover) return;
     ensureByline(cover);
 
-    // Promote the leading image-only paragraph into the cover art, once (idempotent: if
-    // state.artEl is already inside this exact cover, do nothing further structurally).
-    var art = cover.querySelector(':scope > img.cover-art');
+    // Promote the leading image-only paragraph into the jacket's cover art, once (idempotent:
+    // if a `.press-jacket` already wraps a `.cover-art` inside this exact cover, do nothing
+    // further structurally). Round 2: the <img> now lives inside a new `.press-jacket` wrapper
+    // (skins-press.css's grid-positioned, shadowed jacket panel), not as a bare direct child.
+    var jacket = cover.querySelector(':scope > .press-jacket');
+    var art = jacket ? jacket.querySelector('img.cover-art') : null;
     if (!art) {
       var found = findLeadingCoverImg(contentEl);
       if (found) {
         found.img.classList.add('cover-art');
         found.img.removeAttribute('width'); found.img.removeAttribute('height');
-        cover.insertBefore(found.img, cover.firstChild);
+        jacket = document.createElement('div');
+        jacket.className = 'press-jacket';
+        jacket.appendChild(found.img);
+        cover.insertBefore(jacket, cover.firstChild);
         found.p.remove();
         art = found.img;
       }
@@ -295,9 +362,6 @@
 
     if (art) {
       var applyUrl = function () {
-        if (isSafeCoverUrl(art.currentSrc || art.src)) {
-          document.documentElement.style.setProperty('--press-cover-url', 'url("' + (art.currentSrc || art.src) + '")');
-        }
         var rgb = sampleAverageRgb(art);
         if (rgb) applyCoverColours(rgb);
       };
@@ -312,7 +376,7 @@
   window.MDSharePress = {
     sync: sync, teardown: teardown,
     // Exposed for tests/press.test.mjs (pure functions, no DOM needed):
-    deriveFromAverage: deriveFromAverage, deriveCoverInk: deriveCoverInk, isSafeCoverUrl: isSafeCoverUrl,
-    contrastRatio: contrastRatio,
+    deriveFromAverage: deriveFromAverage, deriveCoverInk: deriveCoverInk, deriveCoverInkForBg: deriveCoverInkForBg,
+    isSafeCoverUrl: isSafeCoverUrl, contrastRatio: contrastRatio,
   };
 })();

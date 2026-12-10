@@ -29,6 +29,7 @@ test('press.js defines window.MDSharePress with the expected pure-function surfa
   assert.equal(typeof P.teardown, 'function');
   assert.equal(typeof P.deriveFromAverage, 'function');
   assert.equal(typeof P.deriveCoverInk, 'function');
+  assert.equal(typeof P.deriveCoverInkForBg, 'function');
   assert.equal(typeof P.isSafeCoverUrl, 'function');
   assert.equal(typeof P.contrastRatio, 'function');
 });
@@ -76,6 +77,60 @@ test('deriveCoverInk: picks whichever of cream/near-black ink actually contrasts
   const onLight = P.deriveCoverInk({ r: 245, g: 242, b: 230 });
   assert.notEqual(onDark, onLight, 'a near-black cover and a near-white cover must not pick the same ink colour');
   assert.ok(P.contrastRatio(onDark, '#0a0a0c') > P.contrastRatio(onLight, '#0a0a0c'), 'the ink chosen for a dark cover must be the better-contrasting one');
+});
+
+// Round 2 (press-2026-12-09b, jacket redesign): title/meta/deck/byline now sit on the flat
+// --press-bg tint, never directly on the photo -- deriveCoverInkForBg is the function that
+// actually feeds skins-press.css's --press-cover-ink in that new layout.
+test('deriveCoverInkForBg: the ink it returns always passes WCAG AA (>=4.5:1) against the ACTUAL --press-bg tint derived from the same photo average -- not just against the raw photo average deriveCoverInk alone checks', () => {
+  const P = loadPress();
+  let worst = Infinity;
+  for (let r = 0; r <= 255; r += 17) {
+    for (let g = 0; g <= 255; g += 17) {
+      for (let b = 0; b <= 255; b += 51) {
+        for (const isDark of [false, true]) {
+          const ink = P.deriveCoverInkForBg({ r, g, b }, isDark);
+          const bg = P.deriveFromAverage({ r, g, b }, isDark).bg;
+          worst = Math.min(worst, P.contrastRatio(ink, bg));
+        }
+      }
+    }
+  }
+  assert.ok(worst >= 4.5, `worst-case ink-vs-bg contrast across the sweep was ${worst}:1, must be >= 4.5:1`);
+});
+
+test('deriveCoverInkForBg: a near-black cover average (round-1 PROGRESS.md\'s own worst case, e.g. a black-ink-on-orange illustration) still passes AA against its own derived --press-bg, not just barely under it', () => {
+  const P = loadPress();
+  const ink = P.deriveCoverInkForBg({ r: 6, g: 4, b: 3 }, false);
+  const bg = P.deriveFromAverage({ r: 6, g: 4, b: 3 }, false).bg;
+  assert.ok(P.contrastRatio(ink, bg) >= 4.5, `near-black cover: ink ${ink} vs bg ${bg} = ${P.contrastRatio(ink, bg)}:1, must be >= 4.5:1`);
+});
+
+// Mutation proof: without the ensureContrast floor, deriveCoverInkForBg degrades to plain
+// deriveCoverInk (checked against the photo average, not the actual --bg text sits on) and the
+// sweep above must then find a failing case.
+test('mutation proof: removing the ensureContrast floor in deriveCoverInkForBg lets an unsafe ink-on-bg pair through', () => {
+  const GUARDED = 'return ensureContrast(ink, bg, 4.5);';
+  const UNGUARDED = 'return ink;';
+  assert.equal(SRC.split(GUARDED).length - 1, 1, 'the exact guarded line must exist once in the current source for this mutation to target it');
+  const mutated = SRC.replace(GUARDED, UNGUARDED);
+  assert.notEqual(mutated, SRC);
+  const sandbox = { window: {}, document: { documentElement: { style: { setProperty() {}, removeProperty() {} } } }, addEventListener() {}, removeEventListener() {} };
+  sandbox.window.document = sandbox.document;
+  vm.createContext(sandbox);
+  vm.runInContext(mutated, sandbox);
+  const P = sandbox.window.MDSharePress;
+  let worst = Infinity;
+  for (let r = 0; r <= 255; r += 17) {
+    for (let g = 0; g <= 255; g += 17) {
+      for (let b = 0; b <= 255; b += 51) {
+        const ink = P.deriveCoverInkForBg({ r, g, b }, false);
+        const bg = P.deriveFromAverage({ r, g, b }, false).bg;
+        worst = Math.min(worst, P.contrastRatio(ink, bg));
+      }
+    }
+  }
+  assert.ok(worst < 4.5, 'without the ensureContrast floor, some photo average in the sweep must produce an ink/bg pair under 4.5:1 -- proving the guard is load-bearing');
 });
 
 test('isSafeCoverUrl: accepts the real shapes an uploaded/sanitised <img src> can have; rejects anything that could break out of url("...")', () => {
