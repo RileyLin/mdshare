@@ -241,10 +241,11 @@ version of this; the short version:
     rasterizes that SVG to a PNG and uploads it) when you specifically need it inside a
     `:::gallery` slot, which expects a real uploaded image, not a `data:` URI.
   - **Metaphor** (a feeling/intuition for an abstract idea): generate an illustration with
-    `mdshare-cli image "<scene prompt>" --style oil|ink|paper [--doc ID]` (Every-style classical
-    oil painting / Anthropic-style hand-drawn ink line + one accent / The Pudding-style
-    paper-cutout collage -- pick whichever is this account's chosen default once Riley has
-    picked one, or whichever fits the moment). It runs through Amazon Bedrock on the host's own
+    `mdshare-cli image "<scene prompt>" [--doc ID]` (Riley picked **ink** -- Anthropic-style
+    hand-drawn line + one warm accent -- as the default style on 2026-12-09, so an omitted
+    `--style` already gets it; pass `--style oil` for Every-style classical oil painting or
+    `--style paper` for The Pudding-style paper-cutout collage when one of those fits the moment
+    better). It runs through Amazon Bedrock on the host's own
     instance role (no AWS key ever touches this repo), caches by a hash of the exact prompt so
     the same request is never regenerated or re-billed, and prints the `![alt](media:ID)`
     snippet to paste straight into your document.

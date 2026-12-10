@@ -428,12 +428,13 @@ Only use `mdshare-cli diagram file.svg` (rasterizes that SVG to PNG and uploads 
 :::gallery slot specifically, which needs a real uploaded image, not a data: URI.
 
 METAPHOR (a feeling for an abstract idea, not a fact) -- generate it:
-mdshare-cli image "<scene prompt>" --style oil|ink|paper [--doc ID] [--model ID] [--aspect 16:9]
+mdshare-cli image "<scene prompt>" [--style oil|ink|paper] [--doc ID] [--model ID] [--aspect 16:9]
+Defaults to --style ink (Riley's picked default, 2026-12-09); oil and paper stay selectable.
 Runs on Amazon Bedrock through the host's own IAM role (no AWS key stored anywhere in this
 repo), caches by a hash of (prompt, style, model, aspect) so an identical call never regenerates
 or re-bills, logs cost to ~/.mdshare/image-costs.jsonl, and prints `![alt](media:<id>)` to paste
-in. styles: oil = Every-style classical oil painting; ink = Anthropic-style hand-drawn line + one
-warm accent color; paper = The Pudding-style paper-cutout collage.
+in. styles: ink (default) = Anthropic-style hand-drawn line + one warm accent color; oil =
+Every-style classical oil painting; paper = The Pudding-style paper-cutout collage.
 
 NEVER ask for words/numbers/a caption drawn INSIDE a metaphor image -- image models render text
 (worst of all Chinese) as garbled nonsense. `mdshare-cli image` refuses prompts phrased that way

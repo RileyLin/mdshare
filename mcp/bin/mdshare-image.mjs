@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// mcp/bin/mdshare-image.mjs — `mdshare-cli image "<scene prompt>" --style oil|ink|paper
-// [--doc ID] [--model ID] [--aspect 16:9] [--force]`. Generates ONE metaphor illustration
+// mcp/bin/mdshare-image.mjs — `mdshare-cli image "<scene prompt>" [--style oil|ink|paper]
+// [--doc ID] [--model ID] [--aspect 16:9] [--force]`. --style defaults to 'ink' (Riley's picked
+// default, 2026-12-09). Generates ONE metaphor illustration
 // through Amazon Bedrock's Stability AI image models, then uploads it through the existing
 // media API (POST /api/media -> PUT signed URL -> finalize, via mdshare-cli.mjs's own
 // uploadMediaFile, same path a browser upload or `create paste --attach` already uses) and
@@ -38,7 +39,7 @@ import { request as httpsRequest } from 'node:https';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { IMAGE_STYLES, PRICE_PER_IMAGE_USD, requestsTextInImage } from '../lib/image-styles.mjs';
+import { IMAGE_STYLES, PRICE_PER_IMAGE_USD, requestsTextInImage, DEFAULT_STYLE } from '../lib/image-styles.mjs';
 
 const CACHE_DIR = join(homedir(), '.mdshare', 'image-cache');
 const MANIFEST_PATH = join(CACHE_DIR, 'manifest.json');
@@ -166,10 +167,12 @@ function appendCostLog(entry) {
 
 function usage() {
   return [
-    'usage: mdshare-cli image "<scene prompt>" --style oil|ink|paper [--doc ID] [--model ID] [--aspect 16:9] [--force]',
+    'usage: mdshare-cli image "<scene prompt>" [--style oil|ink|paper] [--doc ID] [--model ID] [--aspect 16:9] [--force]',
     '',
-    '  --style   oil (Every classical oil painting) | ink (Anthropic hand-drawn line + one accent)',
-    '            | paper (The Pudding paper-cutout collage). Required.',
+    `  --style   oil (Every classical oil painting) | ink (Anthropic hand-drawn line + one accent)`,
+    `            | paper (The Pudding paper-cutout collage). Optional, defaults to '${DEFAULT_STYLE}'`,
+    `            (Riley's picked default, 2026-12-09); oil and paper stay fully selectable with an`,
+    `            explicit --style.`,
     '  --doc     an existing paste id to attach the uploaded media to (optional).',
     '  --model   override the style\'s default Bedrock model id (optional).',
     '  --aspect  default 16:9.',
@@ -189,9 +192,9 @@ export async function runImageCli(argv, deps) {
   const prompt = positional[0];
   if (!prompt) { process.stderr.write(usage() + '\n'); process.exitCode = 1; return; }
 
-  const styleName = typeof flags.style === 'string' ? flags.style : null;
-  if (!styleName || !IMAGE_STYLES[styleName]) {
-    process.stderr.write(`--style is required and must be one of: ${Object.keys(IMAGE_STYLES).join(', ')}\n\n${usage()}\n`);
+  const styleName = typeof flags.style === 'string' ? flags.style : DEFAULT_STYLE;
+  if (!IMAGE_STYLES[styleName]) {
+    process.stderr.write(`--style must be one of: ${Object.keys(IMAGE_STYLES).join(', ')}\n\n${usage()}\n`);
     process.exitCode = 1;
     return;
   }

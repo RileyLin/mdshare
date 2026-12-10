@@ -2,14 +2,22 @@
 // prompt + negative prompt + model lives together in ONE file per plan.zh.md's instruction, so
 // changing a style's look (or its model, after a price/quality change) is a one-line edit here,
 // not a hunt across files. Riley picked the default style via the question card on
-// /v/VAfoXL3rFd (samples-receipt.json has the answer once he taps it); until then all three stay
-// equally available and the CLI requires an explicit --style.
+// /v/VAfoXL3rFd (samples-receipt.json has the answer): 'ink'. All three styles stay fully
+// selectable with an explicit --style; omitting the flag now gets `ink` (DEFAULT_STYLE below).
 //
 // Model choice per style (chosen 2026-12-09 by generating the same scene on both candidate
 // models for every style and comparing output — see projects/mdshare/images-2026-12-09/REPORT.zh.md):
 // SD3.5 Large composes the oil and paper scenes better and is ~40% faster; Stable Image Ultra's
 // softer, more monochrome wash matches the "hand-drawn ink + one accent" brief better than
 // SD3.5's fuller-color output for that one style. Overridable per call with --model.
+//
+// Default style (Riley's card answer, 2026-12-09, projects/mdshare/images-2026-12-09/DECISIONS.md
+// "card on /v/VAfoXL3rFd"): 'ink' (the Anthropic-like hand-drawn line + one warm accent). `--style`
+// on `mdshare-cli image` is now optional and falls back to this; oil and paper stay fully
+// selectable with an explicit `--style oil|paper`, they are just no longer the thing you get by
+// omitting the flag.
+export const DEFAULT_STYLE = 'ink';
+
 export const IMAGE_STYLES = {
   oil: {
     label: 'Every 风格：古典油画',

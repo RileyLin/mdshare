@@ -217,12 +217,12 @@ window.MDShareContract = {
     },
     "diagramVsMetaphor": {
       "diagram": "For anything that must be ACCURATE (a process, an architecture, a number/before-after comparison): write it as an SVG (an inline ![alt](data:image/svg+xml;base64,<...>) image, or `mdshare-cli diagram file.svg` for a :::gallery slot) with real <text> elements. 100% accurate, matches the page’s skin colors, effectively free.",
-      "metaphor": "For a feeling/intuition about an abstract idea (what does \"agent compaction\" FEEL like?): generate an illustration with `mdshare-cli image \"<scene>\" --style oil|ink|paper`. NEVER ask the image model to draw words/numbers into the picture -- it renders text (worst of all Chinese) as garbled nonsense. Write the explanation in the surrounding prose/alt text/caption instead; the image only needs to carry the feeling."
+      "metaphor": "For a feeling/intuition about an abstract idea (what does \"agent compaction\" FEEL like?): generate an illustration with `mdshare-cli image \"<scene>\"` (defaults to --style ink; --style oil|paper also available). NEVER ask the image model to draw words/numbers into the picture -- it renders text (worst of all Chinese) as garbled nonsense. Write the explanation in the surrounding prose/alt text/caption instead; the image only needs to carry the feeling."
     },
     "noTextInGeneratedImages": "A metaphor image must never contain letters, numbers, or any other text drawn inside it. mdshare-cli image already refuses prompts that ask for this -- see its own error message for exactly which phrasings trigger the refusal.",
     "altAndCaptionRequired": "Every image needs real alt text (what it shows, in one phrase) and, for a metaphor image, a one-sentence caption in the prose right before or after it naming the idea it illustrates -- the image alone never carries the explanation.",
     "tools": {
-      "cliImage": "mdshare-cli image \"<scene prompt>\" --style oil|ink|paper [--doc ID] [--model ID] [--aspect 16:9] [--force] -- generates via Bedrock, refuses text-in-image prompts, uploads, caches by prompt hash, logs cost.",
+      "cliImage": "mdshare-cli image \"<scene prompt>\" [--style oil|ink|paper] [--doc ID] [--model ID] [--aspect 16:9] [--force] -- generates via Bedrock, defaults to --style ink (Riley's picked default, 2026-12-09; oil and paper stay selectable), refuses text-in-image prompts, uploads, caches by prompt hash, logs cost.",
       "cliDiagram": "mdshare-cli diagram file.svg [--doc ID] -- rasterizes an SVG you wrote to PNG and uploads it, for a :::gallery slot only; prefer an inline data: URI for anywhere else."
     }
   },

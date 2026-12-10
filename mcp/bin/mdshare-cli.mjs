@@ -718,6 +718,15 @@ async function main() {
       if (command === 'diagram') return runDiagramCli([command, ...rest], { uploadMediaFile });
       return runImageCli([command, ...rest], { uploadMediaFile });
     }
+    // Real images (images-2026-12-09, decision cards on /v/yeDj9BItHu: AI images + screenshots
+    // only, no stock photos): `screenshot` captures a real page (optionally cropped/highlighted)
+    // and `logo` fetches a company's own icon from its site, both via the same Playwright
+    // Chromium as `diagram` -- own file for the same broken-dependency isolation reason.
+    case 'screenshot': case 'logo': {
+      const { runScreenshotCli, runLogoCli } = await import(new URL('./mdshare-real.mjs', import.meta.url).href);
+      if (command === 'logo') return runLogoCli([command, ...rest], { uploadMediaFile });
+      return runScreenshotCli([command, ...rest], { uploadMediaFile });
+    }
     default:
       process.stderr.write([
         'mdshare-cli — portable CLI for the mdshare agent API',
@@ -743,12 +752,21 @@ async function main() {
         '      local image/video path already in the markdown and rewrites it to media:<id> first.',
         '  upload <file> [--doc <id>]   direct-to-storage image/video upload; prints {id, markdown}',
         '      (png/jpeg/webp/gif/mp4(h264)/webm; 15MB image / 100MB video cap; needs documents:write)',
-        '  image "<scene prompt>" --style oil|ink|paper [--doc ID] [--model ID] [--aspect 16:9] [--force]',
-        '      generate ONE metaphor illustration via Bedrock (instance role, no stored keys), cached by',
+        '  image "<scene prompt>" [--style oil|ink|paper] [--doc ID] [--model ID] [--aspect 16:9] [--force]',
+        '      generate ONE metaphor illustration via Bedrock (instance role, no stored keys); --style',
+        '      defaults to ink (Riley\'s picked default, 2026-12-09; oil/paper also selectable). Cached by',
         '      (prompt,style,model,aspect) hash, cost logged to ~/.mdshare/image-costs.jsonl. Refuses',
         '      prompts asking for text/words drawn INSIDE the image -- see public/agents.md image guidance.',
         '  diagram <file.svg> [--doc ID]   rasterize an agent-written SVG to PNG and upload it (for a',
         '      :::gallery slot only -- an inline ![alt](data:image/svg+xml;base64,...) needs no upload)',
+        '  screenshot <url> [--selector CSS] [--highlight "CSS or text"] [--width 1280|390] [--full]',
+        '      [--doc ID] [--alt "..."]   capture a REAL page (company site, product, job post,',
+        '      published chart), dismiss common cookie banners (best effort), optionally highlight',
+        '      an element/text, crop to --selector, upload, and print the snippet plus a caption line',
+        '      with the source URL and capture date. Refuses non-http(s) and private/localhost URLs.',
+        '  logo <domain> [--doc ID]   fetch the company\'s OWN logo from its site (apple-touch-icon,',
+        '      <link rel="icon">, og:image fallback, or a header SVG logo) and upload it -- no',
+        '      third-party logo API, no signup.',
         '  translate <id> --of <original id> [--lang zh|en]  |  translate <id> --unlink',
         '  collection <id> <slug>  |  collection <id> --none   (the whole version family)',
         '  collections [<slug>] [--json]   list collections, or one collection\'s contents',
