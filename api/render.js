@@ -142,7 +142,7 @@ function docPage({ id, title, markdown, owner, row, version, structure, docStyle
     agentTokenOrigin: !!agentTokenOrigin,
   };
   // Only reached after isVisible(): the viewer may read /raw/:id, so advertising it leaks nothing.
-  return `${head({ title: `${title} — mdshare`, alternate: `/raw/${encodeURIComponent(id)}`, shell: docShellHint(markdown) ? `doc:${docShellHint(markdown)}` : 'doc' })}
+  return `${head({ title: `${title} — mdshare`, alternate: `/raw/${encodeURIComponent(id)}`, shell: `doc:${docShellHint(markdown, docStyle && docStyle.style && docStyle.style.skin)}` })}
 <body>
 <div class="progress" aria-hidden="true"><i id="progress"></i></div>
 ${header({ crumbs, right })}

@@ -86,9 +86,10 @@ export async function runPressShellFlag(ctx, ok, h) {
     await h.gotoResilient(page, `${ctx.serverUrl}/v/${doc.id}`, { waitUntil: 'load' });
     ok((await shellState(page)).shell === 'press', 'the opt-in persists on this device (localStorage)');
     await h.gotoResilient(page, `${ctx.serverUrl}/dashboard`, { waitUntil: 'load' });
-    ok((await shellState(page)).shell === null, 'pages that cannot host the shell (Library) stay on the default even when opted in');
+    const lib = await shellState(page);
+    ok(lib.shell === 'press' && lib.page === 'page' && await page.locator('.ps-bar, .ps-stage').count() === 0, `other pages (Library) take the press look but build no press frame (${JSON.stringify(lib)})`);
     await h.gotoResilient(page, `${ctx.serverUrl}/v/${doc.id}?shell=default`, { waitUntil: 'load' });
-    ok((await shellState(page)).shell === null && await page.evaluate(() => localStorage.getItem('mds_shell')) === null, '?shell=default turns it off and clears the opt-in');
+    ok((await shellState(page)).shell === null && await page.evaluate(() => localStorage.getItem('mds_shell')) === 'classic', '?shell=default (alias of classic) turns it off and saves the classic choice');
   }, { viewport: { width: 1280, height: 900 } });
 
   // frontmatter opt-in works for a visitor with no stored preference; `shell: default` pins it off

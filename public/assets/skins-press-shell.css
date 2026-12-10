@@ -124,7 +124,7 @@ html[data-shell="press"][data-shell-page="doc"] .ps-col-head { display: flex; fl
 html[data-shell="press"] .ps-esc { align-self: flex-start; }
 html[data-shell="press"] .ps-kicker { margin: 0; padding-top: 8px; border-top: 1px solid var(--ps-hair); color: var(--ink); }
 html[data-shell="press"][data-shell-page="doc"] .ps-col .app-header {
-  position: static; height: auto; min-height: 0; margin: 0 0 6px; padding: 0 0 10px; background: none; border: 0; box-shadow: none; backdrop-filter: none;
+  position: relative; z-index: 45; height: auto; min-height: 0; margin: 0 0 6px; padding: 0 0 10px; background: none; border: 0; box-shadow: none; backdrop-filter: none;
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
 }
 html[data-shell="press"][data-shell-page="doc"] .ps-col .app-header .wordmark,
@@ -189,6 +189,8 @@ html[data-shell="press"] .md-question { border: 1px solid var(--ps-hair); backgr
 html[data-shell="press"] .mq-choice { border-radius: 0 !important; }
 html[data-shell="press"] .mdock { border-radius: 0 !important; border: 1px solid var(--ps-hair) !important; background: var(--ps-base) !important; box-shadow: 0 -12px 30px -24px rgba(0, 0, 0, .4) !important; }
 html[data-shell="press"] .toast { font-family: var(--mono); letter-spacing: .04em; }
+/* Folded into the ⋯ menu by shell.js foldPills() on the book page; their menus/panels still open. */
+html[data-shell="press"].ps-folded :is(#modes-pill, #restyle-pill) { display: none !important; }
 html[data-shell="press"] :is(.modes-pill, .restyle-pill) { border-radius: 0 !important; background: var(--ps-base) !important; border: 1px solid var(--ps-hair) !important; color: var(--ink) !important; box-shadow: none !important; }
 
 /* ---------- Phones: the book on top (lighter 3D), the text below ---------- */
@@ -233,3 +235,40 @@ html[data-shell="press"]::view-transition-old(root), html[data-shell="press"]::v
 }
 html[data-shell="press"][data-motion="off"] .ps-col { animation: none; }
 html[data-shell="press"][data-motion="off"] .ps-paint-img { transition: none; }
+
+/* ---------- Every other page in the press look (press-default sweep, SWEEP.md) ----------
+   The head boot sets data-shell-page="page" on settings, inbox, library, collections, topics,
+   login, the private gate, 404/expired and the static guide/agents/privacy/home pages. The tokens
+   above already recolour them; these rules convert the leftover classic chrome to the press
+   language: a hairline mono bar, square corners, serif display titles, bracket mono labels. */
+html[data-shell="press"] body > .app-header, html[data-shell="press"] body > header.app-header {
+  background: var(--ps-base) !important; border-bottom: 1px solid var(--ps-hair) !important; box-shadow: none !important; backdrop-filter: none !important;
+}
+html[data-shell="press"] .wordmark { font: 400 17px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink); }
+html[data-shell="press"] .wordmark i { display: none; }
+html[data-shell="press"] .hdr-nav a { font: 500 11px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); background: none !important; padding: 6px 8px; }
+html[data-shell="press"] .hdr-nav a[aria-current="page"] { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+/* Square corners on every chrome surface; reader blocks get theirs from the .prose rules above.
+   Round marks that ARE circles (switch knobs, swatches, timeline dots) keep their shape. */
+html[data-shell="press"] body :not(#content *, .switch, .switch *, .swatches *, .rs-swatch *, .rs-gen-swatches *, .rs-stage-dots *, .rs-del, .mq-dot) { border-radius: 0 !important; }
+html[data-shell="press"] :is(.card, .auth-card, .msg, .set-card, .lib-list, .inbox-list, .popover, .modes-menu, .rm-panel, .rs-sheet, .rs-card) { box-shadow: none !important; }
+html[data-shell="press"] :is(.auth-card, .set-card) { border: 1px solid var(--ps-hair) !important; background: var(--card) !important; }
+html[data-shell="press"] :is(.page-head h1, .msg h1, .auth-card h1, .set-head h2, .center-page h1) { font-family: var(--head); font-weight: 400; letter-spacing: -.02em; }
+html[data-shell="press"] :is(.page-head h1, .msg h1, .auth-card h1):lang(zh) { font-family: 'Noto Serif SC Display', 'Noto Serif SC', var(--head); font-weight: 600; letter-spacing: 0; }
+/* Emoji glyph tiles (🔒 ⌛ 🔑 ✦) become one bracket mono kicker. */
+html[data-shell="press"] :is(.msg .glyph, .auth-card .lock) { display: none; }
+html[data-shell="press"] :is(.msg, .auth-card) > h1::before, html[data-shell="press"] .auth-card > h1::before { content: '[ MDSHARE ]'; display: block; margin: 0 0 14px; font: 500 11px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
+html[data-shell="press"] :is(.auth-card label, .aa-label, .set-row > .lbl, .pop-title, .section-label) { font-family: var(--mono); }
+html[data-shell="press"] :is(.set-row > .lbl, .aa-label) small { font-family: var(--sans); letter-spacing: 0; text-transform: none; }
+html[data-shell="press"] :is(.input, input[type="text"], input[type="search"], input[type="password"], input[type="email"], input[type="url"], textarea, select) { border: 1px solid var(--line-2); background: var(--card); box-shadow: none; }
+html[data-shell="press"] :is(.input, input, textarea, select):focus-visible { outline: 1px solid var(--ink); outline-offset: 1px; }
+html[data-shell="press"] .aa-size button { font-family: var(--mono); }
+/* Small ghost buttons (RESET, ×): the drawn brackets need room or they overprint the label. */
+html[data-shell="press"] .btn.sm:not(.icon) { padding-left: 16px; padding-right: 16px; min-width: max-content; }
+html[data-shell="press"] .style-note { display: block; margin-top: 4px; font: 400 11px/1.4 var(--sans); letter-spacing: 0; text-transform: none; color: var(--ink-3); }
+/* In the press shell the skin row is the Style picker's job (skins only exist on the classic shell). */
+html[data-shell="press"] :is(.aa-group, .set-row):has(> #skin-seg) { display: none; }
+/* Status tags (24h left, ⭐ Kept, Public) as mono labels on a hairline, not coloured chips. */
+html[data-shell="press"] .tag { font: 500 10px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; background: transparent !important; border: 1px solid var(--line-2) !important; color: var(--ink-2) !important; }
+html[data-shell="press"] .tag.soon { border-color: var(--ink-2) !important; color: var(--ink) !important; }
+html[data-shell="press"] .modes-menu [role="menuitem"] { font: 500 12px/1.3 var(--mono); letter-spacing: .04em; }

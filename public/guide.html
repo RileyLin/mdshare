@@ -14,6 +14,41 @@
 <link rel="stylesheet" href="/assets/blocks.css?v=20261208p1">
 <script src="/assets/errors.js?v=20261127cr"></script>
 <script>(function(){try{var d=document.documentElement,s=localStorage,m=function(q){return matchMedia(q).matches;};var t=s.getItem('mdshare-theme');if(t!=='light'&&t!=='dark'&&t!=='paper')t=m('(prefers-color-scheme: dark)')?'dark':'light';d.setAttribute('data-theme',t);var z=parseFloat(s.getItem('mdshare-zoom'));if(z>=0.85&&z<=1.6)d.style.setProperty('--zoom',z);var w=s.getItem('mdshare-width');if(w==='wide')d.setAttribute('data-width','wide');var f=s.getItem('mdshare-font');if(f==='serif')d.setAttribute('data-font','serif');var l=s.getItem('mdshare-leading');if(l==='compact'||l==='loose')d.setAttribute('data-leading',l);if(s.getItem('mdshare-motion')==='off')d.setAttribute('data-motion','off');else if(!m('(prefers-reduced-motion: reduce)')&&'IntersectionObserver' in window)d.classList.add('motion-ok');var sk=s.getItem('mdshare-skin');if(sk==='warm'||sk==='studio'||sk==='editorial')d.setAttribute('data-skin',sk);}catch(e){}})();</script>
+<!-- press-shell:begin -->
+<link rel="stylesheet" href="/assets/skins-press-shell.css?v=20261210pd1">
+<meta name="mds-shell" content="page" data-default="classic">
+<script>(function shellBootFn() {
+  try {
+    var d = document.documentElement, m = document.querySelector('meta[name="mds-shell"]');
+    if (!m) return;
+    var parts = String(m.getAttribute('content') || '').split(':'), page = parts[0], doc = parts[1] || '';
+    if (page !== 'doc' && page !== 'shelf' && page !== 'page') return;
+    var s = window.localStorage, v = '', norm = function (x) { return x === 'press' ? 'press' : (x === 'classic' || x === 'default') ? 'classic' : ''; };
+    var u = new URL(location.href), q = norm(u.searchParams.get('shell'));
+    if (q) {
+      try { s.setItem('mds_shell', q); } catch (e) { /* private mode */ }
+      u.searchParams.delete('shell');
+      history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+    }
+    if (page === 'doc' && norm(doc)) v = norm(doc);
+    else if (q) v = q;
+    else { try { v = norm(s.getItem('mds_shell')); } catch (e) { /* private mode */ } }
+    if (!v) v = m.getAttribute('data-default') === 'press' ? 'press' : 'classic';
+    window.MDS_SHELL = v;
+    if (v === 'press') {
+      d.setAttribute('data-shell', 'press');
+      d.setAttribute('data-shell-page', page);
+      // Cross-document view transitions between press pages only (both sides must opt in), so the
+      // classic shell's navigation is untouched.
+      var vt = document.createElement('style'); vt.textContent = '@view-transition { navigation: auto; }'; document.head.appendChild(vt);
+      // A cross-document transition can be skipped by the browser (e.g. the viewport changed);
+      // that rejects its promises, which is expected, not an error.
+      var quiet = function (e) { var t = e && e.viewTransition; if (t) [t.ready, t.finished, t.updateCallbackDone].forEach(function (p) { if (p && p.catch) p.catch(function () {}); }); };
+      window.addEventListener('pageswap', quiet); window.addEventListener('pagereveal', quiet);
+    }
+  } catch (e) { /* never block first paint on the shell flag; the classic shell just shows */ }
+})();</script>
+<!-- press-shell:end -->
 </head>
 <body>
 <div class="progress" aria-hidden="true"><i id="progress"></i></div>

@@ -227,6 +227,33 @@
     var go = function () { if (window.MDSharePhrase && t && t.isConnected) window.MDSharePhrase.wrap(t); };
     if (window.MDSharePhrase) go(); else window.addEventListener('DOMContentLoaded', go, { once: true });
   }
+  // The floating 阅读模式 / 换个读法 pills fold into the ⋯ menu (press-default sweep): the shell's
+  // chrome is the bar + column head, so nothing floats over the text. Same features, same code
+  // paths: each item just presses the (hidden) pill.
+  function foldPills() {
+    var pop = document.getElementById('more-pop'); if (!pop) return;
+    d.classList.add('ps-folded');
+    var sep = pop.querySelector('.menu-sep');
+    [['modes-pill', '🧭', 'Reading modes'], ['restyle-pill', '✨', 'Restyle']].forEach(function (x) {
+      var b = el('button', 'menu-item ps-fold'); b.type = 'button'; b.setAttribute('role', 'menuitem'); b.setAttribute('data-for', x[0]); b.hidden = true;
+      b.appendChild(el('span', 'ic', x[1])); b.appendChild(el('span', 'ps-fold-t', x[2]));
+      b.addEventListener('click', function (e) {
+        var pill = document.getElementById(x[0]); if (!pill) return;
+        e.stopPropagation(); // the pill's own outside-click closer must not see this click
+        if (window.MDSharePop) window.MDSharePop.close();
+        pill.click();
+      });
+      pop.insertBefore(b, sep || null);
+    });
+    var more = document.getElementById('btn-more');
+    if (more) more.addEventListener('click', function () {
+      Array.prototype.forEach.call(pop.querySelectorAll('.ps-fold'), function (b) {
+        var pill = document.getElementById(b.getAttribute('data-for')), t = pill && pill.querySelector('.t');
+        b.hidden = !pill;
+        if (t && t.textContent.trim()) b.querySelector('.ps-fold-t').textContent = t.textContent.trim(); // the pill's own (localised) label
+      });
+    });
+  }
   function marquee(books, onPick) {
     var wrap = el('nav', 'ps-marquee'); wrap.setAttribute('aria-label', 'Library');
     var track = el('div', 'ps-mq-track');
@@ -411,6 +438,7 @@
     document.body.insertBefore(root, progress ? progress.nextSibling : document.body.firstChild);
     document.body.classList.add('ps-ready');
     phrase(t0);
+    foldPills();
     setPainting(st, p);
     if (handoff) d.classList.add('ps-arrived');
 

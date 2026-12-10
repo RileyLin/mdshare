@@ -12,14 +12,14 @@ import { head, shellBootFn, docShellHint } from '../api/_lib/ui.js';
 const ROOT = path.resolve(new URL('..', import.meta.url).pathname);
 
 // Run the inline boot in a tiny fake browser: one <meta name="mds-shell">, a URL, localStorage.
-function boot({ meta = 'doc', url = 'https://x.test/v/abc', stored = null } = {}) {
+function boot({ meta = 'doc', url = 'https://x.test/v/abc', stored = null, dflt = 'classic' } = {}) {
   const attrs = {}, store = new Map(stored ? [['mds_shell', stored]] : []), replaced = [];
   const ctx = {
     URL, location: { href: url },
     history: { state: null, replaceState: (_s, _t, u) => replaced.push(u) },
     document: {
       documentElement: { setAttribute: (k, v) => { attrs[k] = v; } },
-      querySelector: () => (meta == null ? null : { getAttribute: () => meta }),
+      querySelector: () => (meta == null ? null : { getAttribute: (k) => (k === 'data-default' ? dflt : meta) }),
       createElement: () => ({}), head: { appendChild() {} },
     },
     window: {},
@@ -29,9 +29,9 @@ function boot({ meta = 'doc', url = 'https://x.test/v/abc', stored = null } = {}
   return { shell: ctx.window.MDS_SHELL, attrs, stored: store.get('mds_shell') ?? null, replaced };
 }
 
-test('the default shell stays the default: no flag anywhere -> no data-shell', () => {
+test('with the site default set to classic, no flag anywhere -> no data-shell', () => {
   const r = boot();
-  assert.equal(r.shell, 'default');
+  assert.equal(r.shell, 'classic');
   assert.equal(r.attrs['data-shell'], undefined);
 });
 
@@ -39,12 +39,13 @@ test('flag order: frontmatter > ?shell= > localStorage > default', () => {
   assert.equal(boot({ stored: 'press' }).attrs['data-shell'], 'press');
   assert.equal(boot({ url: 'https://x.test/v/a?shell=press' }).attrs['data-shell'], 'press');
   assert.equal(boot({ meta: 'doc:press' }).attrs['data-shell'], 'press');
-  // frontmatter `shell: default` beats both a stored opt-in and the query
+  // a document's classic hint (`shell: default|classic`, or its own skin) beats both a stored opt-in and the query
   assert.equal(boot({ meta: 'doc:default', stored: 'press', url: 'https://x.test/v/a?shell=press' }).attrs['data-shell'], undefined);
-  // the query beats storage, and ?shell=default clears the stored opt-in (escape hatch)
+  assert.equal(boot({ meta: 'doc:classic', stored: 'press', dflt: 'press' }).attrs['data-shell'], undefined);
+  // the query beats storage, and ?shell=default (alias of classic) saves the classic choice
   const off = boot({ stored: 'press', url: 'https://x.test/v/a?shell=default' });
   assert.equal(off.attrs['data-shell'], undefined);
-  assert.equal(off.stored, null);
+  assert.equal(off.stored, 'classic');
 });
 
 test('?shell=press persists and is stripped from the URL so a copied link does not carry it', () => {
@@ -53,7 +54,7 @@ test('?shell=press persists and is stripped from the URL so a copied link does n
   assert.deepEqual(r.replaced, ['/v/a?x=1#h']);
 });
 
-test('only pages that declare they can host the shell ever get it', () => {
+test('only pages that carry the mds-shell meta (doc, shelf, page) ever get it', () => {
   assert.equal(boot({ meta: null, stored: 'press' }).attrs['data-shell'], undefined);
   assert.equal(boot({ meta: 'library', stored: 'press' }).attrs['data-shell'], undefined);
   const shelf = boot({ meta: 'shelf', stored: 'press' });
@@ -61,18 +62,18 @@ test('only pages that declare they can host the shell ever get it', () => {
   assert.equal(shelf.attrs['data-shell-page'], 'shelf');
 });
 
-test('head(): the press CSS + boot are emitted only for shell-capable pages', () => {
+test('head(): every page carries the press CSS + boot; a page with no shell role is a token-only "page"', () => {
   const plain = head({ title: 't' });
-  assert.ok(!plain.includes('skins-press-shell.css'));
-  assert.ok(!plain.includes('mds-shell'));
+  assert.ok(plain.includes('skins-press-shell.css'));
+  assert.match(plain, /<meta name="mds-shell" content="page" data-default="(press|classic)">/);
   const doc = head({ title: 't', shell: 'doc:press' });
-  assert.ok(doc.includes('<meta name="mds-shell" content="doc:press">'));
+  assert.match(doc, /<meta name="mds-shell" content="doc:press" data-default=/);
   assert.ok(doc.includes('skins-press-shell.css'));
 });
 
 test('docShellHint reads only a valid `shell:` frontmatter value', () => {
   assert.equal(docShellHint('---\nshell: press\n---\n# T'), 'press');
-  assert.equal(docShellHint('---\nshell: default\nask: decide\n---\n# T'), 'default');
+  assert.equal(docShellHint('---\nshell: default\nask: decide\n---\n# T'), 'classic');
   assert.equal(docShellHint('---\nshell: neon\n---\n# T'), '');
   assert.equal(docShellHint('# T\n\nshell: press'), '');
 });

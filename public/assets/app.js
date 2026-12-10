@@ -337,7 +337,43 @@
     Array.prototype.forEach.call(document.querySelectorAll('.table-block[data-view-user]'), function (b) { b.removeAttribute('data-view-user'); });
     if (layoutTables.run) layoutTables.run();
   }
+  // [ STYLE ] picker (press-default 2026-12-10): Press (the default shell), Classic (the previous
+  // default look, exactly), and the built-in skins on the classic shell. The shell is resolved
+  // before first paint by the head boot (api/_lib/ui.js shellBootFn) from localStorage.mds_shell,
+  // so a change saves the choice and reloads. A document that sets its own `shell:`/`skin:` keeps
+  // its look (the boot's first rule); the note says so instead of silently doing nothing.
+  var STYLE_CHOICES = [['press', 'Press'], ['classic', 'Classic'], ['research', 'Research'], ['editorial', 'Editorial'], ['studio', 'Studio'], ['terminal', 'Terminal'], ['notion', 'Notion'], ['digest', 'Digest'], ['origin', 'Origin'], ['linear', 'Linear'], ['raft', 'Raft'], ['press-jacket', 'Jacket']];
+  function currentStyle() {
+    if (window.MDS_SHELL === 'press') return 'press';
+    var sk = pref('skin');
+    if (sk === 'press') return 'press-jacket';
+    return sk && sk !== 'auto' && sk !== 'warm' && sk !== 'custom' ? sk : 'classic';
+  }
+  function docStyleHint() {
+    var m = document.querySelector('meta[name="mds-shell"]'), c = m ? String(m.getAttribute('content') || '') : '';
+    return /^doc:(press|classic)$/.test(c) ? c.slice(4) : '';
+  }
+  function bindStyle() {
+    var seg = $('style-seg'); if (!seg) return;
+    if (!seg.children.length) {
+      STYLE_CHOICES.forEach(function (c) { var b = document.createElement('button'); b.type = 'button'; b.setAttribute('data-v', c[0]); b.textContent = c[1]; seg.appendChild(b); });
+    }
+    setSeg('style-seg', currentStyle());
+    var note = $('style-note'), hint = docStyleHint();
+    if (note && hint) { note.hidden = false; note.textContent = 'This document sets its own style; your choice applies to other pages.'; }
+    if (!once(seg)) return;
+    seg.addEventListener('click', function (e) {
+      var b = e.target.closest('button[data-v]'); if (!b) return;
+      var v = b.getAttribute('data-v');
+      if (v === currentStyle()) return;
+      store.set('mds_shell', v === 'press' ? 'press' : 'classic');
+      store.set(PREFS.skin[0], v === 'press' || v === 'classic' ? 'auto' : (v === 'press-jacket' ? 'press' : v));
+      setSeg('style-seg', v);
+      location.reload();
+    });
+  }
   function bindPrefs() {
+    bindStyle();
     bindSeg('theme-seg', 'theme', function () { withTransition(applyTheme); });
     bindSeg('width-seg', 'width', applyWidth);
     bindSeg('font-seg', 'font', applyFont);

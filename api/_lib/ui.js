@@ -22,12 +22,15 @@ export function dataBlock(value) {
 }
 
 // ---------- Press shell (press-full-2026-12-10, docs/ARCHITECTURE.md) ----------
-// shellBootFn: the inline <head> boot that resolves which shell a page shows (flag order: the
-// document's own `shell:` frontmatter > `?shell=` > localStorage.mds_shell > 'default'). It only
-// ever sets <html data-shell="press"> on a page that declared it can host the shell
-// (`<meta name="mds-shell" content="doc|doc:press|doc:default|shelf">`, written by head()). The
-// default is 'default' and nothing here changes it: promoting press needs Riley's approval.
-// docShellHint(markdown): 'press' | 'default' | '' from the frontmatter `shell:` key.
+// shellBootFn: the inline <head> boot that resolves which shell a page shows. Order (press-default
+// 2026-12-10, TASK-default.md): the document's own frontmatter (`shell:`, or a `skin:` / stored
+// skin, which keeps that skin on the classic shell) > `?shell=press|classic` (persisted) >
+// localStorage.mds_shell (the reader's saved choice: 'press' | 'classic') > the site default
+// (`data-default` on the meta, from DEFAULT_SHELL below). Every page that renders head() carries
+// `<meta name="mds-shell" content="doc[:hint]|shelf|page">`; 'page' pages (settings, inbox, login,
+// 404 ...) take the press tokens + chrome only, shell.js builds frames only on doc + shelf.
+// docShellHint(markdown): 'press' | 'classic' | '' from the frontmatter (`shell: default` is an
+// alias of classic; any `skin:` means classic so a styled document keeps its look).
 // The same leading-frontmatter shape public/assets/render.js's splitFrontmatter() accepts (a
 // `---` block of at most 600 chars of `key: value` lines). We only read three keys from it; an
 // invalid block simply yields nothing, exactly like the renderer ignoring it.
@@ -44,43 +47,52 @@ function frontmatter(md) {
   return { meta, body: String(md).slice(m[0].length) };
 }
 
-export function docShellHint(md) {
-  const v = frontmatter(md).meta.shell;
-  return v === 'press' || v === 'default' ? v : '';
+export function docShellHint(md, storedSkin = '') {
+  const meta = frontmatter(md).meta, v = meta.shell;
+  if (v === 'press') return 'press';
+  if (v === 'classic' || v === 'default') return 'classic';
+  if ((meta.skin && meta.skin !== 'auto') || storedSkin) return 'classic';
+  return '';
 }
 
+// The site default when a page has no document hint and the reader saved no choice.
+// MDSHARE_DEFAULT_SHELL=classic reverts every server-rendered page without a code change.
+export const DEFAULT_SHELL = 'classic';
+export function defaultShell() { return process.env.MDSHARE_DEFAULT_SHELL === 'classic' ? 'classic' : (process.env.MDSHARE_DEFAULT_SHELL === 'press' ? 'press' : DEFAULT_SHELL); }
 
-// Browser code: stringified into an inline <script> by api/_lib/ui.js head(), never called here.
+// Browser code: stringified into an inline <script> by api/_lib/ui.js head() (and copied verbatim
+// into the static public/*.html pages; tests/press-default.test.mjs keeps the copies identical).
 /* eslint-disable no-undef */
 export function shellBootFn() {
   try {
     var d = document.documentElement, m = document.querySelector('meta[name="mds-shell"]');
     if (!m) return;
     var parts = String(m.getAttribute('content') || '').split(':'), page = parts[0], doc = parts[1] || '';
-    if (page !== 'doc' && page !== 'shelf') return;
-    var s = window.localStorage, v = '';
-    var u = new URL(location.href), q = u.searchParams.get('shell');
-    if (q === 'press' || q === 'default') {
-      try { if (q === 'press') s.setItem('mds_shell', 'press'); else s.removeItem('mds_shell'); } catch (e) { /* private mode */ }
+    if (page !== 'doc' && page !== 'shelf' && page !== 'page') return;
+    var s = window.localStorage, v = '', norm = function (x) { return x === 'press' ? 'press' : (x === 'classic' || x === 'default') ? 'classic' : ''; };
+    var u = new URL(location.href), q = norm(u.searchParams.get('shell'));
+    if (q) {
+      try { s.setItem('mds_shell', q); } catch (e) { /* private mode */ }
       u.searchParams.delete('shell');
       history.replaceState(history.state, '', u.pathname + u.search + u.hash);
     }
-    if (doc === 'press' || doc === 'default') v = doc;
-    else if (q === 'press' || q === 'default') v = q;
-    else { try { if (s.getItem('mds_shell') === 'press') v = 'press'; } catch (e) { /* private mode */ } }
-    window.MDS_SHELL = v === 'press' ? 'press' : 'default';
-    if (window.MDS_SHELL === 'press') {
+    if (page === 'doc' && norm(doc)) v = norm(doc);
+    else if (q) v = q;
+    else { try { v = norm(s.getItem('mds_shell')); } catch (e) { /* private mode */ } }
+    if (!v) v = m.getAttribute('data-default') === 'press' ? 'press' : 'classic';
+    window.MDS_SHELL = v;
+    if (v === 'press') {
       d.setAttribute('data-shell', 'press');
       d.setAttribute('data-shell-page', page);
       // Cross-document view transitions between press pages only (both sides must opt in), so the
-      // default shell's navigation is untouched.
+      // classic shell's navigation is untouched.
       var vt = document.createElement('style'); vt.textContent = '@view-transition { navigation: auto; }'; document.head.appendChild(vt);
       // A cross-document transition can be skipped by the browser (e.g. the viewport changed);
       // that rejects its promises, which is expected, not an error.
       var quiet = function (e) { var t = e && e.viewTransition; if (t) [t.ready, t.finished, t.updateCallbackDone].forEach(function (p) { if (p && p.catch) p.catch(function () {}); }); };
       window.addEventListener('pageswap', quiet); window.addEventListener('pagereveal', quiet);
     }
-  } catch (e) { /* never block first paint on the shell flag; the default shell just shows */ }
+  } catch (e) { /* never block first paint on the shell flag; the classic shell just shows */ }
 }
 /* eslint-enable no-undef */
 
@@ -157,10 +169,9 @@ const SHELL_BOOT = `(${shellBootFn.toString()})();`;
 // `alternate`: the raw Markdown URL, only for a page the viewer is allowed to read (api/render.js).
 // `extraHead`: additional markup appended just before `</head>` (e.g. a page-specific stylesheet
 // link); never raw user content.
-// `shell` (press-full-2026-12-10, docs/ARCHITECTURE.md): '' (this page never hosts the press
-// shell -- the default), 'shelf', or 'doc' / 'doc:press' / 'doc:default' (a document page, plus
-// its own `shell:` frontmatter). Only pages that pass it can ever show the press shell; the boot
-// (shellBootFn above) keeps every other page on the default shell.
+// `shell` (press-full-2026-12-10, docs/ARCHITECTURE.md): '' / 'page' (any page: press tokens +
+// chrome when the press shell is on), 'shelf', or 'doc' / 'doc:press' / 'doc:classic' (a document
+// page, plus its own hint from docShellHint). shell.js builds frames only for doc + shelf.
 export function head({ title, description = '', alternate = '', extraHead = '', shell = '' }) {
   return `<!DOCTYPE html>
 <html lang="en">
@@ -186,7 +197,9 @@ ${alternate ? `<link rel="alternate" type="text/markdown" href="${esc(alternate)
 <link rel="stylesheet" href="/assets/variants.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/blocks.css?v=${ASSET_V}">
 <link rel="stylesheet" href="/assets/wow.css?v=${ASSET_V}">
-${shell ? `<link rel="stylesheet" href="/assets/skins-press-shell.css?v=${ASSET_V}">\n<meta name="mds-shell" content="${esc(shell)}">\n<script>${SHELL_BOOT}</script>` : ''}
+<link rel="stylesheet" href="/assets/skins-press-shell.css?v=${ASSET_V}">
+<meta name="mds-shell" content="${esc(shell || 'page')}" data-default="${defaultShell()}">
+<script>${SHELL_BOOT}</script>
 ${extraHead}
 <script>${PREFS_BOOT}</script>
 <script src="/assets/errors.js?v=${ASSET_V}"></script>
@@ -284,6 +297,7 @@ export function libraryNav(current) {
 export function aaControl({ settingsLink = false } = {}) {
   return `<div class="pop-anchor"><button class="btn icon" id="btn-aa" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="aa-pop" title="Reading settings">Aa</button>
 <div class="popover wide" id="aa-pop" role="dialog" aria-label="Reading settings">
+  <div class="aa-group" id="style-group"><div class="aa-label">Style<small class="style-note" id="style-note" hidden></small></div><div class="seg wrap" id="style-seg" role="group" aria-label="Style"></div></div>
   <div class="aa-group"><div class="aa-label">Text size</div><div class="aa-row"><div class="aa-size"><button type="button" id="zoom-out" aria-label="Smaller text">A−</button><output id="zoom-val">100%</output><button type="button" id="zoom-in" aria-label="Larger text">A+</button></div><button class="btn sm ghost" type="button" id="zoom-reset">Reset</button></div></div>
   <div class="aa-group"><div class="aa-label">Theme</div><div class="seg" id="theme-seg"><button type="button" data-v="light">Light</button><button type="button" data-v="paper">Paper</button><button type="button" data-v="dark">Dark</button><button type="button" data-v="system">System</button></div></div>
   <div class="aa-group"><div class="aa-label">Skin</div><div class="seg wrap" id="skin-seg"><button type="button" data-v="auto">Auto</button><button type="button" data-v="warm">Warm</button><button type="button" data-v="studio">Studio</button><button type="button" data-v="editorial">Editorial</button><button type="button" data-v="terminal">Terminal</button><button type="button" data-v="notion">Notion</button><button type="button" data-v="digest">Digest</button><button type="button" data-v="origin">Origin</button><button type="button" data-v="linear">Linear</button><button type="button" data-v="raft">Raft</button><button type="button" data-v="research">Research</button><button type="button" data-v="press">Press</button></div><a class="aa-more" id="aa-restyle-link" href="#">Restyle…<span aria-hidden="true">→</span></a></div>
