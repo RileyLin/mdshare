@@ -28,6 +28,7 @@ const FIRES = {
   'media-line': '# T\n\nMEDIA:/tmp/a.png\n',
   'no-title': 'Just text, no heading.\n',
   'wide-table': '# T\n\n| a | b | c | d | e | f | g | h | i |\n|---|---|---|---|---|---|---|---|---|\n| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |\n',
+  'no-image': '# T\n\ntext with no image anywhere.\n',
   empty: '   \n',
 };
 
@@ -48,16 +49,18 @@ test('short rows are only info (marked pads them), long rows are a warning (cell
 });
 
 const QUIET = [
-  ['pipes inside code spans and escaped pipes', '# T\n\n| cmd | note |\n| --- | --- |\n| `a | b` | x \\| y |\n'],
-  ['a table inside a code block', '# T\n\n```\n| a | b |\n| --- | --- |\n| 1 | 2 | 3 |\n```\n'],
-  ['tilde fences and longer fences', '# T\n\n~~~py\nprint(1)\n~~~\n\n````md\n```js\nx\n```\n````\n'],
-  ['*** as a horizontal rule and bold-italic', '# T\n\n***\n\n***really*** important\n'],
-  ['closed known directives', '# T\n\n:::steps\n### One\nx\n:::\n\n:::note Heads up\ny\n:::\n'],
-  ['a valid mermaid diagram with init', '# T\n\n```mermaid\n%%{init: {"theme":"dark"}}%%\nflowchart LR\nA-->B\n```\n\n```mermaid\nsequenceDiagram\nA->>B: hi\n```\n'],
-  ['html mentioned in inline code', '# T\n\nUse `<script>` tags carefully and `onclick="x"` is bad.\n'],
-  ['links to real sites and localhost in code', '# T\n\n[site](https://example.com) and `http://localhost:3000`\n\n```\ncurl http://127.0.0.1:8080\n```\n'],
-  ['frontmatter before the title', '---\ntables: cards\n---\n# T\n\ntext\n'],
-  ['CJK table', '# 标题\n\n| 方式 | 说明 |\n| --- | --- |\n| 甲 | 很长的一段说明 |\n'],
+  ['pipes inside code spans and escaped pipes', '# T\n\n![x](https://example.com/x.png)\n\n| cmd | note |\n| --- | --- |\n| `a | b` | x \\| y |\n'],
+  ['a table inside a code block', '# T\n\n![x](https://example.com/x.png)\n\n```\n| a | b |\n| --- | --- |\n| 1 | 2 | 3 |\n```\n'],
+  ['tilde fences and longer fences', '# T\n\n![x](https://example.com/x.png)\n\n~~~py\nprint(1)\n~~~\n\n````md\n```js\nx\n```\n````\n'],
+  ['*** as a horizontal rule and bold-italic', '# T\n\n![x](https://example.com/x.png)\n\n***\n\n***really*** important\n'],
+  ['closed known directives', '# T\n\n![x](https://example.com/x.png)\n\n:::steps\n### One\nx\n:::\n\n:::note Heads up\ny\n:::\n'],
+  ['a valid mermaid diagram with init', '# T\n\n![x](https://example.com/x.png)\n\n```mermaid\n%%{init: {"theme":"dark"}}%%\nflowchart LR\nA-->B\n```\n\n```mermaid\nsequenceDiagram\nA->>B: hi\n```\n'],
+  ['html mentioned in inline code', '# T\n\n![x](https://example.com/x.png)\n\nUse `<script>` tags carefully and `onclick="x"` is bad.\n'],
+  ['links to real sites and localhost in code', '# T\n\n![x](https://example.com/x.png)\n\n[site](https://example.com) and `http://localhost:3000`\n\n```\ncurl http://127.0.0.1:8080\n```\n'],
+  ['frontmatter before the title', '---\ntables: cards\n---\n# T\n\n![x](https://example.com/x.png)\n\ntext\n'],
+  ['CJK table', '# 标题\n\n![x](https://example.com/x.png)\n\n| 方式 | 说明 |\n| --- | --- |\n| 甲 | 很长的一段说明 |\n'],
+  ['an image via a gallery block', '# T\n\n:::gallery\n![cover](media:abc1234567)\n:::\n\ntext\n'],
+  ['an inline SVG diagram as a data: URI', '# T\n\n![a bar chart](data:image/svg+xml;base64,AAAA)\n\ntext\n'],
 ];
 for (const [name, md] of QUIET) {
   test(`quiet: ${name}`, () => {
@@ -66,6 +69,14 @@ for (const [name, md] of QUIET) {
     assert.deepEqual(r.warnings.filter((w) => w.rule !== 'wide-table'), [], JSON.stringify(r.warnings));
   });
 }
+
+test('no-image stays quiet once any image markdown exists, and still fires with zero', () => {
+  assert.ok(!rules('# T\n\n![a cat](https://example.com/cat.png)\n\ntext\n').includes('no-image'));
+  assert.ok(rules('# T\n\ntext with no image anywhere.\n').includes('no-image'));
+  const r = lintMarkdown('# T\n\ntext with no image anywhere.\n').warnings.find((w) => w.rule === 'no-image');
+  assert.equal(r.severity, 'info');
+});
+
 
 test('stats: reading time and counts', () => {
   const md = '# 标题\n\n' + '中'.repeat(800) + '\n\n' + 'word '.repeat(220) + '\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n```js\nx\n```\n';

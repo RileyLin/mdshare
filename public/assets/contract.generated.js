@@ -207,6 +207,25 @@ window.MDShareContract = {
       "example": ":::video\nmedia:abc1234567\nThe restyle, before and after.\n:::"
     }
   },
+  "imageGuidance": {
+    "everyDocNeedsAtLeastOne": true,
+    "countByDocType": {
+      "brief/fyi": "1 cover-ish image",
+      "explainer/learn": "1 cover + 1 per major concept, up to about 4 total",
+      "decision memo": "1 cover + a diagram of the options being decided between",
+      "research": "1 cover + a diagram for each comparison/number the doc leans on"
+    },
+    "diagramVsMetaphor": {
+      "diagram": "For anything that must be ACCURATE (a process, an architecture, a number/before-after comparison): write it as an SVG (an inline ![alt](data:image/svg+xml;base64,<...>) image, or `mdshare-cli diagram file.svg` for a :::gallery slot) with real <text> elements. 100% accurate, matches the page’s skin colors, effectively free.",
+      "metaphor": "For a feeling/intuition about an abstract idea (what does \"agent compaction\" FEEL like?): generate an illustration with `mdshare-cli image \"<scene>\" --style oil|ink|paper`. NEVER ask the image model to draw words/numbers into the picture -- it renders text (worst of all Chinese) as garbled nonsense. Write the explanation in the surrounding prose/alt text/caption instead; the image only needs to carry the feeling."
+    },
+    "noTextInGeneratedImages": "A metaphor image must never contain letters, numbers, or any other text drawn inside it. mdshare-cli image already refuses prompts that ask for this -- see its own error message for exactly which phrasings trigger the refusal.",
+    "altAndCaptionRequired": "Every image needs real alt text (what it shows, in one phrase) and, for a metaphor image, a one-sentence caption in the prose right before or after it naming the idea it illustrates -- the image alone never carries the explanation.",
+    "tools": {
+      "cliImage": "mdshare-cli image \"<scene prompt>\" --style oil|ink|paper [--doc ID] [--model ID] [--aspect 16:9] [--force] -- generates via Bedrock, refuses text-in-image prompts, uploads, caches by prompt hash, logs cost.",
+      "cliDiagram": "mdshare-cli diagram file.svg [--doc ID] -- rasterizes an SVG you wrote to PNG and uploads it, for a :::gallery slot only; prefer an inline data: URI for anywhere else."
+    }
+  },
   "builtInSkins": [
     {
       "id": "warm",

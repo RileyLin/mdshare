@@ -357,7 +357,13 @@ export const TOOLS = [
       "advisory). ALWAYS call this BEFORE get_document_style / set_document_style / " +
       "generate_skin / save_skin -- it is the only source of truth for which values are " +
       "currently allowed; a later mdshare release can add axes/values without this tool's shape " +
-      "changing, so don't guess a value from memory.",
+      "changing, so don't guess a value from memory. Also returns 'imageGuidance': every " +
+      "document should carry at least one image (how many depends on doc type -- brief/fyi vs " +
+      "explainer/learn vs decision memo vs research each have their own count), the split " +
+      "between an accurate SVG diagram (real text, for anything that must be correct) and a " +
+      "metaphor illustration (mdshare-kit's `image` CLI command, NEVER with words/numbers drawn " +
+      "inside it -- that command refuses prompts asking for that), and that every image needs " +
+      "real alt text plus a one-sentence caption naming the idea it illustrates.",
     inputSchema: { type: "object", properties: {} },
   },
   {

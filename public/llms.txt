@@ -416,6 +416,35 @@ motion: lively        (calm | lively | off; the showcase blocks' default choreog
 ask: review           (dynamic document endings, see below; any short word, default review)
 ---
 
+## Explanatory images (images-2026-12-09): every document should carry at least one
+
+Two kinds, different tool for each -- get_style_contract's `imageGuidance` field is the live,
+authoritative version of this.
+
+DIAGRAM (must be ACCURATE: a process, an architecture, a number comparison) -- write it yourself
+as an SVG with real `<text>` elements and embed it inline, no upload needed:
+![a short description](data:image/svg+xml;base64,<base64 of the SVG file>)
+Only use `mdshare-cli diagram file.svg` (rasterizes that SVG to PNG and uploads it) for a
+:::gallery slot specifically, which needs a real uploaded image, not a data: URI.
+
+METAPHOR (a feeling for an abstract idea, not a fact) -- generate it:
+mdshare-cli image "<scene prompt>" --style oil|ink|paper [--doc ID] [--model ID] [--aspect 16:9]
+Runs on Amazon Bedrock through the host's own IAM role (no AWS key stored anywhere in this
+repo), caches by a hash of (prompt, style, model, aspect) so an identical call never regenerates
+or re-bills, logs cost to ~/.mdshare/image-costs.jsonl, and prints `![alt](media:<id>)` to paste
+in. styles: oil = Every-style classical oil painting; ink = Anthropic-style hand-drawn line + one
+warm accent color; paper = The Pudding-style paper-cutout collage.
+
+NEVER ask for words/numbers/a caption drawn INSIDE a metaphor image -- image models render text
+(worst of all Chinese) as garbled nonsense. `mdshare-cli image` refuses prompts phrased that way
+up front. Put the explanation in your prose instead: a one-sentence caption right next to the
+image, plus real alt text describing what's shown.
+
+How many, by doc type: brief/fyi = 1 cover-ish image. explainer/learn = 1 cover + 1 per major
+concept, up to ~4 total. decision memo = 1 + a diagram of the options being decided between.
+research = 1 + a diagram per comparison/number the doc leans on. This is a convention, not an
+enforced limit -- a document with zero images gets a soft `no-image` lint note, never a block.
+
 ## Document endings (dynamic, 2026-12-06)
 
 Every document used to end with a hard-coded verdict bar (可以/可以但…/不行), as if every

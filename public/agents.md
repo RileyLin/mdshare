@@ -129,7 +129,7 @@ the server doesn't actually have):
 | `resolve_feedback` | mark feedback resolved/dismissed, optionally linking the revision and an inline `reply` shown under the passage (`activity:write`) |
 | `ack_feedback` | mark a submitted item picked up before you've finished the fix -- the owner's open page shows it live, no reload (`activity:write`) |
 | `update_inline_card` | update an inline answer card after “让 Kit 核实” (migration 030) -- stamps source: agent, keeps the previous answer as one level of undo (`activity:write`) |
-| `get_style_contract` | the customization contract: built-in skins, your saved skins, every variant axis + allowed values + when to use each, and the `:::scrolly`/`:::stat`/`:::before-after`/`:::gallery`/`:::video` content blocks with a copy-pasteable example each (`style:read`) |
+| `get_style_contract` | the customization contract: built-in skins, your saved skins, every variant axis + allowed values + when to use each, the `:::scrolly`/`:::stat`/`:::before-after`/`:::gallery`/`:::video` content blocks with a copy-pasteable example each, and `imageGuidance` (how many images per doc type, the diagram-vs-metaphor split, and that a generated image must never contain text) (`style:read`) |
 | `get_document_style` | a document's current style metadata (`style:read`) |
 | `set_document_style` | merge-patch a document's style metadata, no new version, `null` clears an axis (`style:write`) |
 | `generate_skin` | preview colour/font tokens from a one-sentence description -- not saved (`style:write`) |
@@ -221,6 +221,39 @@ flowchart LR
    able to do that, even without a dedicated tool for it.
 6. A 403 names the exact scope you're missing (`style:read` or `style:write`) in its error; a
    400/401/404/429 are unrelated to scope and say so plainly.
+
+## Images: every document should have at least one
+
+A document with zero images reads flat next to one with even a single good one -- `npm run check`
+(the publish-time lint, api/\_lib/lint.js) now says so with a soft `no-image` info warning, never a
+block. Call `get_style_contract` and read its `imageGuidance` field for the current, authoritative
+version of this; the short version:
+
+- **How many, by doc type:** a brief/fyi needs 1 cover-ish image; an explainer/learn doc wants 1
+  cover + 1 per major concept (up to about 4 total); a decision memo wants 1 + a diagram of the
+  options being decided between; a research doc wants 1 + a diagram for each comparison/number it
+  leans on.
+- **Diagram vs. metaphor -- pick the right tool, not the prettier one:**
+  - **Diagram** (must be ACCURATE -- a process, an architecture, a number comparison): write it
+    yourself as an SVG with real `<text>` elements, then embed it inline as
+    `![alt](data:image/svg+xml;base64,<base64 of the SVG bytes>)` -- no upload needed, stays a
+    crisp vector, 100% correct, costs nothing. Only use `mdshare-cli diagram file.svg` (which
+    rasterizes that SVG to a PNG and uploads it) when you specifically need it inside a
+    `:::gallery` slot, which expects a real uploaded image, not a `data:` URI.
+  - **Metaphor** (a feeling/intuition for an abstract idea): generate an illustration with
+    `mdshare-cli image "<scene prompt>" --style oil|ink|paper [--doc ID]` (Every-style classical
+    oil painting / Anthropic-style hand-drawn ink line + one accent / The Pudding-style
+    paper-cutout collage -- pick whichever is this account's chosen default once Riley has
+    picked one, or whichever fits the moment). It runs through Amazon Bedrock on the host's own
+    instance role (no AWS key ever touches this repo), caches by a hash of the exact prompt so
+    the same request is never regenerated or re-billed, and prints the `![alt](media:ID)`
+    snippet to paste straight into your document.
+- **Never ask for text inside a generated metaphor image.** Image models render words -- worst of
+  all Chinese -- as garbled nonsense; `mdshare-cli image` already refuses prompts that ask for a
+  sign/label/caption drawn INSIDE the picture. Write that sentence in your prose instead: a
+  one-sentence caption right before or after the image, naming the idea it illustrates, plus real
+  alt text describing what's shown. The image only has to carry the feeling; the words are the
+  page's job.
 
 ## Document endings: ask, and your own questions
 

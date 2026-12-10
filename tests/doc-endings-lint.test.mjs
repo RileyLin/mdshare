@@ -33,7 +33,7 @@ test('an UNCLOSED :::question still warns -- it opens/closes like any other dire
 });
 
 test(':::verdict (the bare marker, no body, no closing fence) is recognised with NO warning at all', () => {
-  const md = '# T\n\nSome text.\n\n:::verdict\n\nMore text.\n';
+  const md = '# T\n\n![x](media:abc1234567)\n\nSome text.\n\n:::verdict\n\nMore text.\n';
   const r = lintMarkdown(md).warnings;
   assert.deepEqual(r, [], `a bare :::verdict marker must produce zero warnings (got ${JSON.stringify(r)})`);
 });
@@ -98,7 +98,7 @@ test('F8: ":::verdict please" and ":::verdict:" are NOT the real marker -- lint 
 });
 
 test('F8: a bare ":::verdict" line still gets zero warnings (control)', () => {
-  const r = lintMarkdown('# T\n\n:::verdict\n\nMore text.\n').warnings;
+  const r = lintMarkdown('# T\n\n![x](media:abc1234567)\n\n:::verdict\n\nMore text.\n').warnings;
   assert.deepEqual(r, []);
 });
 
@@ -108,6 +108,6 @@ test('F8 mutation proof: without the VERDICT_MARKER_FULL_RE check, ":::verdict p
   const mutated = LINT_SRC.replace(OLD, '// MUTATED: F8 check removed');
   assert.notEqual(mutated, LINT_SRC);
   const L = await loadLintFromSrc(mutated);
-  const warns = L.lintMarkdown('# T\n\n:::verdict please\n\nMore text.\n').warnings;
+  const warns = L.lintMarkdown('# T\n\n![x](media:abc1234567)\n\n:::verdict please\n\nMore text.\n').warnings;
   assert.deepEqual(warns, [], 'mutation proof: WITHOUT the check, ":::verdict please" wrongly gets zero warnings (the exact F8 bug)');
 });

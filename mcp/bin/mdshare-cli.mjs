@@ -707,6 +707,17 @@ async function main() {
       if (code) process.exitCode = code;
       return;
     }
+    // Explanatory images (images-2026-12-09): `image` generates a metaphor illustration via
+    // Bedrock and `diagram` rasterizes an agent-written SVG, both uploading through the same
+    // uploadMediaFile() this file already exports for `upload`/`create --attach`. Own file
+    // (mdshare-image.mjs) for the same reason local-render.mjs is separate: a broken/missing
+    // dependency in ONE command (Bedrock reachability, playwright-core) must never break every
+    // other command in this file.
+    case 'image': case 'diagram': {
+      const { runImageCli, runDiagramCli } = await import(new URL('./mdshare-image.mjs', import.meta.url).href);
+      if (command === 'diagram') return runDiagramCli([command, ...rest], { uploadMediaFile });
+      return runImageCli([command, ...rest], { uploadMediaFile });
+    }
     default:
       process.stderr.write([
         'mdshare-cli — portable CLI for the mdshare agent API',
@@ -732,6 +743,12 @@ async function main() {
         '      local image/video path already in the markdown and rewrites it to media:<id> first.',
         '  upload <file> [--doc <id>]   direct-to-storage image/video upload; prints {id, markdown}',
         '      (png/jpeg/webp/gif/mp4(h264)/webm; 15MB image / 100MB video cap; needs documents:write)',
+        '  image "<scene prompt>" --style oil|ink|paper [--doc ID] [--model ID] [--aspect 16:9] [--force]',
+        '      generate ONE metaphor illustration via Bedrock (instance role, no stored keys), cached by',
+        '      (prompt,style,model,aspect) hash, cost logged to ~/.mdshare/image-costs.jsonl. Refuses',
+        '      prompts asking for text/words drawn INSIDE the image -- see public/agents.md image guidance.',
+        '  diagram <file.svg> [--doc ID]   rasterize an agent-written SVG to PNG and upload it (for a',
+        '      :::gallery slot only -- an inline ![alt](data:image/svg+xml;base64,...) needs no upload)',
         '  translate <id> --of <original id> [--lang zh|en]  |  translate <id> --unlink',
         '  collection <id> <slug>  |  collection <id> --none   (the whole version family)',
         '  collections [<slug>] [--json]   list collections, or one collection\'s contents',

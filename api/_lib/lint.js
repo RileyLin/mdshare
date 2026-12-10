@@ -228,6 +228,14 @@ export function lintMarkdown(markdown) {
   if (fence) add('unclosed-fence', 'warn', fence.line, `The code block opened on line ${fence.line} is never closed; everything after it shows as code.`);
   if (directive) add('unclosed-block', 'warn', directive.line, `:::${directive.name} (line ${directive.line}) is never closed; add a line with just ::: after it.`);
   if (!hasH1 && text.trim()) add('no-title', 'info', 1, 'No "# Title" line, so the page and the library show "Untitled".');
+  // Explanatory images (images-2026-12-09): every mdshare doc should carry at least one image --
+  // a cover/metaphor illustration or a diagram -- per public/agents.md's image guidance. This is
+  // a soft nudge (info, same tier as no-title/wide-table), never a block: a status update or a
+  // one-line answer legitimately has none. Matches ANY image markdown anywhere in the raw text
+  // (![alt](media:ID), a data: URI diagram, a real http(s) URL, or one inside a :::gallery --
+  // galleries are just plain ![]() lines as far as this regex is concerned), so it only fires
+  // when there is truly zero visual content in the whole document.
+  if (!/!\[[^\]]*\]\([^)\s]+[^)]*\)/.test(text) && text.trim()) add('no-image', 'info', 1, 'This document has no images (no "![alt](...)" anywhere). Every mdshare doc should carry at least one -- a cover/metaphor illustration (mdshare-cli image) or a diagram (an inline SVG data: URI, or mdshare-cli diagram) -- see public/agents.md\'s image guidance for how many and which kind for this doc type.');
   if (!text.trim()) add('empty', 'warn', 1, 'The document is empty.');
 
   const body = prose.join('\n');
