@@ -53,7 +53,11 @@ test('press draws on the paper with hairlines and mono bracket labels; research 
 });
 
 test('buildContract() and the generated client asset carry the recipes and guidance', () => {
-  assert.deepEqual(buildContract().diagramRecipes, DIAGRAM_RECIPES);
+  assert.deepEqual(buildStaticContract().diagramRecipes, DIAGRAM_RECIPES);
+  // get_style_contract (MCP) cuts a result at 20000 characters: the live contract names each base's recipe by its differences from the default.
+  assert.deepEqual(Object.keys(buildContract().diagramRecipes), Object.keys(DIAGRAM_RECIPES));
+  assert.match(buildContract().diagramRecipes.raft, /look handDrawn/);
+  assert.ok(JSON.stringify(buildContract(), null, 2).length < 19000, 'the contract must stay well under the MCP 20000-character cap');
   assert.deepEqual(buildStaticContract().diagramGuidance, DIAGRAM_GUIDANCE);
   const win = {};
   vm.runInContext(readFileSync(join(ROOT, 'public', 'assets', 'contract.generated.js'), 'utf8'), vm.createContext({ window: win }));

@@ -258,14 +258,13 @@ window.MDShareContract = {
     "howToChoose": "Readers: Aa menu -> Style (Press, Classic, or a skin), saved on their device. A document: frontmatter `shell: classic` (or `shell: press`); a document that sets `skin:` keeps that skin on the classic shell. A link: ?shell=classic or ?shell=press. Local export (npx mdshare render) uses classic."
   },
   "diagramGuidance": {
-    "summary": "Write a normal ```mermaid block; do not style it. The diagram takes the look of the skin the reader sees: fonts, colours, line weight, corner radius, card or transparent background and drawing style all come from that skin’s design tokens, in light and dark. The classic look (base warm) is unchanged; the press shell uses the Press recipe. Motion (draw-on, highlight, %% flow: on) applies under every skin and the press shell, not under the classic look; %% look: works everywhere.",
+    "summary": "Write a normal ```mermaid block; do not style it. It takes the look of the reader’s skin (fonts, colours, weight, corners, card or transparent, drawing style), light and dark. The classic look (base warm) is unchanged; the press shell uses the Press recipe. Motion (draw-on, highlight, %% flow: on) applies under every skin and the press shell, not under the classic look; %% look: works everywhere.",
     "hints": {
-      "look": "First line of the diagram, a Mermaid comment: `%% look: hand` | `%% look: classic` | `%% look: neo`. Forces that drawing style for this one diagram (hand-drawn is already the default only for ink-like skins). Unknown values are ignored.",
-      "flow": "Second hint line: `%% flow: on` puts small dots moving along the edges of a flowchart (data flow). Off by default; skipped when the reader has Motion off."
+      "look": "First line, a Mermaid comment: `%% look: hand` | `%% look: classic` | `%% look: neo`: that drawing style for this one diagram. Unknown values are ignored.",
+      "flow": "`%% flow: on`: dots travel along a flowchart’s edges (data flow). Off by default."
     },
-    "motion": "Diagrams draw on when they scroll into view (about one second), highlight the connected path on hover or tap (flowcharts), and pause off screen. The motion axis (calm | lively | off) and prefers-reduced-motion are respected: off shows the finished diagram at once.",
-    "recipes": "Per-base recipes live in this contract under diagramRecipes (look, background, stroke, radiusScale, text/title/small font tokens, labels, palette, motion). Press draws on the paper with hairlines and mono bracket labels, Research is near-monochrome Inter, Terminal is mono, Raft draws hand-drawn lines; the rest follow their own tokens.",
-    "neverWrite": "Never put colours, fonts or `%%{init}%%` theme blocks in a diagram to match a skin: the skin does that, and a hard-coded colour breaks in dark mode and in other skins."
+    "motion": "Draws on when scrolled into view (about a second), lights the connected path on hover or tap, pauses off screen. The motion axis (calm | lively | off) and prefers-reduced-motion are respected.",
+    "neverWrite": "Never put colours, fonts or `%%{init}%%` themes in a diagram: the skin does that, and they break in dark mode and other skins."
   },
   "diagramRecipes": {
     "warm": {

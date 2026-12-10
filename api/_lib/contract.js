@@ -196,14 +196,13 @@ export const DIAGRAM_RECIPES = {
 };
 // What get_style_contract returns for diagrams: the authoring hints and what each reader sees.
 export const DIAGRAM_GUIDANCE = {
-  summary: 'Write a normal ```mermaid block; do not style it. The diagram takes the look of the skin the reader sees: fonts, colours, line weight, corner radius, card or transparent background and drawing style all come from that skin\u2019s design tokens, in light and dark. The classic look (base warm) is unchanged; the press shell uses the Press recipe. Motion (draw-on, highlight, %% flow: on) applies under every skin and the press shell, not under the classic look; %% look: works everywhere.',
+  summary: 'Write a normal ```mermaid block; do not style it. It takes the look of the reader\u2019s skin (fonts, colours, weight, corners, card or transparent, drawing style), light and dark. The classic look (base warm) is unchanged; the press shell uses the Press recipe. Motion (draw-on, highlight, %% flow: on) applies under every skin and the press shell, not under the classic look; %% look: works everywhere.',
   hints: {
-    look: 'First line of the diagram, a Mermaid comment: `%% look: hand` | `%% look: classic` | `%% look: neo`. Forces that drawing style for this one diagram (hand-drawn is already the default only for ink-like skins). Unknown values are ignored.',
-    flow: 'Second hint line: `%% flow: on` puts small dots moving along the edges of a flowchart (data flow). Off by default; skipped when the reader has Motion off.',
+    look: 'First line, a Mermaid comment: `%% look: hand` | `%% look: classic` | `%% look: neo`: that drawing style for this one diagram. Unknown values are ignored.',
+    flow: '`%% flow: on`: dots travel along a flowchart\u2019s edges (data flow). Off by default.',
   },
-  motion: 'Diagrams draw on when they scroll into view (about one second), highlight the connected path on hover or tap (flowcharts), and pause off screen. The motion axis (calm | lively | off) and prefers-reduced-motion are respected: off shows the finished diagram at once.',
-  recipes: 'Per-base recipes live in this contract under diagramRecipes (look, background, stroke, radiusScale, text/title/small font tokens, labels, palette, motion). Press draws on the paper with hairlines and mono bracket labels, Research is near-monochrome Inter, Terminal is mono, Raft draws hand-drawn lines; the rest follow their own tokens.',
-  neverWrite: 'Never put colours, fonts or `%%{init}%%` theme blocks in a diagram to match a skin: the skin does that, and a hard-coded colour breaks in dark mode and in other skins.',
+  motion: 'Draws on when scrolled into view (about a second), lights the connected path on hover or tap, pauses off screen. The motion axis (calm | lively | off) and prefers-reduced-motion are respected.',
+  neverWrite: 'Never put colours, fonts or `%%{init}%%` themes in a diagram: the skin does that, and they break in dark mode and other skins.',
 };
 
 export const BLOCKS = {
@@ -414,8 +413,16 @@ export function buildContract({ savedSkins = [] } = {}) {
     imageGuidance: IMAGE_GUIDANCE,
     shells: SHELLS,
     diagramGuidance: DIAGRAM_GUIDANCE,
-    diagramRecipes: DIAGRAM_RECIPES,
+    // Differences from the default recipe, one line per base (get_style_contract has a size cap); the client asset below carries the full objects.
+    diagramRecipes: Object.fromEntries(Object.entries(DIAGRAM_RECIPES).map(([k, r]) => [k, describeRecipe(r)])),
   });
+}
+
+// What a base's recipe changes from the default (warm) one: look, background, fonts, labels, palette.
+function describeRecipe(r) {
+  const base = DIAGRAM_RECIPES.warm, diff = [];
+  for (const k of ['look', 'background', 'text', 'title', 'small', 'labels', 'palette']) if (r[k] !== base[k]) diff.push(`${k} ${r[k]}`);
+  return diff.length ? diff.join(', ') : 'same as the default recipe';
 }
 
 // The static subset (no per-owner data) C1b bakes into public/assets/contract.generated.js.
@@ -424,5 +431,5 @@ export function buildStaticContract() {
   // buildContract() already returned a clone, so `rest` is already independent; one more clone
   // of the reshaped result costs little and keeps this function's own output independent too,
   // regardless of how buildContract()'s internals change later.
-  return structuredClone({ ...rest, builtInSkins: skins.builtIn });
+  return structuredClone({ ...rest, diagramRecipes: DIAGRAM_RECIPES, builtInSkins: skins.builtIn });
 }
