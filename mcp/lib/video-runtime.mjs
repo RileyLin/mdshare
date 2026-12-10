@@ -26,8 +26,8 @@ export function installHint() {
   return [
     'mdshare-cli video: the Remotion runtime is not installed (it is deliberately not part of mdshare-cli).',
     '  Run once:   mdshare-cli video --setup',
-    `  That copies the templates to ${runtimeDir()}, runs npm install there (~250 MB) and downloads`,
-    "  Remotion's own headless Chrome (~100 MB). Needs Node 18+, npm and ~1 GB free disk; Linux or macOS, x64 or arm64.",
+    `  That copies the templates to ${runtimeDir()}, runs npm install there and downloads Remotion's own`,
+    '  headless Chrome (about 1 GB on disk in total). Needs Node 18+, npm; Linux or macOS, x64 or arm64.',
     '  Use another folder with MDSHARE_VIDEO_DIR=/path (e.g. a persistent tools directory).',
   ].join('\n');
 }

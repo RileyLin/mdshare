@@ -13,8 +13,9 @@ const { renderMedia, renderStill, selectComposition, ensureBrowser } = await imp
 
 const arg = process.argv[2];
 if (arg === '--setup') {
-  await ensureBrowser({ onBrowserDownload: () => ({ version: null, onProgress: ({ percent }) => process.stderr.write(`\rdownloading Chrome headless shell ${Math.round(percent * 100)}%`) }) });
-  process.stderr.write('\nbrowser ready\n');
+  let lastTen = -1; // one line per 10%: the download reports thousands of fractional updates
+  await ensureBrowser({ onBrowserDownload: () => ({ version: null, onProgress: ({ percent }) => { const ten = Math.floor(percent * 10); if (ten !== lastTen) { lastTen = ten; process.stderr.write(`downloading Chrome headless shell ${ten * 10}%\n`); } } }) });
+  process.stderr.write('browser ready\n');
   process.exit(0);
 }
 if (!arg) { process.stderr.write('usage: node render.mjs <job.json> | --setup\n'); process.exit(2); }
