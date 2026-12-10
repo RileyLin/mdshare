@@ -6799,6 +6799,194 @@ async function runChartTheming(ctx, ok) {
   }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
 }
 
+// ===== Diagram recipes (diagram-motion-2026-12-10): Mermaid diagrams take the reader's skin =====
+// The default look must not change (no recipe attribute, legacy palette); every other base gets a
+// recipe built from its own tokens (fonts, palette, look, background) in light and dark, with
+// readable text on every fill; `%% look:` / `%% flow:` hints are honoured and ignored when unknown;
+// draw-on, edge flow and hover/tap highlight follow the motion axis and reduced motion; Expand and
+// the parse-failure fallback still work.
+const DIAGRAM_SKINS = ['studio', 'editorial', 'terminal', 'notion', 'digest', 'origin', 'linear', 'raft', 'research', 'press'];
+const DIAGRAM_DOC = [
+  '# Diagram skins', '', 'Lead paragraph.', '',
+  '```mermaid', 'flowchart LR', '  A[Request] --> B{Cached?}', '  B -->|yes| C[Serve]', '  B -->|no| D[Compute]', '  D --> C', '```', '',
+  '```mermaid', 'sequenceDiagram', '  participant U as Reader', '  participant S as Server', '  U->>S: GET', '  S-->>U: page', '  Note over U,S: private', '```', '',
+  '```mermaid', 'pie title Time', '  "Render" : 42', '  "Network" : 31', '  "Parse" : 18', '  "Other" : 9', '```', '',
+  '```mermaid', 'xychart-beta', '  title "Reads"', '  x-axis [jan, feb, mar]', '  y-axis "Reads" 0 --> 500', '  bar [120, 260, 420]', '  line [120, 260, 420]', '```', '',
+  '```mermaid', 'timeline', '  title History', '  2024 : Prototype', '  2025 : Skins : Blocks', '```', '',
+  '```mermaid', 'mindmap', '  root((mdshare))', '    Write', '      Markdown', '    Style', '      Skins', '```', '',
+].join('\n');
+async function runDiagramSkins(ctx, ok) {
+  const settle = (page, n) => page.waitForFunction((k) => document.querySelectorAll('#content .mermaid.mermaid-drawn, #content .mermaid.mermaid-failed').length >= k, n, { timeout: 25000 });
+  const open = async (context, id, prefs) => {
+    const page = await openOwner(ctx, context, `/v/${id}`);
+    await page.evaluate((p) => { for (const [k, v] of Object.entries(p)) { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } }, prefs);
+    await gotoResilient(page, `${ctx.serverUrl}/v/${id}`, { waitUntil: 'load' });
+    await waitRendered(page);
+    return page;
+  };
+  const { id } = await seedDoc(ctx, DIAGRAM_DOC);
+  // Real rendered contrast: every label against the fill of the shape it sits on.
+  const contrastFacts = (page) => page.evaluate(() => {
+    const R = window.MDShareRender, parse = (s) => { const m = /(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)/.exec(s || ''); return m ? [+m[1], +m[2], +m[3]] : null; };
+    const pairs = [], add = (label, text, bg) => { const t = parse(text), b = parse(bg); if (t && b) pairs.push({ label, ratio: R.diagramContrast(t, b) }); };
+    const svgs = [...document.querySelectorAll('#content .mermaid svg')], by = {};
+    svgs.forEach((s) => { by[s.getAttribute('aria-roledescription')] = s; });
+    const fl = by['flowchart-v2'];
+    if (fl) fl.querySelectorAll('g.node').forEach((g) => { const sh = g.querySelector('rect.basic, polygon, path.basic, circle'), t = g.querySelector('.nodeLabel, span, p'); if (sh && t) add('flowchart node', getComputedStyle(t).color, getComputedStyle(sh).fill); });
+    const pie = by.pie;
+    if (pie) { const slices = [...pie.querySelectorAll('path.pieCircle')], labels = [...pie.querySelectorAll('text.slice')]; labels.forEach((t, i) => { if (slices[i]) add('pie slice', getComputedStyle(t).fill, getComputedStyle(slices[i]).fill); }); }
+    const sq = by.sequence;
+    if (sq) sq.querySelectorAll('rect.actor').forEach((r) => { const t = r.parentNode.querySelector('tspan') || r.parentNode.querySelector('text'); if (t) add('actor', getComputedStyle(t).fill, getComputedStyle(r).fill); });
+    ['timeline', 'mindmap'].forEach((k) => { const s = by[k]; if (s) s.querySelectorAll('g.timeline-node, g.mindmap-node').forEach((g) => { const bk = g.querySelector('path.node-bkg, rect, circle'), t = g.querySelector('text, .nodeLabel, span, p'); if (bk && t) add(k + ' section', getComputedStyle(t).color && getComputedStyle(t).fill !== 'none' && t.tagName === 'text' ? getComputedStyle(t).fill : getComputedStyle(t).color, getComputedStyle(bk).fill); }); });
+    return { n: pairs.length, min: pairs.length ? Math.min(...pairs.map((p) => p.ratio)) : 0, worst: pairs.sort((a, b) => a.ratio - b.ratio).slice(0, 2) };
+  });
+  const recipeFacts = (page) => page.evaluate(() => {
+    const ms = [...document.querySelectorAll('#content .mermaid')], c = window.MDShareContract, skin = document.documentElement.getAttribute('data-skin') || 'warm';
+    const first = (stack) => (stack || '').split(',')[0].replace(/["']/g, '').trim();
+    const fl = ms[0] && ms[0].querySelector('svg .nodeLabel, svg g.node span, svg g.node p');
+    const rs = getComputedStyle(document.documentElement);
+    return {
+      skin, theme: document.documentElement.getAttribute('data-theme'), drawn: ms.filter((n) => n.classList.contains('mermaid-drawn')).length,
+      recipes: ms.map((n) => n.getAttribute('data-recipe')), looks: ms.map((n) => n.getAttribute('data-look')), bgs: ms.map((n) => n.getAttribute('data-bg')),
+      expect: c && c.diagramRecipes[skin], labelFont: fl ? first(getComputedStyle(fl).fontFamily) : '',
+      tokenFonts: { sans: first(rs.getPropertyValue('--sans')), serif: first(rs.getPropertyValue('--serif')), head: first(rs.getPropertyValue('--head')), mono: first(rs.getPropertyValue('--mono')) },
+      frameBg: ms[0] ? getComputedStyle(ms[0]).backgroundColor : '', overflow: document.documentElement.scrollWidth - innerWidth,
+      stuck: ms.filter((n) => n.getAttribute('data-dg') === 'pre').length,
+    };
+  });
+
+  // 1. The default look is untouched: no recipe, no motion state, the legacy palette and font.
+  await withContext(ctx, async (context) => {
+    const page = await open(context, id, { 'mdshare-skin': null, 'mdshare-theme': 'light' });
+    await settle(page, 6);
+    const f = await page.evaluate(() => {
+      const ms = [...document.querySelectorAll('#content .mermaid')], pie = ms[2].querySelector('path.pieCircle'), node = ms[0].querySelector('g.node span, g.node p');
+      return { attrs: ms.map((n) => ['data-recipe', 'data-look', 'data-bg', 'data-labels', 'data-dg', 'data-dg-run'].filter((a) => n.hasAttribute(a))), pie: getComputedStyle(pie).fill, font: getComputedStyle(node).fontFamily, ov: document.querySelectorAll('#content .dg-flow-ov, #content .dg-n, #content .dg-e').length, hl: document.querySelectorAll('#content svg.dg-hl-ready').length, drawn: ms.filter((n) => n.classList.contains('mermaid-drawn')).length };
+    });
+    ok(f.drawn === 6 && f.attrs.every((a) => a.length === 0) && f.ov === 0 && f.hl === 0, `default look: no recipe, motion or highlight attributes are added (${JSON.stringify(f.attrs)})`);
+    ok(f.pie === 'rgb(231, 174, 146)' && /DM Sans/.test(f.font), `default look keeps its warm pie palette and DM Sans (${f.pie}, ${f.font})`);
+  }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+
+  // 2. Every skin x light/dark: a recipe from its own tokens, readable text on every fill, no overflow.
+  for (const [vp, name] of [[{ width: 1280, height: 900 }, 'desktop'], [{ width: 390, height: 844 }, 'phone']]) {
+    await withContext(ctx, async (context) => {
+      const page = await open(context, id, { 'mdshare-skin': null, 'mdshare-theme': 'light' });
+      for (const skin of DIAGRAM_SKINS) for (const theme of ['light', 'dark']) {
+        if (name === 'phone' && theme === 'dark' && !['press', 'terminal', 'raft'].includes(skin)) continue;
+        await page.evaluate((p) => { localStorage.setItem('mdshare-skin', p.skin); localStorage.setItem('mdshare-theme', p.theme); }, { skin, theme });
+        await gotoResilient(page, `${ctx.serverUrl}/v/${id}`, { waitUntil: 'load' });
+        await waitRendered(page); await settle(page, 6);
+        const f = await recipeFacts(page), c = await contrastFacts(page);
+        const want = f.expect || {};
+        ok(f.drawn === 6 && f.recipes.every((r) => r === skin) && f.looks.every((l) => l === want.look) && f.bgs.every((b) => b === want.background), `${name} ${skin}/${theme}: all 6 diagram types draw with the ${skin} recipe (look ${f.looks[0]}, bg ${f.bgs[0]})`);
+        ok(f.labelFont === f.tokenFonts[want.text], `${name} ${skin}/${theme}: node labels use the skin's ${want.text} font token (${f.labelFont} vs ${f.tokenFonts[want.text]})`);
+        ok(c.n >= 10 && c.min >= 4.5, `${name} ${skin}/${theme}: text on every fill passes 4.5:1 (${c.n} labels, worst ${c.min.toFixed(2)} ${JSON.stringify(c.worst.map((w) => w.label))})`);
+        ok(f.overflow <= 0 && f.stuck === 0, `${name} ${skin}/${theme}: no sideways page scroll, no diagram left hidden (${f.overflow}px)`);
+        if (skin === 'press' && theme === 'light') ok(want.background === 'transparent' && f.frameBg === 'rgba(0, 0, 0, 0)', `${name} press: diagrams sit on the paper with no card (${f.frameBg})`);
+        if (name === 'desktop' && theme === 'light' && ['press', 'raft', 'terminal'].includes(skin)) await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-${skin}.png`) });
+      }
+    }, name === 'phone' ? { viewport: vp, isMobile: true, hasTouch: true, reducedMotion: 'reduce' } : { viewport: vp, reducedMotion: 'reduce' });
+  }
+
+  // 3. Hints: `%% look:` per diagram (unknown ignored), also under the default look; `%% flow:` never changes the look.
+  const hintDoc = await seedDoc(ctx, ['# Hints', '', '```mermaid', '%% look: hand', 'flowchart LR', '  A[One] --> B[Two]', '```', '', '```mermaid', '%% look: sketchy', 'flowchart LR', '  A[One] --> B[Two]', '```', '', '```mermaid', '%% look: classic', 'flowchart LR', '  A[One] --> B[Two]', '```', ''].join('\n'));
+  await withContext(ctx, async (context) => {
+    for (const [skin, expect] of [[null, ['handDrawn', null, 'classic']], ['raft', ['handDrawn', 'handDrawn', 'classic']], ['studio', ['handDrawn', 'classic', 'classic']]]) {
+      const page = await open(context, hintDoc.id, { 'mdshare-skin': skin, 'mdshare-theme': 'light' });
+      await settle(page, 3);
+      const f = await page.evaluate(() => [...document.querySelectorAll('#content .mermaid')].map((n) => ({ look: n.getAttribute('data-look'), rect: n.querySelectorAll('g.node rect.basic').length, rough: n.querySelectorAll('g.rough-node path').length, recipe: n.getAttribute('data-recipe') })));
+      ok(JSON.stringify(f.map((x) => x.look)) === JSON.stringify(expect), `${skin || 'default'}: \`%% look:\` picks the look per diagram, unknown values are ignored (${JSON.stringify(f.map((x) => x.look))})`);
+      ok(f[0].rect === 0 && f[0].rough > 0 && (f[2].rect > 0), `${skin || 'default'}: \`%% look: hand\` really draws sketchy shapes, classic stays crisp (${JSON.stringify(f.map((x) => [x.rect, x.rough]))})`);
+      if (!skin) ok(f.every((x) => x.recipe === null), 'a hint on the default look changes only that diagram: still no recipe');
+    }
+  }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+
+  // 4. Motion: draw-on when scrolled into view, edge flow only on opt-in, pause off screen; off, calm, `motion: off` and reduced motion.
+  const pad = Array.from({ length: 14 }, (_, i) => `Padding paragraph ${i} so the diagram starts below the fold and has to scroll into view.`).join('\n\n');
+  const motionDoc = await seedDoc(ctx, ['# Motion', '', pad, '', '```mermaid', '%% flow: on', 'flowchart LR', '  A[Write] --> B[Share] --> C[Read]', '  D[Other] --> E[Chain]', '```', '', '```mermaid', 'flowchart LR', '  X[No] --> Y[Flow]', '```', '', pad, ''].join('\n'));
+  const noMotionDoc = await seedDoc(ctx, ['---', 'motion: off', '---', '# Motion off', '', pad, '', '```mermaid', 'flowchart LR', '  A[Write] --> B[Share]', '```', ''].join('\n'));
+  await withContext(ctx, async (context) => {
+    const page = await open(context, motionDoc.id, { 'mdshare-skin': 'research', 'mdshare-theme': 'light', 'mdshare-motion': null, 'mdshare-motion-level': null });
+    await page.waitForFunction(() => document.querySelectorAll('#content .mermaid.mermaid-drawn').length >= 2, null, { timeout: 20000 });
+    const pre = await page.evaluate(() => { const n = document.querySelector('#content .mermaid'); return { dg: n.getAttribute('data-dg'), vis: getComputedStyle(n.querySelector('svg')).opacity, y: Math.round(n.getBoundingClientRect().top) }; });
+    ok(pre.dg === 'pre' && pre.vis === '0' && pre.y > 900, `draw-on waits for the diagram to scroll into view (${JSON.stringify(pre)})`);
+    await page.evaluate(() => document.querySelector('#content .mermaid').scrollIntoView({ block: 'center' }));
+    await page.waitForFunction(() => document.querySelector('#content .mermaid').getAttribute('data-dg') === 'play', null, { timeout: 5000 });
+    const play = await page.evaluate(() => { const n = document.querySelector('#content .mermaid'), e = n.querySelector('.dg-e'), nd = n.querySelector('.dg-n'); return { vis: getComputedStyle(n.querySelector('svg')).opacity, edges: n.querySelectorAll('.dg-e').length, nodes: n.querySelectorAll('.dg-n').length, edgeAnim: e ? e.getAnimations().map((a) => a.animationName) : [], nodeAnim: nd ? nd.getAnimations().map((a) => a.animationName) : [], len: e ? e.style.getPropertyValue('--dg-len') : '', marker: e ? getComputedStyle(e).markerEnd : '' }; });
+    ok(play.vis === '1' && play.edges >= 3 && play.nodes >= 5 && play.edgeAnim.includes('dg-draw') && play.nodeAnim.includes('dg-pop') && Number(play.len) > 10 && play.marker === 'none', `scrolled into view: nodes pop in, edges stroke along their path, arrowheads wait (${JSON.stringify(play)})`);
+    await page.waitForFunction(() => document.querySelector('#content .mermaid').getAttribute('data-dg') === 'done', null, { timeout: 4000 });
+    const done = await page.evaluate(() => { const n = document.querySelector('#content .mermaid'), e = n.querySelector('.dg-e'); return { anims: n.querySelector('svg').getAnimations({ subtree: true }).filter((a) => /^dg-(draw|pop|fade|grow)$/.test(a.animationName)).length, marker: getComputedStyle(e).markerEnd, dash: getComputedStyle(e).strokeDasharray, flow: n.getAttribute('data-dg-flow'), ov: n.querySelectorAll('.dg-flow-ov').length, edges: n.querySelectorAll('.edgePaths path:not(.dg-flow-ov)').length }; });
+    ok(done.anims === 0 && /url/.test(done.marker) && !/[1-9]/.test(done.dash), `the draw-on finishes in about a second and leaves the plain drawing (${JSON.stringify(done)})`);
+    ok(done.flow === '1' && done.ov === done.edges && done.ov >= 3, `\`%% flow: on\` adds one flowing dot layer per edge after draw-on (${done.ov}/${done.edges})`);
+    const flowing = await page.evaluate(() => { const o = document.querySelector('#content .mermaid .dg-flow-ov'); return { name: getComputedStyle(o).animationName, state: getComputedStyle(o).animationPlayState, run: document.querySelector('#content .mermaid').getAttribute('data-dg-run') }; });
+    ok(flowing.name === 'dg-flow' && flowing.state === 'running' && flowing.run === '1', `edge flow runs while the diagram is on screen (${JSON.stringify(flowing)})`);
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.waitForFunction(() => document.querySelector('#content .mermaid').getAttribute('data-dg-run') === '0', null, { timeout: 4000 });
+    const paused = await page.evaluate(() => getComputedStyle(document.querySelector('#content .mermaid .dg-flow-ov')).animationPlayState);
+    ok(paused === 'paused', `edge flow pauses when the diagram leaves the screen (${paused})`);
+    const noflow = await page.evaluate(() => { const n = document.querySelectorAll('#content .mermaid')[1]; return { ov: n.querySelectorAll('.dg-flow-ov').length, flow: n.getAttribute('data-dg-flow') }; });
+    ok(noflow.ov === 0 && !noflow.flow, 'a flowchart without the hint gets no flow layer');
+    // hover highlight: A -> B -> C lit when B is hovered; the other chain dims.
+    await page.evaluate(() => document.querySelector('#content .mermaid').scrollIntoView({ block: 'center' }));
+    await page.waitForTimeout(300);
+    const nodeBox = async (label) => { const l = page.locator('#content .mermaid').first().locator('g.node', { hasText: label }); return l; };
+    await (await nodeBox('Share')).hover();
+    const hl = await page.evaluate(() => { const n = document.querySelector('#content .mermaid'), st = (t) => { const g = [...n.querySelectorAll('g.node')].find((x) => x.textContent.trim() === t); return g.classList.contains('dg-dim'); }; return { A: st('Write'), B: st('Share'), C: st('Read'), D: st('Other'), E: st('Chain'), on: n.querySelector('svg').classList.contains('dg-hl') }; });
+    ok(hl.on && !hl.A && !hl.B && !hl.C && hl.D && hl.E, `hovering a node lights its whole path and dims the rest (${JSON.stringify(hl)})`);
+    await page.mouse.move(5, 5);
+    const cleared = await page.evaluate(() => document.querySelectorAll('#content .dg-dim').length);
+    ok(cleared === 0, 'moving away clears the highlight');
+    // Expand still works on an animated diagram.
+    await page.evaluate(() => document.querySelector('#content .mermaid').scrollIntoView({ block: 'center' }));
+    await page.click('#content .mermaid >> nth=0 >> .diagram-expand');
+    const ov = await page.evaluate(() => ({ overlay: !!document.querySelector('.diagram-overlay svg'), flow: document.querySelectorAll('.diagram-overlay .dg-flow-ov').length, vis: getComputedStyle(document.querySelector('.diagram-overlay .dg-flow-ov') || document.body).display }));
+    ok(ov.overlay && ov.vis === 'none', `Expand shows the finished diagram without animated layers (${JSON.stringify(ov)})`);
+    await page.keyboard.press('Escape');
+  }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'no-preference' });
+
+  // Motion off / reduced / document `motion: off`: the finished diagram at once, no flow layer; calm is shorter.
+  for (const [label, prefs, docId, opts] of [
+    ['reduced motion', { 'mdshare-motion': null }, motionDoc.id, { reducedMotion: 'reduce' }],
+    ['the reader\'s Motion switch off', { 'mdshare-motion': 'off' }, motionDoc.id, { reducedMotion: 'no-preference' }],
+    ['a document with `motion: off`', { 'mdshare-motion': null, 'mdshare-motion-level': null }, noMotionDoc.id, { reducedMotion: 'no-preference' }],
+  ]) {
+    await withContext(ctx, async (context) => {
+      const page = await open(context, docId, { 'mdshare-skin': 'research', 'mdshare-theme': 'light', 'mdshare-motion-level': null, ...prefs });
+      await page.waitForFunction(() => document.querySelectorAll('#content .mermaid.mermaid-drawn').length >= 1, null, { timeout: 20000 });
+      const f = await page.evaluate(() => { const n = document.querySelector('#content .mermaid'); return { dg: n.getAttribute('data-dg'), vis: getComputedStyle(n.querySelector('svg')).opacity, ov: n.querySelectorAll('.dg-flow-ov').length, flow: n.getAttribute('data-dg-flow'), cls: n.querySelectorAll('.dg-n, .dg-e, .dg-l').length, recipe: n.getAttribute('data-recipe'), anim: n.querySelector('svg').getAnimations({ subtree: true }).length }; });
+      ok(f.dg === null && f.vis === '1' && f.ov === 0 && !f.flow && f.cls === 0 && f.recipe === 'research' && f.anim === 0, `${label}: the finished diagram shows at once (restyled, but no draw-on, flow or animation) (${JSON.stringify(f)})`);
+    }, { viewport: { width: 1280, height: 900 }, ...opts });
+  }
+  await withContext(ctx, async (context) => {
+    const timing = {};
+    for (const level of [null, 'calm']) {
+      const page = await open(context, motionDoc.id, { 'mdshare-skin': 'research', 'mdshare-theme': 'light', 'mdshare-motion': null, 'mdshare-motion-level': level });
+      await page.waitForFunction(() => document.querySelectorAll('#content .mermaid.mermaid-drawn').length >= 2, null, { timeout: 20000 });
+      await page.evaluate(() => document.querySelector('#content .mermaid').scrollIntoView({ block: 'center' }));
+      await page.waitForFunction(() => document.querySelector('#content .mermaid').getAttribute('data-dg') === 'play', null, { timeout: 5000 });
+      timing[level || 'lively'] = await page.evaluate(() => Math.max(...[...document.querySelectorAll('#content .mermaid .dg-e')].map((e) => parseFloat(e.style.getPropertyValue('--dg-d')) + parseFloat(e.style.getPropertyValue('--dg-t')))));
+    }
+    ok(timing.calm < timing.lively && timing.lively <= 1100 && timing.lively >= 700, `calm draws on faster than lively, lively in about a second (${JSON.stringify(timing)} ms)`);
+  }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'no-preference' });
+
+  // 5. Failure fallback and phone tap: a diagram that does not parse still shows its source; a tap lights a path.
+  const badDoc = await seedDoc(ctx, ['# Bad', '', '```mermaid', 'flowchart LR', '  A[Unclosed --> B', '```', '', '```mermaid', 'flowchart TD', '  P[Plan] --> Q[Build] --> R[Ship]', '  S[Side] --> T[Chain]', '```', ''].join('\n'));
+  await withContext(ctx, async (context) => {
+    const page = await open(context, badDoc.id, { 'mdshare-skin': 'press', 'mdshare-theme': 'light', 'mdshare-motion': null, 'mdshare-motion-level': null });
+    await page.waitForFunction(() => document.querySelectorAll('#content .mermaid.mermaid-failed, #content .mermaid.mermaid-drawn').length >= 2, null, { timeout: 20000 });
+    const f = await page.evaluate(() => { const [bad, good] = document.querySelectorAll('#content .mermaid'); return { failed: bad.classList.contains('mermaid-failed'), src: /Unclosed/.test(bad.textContent), hidden: bad.getAttribute('data-dg'), recipe: bad.getAttribute('data-recipe'), goodDrawn: good.classList.contains('mermaid-drawn') }; });
+    ok(f.failed && f.src && f.hidden === null && f.recipe === null && f.goodDrawn, `a diagram that does not parse still shows its source, and is never left hidden (${JSON.stringify(f)})`);
+    await page.evaluate(() => document.querySelectorAll('#content .mermaid')[1].scrollIntoView({ block: 'center' }));
+    await page.waitForFunction(() => document.querySelectorAll('#content .mermaid')[1].getAttribute('data-dg') === 'done', null, { timeout: 5000 });
+    await page.locator('#content .mermaid').nth(1).locator('g.node', { hasText: 'Build' }).tap();
+    const tap = await page.evaluate(() => { const n = document.querySelectorAll('#content .mermaid')[1], st = (t) => [...n.querySelectorAll('g.node')].find((x) => x.textContent.trim() === t).classList.contains('dg-dim'); return { plan: st('Plan'), build: st('Build'), ship: st('Ship'), side: st('Side'), chain: st('Chain') }; });
+    ok(!tap.plan && !tap.build && !tap.ship && tap.side && tap.chain, `on a phone a tap lights the path through a node (${JSON.stringify(tap)})`);
+    await page.locator('#content .mermaid').nth(1).locator('g.node', { hasText: 'Build' }).tap();
+    ok(await page.evaluate(() => document.querySelectorAll('#content .dg-dim').length) === 0, 'a second tap clears it');
+    ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0, 'no sideways scroll on the phone');
+  }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'no-preference' });
+}
+
 // The classic view's editor preview and its post-save render assigned marked.parse() to innerHTML
 // unsanitised: a stored <img onerror> ran when the owner pressed Edit (adversarial review R2).
 async function runClassicEditSafety(ctx, ok) {
@@ -9173,6 +9361,7 @@ const RUNNERS = {
   'recap-card': runRecapCard,
   'steps-reveal': runStepsReveal,
   'chart-theming': runChartTheming,
+  'diagram-skins': runDiagramSkins,
   'classic-edit-safety': runClassicEditSafety,
   'restyle': runRestyle,
   'tap-targets': runTapTargets,

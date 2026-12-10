@@ -650,6 +650,48 @@ html.motion-ok .md-step-in { animation: md-step-in var(--dur-ui) var(--ease) bot
 .diagram-expand:hover, .diagram-expand:focus-visible { opacity: 1; color: var(--ink); border-color: var(--line-2); outline: none; }
 .diagram-overlay .diagram-canvas { display: flex; align-items: flex-start; justify-content: center; overflow: auto; background: var(--card); }
 .diagram-overlay .diagram-canvas svg { max-width: none; height: auto; margin: auto; }
+
+/* ---------- Diagram recipes (diagram-motion-2026-12-10) ----------
+   Everything here is keyed to [data-recipe], which render.js sets only when a skin (or a custom
+   skin) supplies a recipe, so the default look above is untouched. Colours are never set here: the
+   palette comes from the skin's tokens through mermaid's own theme (render.js, @diagram-recipe);
+   this block only adds line weight, fonts, the transparent frame, draw-on motion, edge flow and the
+   hover/tap highlight. !important is needed because mermaid writes its own rules under #<svg id>. */
+:root .mermaid[data-recipe][data-bg="transparent"] { background: transparent; border-width: 1px 0; border-radius: 0; box-shadow: none; padding-left: 0; padding-right: 0; }
+.mermaid[data-recipe][data-bg="transparent"] svg rect.background { fill: transparent !important; }
+.mermaid[data-recipe][data-look="classic"] svg :is(.node rect, .node polygon, .node circle, .node ellipse, .node path.basic, rect.actor, .cluster rect, rect.note) { stroke-width: var(--dg-stroke) !important; }
+.mermaid[data-recipe] svg :is(.edgePaths path, path.flowchart-link, line.messageLine0, line.messageLine1, line.actor-line) { stroke-width: var(--dg-stroke) !important; }
+.mermaid[data-recipe] svg :is(.pieTitleText, .titleText, g.chart-title text) { font-family: var(--dg-title) !important; }
+.mermaid[data-recipe] svg :is(g.bottom-axis text, g.left-axis text, text.messageText, .edgeLabel, .edgeLabel p, .edgeLabel span) { font-family: var(--dg-small) !important; }
+.mermaid[data-recipe] svg foreignObject { overflow: visible; }
+.mermaid[data-recipe][data-labels="bracket"] svg .edgeLabel p { font-size: .78em; letter-spacing: .08em; text-transform: uppercase; }
+.mermaid[data-recipe][data-labels="bracket"] svg .edgeLabel p::before { content: '[\00a0'; }
+.mermaid[data-recipe][data-labels="bracket"] svg .edgeLabel p::after { content: '\00a0]'; }
+.dg-flow-ov { display: none; }
+/* hover / tap highlight (flowcharts) */
+.mermaid[data-recipe] svg.dg-hl-ready :is(g.node, g.rough-node, g.edgeLabel) { cursor: pointer; }
+.mermaid[data-recipe] svg.dg-hl .dg-dim { opacity: .16; }
+html.motion-ok .mermaid[data-recipe] svg.dg-hl-ready :is(g.node, g.rough-node, .edgePaths path, g.edgeLabel) { transition: opacity var(--dur-ui, .18s) var(--ease); }
+/* draw-on: motion allowed only (html.motion-ok is absent for reduced motion and Motion off) */
+.mermaid[data-dg="pre"] svg { opacity: 0; }
+@media print { .mermaid[data-dg="pre"] svg { opacity: 1; } }
+html.motion-ok .mermaid[data-dg="play"] svg .dg-n, html.motion-ok .mermaid[data-dg="play"] svg .dg-l, html.motion-ok .mermaid[data-dg="play"] svg .dg-g, html.motion-ok .mermaid[data-dg="play"] svg .dg-e { animation-delay: var(--dg-d, 0ms); animation-duration: var(--dg-t, 400ms); animation-fill-mode: both; animation-timing-function: var(--ease); }
+html.motion-ok .mermaid[data-dg="play"] svg .dg-n { animation-name: dg-pop; }
+html.motion-ok .mermaid[data-dg="play"] svg .dg-l { animation-name: dg-fade; }
+html.motion-ok .mermaid[data-dg="play"] svg .dg-g { animation-name: dg-grow; transform-box: fill-box; transform-origin: 50% 100%; }
+html.motion-ok .mermaid[data-dg="play"] svg .dg-e { animation-name: dg-draw; stroke-dasharray: var(--dg-len); marker-end: none; marker-start: none; }
+html.motion-ok .mermaid[data-dg="fade"] .diagram-scroll { animation: dg-fade .6s var(--ease) both; }
+@keyframes dg-pop { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: 0 0; } }
+@keyframes dg-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dg-grow { from { opacity: 0; scale: 1 0; } to { opacity: 1; scale: 1 1; } }
+@keyframes dg-draw { from { stroke-dashoffset: var(--dg-len); } to { stroke-dashoffset: 0; } }
+/* edge flow: dots travelling along a flowchart's edges (author opt-in: `%% flow: on`), only on screen */
+html.motion-ok .mermaid[data-dg-flow="1"] svg .dg-flow-ov { display: block; fill: none; stroke: var(--dg-accent, var(--accent)); stroke-width: calc(var(--dg-stroke) * 2.6); stroke-linecap: round; stroke-dasharray: .1 15; pointer-events: none; animation: dg-flow 1.4s linear infinite; }
+html.motion-ok .mermaid[data-dg-flow="1"][data-dg-run="0"] svg .dg-flow-ov { animation-play-state: paused; }
+@keyframes dg-flow { to { stroke-dashoffset: -15.1; } }
+/* mermaid's own animated edges (e1@{ animate: true }): stop them for reduced motion / Motion off, and off screen */
+html:not(.motion-ok) .mermaid[data-recipe] svg [class*="edge-animation"] { animation: none !important; stroke-dasharray: none !important; }
+.mermaid[data-recipe][data-dg-run="0"] svg [class*="edge-animation"] { animation-play-state: paused !important; }
 .md-unknown { margin: 1.2em 0; padding: 12px 14px; border: 1px dashed var(--line-2); border-radius: 12px; }
 
 /* ---------- Reading loop: versions, feedback bar, feedback panel, diff (loop.js) ---------- */

@@ -129,7 +129,7 @@ the server doesn't actually have):
 | `resolve_feedback` | mark feedback resolved/dismissed, optionally linking the revision and an inline `reply` shown under the passage (`activity:write`) |
 | `ack_feedback` | mark a submitted item picked up before you've finished the fix -- the owner's open page shows it live, no reload (`activity:write`) |
 | `update_inline_card` | update an inline answer card after “让 Kit 核实” (migration 030) -- stamps source: agent, keeps the previous answer as one level of undo (`activity:write`) |
-| `get_style_contract` | the customization contract: built-in skins, your saved skins, every variant axis + allowed values + when to use each, the `:::scrolly`/`:::stat`/`:::before-after`/`:::gallery`/`:::video` content blocks with a copy-pasteable example each, and `imageGuidance` (how many images per doc type, the diagram-vs-metaphor split, that a generated image must never contain text, and when to use `mdshare-cli video`: only for change over time, max 1-2 per doc) (`style:read`) |
+| `get_style_contract` | the customization contract: built-in skins, your saved skins, every variant axis + allowed values + when to use each, the `:::scrolly`/`:::stat`/`:::before-after`/`:::gallery`/`:::video` content blocks with a copy-pasteable example each, and `imageGuidance` (how many images per doc type, the diagram-vs-metaphor split, that a generated image must never contain text, and when to use `mdshare-cli video`: only for change over time, max 1-2 per doc), and `diagramGuidance` + `diagramRecipes` (how ```mermaid diagrams take the reader's skin, the `%% look: hand|classic|neo` and `%% flow: on` hints, per-skin recipes) (`style:read`) |
 | `get_document_style` | a document's current style metadata (`style:read`) |
 | `set_document_style` | merge-patch a document's style metadata, no new version, `null` clears an axis (`style:write`) |
 | `generate_skin` | preview colour/font tokens from a one-sentence description -- not saved (`style:write`) |
@@ -228,6 +228,20 @@ flowchart LR
    able to do that, even without a dedicated tool for it.
 6. A 403 names the exact scope you're missing (`style:read` or `style:write`) in its error; a
    400/401/404/429 are unrelated to scope and say so plainly.
+
+## Diagrams follow the reader's skin
+
+Write a normal ```mermaid block and leave the styling to mdshare. The diagram takes the look of
+the skin the reader sees: fonts, colours, line weight, corner radius, a card or a transparent
+background and the drawing style all come from that skin's design tokens, in light and dark (Press
+draws on the paper with hairlines and mono `[ bracket ]` labels, Research is near-monochrome Inter,
+Terminal is mono, ink-like skins draw by hand). The default look is unchanged. It draws on when it
+scrolls into view, lights its connected path on hover or tap, and honours the motion setting and
+reduced-motion. Never hard-code colours, fonts or `%%{init}%%` themes in a diagram. Two optional
+hints go on the first lines, as Mermaid comments: `%% look: hand` (or `classic`, `neo`) for this
+one diagram (unknown values are ignored), and `%% flow: on` for dots travelling along a
+flowchart's edges. `get_style_contract` returns the current `diagramGuidance` and per-skin
+`diagramRecipes`.
 
 ## Images: every document should have at least one
 

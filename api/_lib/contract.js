@@ -161,6 +161,50 @@ export const IMAGE_GUIDANCE = {
 };
 deepFreeze(IMAGE_GUIDANCE);
 
+
+// Diagram recipes (diagram-motion-2026-12-10, projects/mdshare/diagram-motion-2026-12-10): how a
+// ```mermaid diagram looks under each built-in base. A recipe holds NO colours and NO font names:
+// `text`/`title`/`small` name a font TOKEN (sans | serif | head | mono, the CSS custom properties of
+// the active skin) and the palette is derived at draw time from the skin's own colour tokens
+// (--ink, --paper, --card, --accent ...; public/assets/render.js, @diagram-recipe region), so a
+// Restyle-generated skin or the press shell's redefined tokens recolour diagrams for free.
+//   look        classic | handDrawn | neo  (mermaid's own drawing styles; handDrawn only for ink-like bases)
+//   background  card = the diagram sits on its own card (today's look) | transparent = drawn on the page
+//   stroke      line weight in px for edges and node outlines
+//   radiusScale fraction of the skin's --radius token used for node corners (0 = square)
+//   text/title/small  font token for labels / chart titles / axis + edge labels
+//   labels      plain | bracket (edge labels set as mono `[ label ]`)
+//   palette     accent = accent-led colourful series | duo = ink + accent only | mono = near-monochrome
+//   motion      draw = draw-on + hover highlight (+ edge flow when asked) | none
+// `warm` is the DEFAULT look: it is not applied unless a custom skin or an author hint asks for it
+// (render.js keeps the legacy config byte-for-byte), so Riley decides before the default changes.
+export const DIAGRAM_LOOKS = ['classic', 'handDrawn', 'neo'];
+export const DIAGRAM_FONT_TOKENS = ['sans', 'serif', 'head', 'mono'];
+export const DIAGRAM_RECIPES = {
+  warm: { look: 'classic', background: 'card', stroke: 1, radiusScale: 0.35, text: 'sans', title: 'head', small: 'sans', labels: 'plain', palette: 'accent', motion: 'draw' },
+  studio: { look: 'classic', background: 'card', stroke: 1.25, radiusScale: 0.6, text: 'sans', title: 'head', small: 'sans', labels: 'plain', palette: 'accent', motion: 'draw' },
+  editorial: { look: 'classic', background: 'card', stroke: 1, radiusScale: 1, text: 'serif', title: 'head', small: 'sans', labels: 'plain', palette: 'duo', motion: 'draw' },
+  terminal: { look: 'classic', background: 'card', stroke: 1, radiusScale: 0, text: 'mono', title: 'mono', small: 'mono', labels: 'bracket', palette: 'duo', motion: 'draw' },
+  notion: { look: 'classic', background: 'card', stroke: 1, radiusScale: 0.7, text: 'sans', title: 'head', small: 'sans', labels: 'plain', palette: 'accent', motion: 'draw' },
+  digest: { look: 'classic', background: 'card', stroke: 0.75, radiusScale: 0, text: 'serif', title: 'head', small: 'sans', labels: 'plain', palette: 'duo', motion: 'draw' },
+  origin: { look: 'neo', background: 'card', stroke: 1.25, radiusScale: 0.8, text: 'sans', title: 'head', small: 'sans', labels: 'plain', palette: 'accent', motion: 'draw' },
+  linear: { look: 'classic', background: 'card', stroke: 1, radiusScale: 0.75, text: 'sans', title: 'head', small: 'sans', labels: 'plain', palette: 'duo', motion: 'draw' },
+  raft: { look: 'handDrawn', background: 'card', stroke: 1.75, radiusScale: 0.6, text: 'sans', title: 'head', small: 'sans', labels: 'plain', palette: 'duo', motion: 'draw' },
+  research: { look: 'classic', background: 'card', stroke: 1, radiusScale: 1, text: 'sans', title: 'head', small: 'sans', labels: 'plain', palette: 'mono', motion: 'draw' },
+  press: { look: 'classic', background: 'transparent', stroke: 0.75, radiusScale: 1, text: 'serif', title: 'serif', small: 'mono', labels: 'bracket', palette: 'duo', motion: 'draw' },
+};
+// What get_style_contract returns for diagrams: the authoring hints and what each reader sees.
+export const DIAGRAM_GUIDANCE = {
+  summary: 'Write a normal ```mermaid block; do not style it. The diagram takes the look of the skin the reader sees: fonts, colours, line weight, corner radius, card or transparent background and drawing style all come from that skin\u2019s design tokens, in light and dark. Under the default look nothing changes.',
+  hints: {
+    look: 'First line of the diagram, a Mermaid comment: `%% look: hand` | `%% look: classic` | `%% look: neo`. Forces that drawing style for this one diagram (hand-drawn is already the default only for ink-like skins). Unknown values are ignored.',
+    flow: 'Second hint line: `%% flow: on` puts small dots moving along the edges of a flowchart (data flow). Off by default; skipped when the reader has Motion off.',
+  },
+  motion: 'Diagrams draw on when they scroll into view (about one second), highlight the connected path on hover or tap (flowcharts), and pause off screen. The motion axis (calm | lively | off) and prefers-reduced-motion are respected: off shows the finished diagram at once.',
+  recipes: 'Per-base recipes live in this contract under diagramRecipes (look, background, stroke, radiusScale, text/title/small font tokens, labels, palette, motion). Press draws on the paper with hairlines and mono bracket labels, Research is near-monochrome Inter, Terminal is mono, Raft draws hand-drawn lines; the rest follow their own tokens.',
+  neverWrite: 'Never put colours, fonts or `%%{init}%%` theme blocks in a diagram to match a skin: the skin does that, and a hard-coded colour breaks in dark mode and in other skins.',
+};
+
 export const BLOCKS = {
   scrolly: {
     summary: 'A sticky media/diagram pane with steps that scroll past; the active step highlights, and a step with its own image swaps the pinned one. Stacks (media above each step) on a phone.',
@@ -236,6 +280,10 @@ deepFreeze(SKIN_AXES);
 deepFreeze(VARIANT_AXES);
 deepFreeze(NEVER_TOUCH);
 deepFreeze(BLOCKS);
+deepFreeze(DIAGRAM_RECIPES);
+deepFreeze(DIAGRAM_GUIDANCE);
+deepFreeze(DIAGRAM_LOOKS);
+deepFreeze(DIAGRAM_FONT_TOKENS);
 
 export function isValidVariantValue(axis, value) {
   return !!VARIANT_AXES[axis] && VARIANT_AXES[axis].values.includes(value);
@@ -261,6 +309,17 @@ export function selfCheckContract() {
     if (typeof info !== 'string' || info.trim() === '') {
       problems.push(`SKIN_BASE_INFO is missing an entry for base "${id}"`);
     }
+    const r = DIAGRAM_RECIPES[id];
+    if (!r) { problems.push(`DIAGRAM_RECIPES is missing an entry for base "${id}"`); continue; }
+    if (!DIAGRAM_LOOKS.includes(r.look)) problems.push(`DIAGRAM_RECIPES.${id}.look "${r.look}" is not one of ${DIAGRAM_LOOKS.join(', ')}`);
+    if (!['card', 'transparent'].includes(r.background)) problems.push(`DIAGRAM_RECIPES.${id}.background must be card or transparent`);
+    if (!['plain', 'bracket'].includes(r.labels)) problems.push(`DIAGRAM_RECIPES.${id}.labels must be plain or bracket`);
+    if (!['accent', 'duo', 'mono'].includes(r.palette)) problems.push(`DIAGRAM_RECIPES.${id}.palette must be accent, duo or mono`);
+    if (!['draw', 'none'].includes(r.motion)) problems.push(`DIAGRAM_RECIPES.${id}.motion must be draw or none`);
+    for (const k of ['text', 'title', 'small']) if (!DIAGRAM_FONT_TOKENS.includes(r[k])) problems.push(`DIAGRAM_RECIPES.${id}.${k} must name a font token (${DIAGRAM_FONT_TOKENS.join(', ')}), never a font name`);
+    if (!(r.stroke >= 0.5 && r.stroke <= 3)) problems.push(`DIAGRAM_RECIPES.${id}.stroke must be 0.5-3 px`);
+    if (!(r.radiusScale >= 0 && r.radiusScale <= 1)) problems.push(`DIAGRAM_RECIPES.${id}.radiusScale must be 0-1`);
+    if (JSON.stringify(r).match(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/)) problems.push(`DIAGRAM_RECIPES.${id} must hold no colour literals; palettes derive from skin tokens`);
   }
   return problems;
 }
@@ -353,6 +412,8 @@ export function buildContract({ savedSkins = [] } = {}) {
     blocks: BLOCKS,
     imageGuidance: IMAGE_GUIDANCE,
     shells: SHELLS,
+    diagramGuidance: DIAGRAM_GUIDANCE,
+    diagramRecipes: DIAGRAM_RECIPES,
   });
 }
 

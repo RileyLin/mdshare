@@ -414,6 +414,29 @@ test('invariant "contract-generated-in-sync" still skips (not fails) a genuine p
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+// diagram-recipe-no-hardcoded-colours (diagram-motion-2026-12-10): the Mermaid recipe code in
+// render.js (between the @diagram-recipe markers) and the DIAGRAM_RECIPES table may hold no colour
+// literal or font name; every colour comes from a skin token. Mutation proof: add each kind of
+// breakage in a temp copy and confirm the checker names it.
+test('invariant "diagram-recipe-no-hardcoded-colours" passes on the real code and fails on a colour literal, a missing marker or a font name', () => {
+  for (const [label, mutate, expectFail, expectText] of [
+    ['baseline', () => {}, false, ''],
+    ['a hex colour inside the recipe region', (d) => edit(d, 'public/assets/render.js', (s) => s.replace("var DG_LOOKS =", "var DG_BAD = { fill: '#c0ffee' };\n  var DG_LOOKS =")), true, 'colour literal'],
+    ['an rgb() colour inside the recipe region', (d) => edit(d, 'public/assets/render.js', (s) => s.replace("var DG_LOOKS =", "var DG_BAD = 'rgb(12, 34, 56)';\n  var DG_LOOKS =")), true, 'colour literal'],
+    ['the region markers removed', (d) => edit(d, 'public/assets/render.js', (s) => s.replace('// @diagram-recipe:end', '')), true, 'region is missing'],
+    ['a font name in a recipe', (d) => edit(d, 'api/_lib/contract.js', (s) => s.replace("text: 'mono', title: 'mono'", "text: 'JetBrains Mono', title: 'mono'")), true, 'font token'],
+    ['a colour in a recipe', (d) => edit(d, 'api/_lib/contract.js', (s) => s.replace("labels: 'bracket', palette: 'duo'", "labels: 'bracket', ink: '#112233', palette: 'duo'")), true, 'colour literal'],
+  ]) {
+    const dir = copyWithPublic();
+    try {
+      mutate(dir);
+      const r = run(dir);
+      if (expectFail) { assert.equal(r.code, 1, `${label}\n${r.out}`); assert.match(r.out, /✗ diagram-recipe-no-hardcoded-colours /, r.out); assert.ok(r.out.includes(expectText), `${label}: expected "${expectText}"\n${r.out}`); }
+      else assert.equal(r.code, 0, `${label}\n${r.out}`);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
 // Worktrees symlink node_modules; git then lists the link itself (".gitignore: node_modules/" only
 // matches a real directory) and no-secrets used to crash reading it (EISDIR, REPORT-P4).
 test('invariant "no-secrets" skips a symlinked node_modules in a git checkout (no EISDIR crash)', () => {

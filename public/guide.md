@@ -414,6 +414,23 @@ sequenceDiagram
 
 Keep each diagram to one idea and about a dozen boxes, and keep labels short; put the explanation in the text around it. Labels with punctuation need quotes: `A["Score (0-1)"]`.
 
+### Diagrams follow the skin
+
+You write the diagram once and the reader's skin styles it. Fonts, colours, line weight, corner radius, a card or a transparent background, and the drawing style all come from the skin's design tokens, in light and dark. Press draws on the paper with hairlines and small mono `[ bracket ]` labels, Research is near-monochrome Inter, Terminal is mono, and ink-like skins such as Raft draw by hand. The default look is unchanged. Don't put colours, fonts or `%%{init}%%` themes in a diagram to match a skin; they break in dark mode and in other skins.
+
+A diagram also draws itself on when it scrolls into view (about a second), lights up the path through a flowchart node when you hover or tap it, and pauses off screen. The Motion setting (calm, lively or off) and your system's reduced-motion setting are respected: with motion off you see the finished diagram at once.
+
+Two optional hints go on the first lines of a diagram, as Mermaid comments. `%% look: hand` (or `classic`, `neo`) picks the drawing style for that one diagram; an unknown value is ignored. `%% flow: on` adds small dots travelling along a flowchart's edges to show data flow.
+
+````markdown
+```mermaid
+%% look: hand
+%% flow: on
+flowchart LR
+  A[Write] --> B[Share] --> C[Read]
+```
+````
+
 ## Charts
 
 Charts are mermaid blocks too. They are drawn in the page's colours (light, dark and paper) and at the width of the screen, so their labels stay readable on a phone; Chinese labels work. Pick the chart for the question the reader has:

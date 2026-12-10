@@ -8,6 +8,8 @@ _Last updated 2026-12-10 by Kit (main agent). If you are another agent working o
   - mono bracket chrome labels.
   - It ships behind a flag first and becomes the default after Riley approves.
 
+- **diagram-motion / Mermaid** (Kit's Mermaid worker, branch `agent/diagram-skins`, notes in `projects/mdshare/diagram-motion-2026-12-10/mermaid/`). Per-skin diagram recipes from the design tokens (`DIAGRAM_RECIPES` in `api/_lib/contract.js`, the `@diagram-recipe` region of `public/assets/render.js`), draw-on / edge flow / path highlight honouring the motion axis. Opt-in skins only: the default (warm) look is unchanged until Riley decides. Touches `render.js` (Mermaid section), `contract.js`, `mdshare.css` (one delimited block); keep both sides' additions on conflict.
+
 ## The contract every stream must respect (do not fork these)
 1. **Agents write Markdown, period.** New visual features are new `:::directives` in the SAME directive engine (`public/assets/render.js` → `.md-dir` → `public/assets/blocks.js` registry, which builds custom elements from sanitized DOM). Do not add a second renderer, and no raw HTML/JS from markdown.
 2. **Blocks own no page chrome.** A block renders inside the text column. It must read only the design tokens: CSS custom properties from the skin contract (`api/_lib/contract.js` / `contract.generated.js`), with `--ink`, `--paper`, `--accent`, the font tokens, `--ease`, `--dur-ui`, `--dur-reveal`. The press shell will redefine these tokens. A block that hardcodes colours or fonts will look wrong in press.

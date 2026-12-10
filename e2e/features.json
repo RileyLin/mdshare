@@ -990,6 +990,26 @@
     ]
   },
   {
+    "id": "diagram-skins",
+    "name": "Mermaid diagrams follow the reader's skin, with draw-on, edge flow and path highlight",
+    "path": "/v/:id with mermaid diagrams under each skin (light, dark; 1280 and 390 px)",
+    "steps": [
+      "open a document with a flowchart, sequence, pie, xychart, timeline and mindmap under the default look, then under each skin in light and dark",
+      "add `%% look:` hints, including an unknown one, and a `%% flow: on` hint",
+      "scroll a diagram into view, hover and tap its nodes, press Expand, scroll it away",
+      "repeat with reduced motion, the Motion switch off, a `motion: off` document and Motion style calm"
+    ],
+    "assertions": [
+      "the default look is unchanged: no recipe, motion or highlight attributes, the warm pie palette and DM Sans",
+      "every other skin draws all six types from its own recipe (look, background, font token) with 4.5:1 text on every fill in light and dark, and no sideways scroll at 390 and 1280 px; press is transparent on the paper",
+      "`%% look:` changes only its own diagram, an unknown value is ignored, and hand-drawn really draws sketchy shapes",
+      "draw-on waits until the diagram is scrolled into view, lasts about a second (calm is shorter), leaves the plain drawing, and the arrowheads wait for the strokes",
+      "`%% flow: on` adds a flow layer that runs on screen and pauses off screen; no hint, no layer",
+      "hover (mouse) or tap (phone) lights the whole path through a node and dims the rest; moving away or tapping again clears it",
+      "reduced motion, Motion off and `motion: off` show the finished diagram at once with no flow layer; Expand and the parse-failure fallback still work and no diagram is ever left hidden"
+    ]
+  },
+  {
     "id": "classic-edit-safety",
     "name": "Classic view editor never runs stored HTML",
     "path": "/v/:id?classic=1 -> Edit -> Save (owner)",

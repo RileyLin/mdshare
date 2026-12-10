@@ -256,6 +256,21 @@ Answer feedback by revising the passage it quotes, not by rewriting the whole do
    still make sense without the picture. Diagrams use the page colours, scroll inside their frame
    on a phone, and have an Expand button. One that doesn't parse shows its source and is reported
    in "checks" when the type is wrong; preview locally to be sure it draws.
+   A diagram takes the look of the skin the reader sees (fonts, colours, line weight, corners, a
+   card or a transparent background, and the drawing style: Press draws on the paper with hairlines,
+   Research is near-monochrome Inter, Terminal is mono, ink-like skins like Raft draw by hand), in
+   light and dark. It draws itself on when it scrolls into view and lights its connected path on
+   hover or tap; the motion setting (calm | lively | off) and prefers-reduced-motion are respected.
+   So never put colours, fonts or %%{init}%% themes in a diagram to match a skin. Two optional hint
+   lines go FIRST in the diagram: `%% look: hand` (or `classic`, `neo`) picks the drawing style for
+   that one diagram (unknown values are ignored); `%% flow: on` adds dots travelling along a
+   flowchart's edges (data flow). get_style_contract returns `diagramGuidance` and `diagramRecipes`.
+   ```mermaid
+   %% look: hand
+   %% flow: on
+   flowchart LR
+     A[Write] --> B[Share] --> C[Read]
+   ```
    Example:
    ```mermaid
    flowchart LR

@@ -1510,8 +1510,8 @@
   }
   // Sankey takes its node colours from d3's Tableau 10, not from the theme: map them to the house
   // palette after drawing (attributes of our own freshly drawn svg; no markup is parsed).
-  function recolorSankey(svg) {
-    var fam = themeFamily(), strong = chartColors(fam).strong, map = {};
+  function recolorSankey(svg, strongList, darkOverride) {
+    var fam = themeFamily(), strong = strongList || chartColors(fam).strong, map = {};
     TABLEAU10.forEach(function (hex, i) { map[hex] = strong[i % strong.length]; });
     Array.prototype.forEach.call(svg.querySelectorAll('[fill], [stroke], [stop-color]'), function (e) {
       ['fill', 'stroke', 'stop-color'].forEach(function (a) {
@@ -1520,7 +1520,7 @@
       });
     });
     // Links are blended with "multiply", which turns them black on a dark page.
-    if (fam === 'dark') Array.prototype.forEach.call(svg.querySelectorAll('g.link'), function (g) { g.style.mixBlendMode = 'normal'; });
+    if (darkOverride != null ? darkOverride : fam === 'dark') Array.prototype.forEach.call(svg.querySelectorAll('g.link'), function (g) { g.style.mixBlendMode = 'normal'; });
   }
   // Timeline: mermaid draws its axis, guide lines and arrow in the label colour (near-black) and
   // brightens event boxes with a filter (pale yellow). Quiet lines; events a lighter shade of their
@@ -1531,8 +1531,8 @@
     var out = [1, 2, 3].map(function (i) { return Math.round(+a[i] * (1 - t) + parseInt(b[i], 16) * t); });
     return 'rgb(' + out.join(', ') + ')';
   }
-  function tuneTimeline(svg) {
-    var dark = themeFamily() === 'dark', quiet = cssVar('--ink-4', dark ? '#6c6253' : '#b3a999'), card = cssVar('--card', dark ? '#221d17' : '#fffdf9');
+  function tuneTimeline(svg, o) {
+    var dark = themeFamily() === 'dark', quiet = o ? o.quiet : cssVar('--ink-4', dark ? '#6c6253' : '#b3a999'), card = o ? o.card : cssVar('--card', dark ? '#221d17' : '#fffdf9');
     Array.prototype.forEach.call(svg.querySelectorAll('.lineWrapper line'), function (l) { l.style.stroke = quiet; });
     Array.prototype.forEach.call(svg.querySelectorAll('marker path'), function (p) { p.style.fill = quiet; p.style.stroke = quiet; });
     Array.prototype.forEach.call(svg.querySelectorAll('.eventWrapper'), function (g) {
@@ -1541,6 +1541,7 @@
     });
   }
   function mermaidFail(n) {
+    dgReset(n);
     n.classList.remove('mermaid-drawn');
     n.classList.add('mermaid-failed');
     n.textContent = n.getAttribute('data-src') || n.textContent;
@@ -1598,14 +1599,407 @@
     if (!w && svg.viewBox && svg.viewBox.baseVal) w = svg.viewBox.baseVal.width || 0;
     return w;
   }
+  // @diagram-recipe:begin
+  // ---------------------------------------------------------------------------------------------
+  // Diagram recipes (diagram-motion-2026-12-10). A diagram takes the look of the skin the reader
+  // sees: fonts, palette, line weight, corner radius, card or transparent background and mermaid's
+  // own drawing style (classic | handDrawn | neo). The recipe per base lives in the contract
+  // (api/_lib/contract.js DIAGRAM_RECIPES, read here from window.MDShareContract) and names TOKENS,
+  // never colours or font names: every colour below is derived at draw time from the skin's own
+  // custom properties (--ink, --paper, --card, --accent ...), so a Restyle skin or the press shell
+  // redefining those tokens recolours diagrams with no change here. The default look (base warm,
+  // no custom skin) gets recipe null and keeps the legacy mermaidConfig() above, untouched. The
+  // invariant diagram-recipe-no-hardcoded-colours fails the build on a colour literal in this region.
+  // ---------------------------------------------------------------------------------------------
+  var DG_FALLBACK = { look: 'classic', background: 'card', stroke: 1, radiusScale: 0.5, text: 'sans', title: 'head', small: 'sans', labels: 'plain', palette: 'accent', motion: 'draw' };
+  var DG_LOOKS = { hand: 'handDrawn', handdrawn: 'handDrawn', 'hand-drawn': 'handDrawn', classic: 'classic', neo: 'neo' };
+  function dgRecipe() {
+    var d = document.documentElement, skin = d.getAttribute('data-skin') || 'warm';
+    var custom = !!(d.style.getPropertyValue('--ink') || d.style.getPropertyValue('--paper') || d.style.getPropertyValue('--sans'));
+    if (skin === 'warm' && !custom) return null;
+    var table = MDShareContractCaptured && MDShareContractCaptured.diagramRecipes;
+    var r = table && Object.prototype.hasOwnProperty.call(table, skin) ? table[skin] : DG_FALLBACK, out = { id: /^[a-z]{3,12}$/.test(skin) ? skin : 'custom' };
+    Object.keys(DG_FALLBACK).forEach(function (k) { out[k] = r && r[k] != null ? r[k] : DG_FALLBACK[k]; });
+    return out;
+  }
+  // Leading `%% look: hand|classic|neo` / `%% flow: on` comment lines. Anything else is ignored; the
+  // value is looked up in a fixed table, never passed on as text.
+  function dgHints(src) {
+    var out = {}, lines = String(src || '').split(/\r?\n/), seen = 0;
+    for (var i = 0; i < lines.length && seen < 6; i++) {
+      var l = lines[i].trim();
+      if (!l) continue;
+      if (!/^%%/.test(l) || /^%%\{/.test(l)) break;
+      seen++;
+      var m = /^%%\s*(look|flow)\s*:\s*([A-Za-z-]{1,12})\s*$/i.exec(l);
+      if (!m) continue;
+      var k = m[1].toLowerCase(), v = m[2].toLowerCase();
+      if (k === 'look' && Object.prototype.hasOwnProperty.call(DG_LOOKS, v)) out.look = DG_LOOKS[v];
+      if (k === 'flow' && (v === 'on' || v === 'true')) out.flow = true;
+      if (k === 'flow' && (v === 'off' || v === 'false')) out.flow = false;
+    }
+    return out;
+  }
+  // ----- colour helpers (colours are [r, g, b] in 0..255) -----
+  var dgCanvas = null, dgProbe = null;
+  function dgParse(s) {
+    s = String(s || '').trim();
+    var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s);
+    if (m) {
+      var h = m[1].length === 3 ? m[1].replace(/./g, '$&$&') : m[1];
+      return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+    }
+    m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(s);
+    if (m) return [+m[1], +m[2], +m[3]];
+    if (!s || /^(transparent|inherit|initial|unset)$/i.test(s)) return null;
+    // Anything else the browser understands (color-mix, oklab ...): let a canvas convert it.
+    try {
+      dgCanvas = dgCanvas || document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      dgCanvas.globalCompositeOperation = 'copy'; dgCanvas.fillStyle = 'transparent'; dgCanvas.fillStyle = s; dgCanvas.fillRect(0, 0, 1, 1);
+      var px = dgCanvas.getImageData(0, 0, 1, 1).data;
+      return px[3] ? [px[0], px[1], px[2]] : null;
+    } catch (e) { return null; }
+  }
+  function dgTok(name) {
+    var raw = getComputedStyle(document.documentElement).getPropertyValue('--' + name).trim();
+    if (!raw) return null;
+    var c = dgParse(raw);
+    if (c) return c;
+    try {
+      if (!dgProbe) { dgProbe = document.createElement('span'); dgProbe.setAttribute('aria-hidden', 'true'); dgProbe.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none'; document.body.appendChild(dgProbe); }
+      dgProbe.style.color = 'var(--' + name + ')';
+      return dgParse(getComputedStyle(dgProbe).color);
+    } catch (e) { return null; }
+  }
+  function dgMix(a, b, t) { return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]; }
+  function dgLum(c) {
+    var f = function (u) { u /= 255; return u <= 0.04045 ? u / 12.92 : Math.pow((u + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+  }
+  function dgContrast(a, b) { var x = dgLum(a), y = dgLum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
+  // Move c toward `toward` until it reaches `min`:1 against bg.
+  function dgReach(c, bg, min, toward) {
+    for (var i = 0; i < 14 && dgContrast(c, bg) < min; i++) c = dgMix(c, toward, 0.12);
+    return c;
+  }
+  // The most saturated mix of c into the surface that still carries `ink` text at `min`:1.
+  function dgTint(c, surface, ink, f0, min) {
+    for (var f = f0; f <= 0.96; f += 0.05) { var t = dgMix(c, surface, f); if (dgContrast(ink, t) >= min) return t; }
+    return dgMix(c, surface, 0.96);
+  }
+  function dgHex(c) {
+    var h = function (v) { v = Math.round(Math.min(255, Math.max(0, v))); return (v < 16 ? '0' : '') + v.toString(16); };
+    return '#' + h(c[0]) + h(c[1]) + h(c[2]);
+  }
+  var DG_FONT_FALLBACK = { sans: 'system-ui, sans-serif', head: 'system-ui, sans-serif', serif: 'Georgia, serif', mono: 'ui-monospace, monospace' };
+  function dgFont(token) {
+    var raw = getComputedStyle(document.documentElement).getPropertyValue('--' + token).trim();
+    if (!raw && token === 'head') raw = getComputedStyle(document.documentElement).getPropertyValue('--sans').trim();
+    return raw && /^[\w\s,'"\-.]{1,400}$/.test(raw) ? raw : DG_FONT_FALLBACK[token] || DG_FONT_FALLBACK.sans;
+  }
+  // Everything a recipe needs at draw time, read once per run: the skin's tokens, the palette
+  // derived from them, and the font stacks.
+  function dgContext(r) {
+    var names = ['paper', 'paper-2', 'card', 'card-2', 'ink', 'ink-2', 'ink-3', 'ink-4', 'line', 'line-2', 'accent', 'accent-ink', 'accent-soft', 'accent-2', 'chrome-ink', 'ok', 'warn', 'bad', 'info'];
+    var T = {}, cs = getComputedStyle(document.body);
+    names.forEach(function (n) { T[n] = dgTok(n); });
+    // Last resort when a token is missing: the page's own text and background colours.
+    T.ink = T.ink || dgParse(cs.color) || [0, 0, 0];
+    T.paper = T.paper || dgParse(cs.backgroundColor) || [255, 255, 255];
+    T.card = T.card || T.paper;
+    T.accent = T.accent || T.ink;
+    var surface = r.background === 'transparent' ? T.paper : T.card, dark = dgLum(T.paper) < 0.3, a = T.accent;
+    // Text colour: the token that reads best on THIS surface. A skin can put a card of the opposite
+    // lightness on its paper (origin: white card, light ink on navy paper); its chrome-ink token
+    // exists for exactly that, and the paper colour is the fallback for a dark card.
+    var ink = [T['chrome-ink'], T.ink, T.paper].filter(Boolean).sort(function (x, y) { return dgContrast(y, surface) - dgContrast(x, surface); })[0];
+    if (dgContrast(ink, surface) < 7) ink = dgReach(ink, surface, 7, dgLum(surface) > 0.4 ? [0, 0, 0] : [255, 255, 255]);
+    var ink2 = dgReach(dgMix(ink, surface, 0.2), surface, 4.6, ink), ink3 = dgReach(dgMix(ink, surface, 0.4), surface, 3.2, ink);
+    var a2 = T['accent-2'] || T.info || dgMix(a, ink, 0.5), info = T.info || a2;
+    var pool = r.palette === 'mono'
+      ? [dgMix(ink, surface, 0.15), a, ink3, dgMix(ink, surface, 0.55), dgMix(a, ink, 0.5), dgMix(ink, surface, 0.72), dgMix(a, surface, 0.5)]
+      : r.palette === 'duo'
+        ? [a, ink, dgMix(a, ink, 0.5), ink3, dgMix(a, surface, 0.4), dgMix(ink, surface, 0.5), T['accent-ink'] || a, ink2]
+        : [a, info, T.ok || a2, T.warn || a, a2, T.bad || a, dgMix(a, ink, 0.5), ink3];
+    var strong = pool.map(function (c) { return dgReach(c, surface, 3, ink); });
+    // Light fills that carry `ink` text (pie slices, mindmap and timeline sections). Quiet palettes
+    // vary in lightness as well as hue, so neighbouring slices still tell apart.
+    var ladder = [0, 0.14, 0.28, 0.4];
+    var tintOf = function (f0) { return strong.map(function (c, i) { return dgTint(c, surface, ink, f0 + (r.palette === 'accent' ? 0 : ladder[i % 4]), 4.6); }); };
+    var border = dgReach(dgMix(ink, surface, 0.4), surface, 3, ink), edge = dgReach(dgMix(ink, surface, 0.34), surface, 3.4, ink);
+    // Mindmap root (and gitGraph main branch): the accent with a label colour that reads on it.
+    var root = strong[0], onAccent = dgContrast(T.paper, root) >= dgContrast(ink, root) ? T.paper : ink;
+    var away = dgContrast(onAccent, ink) >= dgContrast(onAccent, T.paper) ? ink : T.paper;
+    for (var k = 0; k < 16 && dgContrast(onAccent, root) < 4.8; k++) root = dgMix(root, away, 0.1);
+    return {
+      T: T, dark: dark, surface: surface, ink: ink, ink2: ink2, strong: strong, soft: tintOf(0.3), tint: tintOf(0.5), edge: strong.map(function (c) { return dgMix(c, surface, 0.28); }),
+      nodeFill: r.palette === 'accent' ? dgMix(surface, a, dark ? 0.1 : 0.07) : surface, border: border, edge1: edge,
+      root: root, cluster: dgMix(surface, ink, dark ? 0.07 : 0.035), note: dgMix(surface, a, dark ? 0.16 : 0.12), onAccent: onAccent,
+      fonts: { text: dgFont(r.text), title: dgFont(r.title), small: dgFont(r.small) },
+      radius: Math.max(0, Math.min(12, Math.round((parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--radius')) || 8) * r.radiusScale))),
+    };
+  }
+  function dgConfig(avail, r, look, c) {
+    var w = Math.max(280, Math.min(720, Math.round(avail > 0 ? avail : 640))), narrow = w < 520, H = dgHex, ink = H(c.ink);
+    var ink2 = H(c.ink2), muted = H(c.edge1), surface = H(c.surface), line = H(c.border), nodeFill = H(c.nodeFill), accent = H(c.strong[0]);
+    var tv = {
+      background: surface, mainBkg: nodeFill, primaryColor: nodeFill, primaryTextColor: ink, primaryBorderColor: line,
+      secondaryColor: H(c.note), secondaryBorderColor: accent, secondaryTextColor: ink,
+      tertiaryColor: H(c.cluster), tertiaryBorderColor: line, tertiaryTextColor: ink,
+      lineColor: muted, textColor: ink, nodeTextColor: ink, edgeLabelBackground: surface,
+      clusterBkg: H(c.cluster), clusterBorder: line, nodeBorder: line,
+      noteBkgColor: H(c.note), noteBorderColor: line, noteTextColor: ink,
+      actorBkg: nodeFill, actorBorder: line, actorTextColor: ink, signalColor: muted, signalTextColor: ink,
+      fontSize: '15px', fontFamily: c.fonts.text,
+      pieStrokeColor: surface, pieStrokeWidth: '2px', pieOuterStrokeColor: line, pieOuterStrokeWidth: r.stroke + 'px', pieOpacity: '1',
+      pieTitleTextColor: ink, pieTitleTextSize: narrow ? '23px' : '20px', pieSectionTextColor: ink, pieSectionTextSize: narrow ? '19px' : '15px',
+      pieLegendTextColor: ink2, pieLegendTextSize: narrow ? '20px' : '15px',
+      quadrant1Fill: H(c.note), quadrant2Fill: H(c.cluster), quadrant3Fill: nodeFill, quadrant4Fill: H(c.cluster),
+      quadrant1TextFill: ink, quadrant2TextFill: ink2, quadrant3TextFill: ink2, quadrant4TextFill: ink2,
+      quadrantPointFill: accent, quadrantPointTextFill: ink, quadrantXAxisTextFill: ink2, quadrantYAxisTextFill: ink2,
+      quadrantInternalBorderStrokeFill: line, quadrantExternalBorderStrokeFill: line, quadrantTitleFill: ink,
+      xyChart: {
+        backgroundColor: surface, titleColor: ink, dataLabelColor: ink, legendTextColor: ink2,
+        xAxisTitleColor: ink2, xAxisLabelColor: ink2, xAxisTickColor: line, xAxisLineColor: line,
+        yAxisTitleColor: ink2, yAxisLabelColor: ink2, yAxisTickColor: line, yAxisLineColor: line,
+        plotColorPalette: c.strong.map(H).join(','),
+      },
+      git0: H(c.root), gitBranchLabel0: H(c.onAccent), gitInv0: surface,
+    };
+    for (var i = 0; i < 12; i++) {
+      tv['pie' + (i + 1)] = H(c.soft[i % c.soft.length]);
+      tv['cScale' + i] = H(c.tint[i % c.tint.length]);
+      tv['cScaleLabel' + i] = ink;
+      tv['cScaleInv' + i] = H(c.edge[i % c.edge.length]);
+      tv['cScalePeer' + i] = H(c.edge[i % c.edge.length]);
+    }
+    var cfg = {
+      startOnLoad: false, securityLevel: 'strict', theme: 'base', darkMode: c.dark, fontFamily: c.fonts.text, themeVariables: tv,
+      flowchart: { curve: 'basis', padding: 14, useMaxWidth: false }, sequence: { useMaxWidth: false }, gantt: { useMaxWidth: false },
+      xyChart: {
+        width: w, height: Math.round(Math.max(280, Math.min(400, w * 0.62))), titleFontSize: 17, titlePadding: 12,
+        xAxis: { labelFontSize: 13, titleFontSize: 13, tickWidth: 1, axisLineWidth: 1 }, yAxis: { labelFontSize: 12, titleFontSize: 13, tickWidth: 1, axisLineWidth: 1 },
+      },
+      quadrantChart: {
+        chartWidth: Math.min(500, w), chartHeight: Math.min(500, w), titleFontSize: 17, quadrantLabelFontSize: narrow ? 13 : 15,
+        pointLabelFontSize: 13, pointRadius: 6, xAxisLabelFontSize: 13, yAxisLabelFontSize: 13, quadrantExternalBorderStrokeWidth: 1,
+      },
+      pie: { textPosition: 0.72, legendPosition: narrow ? 'bottom' : 'right' },
+      sankey: { width: Math.min(640, w), height: Math.round(Math.max(260, Math.min(420, w * 0.62))), linkColor: 'gradient', nodeAlignment: 'justify', showValues: true },
+      timeline: { taskFontFamily: c.fonts.text, taskFontSize: 14, leftMargin: 40, taskMargin: 30 },
+      mindmap: { padding: 12, maxNodeWidth: narrow ? 150 : 200 },
+    };
+    if (look) { cfg.look = look; if (look === 'handDrawn') cfg.handDrawnSeed = 7; }
+    return cfg;
+  }
+  // Make sure the skin's fonts are loaded before mermaid measures text with them (it sizes every
+  // node box from the width of its label); gives up after 900 ms rather than hold the diagram.
+  function dgFontsReady(c) {
+    if (!document.fonts || !document.fonts.load) return Promise.resolve();
+    var loads = [c.fonts.text, c.fonts.title, c.fonts.small].filter(function (f, i, a) { return a.indexOf(f) === i; })
+      .map(function (f) { return document.fonts.load('15px ' + f).catch(function () { return []; }); });
+    return Promise.race([Promise.all(loads), new Promise(function (res) { setTimeout(res, 900); })]);
+  }
+  // Which svg parts draw on how: n = nodes (fade in), e = edges (stroke along their direction),
+  // l = labels and furniture (fade in), g = bars (grow). Ordered by position, so a flow reads in order.
+  var DG_FLOW = { n: 'g.node, g.rough-node, g.cluster', e: '.edgePaths path', l: 'g.edgeLabel' };
+  var DG_PARTS = {
+    'flowchart-v2': DG_FLOW, flowchart: DG_FLOW, stateDiagram: DG_FLOW, class: DG_FLOW, classDiagram: DG_FLOW, er: DG_FLOW, mindmap: DG_FLOW,
+    sequence: { n: 'rect.actor, text.actor, rect.note, text.noteText', e: 'line.actor-line, line.messageLine0', l: 'text.messageText, line.messageLine1' },
+    pie: { n: 'path.pieCircle', e: '', l: 'text.slice, text.pieTitleText, g.legend, circle.pieOuterCircle' },
+    xychart: { g: 'g[class^="bar-plot"] rect', e: 'g[class^="line-plot"] path', l: 'g.chart-title, g.bottom-axis, g.left-axis' },
+    timeline: { n: 'g.timeline-node, g.eventWrapper', e: 'g.lineWrapper line', l: '' },
+  };
+  function dgTier() {
+    var d = document.documentElement;
+    if (!d.classList.contains('motion-ok') || d.getAttribute('data-motion') === 'off') return 0;
+    var lvl = window.MDShareMotionLevel && window.MDShareMotionLevel.resolve ? window.MDShareMotionLevel.resolve() : (d.getAttribute('data-motion-level') || 'lively');
+    return lvl === 'off' ? 0 : lvl === 'calm' ? 1 : 2;
+  }
+  function dgReset(n) {
+    if (n.__dg) { try { n.__dg.destroy(); } catch (e) { /* already gone */ } n.__dg = null; }
+    ['data-recipe', 'data-look', 'data-bg', 'data-labels', 'data-dg', 'data-dg-run', 'data-dg-flow'].forEach(function (a) { n.removeAttribute(a); });
+    ['--dg-stroke', '--dg-title', '--dg-small', '--dg-accent'].forEach(function (p) { n.style.removeProperty(p); });
+  }
+  // Per-edge ids of a flowchart (mermaid names an edge L_<from>_<to>_<n> and a node flowchart-<id>-<n>).
+  function dgGraph(svg) {
+    var nodes = {}, ids = {}, edges = [];
+    Array.prototype.forEach.call(svg.querySelectorAll('g.node, g.rough-node'), function (g) {
+      var m = /-flowchart-(.+)-\d+$/.exec(g.id || ''); if (m) { nodes[m[1]] = g; ids[m[1]] = 1; }
+    });
+    Array.prototype.forEach.call(svg.querySelectorAll('.edgePaths path'), function (p) {
+      var m = /^L_(.+)_\d+$/.exec(p.getAttribute('data-id') || (/-(L_.+_\d+)$/.exec(p.id || '') || [])[1] || ''); if (!m) return;
+      var parts = m[1].split('_');
+      for (var i = 1; i < parts.length; i++) {
+        var a = parts.slice(0, i).join('_'), b = parts.slice(i).join('_');
+        if (ids[a] && ids[b]) { edges.push({ from: a, to: b, path: p, id: p.getAttribute('data-id') }); return; }
+      }
+    });
+    var labels = {};
+    Array.prototype.forEach.call(svg.querySelectorAll('g.edgeLabel g.label[data-id]'), function (g) { labels[g.getAttribute('data-id')] = g.closest('g.edgeLabel'); });
+    return { nodes: nodes, edges: edges, labels: labels };
+  }
+  function dgReach2(edges, start, dirFrom) {
+    var seen = {}, pe = {}, queue = [start]; seen[start] = 1;
+    while (queue.length) {
+      var cur = queue.shift();
+      edges.forEach(function (e) {
+        var here = dirFrom ? e.from : e.to, next = dirFrom ? e.to : e.from;
+        if (here === cur) { pe[e.id] = 1; if (!seen[next]) { seen[next] = 1; queue.push(next); } }
+      });
+    }
+    return { nodes: seen, edges: pe };
+  }
+  // Hover (mouse) or tap (touch) a node or an edge label: its whole path through the diagram,
+  // upstream and downstream, stays lit; the rest dims. Tap the same place or outside to clear.
+  function dgHighlight(n, svg, bag) {
+    var g = dgGraph(svg);
+    if (!g.edges.length) return;
+    svg.classList.add('dg-hl-ready');
+    var pinned = null;
+    var clear = function () { svg.classList.remove('dg-hl'); Array.prototype.forEach.call(svg.querySelectorAll('.dg-dim'), function (e) { e.classList.remove('dg-dim'); }); };
+    var light = function (nodeIds, edgeIds) {
+      svg.classList.add('dg-hl');
+      Object.keys(g.nodes).forEach(function (id) { g.nodes[id].classList.toggle('dg-dim', !nodeIds[id]); });
+      g.edges.forEach(function (e) { e.path.classList.toggle('dg-dim', !edgeIds[e.id]); if (g.labels[e.id]) g.labels[e.id].classList.toggle('dg-dim', !edgeIds[e.id]); });
+    };
+    var focusNode = function (id) {
+      var up = dgReach2(g.edges, id, false), down = dgReach2(g.edges, id, true), ns = {}, es = {};
+      [up, down].forEach(function (s) { Object.keys(s.nodes).forEach(function (k) { ns[k] = 1; }); Object.keys(s.edges).forEach(function (k) { es[k] = 1; }); });
+      light(ns, es);
+    };
+    var focusEdge = function (e) {
+      var up = dgReach2(g.edges, e.from, false), down = dgReach2(g.edges, e.to, true), ns = {}, es = {};
+      [up, down].forEach(function (s) { Object.keys(s.nodes).forEach(function (k) { ns[k] = 1; }); Object.keys(s.edges).forEach(function (k) { es[k] = 1; }); });
+      es[e.id] = 1; ns[e.from] = 1; ns[e.to] = 1;
+      light(ns, es);
+    };
+    var at = function (t) {
+      var node = t.closest && t.closest('g.node, g.rough-node'), m = node && /-flowchart-(.+)-\d+$/.exec(node.id || '');
+      if (m && g.nodes[m[1]]) return { key: 'n:' + m[1], run: function () { focusNode(m[1]); } };
+      var lab = t.closest && t.closest('g.edgeLabel, .edgePaths path');
+      if (lab) for (var i = 0; i < g.edges.length; i++) {
+        var e = g.edges[i];
+        if (lab === e.path || lab === g.labels[e.id]) return { key: 'e:' + e.id, run: function () { focusEdge(e); } };
+      }
+      return null;
+    };
+    var over = function (ev) { if (pinned || ev.pointerType === 'touch') return; var h = at(ev.target); if (h) h.run(); else clear(); };
+    var out = function (ev) { if (!pinned && ev.pointerType !== 'touch') clear(); };
+    var tap = function (ev) {
+      var h = at(ev.target);
+      if (!h || h.key === pinned) { pinned = null; clear(); return; }
+      pinned = h.key; h.run();
+    };
+    svg.addEventListener('pointerover', over); svg.addEventListener('pointerleave', out); svg.addEventListener('click', tap);
+    bag.push(function () { svg.removeEventListener('pointerover', over); svg.removeEventListener('pointerleave', out); svg.removeEventListener('click', tap); });
+  }
+  function dgFitLabels(svg) {
+    Array.prototype.forEach.call(svg.querySelectorAll('.edgeLabel foreignObject'), function (fo) {
+      var div = fo.firstElementChild, w0 = parseFloat(fo.getAttribute('width')) || 0;
+      if (!div || !w0) return;
+      var w = Math.ceil(div.scrollWidth || 0);
+      if (w <= w0 + 1) return;
+      fo.setAttribute('width', String(w));
+      var g = fo.parentNode, m = /translate\(\s*(-?[\d.]+)[ ,]+(-?[\d.]+)\s*\)/.exec(g.getAttribute('transform') || '');
+      if (m) g.setAttribute('transform', 'translate(' + (parseFloat(m[1]) - (w - w0) / 2) + ', ' + m[2] + ')');
+    });
+  }
+  // After a diagram is drawn: stamp the recipe on its frame (CSS reads these) and set up motion.
+  function dgFinish(n, svg, r, c, hints, look, tier) {
+    var kind = svg.getAttribute('aria-roledescription') || '';
+    n.setAttribute('data-recipe', r.id); n.setAttribute('data-look', look || 'classic'); n.setAttribute('data-bg', r.background); n.setAttribute('data-labels', r.labels);
+    n.style.setProperty('--dg-stroke', String(r.stroke)); n.style.setProperty('--dg-accent', dgHex(c.strong[0])); n.style.setProperty('--dg-title', c.fonts.title); n.style.setProperty('--dg-small', c.fonts.small);
+    if (!look || look === 'classic') {
+      Array.prototype.forEach.call(svg.querySelectorAll('.node rect.basic, .node rect.label-container, rect.actor, rect.note'), function (e) { e.setAttribute('rx', String(c.radius)); e.setAttribute('ry', String(c.radius)); });
+    }
+    if (r.labels === 'bracket' || r.small !== r.text) dgFitLabels(svg);
+    if (r.motion !== 'draw') return;
+    var bag = [], run = function (on) { n.setAttribute('data-dg-run', on ? '1' : '0'); };
+    if (kind === 'flowchart-v2' || kind === 'flowchart') { try { dgHighlight(n, svg, bag); } catch (e) { /* highlight is optional */ } }
+    var flowOn = hints.flow === true && tier > 0 && (kind === 'flowchart-v2' || kind === 'flowchart');
+    if (flowOn) {
+      Array.prototype.forEach.call(svg.querySelectorAll('.edgePaths path'), function (p) {
+        var ov = p.cloneNode(false);
+        ['id', 'marker-end', 'marker-start', 'data-id', 'data-points', 'class', 'style'].forEach(function (a) { ov.removeAttribute(a); });
+        ov.setAttribute('class', 'dg-flow-ov'); ov.setAttribute('aria-hidden', 'true');
+        p.parentNode.insertBefore(ov, p.nextSibling);
+      });
+    }
+    var parts = tier > 0 ? (DG_PARTS[kind] || null) : null, fade = tier > 0 && !parts;
+    var prepared = false;
+    var prepare = function () {
+      if (prepared) return; prepared = true;
+      var box = svg.getBoundingClientRect(), wide = box.width >= box.height, scale = tier === 1 ? 0.6 : 1;
+      var order = function (list) {
+        return list.map(function (e) { var b = e.getBoundingClientRect(); return { e: e, k: wide ? b.left - box.left + (b.top - box.top) / 1000 : b.top - box.top + (b.left - box.left) / 1000 }; })
+          .sort(function (x, y) { return x.k - y.k; }).map(function (x) { return x.e; });
+      };
+      var pick = function (sel) { return sel ? Array.prototype.slice.call(svg.querySelectorAll(sel)).filter(function (e) { return !e.closest('defs, marker') && !e.classList.contains('dg-flow-ov'); }) : []; };
+      var mark = function (list, cls, t0, span, dur) {
+        var els = order(list);
+        els.forEach(function (e, i) {
+          e.classList.add(cls);
+          e.style.setProperty('--dg-d', Math.round((t0 + (els.length > 1 ? i / (els.length - 1) : 0) * span) * scale) + 'ms');
+          e.style.setProperty('--dg-t', Math.round(dur * scale) + 'ms');
+        });
+        return els;
+      };
+      mark(pick(parts.n), 'dg-n', 0, 380, 380);
+      mark(pick(parts.g), 'dg-g', 0, 420, 520);
+      mark(pick(parts.l), 'dg-l', 480, 260, 320);
+      var edges = mark(pick(parts.e), 'dg-e', 160, 360, 520);
+      edges.forEach(function (p) {
+        var dashed = getComputedStyle(p).strokeDasharray;
+        if (/[1-9]/.test(dashed)) { p.classList.remove('dg-e'); p.classList.add('dg-l'); return; }
+        try { p.style.setProperty('--dg-len', String(Math.ceil(p.getTotalLength()) + 2)); } catch (e) { p.classList.remove('dg-e'); p.classList.add('dg-l'); }
+      });
+    };
+    var timer = 0, started = false;
+    var play = function () {
+      if (started) return; started = true;
+      if (!parts && !fade) { n.setAttribute('data-dg', 'done'); return; }
+      if (parts) { try { prepare(); } catch (e) { parts = null; fade = true; } }
+      n.setAttribute('data-dg', fade ? 'fade' : 'play');
+      timer = setTimeout(function () { n.setAttribute('data-dg', 'done'); if (flowOn) n.setAttribute('data-dg-flow', '1'); }, tier === 1 ? 800 : 1250);
+    };
+    var io = null;
+    if (tier > 0) {
+      n.setAttribute('data-dg', 'pre');
+      if ('IntersectionObserver' in window) {
+        io = new IntersectionObserver(function (es) {
+          if (!n.isConnected) { if (n.__dg) n.__dg.destroy(); return; } // the page re-rendered: this diagram is gone
+          es.forEach(function (en) { run(en.isIntersecting); if (en.isIntersecting) play(); });
+        }, { threshold: 0.01, rootMargin: '0px 0px -12% 0px' }); // starts once the top has risen into view, however tall the diagram is
+        io.observe(n);
+      } else { play(); }
+    } else { run(true); }
+    n.__dg = { destroy: function () { clearTimeout(timer); if (io) io.disconnect(); bag.forEach(function (f) { f(); }); } };
+  }
+  // @diagram-recipe:end
+
   function mermaidRun(root) {
     var nodes = Array.prototype.slice.call(root.querySelectorAll('.mermaid:not([data-done])'));
     if (!nodes.length) return;
     var go = function () {
       var m = window.mermaid;
-      var avail = 0;
-      try { nodes.forEach(function (n) { avail = Math.max(avail, frameWidth(n)); }); m.initialize(mermaidConfig(avail)); } catch (e) { nodes.forEach(mermaidFail); return; }
-      nodes.forEach(function (n) { n.setAttribute('data-done', '1'); });
+      var avail = 0, recipe = null, dg = null;
+      // recipe is null for the default look: the legacy config below runs exactly as before.
+      var cfgFor = function (look, tweak) {
+        var cfg = dg ? dgConfig(avail, recipe, look, dg) : mermaidConfig(avail);
+        if (!dg && look) { cfg.look = look; if (look === 'handDrawn') cfg.handDrawnSeed = 7; }
+        if (tweak) tweak(cfg);
+        return cfg;
+      };
+      try {
+        nodes.forEach(function (n) { dgReset(n); avail = Math.max(avail, frameWidth(n)); });
+        recipe = dgRecipe(); dg = recipe ? dgContext(recipe) : null;
+        m.initialize(cfgFor(null));
+      } catch (e) { nodes.forEach(mermaidFail); return; }
+      var tier = recipe && recipe.motion === 'draw' ? dgTier() : 0;
+      // The look one diagram is drawn in: its own `%% look:` hint, else the skin's recipe, else mermaid's default.
+      var lookOf = function (n) { var h = n.__dgHints; return (h && h.look) || (recipe ? recipe.look : '') || ''; };
+      nodes.forEach(function (n) { n.setAttribute('data-done', '1'); n.__dgHints = dgHints(n.getAttribute('data-src') || ''); if (tier > 0) n.setAttribute('data-dg', 'pre'); });
       // On a phone a left-to-right flowchart is drawn top-to-bottom instead, so it fits the
       // screen. View time only: data-src (what's stored, and what a failure shows) is unchanged.
       var narrow = (root.clientWidth || innerWidth) < 600;
@@ -1620,7 +2014,18 @@
       })).then(function (parsed) {
         var good = parsed.filter(Boolean);
         if (!good.length) return;
-        var draw = function (list) { return Promise.resolve(m.run({ nodes: list, suppressErrors: true })).catch(function () { /* checked below */ }); };
+        // One mermaid.initialize per drawing style (classic / handDrawn / neo): diagrams are drawn in
+        // groups, in order, so a `%% look:` hint changes only its own diagram.
+        var draw = function (list, tweak) {
+          var groups = {};
+          list.forEach(function (n) { var k = lookOf(n); (groups[k] = groups[k] || []).push(n); });
+          return Object.keys(groups).reduce(function (p, k) {
+            return p.then(function () {
+              try { m.initialize(cfgFor(k, tweak)); } catch (e) { /* drawn with the previous config; checked below */ }
+              return m.run({ nodes: groups[k], suppressErrors: true });
+            }).catch(function () { /* checked below */ });
+          }, dg ? dgFontsReady(dg) : Promise.resolve());
+        };
         var natural = function (n) { return naturalWidth(n.querySelector('svg')); };
         return draw(good).then(function () {
           // A left-to-right flowchart that doesn't fit the column (it would shrink below 80%) is
@@ -1641,11 +2046,8 @@
             return true;
           });
           if (!retry.length) return null;
-          if (retry.some(function (n) { return n.getAttribute('data-widened'); })) {
-            var cfg = mermaidConfig(avail); cfg.sankey.width = 600; cfg.sankey.height = 400;
-            try { m.initialize(cfg); } catch (e) { /* drawn with the first config; checked below */ }
-          }
-          return draw(retry);
+          var widen = retry.some(function (n) { return n.getAttribute('data-widened'); }) ? function (cfg) { cfg.sankey.width = 600; cfg.sankey.height = 400; } : null;
+          return draw(retry, widen);
         }).then(function () {
           good.forEach(function (n) {
             if (!n.querySelector('svg') || isErrorSvg(n)) { mermaidFail(n); return; }
@@ -1654,8 +2056,8 @@
             // still shrink below ~65% of its drawn size keeps its size and scrolls sideways inside
             // its frame (the page never does); Expand shows it whole.
             var svg = n.querySelector('svg'), w = natural(n), kind = svg.getAttribute('aria-roledescription') || '';
-            if (kind === 'sankey') recolorSankey(svg);
-            if (kind === 'timeline') tuneTimeline(svg);
+            if (kind === 'sankey') recolorSankey(svg, dg ? dg.strong.map(dgHex) : null, dg ? dg.dark : null);
+            if (kind === 'timeline') tuneTimeline(svg, dg ? { quiet: dgHex(dgMix(dg.ink, dg.surface, 0.62)), card: dgHex(dg.nodeFill) } : null);
             var sc = el('div', 'diagram-scroll'); n.insertBefore(sc, svg); sc.appendChild(svg);
             if (w && n.clientWidth && w > n.clientWidth / 0.65) {
               n.classList.add('diagram-wide');
@@ -1665,6 +2067,9 @@
               if (kind === 'mindmap') sc.scrollLeft = Math.max(0, (sc.scrollWidth - sc.clientWidth) / 2);
             }
             diagramExpand(n);
+            var look = lookOf(n);
+            if (recipe && dg) { try { dgFinish(n, svg, recipe, dg, n.__dgHints || {}, look, tier); } catch (e) { dgReset(n); } }
+            else if (look) n.setAttribute('data-look', look);
           });
         });
       }).catch(function () { nodes.forEach(function (n) { if (!n.classList.contains('mermaid-drawn')) mermaidFail(n); }); });
@@ -1957,7 +2362,9 @@
   }
 
   window.MDShareRender = {
-    render: render, toHtml: toHtml, enhance: enhance, splitFrontmatter: splitFrontmatter, rerunMermaid: mermaidRun,
+    render: render, toHtml: toHtml, enhance: enhance, splitFrontmatter: splitFrontmatter, rerunMermaid: mermaidRun, diagramHints: dgHints,
+    // For the e2e contrast checks: the recipe in force and the palette derived from the live tokens (null under the default look).
+    diagramPalette: function () { var r = dgRecipe(); return r ? { recipe: r, ctx: dgContext(r) } : null; }, diagramContrast: dgContrast,
     // Exposed for tests/render-merge-style.test.mjs (L4/L5, adversarial review 2026-12-02): a
     // pure, already-safe function (no DOM touches) — exposing it lets a vm-loaded unit test prove
     // the FRONT_KEYS allow-list and the built-in-skin merge path directly, the same "small vm

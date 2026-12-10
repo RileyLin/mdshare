@@ -257,6 +257,150 @@ window.MDShareContract = {
     },
     "howToChoose": "Readers: Aa menu -> Style (Press, Classic, or a skin), saved on their device. A document: frontmatter `shell: classic` (or `shell: press`); a document that sets `skin:` keeps that skin on the classic shell. A link: ?shell=classic or ?shell=press. Local export (npx mdshare render) uses classic."
   },
+  "diagramGuidance": {
+    "summary": "Write a normal ```mermaid block; do not style it. The diagram takes the look of the skin the reader sees: fonts, colours, line weight, corner radius, card or transparent background and drawing style all come from that skin’s design tokens, in light and dark. Under the default look nothing changes.",
+    "hints": {
+      "look": "First line of the diagram, a Mermaid comment: `%% look: hand` | `%% look: classic` | `%% look: neo`. Forces that drawing style for this one diagram (hand-drawn is already the default only for ink-like skins). Unknown values are ignored.",
+      "flow": "Second hint line: `%% flow: on` puts small dots moving along the edges of a flowchart (data flow). Off by default; skipped when the reader has Motion off."
+    },
+    "motion": "Diagrams draw on when they scroll into view (about one second), highlight the connected path on hover or tap (flowcharts), and pause off screen. The motion axis (calm | lively | off) and prefers-reduced-motion are respected: off shows the finished diagram at once.",
+    "recipes": "Per-base recipes live in this contract under diagramRecipes (look, background, stroke, radiusScale, text/title/small font tokens, labels, palette, motion). Press draws on the paper with hairlines and mono bracket labels, Research is near-monochrome Inter, Terminal is mono, Raft draws hand-drawn lines; the rest follow their own tokens.",
+    "neverWrite": "Never put colours, fonts or `%%{init}%%` theme blocks in a diagram to match a skin: the skin does that, and a hard-coded colour breaks in dark mode and in other skins."
+  },
+  "diagramRecipes": {
+    "warm": {
+      "look": "classic",
+      "background": "card",
+      "stroke": 1,
+      "radiusScale": 0.35,
+      "text": "sans",
+      "title": "head",
+      "small": "sans",
+      "labels": "plain",
+      "palette": "accent",
+      "motion": "draw"
+    },
+    "studio": {
+      "look": "classic",
+      "background": "card",
+      "stroke": 1.25,
+      "radiusScale": 0.6,
+      "text": "sans",
+      "title": "head",
+      "small": "sans",
+      "labels": "plain",
+      "palette": "accent",
+      "motion": "draw"
+    },
+    "editorial": {
+      "look": "classic",
+      "background": "card",
+      "stroke": 1,
+      "radiusScale": 1,
+      "text": "serif",
+      "title": "head",
+      "small": "sans",
+      "labels": "plain",
+      "palette": "duo",
+      "motion": "draw"
+    },
+    "terminal": {
+      "look": "classic",
+      "background": "card",
+      "stroke": 1,
+      "radiusScale": 0,
+      "text": "mono",
+      "title": "mono",
+      "small": "mono",
+      "labels": "bracket",
+      "palette": "duo",
+      "motion": "draw"
+    },
+    "notion": {
+      "look": "classic",
+      "background": "card",
+      "stroke": 1,
+      "radiusScale": 0.7,
+      "text": "sans",
+      "title": "head",
+      "small": "sans",
+      "labels": "plain",
+      "palette": "accent",
+      "motion": "draw"
+    },
+    "digest": {
+      "look": "classic",
+      "background": "card",
+      "stroke": 0.75,
+      "radiusScale": 0,
+      "text": "serif",
+      "title": "head",
+      "small": "sans",
+      "labels": "plain",
+      "palette": "duo",
+      "motion": "draw"
+    },
+    "origin": {
+      "look": "neo",
+      "background": "card",
+      "stroke": 1.25,
+      "radiusScale": 0.8,
+      "text": "sans",
+      "title": "head",
+      "small": "sans",
+      "labels": "plain",
+      "palette": "accent",
+      "motion": "draw"
+    },
+    "linear": {
+      "look": "classic",
+      "background": "card",
+      "stroke": 1,
+      "radiusScale": 0.75,
+      "text": "sans",
+      "title": "head",
+      "small": "sans",
+      "labels": "plain",
+      "palette": "duo",
+      "motion": "draw"
+    },
+    "raft": {
+      "look": "handDrawn",
+      "background": "card",
+      "stroke": 1.75,
+      "radiusScale": 0.6,
+      "text": "sans",
+      "title": "head",
+      "small": "sans",
+      "labels": "plain",
+      "palette": "duo",
+      "motion": "draw"
+    },
+    "research": {
+      "look": "classic",
+      "background": "card",
+      "stroke": 1,
+      "radiusScale": 1,
+      "text": "sans",
+      "title": "head",
+      "small": "sans",
+      "labels": "plain",
+      "palette": "mono",
+      "motion": "draw"
+    },
+    "press": {
+      "look": "classic",
+      "background": "transparent",
+      "stroke": 0.75,
+      "radiusScale": 1,
+      "text": "serif",
+      "title": "serif",
+      "small": "mono",
+      "labels": "bracket",
+      "palette": "duo",
+      "motion": "draw"
+    }
+  },
   "builtInSkins": [
     {
       "id": "warm",
