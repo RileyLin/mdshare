@@ -70,7 +70,7 @@ if (isDirectRun) {
   // plain-.mjs file outside src/ -- same "resolve at runtime, not compile time" pattern
   // mdshare-cli.mjs's own mcpToolNames() already uses for dist/tools.js.
   const localCommand = process.argv[2];
-  if (localCommand === "render" || localCommand === "lint" || localCommand === "init-skill") {
+  if (localCommand === "render" || localCommand === "lint" || localCommand === "doctor" || localCommand === "init-skill") {
     import(new URL("../bin/local-render.mjs", import.meta.url).href).then((mod: any) =>
       mod.runLocalCli(process.argv.slice(2))
     ).then((code: number) => process.exit(code || 0), (err: unknown) => {

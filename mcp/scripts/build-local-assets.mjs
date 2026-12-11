@@ -141,6 +141,11 @@ function main() {
   writeFileSync(join(OUT_DIR, 'lint.mjs'), lintSrc);
   manifest.lint = { bytes: Buffer.byteLength(lintSrc, 'utf8'), source: 'api/_lib/lint.js' };
 
+  // choose.js (choose-guide-2026-12-11): the "which block?" advisor behind `mdshare doctor`; also zero-dependency.
+  const chooseSrc = readApp('api/_lib/choose.js');
+  writeFileSync(join(OUT_DIR, 'choose.mjs'), chooseSrc);
+  manifest.choose = { bytes: Buffer.byteLength(chooseSrc, 'utf8'), source: 'api/_lib/choose.js' };
+
   // The writing-rules skill bundle for `mdshare init-skill` (generic, non-personal house
   // conventions only — see build-writing-skill.mjs for exactly which sources feed this and why
   // Riley's private rulebook is never one of them).

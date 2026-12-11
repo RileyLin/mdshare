@@ -216,6 +216,7 @@ window.MDShareContract = {
       "example": ":::video\nmedia:abc1234567\nThe restyle, before and after.\n:::"
     }
   },
+  "chooseBlock": "Which block for which situation (table): /choose.md",
   "imageGuidance": {
     "everyDocNeedsAtLeastOne": true,
     "countByDocType": {

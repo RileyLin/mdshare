@@ -420,6 +420,8 @@ export function buildContract({ savedSkins = [] } = {}) {
     variantAxes: VARIANT_AXES,
     neverTouch: NEVER_TOUCH,
     blocks: BLOCKS,
+    // choose-guide-2026-12-11: which block for which situation lives in /choose.md (a table; this contract has a hard size cap).
+    chooseBlock: 'Which block for which situation (table): /choose.md',
     imageGuidance: IMAGE_GUIDANCE,
     shells: SHELLS,
     diagramGuidance: DIAGRAM_GUIDANCE,

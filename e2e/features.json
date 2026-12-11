@@ -1829,5 +1829,21 @@
       "nothing is fetched from or stored for a hostile URL",
       "text-in-image and oversized prompts are 400; anonymous is 401 with the Bearer hint"
     ]
+  },
+  {
+    "id": "choose-guide",
+    "name": "Which block? table (choose-guide-2026-12-11): one generated situation -> block table in /agents, /guide, /llms.txt and /choose.md; `mdshare-cli doctor` reads the same data",
+    "path": "/guide",
+    "steps": [
+      "fetch /choose.md and /llms.txt",
+      "open /guide and /agents at 390 and 1280 px",
+      "find the \"Which block?\" section"
+    ],
+    "assertions": [
+      "/choose.md is served raw with the table and the doctor command",
+      "/llms.txt carries the same table",
+      "the section renders on /guide and /agents with its rows at both widths, with no horizontal overflow",
+      "block names in the table stay inline code (no live block)"
+    ]
   }
 ]

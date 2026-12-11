@@ -27,6 +27,7 @@ reduced motion and the opening animation all still work.
 npx mdshare render report.md                      # -> report.html, one file, open it anywhere
 npx mdshare render report.md -o out.html --skin studio --motion calm
 npx mdshare lint report.md                         # the same checks a hosted publish receipt shows
+npx mdshare doctor report.md                       # lint + which block fits where prose carries a decision/sequence/numbers
 npx mdshare init-skill                              # writes generic writing/formatting conventions
                                                      # into .claude/skills/mdshare-writing/SKILL.md
                                                      # (not a personal rulebook) so your own agent
@@ -157,10 +158,10 @@ any other failure (400/401/404/429) says so plainly instead.
 ## mdshare-cli
 
 A dependency-free CLI covering the same ground without an MCP client: `mdshare-cli login|status|
-search|read|create|publish|feedback|ack|resolve|versions|setup|render|lint|init-skill`. Run
+search|read|create|publish|feedback|ack|resolve|versions|setup|render|lint|doctor|init-skill`. Run
 `npx -y -p mdshare mdshare-cli` with no arguments for the full command list. The token is
 **never** a CLI argument — only `MDSHARE_AGENT_TOKEN`, `MDSHARE_AGENT_TOKEN_FILE`, or
-`--token-file <path>`. `render`/`lint`/`init-skill` (see "Local export" above) need none of that
+`--token-file <path>`. `render`/`lint`/`doctor`/`init-skill` (see "Local export" above) need none of that
 — they never touch the network at all.
 
 ### Pictures and short videos for a doc

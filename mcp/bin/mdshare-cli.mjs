@@ -17,6 +17,7 @@
 //               [--no-inline-media]   local-mode-2026-12-09: offline, zero-network, one-file
 //               export of the SAME reader page the hosted product serves (bin/local-render.mjs).
 //   mdshare-cli lint <file.md> [--json] [--strict]   same checks a hosted publish receipt shows.
+//   mdshare-cli doctor <file.md> [--json] [--strict]   lint + "which block?" suggestions (choose-guide-2026-12-11).
 //   mdshare-cli init-skill [--target claude-skill|agents-md]   writes the bundled, generic
 //               mdshare writing/formatting conventions into this project.
 //   mdshare-cli search "<text>" [--limit N] [--offset N] [--json]   (full text, Chinese too)
@@ -701,7 +702,7 @@ async function main() {
     // since none of their logic touches the agent-token/fetch machinery every other command in
     // THIS file depends on. Dynamic import (same pattern mcpToolNames() below already uses for
     // ../dist/tools.js) so a broken/unbuilt local-assets bundle never breaks the OTHER commands.
-    case 'render': case 'lint': case 'init-skill': {
+    case 'render': case 'lint': case 'doctor': case 'init-skill': {
       const { runLocalCli } = await import(new URL('./local-render.mjs', import.meta.url).href);
       const code = await runLocalCli([command, ...rest]);
       if (code) process.exitCode = code;
@@ -804,6 +805,8 @@ async function main() {
         '        local-mode-2026-12-09: offline, one-file export of the hosted reader page. No token,',
         '        no network -- works without ever running `login`.',
         '  lint <file.md> [--json] [--strict]   the same checks a hosted publish receipt shows.',
+        '  doctor <file.md> [--json] [--strict]   lint + block suggestions: where prose or the wrong block',
+        '        carries a decision, sequence, numbers or a change that another block shows better (/choose.md).',
         '  init-skill [--target claude-skill|agents-md]   write the bundled, generic mdshare',
         '        writing/formatting conventions into this project (not a personal rulebook).',
         '',

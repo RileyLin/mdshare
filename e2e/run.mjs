@@ -4083,6 +4083,41 @@ async function runGuideAndLlms(ctx, ok) {
   });
 }
 
+// "Which block?" (choose-guide-2026-12-11): one generated table (api/_lib/choose.js) in /agents, /guide, /llms.txt and
+// /choose.md; `mdshare-cli doctor` reads the same data. The pages must render it and fit a phone.
+async function runChooseGuide(ctx, ok) {
+  const raw = await fetch(`${ctx.serverUrl}/choose.md`);
+  const rawBody = await raw.text();
+  ok(raw.status === 200 && rawBody.includes('| Situation | Use | Why | Not when |') && rawBody.includes('mdshare-cli doctor'), '/choose.md is served as the raw source, with the table and the doctor command');
+  const llms = await (await fetch(`${ctx.serverUrl}/llms.txt`)).text();
+  ok(llms.includes('| Situation | Use | Why | Not when |'), '/llms.txt carries the same table');
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+    for (const url of ['/guide', '/agents']) {
+      await withContext(ctx, async (context) => {
+        const page = await openAnon(ctx, context, url);
+        await page.waitForSelector('#content h1', { timeout: 5000 });
+        const r = await page.evaluate(() => {
+          const h = [...document.querySelectorAll('#content h2')].find((x) => /Which block\?/.test(x.textContent));
+          if (!h) return { found: false };
+          let n = h.nextElementSibling; let text = ''; let guard = 0; let over = 0;
+          while (n && n.tagName !== 'H2' && guard++ < 12) {
+            text += ` ${n.textContent}`;
+            over = Math.max(over, Math.round(n.getBoundingClientRect().right - innerWidth), n.scrollWidth - n.clientWidth);
+            n = n.nextElementSibling;
+          }
+          // the section's own elements must fit the viewport (the /agents page header already overflows at 390px on main: not this feature)
+          return { found: true, hasQuestion: /:::question/.test(text), hasMotion: /:::motion/.test(text), hasProse: /Plain prose/.test(text), overflow: over };
+        });
+        ok(r.found && r.hasQuestion && r.hasMotion && r.hasProse, `${url} at ${viewport.width}px renders the "Which block?" section with its rows (${JSON.stringify(r)})`);
+        ok(r.overflow <= 1, `${url} at ${viewport.width}px: the "Which block?" section fits the viewport (${r.overflow}px past the edge)`);
+        const stray = await page.evaluate(() => [...document.querySelectorAll('#content > p')].some((p) => /^:::/.test(p.textContent)));
+        ok(!stray, `${url} at ${viewport.width}px: the block names in the table stay inline code, not live blocks`);
+        if (url === '/guide' && viewport.width === 390) await page.screenshot({ path: ctx.proofPath, fullPage: false });
+      }, { viewport });
+    }
+  }
+}
+
 async function runPrivacyPage(ctx, ok) {
   // Static pages (no new api/*.js function; same vercel.json rewrite pattern as /guide, /agents).
   const home = await fetch(`${ctx.serverUrl}/`);
@@ -9410,6 +9445,7 @@ const RUNNERS = {
   'blocks-showcase': runBlocksShowcase,
   'media-blocks': runMediaBlocks,
   'motion-block': (ctx, ok) => runMotionBlock(ctx, ok, PS_HELPERS),
+  'choose-guide': runChooseGuide,
   'wow-signature-a': runWowSignatureA,
   'wow-signature-c': runWowSignatureC,
   'heading-no-leading-punct': runHeadingPunctuation,

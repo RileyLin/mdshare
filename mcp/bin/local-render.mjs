@@ -414,6 +414,31 @@ async function cmdLint(positional, flags) {
   if (!result.ok && flags.strict) process.exitCode = 1;
 }
 
+// `mdshare doctor` (choose-guide-2026-12-11): the publish checks `lint` prints, then block suggestions
+// (api/_lib/choose.js adviseBlocks): where plain prose, or the wrong block, carries something another block
+// shows better. Advice only; --strict fails on any publish warning or any suggestion.
+async function cmdDoctor(positional, flags) {
+  const file = positional[0];
+  if (!file) fail('usage: mdshare doctor <file.md> [--json] [--strict]');
+  if (!assetsReady()) fail('local assets missing (dist/local-assets) -- this package was not built correctly; reinstall mdshare');
+  const { lintMarkdown } = await importLint();
+  const { adviseBlocks } = await import(new URL('../dist/local-assets/choose.mjs', import.meta.url).href);
+  const text = readFileSync(file, 'utf8');
+  const checks = lintMarkdown(text);
+  const suggestions = adviseBlocks(text);
+  if (flags.json) {
+    process.stdout.write(JSON.stringify({ ok: checks.ok, checks, suggestions }, null, 2) + '\n');
+  } else {
+    const warns = checks.warnings.filter((w) => w.severity === 'warn');
+    process.stdout.write(`${file}: ${checks.ok ? 'publish checks ok' : `${warns.length} publish problem(s)`}, ${suggestions.length} block suggestion(s)\n`);
+    for (const w of warns) process.stdout.write(`  [${w.severity}] line ${w.line} ${w.rule}: ${w.message}\n`);
+    for (const s of suggestions) process.stdout.write(`  [suggest] line ${s.line} ${s.rule}: ${s.found}\n      use: ${s.use}\n      why: ${s.why}\n`);
+    if (!suggestions.length) process.stdout.write('  no block suggestions: the blocks (or prose) already fit. Table: /choose.md\n');
+    else process.stdout.write('Which block for which situation: /choose.md\n');
+  }
+  if (flags.strict && (!checks.ok || suggestions.length)) process.exitCode = 1;
+}
+
 async function importLint() {
   return import(new URL('../dist/local-assets/lint.mjs', import.meta.url).href);
 }
@@ -525,12 +550,15 @@ const USAGE = `mdshare render <file.md> [-o out.html] [--skin warm|studio|editor
     Render a single Markdown file to one self-contained, offline HTML file.
 mdshare lint <file.md> [--json] [--strict]
     Print the same publish checks a hosted \`mdshare create\` receipt shows.
+mdshare doctor <file.md> [--json] [--strict]
+    The publish checks plus block suggestions: where plain prose, or the wrong block, carries something
+    another block shows better (a decision -> :::question, a sequence -> :::steps, ...). Advice only.
 mdshare init-skill [--target claude-skill|agents-md]
     Write the bundled, generic mdshare writing/formatting conventions into this project
     (.claude/skills/mdshare-writing/SKILL.md by default), so your own agent can polish Markdown
     locally before \`mdshare render\` -- never Riley's private rulebook, only the generic rules.`;
 
-const LOCAL_COMMANDS = ['render', 'lint', 'init-skill'];
+const LOCAL_COMMANDS = ['render', 'lint', 'doctor', 'init-skill'];
 
 async function runLocalCli(argv) {
   const [command, ...rest] = argv;
@@ -538,6 +566,7 @@ async function runLocalCli(argv) {
   try {
     if (command === 'render') { await cmdRender(positional, flags); return 0; }
     if (command === 'lint') { await cmdLint(positional, flags); return process.exitCode || 0; }
+    if (command === 'doctor') { await cmdDoctor(positional, flags); return process.exitCode || 0; }
     if (command === 'init-skill') { cmdInitSkill(positional, flags); return 0; }
     process.stderr.write(USAGE + '\n');
     return command ? 1 : 0;
@@ -547,4 +576,4 @@ async function runLocalCli(argv) {
   }
 }
 
-export { runLocalCli, cmdRender, cmdLint, cmdInitSkill, LOCAL_COMMANDS, parseArgs, applyFrontmatterOverrides, inlineLocalMedia, needsMermaid, needsHighlight, needsMotion, hasQuestionCards, looksZh, overMediaBudget, fmtBytes, USAGE };
+export { runLocalCli, cmdRender, cmdLint, cmdDoctor, cmdInitSkill, LOCAL_COMMANDS, parseArgs, applyFrontmatterOverrides, inlineLocalMedia, needsMermaid, needsHighlight, needsMotion, hasQuestionCards, looksZh, overMediaBudget, fmtBytes, USAGE };
