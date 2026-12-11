@@ -38,6 +38,7 @@ export const Captions = ({ items, end, view = LANDSCAPE }) => {
   if (idx < 0) return null;
   const it = items[idx]; const p = prog(frame, it.start, 10); const out = view.page ? 1 - prog(frame, durationInFrames - 46, 14) : (end ? 1 - prog(frame, end, 12) : 1); // page: narration clears at the end, so the finished frame is the clean diagram
   if (!it.lines || !it.lines.length) return null; // the page view only draws captions the author wrote
+  if (view.page && out <= 0.01) return null; // cleared at the end: gone from the finished frame, not just transparent
   if (view.page) {
     return (
       <div style={{ position: 'absolute', left: view.pad, right: view.pad, bottom: view.capBottom, display: 'flex', justifyContent: 'center', opacity: p * out, transform: `translateY(${(1 - p) * 8}px)` }}>
