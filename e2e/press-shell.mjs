@@ -293,8 +293,11 @@ export async function runPressShellList(ctx, ok, h) {
   await h.ownerApi(ctx, 'POST', '/api/doc?action=retag', { id: ids[1], topics: ['life-finance'] });
   await h.ownerApi(ctx, 'POST', '/api/doc?action=retag', { id: ids[3], topics: ['life-finance'] });
 
+  // The owner API's read limiter is 60/min per IP and every shelf/book load costs one; these contexts use their own
+  // client address so a long run of press features cannot starve the features that follow (a 429 leaves the shelf empty).
   for (const [w, hgt] of [[1440, 900], [390, 844]]) {
     await h.withContext(ctx, async (context) => {
+      await context.setExtraHTTPHeaders({ 'x-forwarded-for': `10.93.6.${w === 1440 ? 201 : 202}` });
       const page = await h.openOwner(ctx, context, '/shelf?shell=press');
       await page.waitForSelector('.ps-mq-item', { timeout: 6000 });
       // labels: margin notes, not [ BRACKETS ]
@@ -392,6 +395,7 @@ export async function runPressShellList(ctx, ok, h) {
 
   // the NoWebGL fallback also gets the list, and ?view=list opens it directly
   await h.withContext(ctx, async (context) => {
+    await context.setExtraHTTPHeaders({ 'x-forwarded-for': '10.93.6.203' });
     await context.addInitScript(() => { window.MDS_PRESS_NOGL = true; });
     const page = await h.openOwner(ctx, context, '/shelf?shell=press&view=list');
     await page.waitForSelector('html[data-ps-view="list"] .ps-row', { timeout: 6000 });
@@ -406,6 +410,7 @@ export async function runPressShellList(ctx, ok, h) {
   // writes the saved shell (localStorage.mds_shell). Only the explicit "Classic" link may carry ?shell=default.
   for (const [start, saved] of [['/shelf?shell=press', 'press'], ['/shelf', 'press']]) { // first visit that opts in, then a visit with the choice already saved (the e2e site default is classic, so a plain /shelf needs the saved choice)
     await h.withContext(ctx, async (context) => {
+      await context.setExtraHTTPHeaders({ 'x-forwarded-for': start === '/shelf' ? '10.93.6.205' : '10.93.6.204' });
       if (start === '/shelf') await context.addInitScript((v) => { try { localStorage.setItem('mds_shell', v); } catch (e) { /* */ } }, saved);
       const page = await h.openOwner(ctx, context, start);
       await page.waitForSelector('.ps-mq-item', { timeout: 6000 });
@@ -433,6 +438,7 @@ export async function runPressShellOils(ctx, ok, h) {
   const plain = await h.seedPaste(ctx.serverUrl, `# Oils plain\n\n${'Words '.repeat(200)}`, { forwardedFor: '10.93.7.1' });
   const pinned = await h.seedPaste(ctx.serverUrl, `---\nbackdrop: troyon-normandy\n---\n# Oils pinned\n\n${'Words '.repeat(200)}`, { forwardedFor: '10.93.7.2' });
   await h.withContext(ctx, async (context) => {
+    await context.setExtraHTTPHeaders({ 'x-forwarded-for': '10.93.7.201' }); // own read-limit key, see runPressShellList
     const page = await h.openOwner(ctx, context, '/shelf?shell=press');
     await page.waitForSelector('.ps-mq-item', { timeout: 6000 });
     const read = () => page.evaluate(() => ({
