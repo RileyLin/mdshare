@@ -113,6 +113,20 @@ for (const [p, status, marker] of [['/dashboard', 401, 'Welcome back'], ['/setti
   }
 }
 
+// Server-side images (2026-12-11): the route is wired and gated. NOTHING is generated here: a release check must
+// never depend on (or spend) a paid provider call, and a low image-provider wallet must never roll a release back.
+{
+  const anon = await get('/api/image').catch((e) => ({ status: 0, text: e.message, headers: new Headers() }));
+  let aj = {}; try { aj = JSON.parse(anon.text); } catch { /* reported below */ }
+  check('images: GET /api/image without a token is 401 with the Bearer hint', anon.status === 401 && /^Bearer/.test(anon.headers.get('www-authenticate') || '') && /Bearer/.test(aj.hint || ''), `status ${anon.status}`);
+  const post = await get('/api/image', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: 'release check: no token, so nothing is generated' }) }).catch((e) => ({ status: 0, text: e.message }));
+  check('images: POST /api/image without a token is 401 (no provider call)', post.status === 401, `status ${post.status}`);
+  if (CANARY) {
+    const st = await fetch(`${BASE}/api/image`, { headers: { Authorization: 'Bearer ' + CANARY } }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => ({})) })).catch((e) => ({ status: 0, json: { error: e.message } }));
+    check('images: GET /api/image with the canary token answers the quota (read-only, no generation)', st.status === 200 && st.json.quota && typeof st.json.quota.period === 'string' && st.json.default && st.json.default.model === 'gpt-image-2-low', `status ${st.status}`);
+  }
+}
+
 // Agent-facing failures explain themselves (2026-11-26): search needs a credential, and a token
 // sent as x-api-key is told to use Authorization: Bearer in the refusal.
 {
@@ -200,6 +214,13 @@ if (KEY) {
   const server = (ev.counts && ev.counts.server_error) || 0, client = (ev.counts && ev.counts.client_error) || 0;
   check(`errors: no server errors in the last ${minutes} min`, r.status === 200 && server === 0, r.status !== 200 ? `status ${r.status}` : `${server} server errors${ev.top && ev.top.length ? `; top: ${ev.top[0].m}` : ''}`);
   check(`errors: at most 5 browser errors in the last ${minutes} min`, r.status === 200 && client <= 5, `${client} client errors`);
+  // The image provider (Monid) needs the operator: a 402/401/403 or a missing key. Only the MONITOR fails on it (it is
+  // what opens the prod-alert issue); the RELEASE check ignores it so a low wallet can never roll a release back.
+  if (MODE === 'monitor') {
+    const pa = (ev.counts && ev.counts.image_provider_alert) || 0;
+    const top = (ev.top || []).find((t) => /^image_provider_alert/.test(t.m));
+    check(`images: the image provider has not asked for the operator in the last ${minutes} min`, r.status === 200 && pa === 0, `${pa} image_provider_alert event(s)${top ? `; ${top.m}` : ''} (top up the Monid wallet or check MONID_API_KEY)`);
+  }
   // COMPAT-CHECK G1 (multi-user): every row of every user table has an owner, or it would vanish
   // from its owner's library. The check needs the database, so it rides on the monitor-key-gated
   // health call (table names only, never counts). mdshare_events may be ownerless by design.

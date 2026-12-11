@@ -37,7 +37,7 @@ test('TOOLS lists exactly the tools this server implements (no drift)', () => {
       'auth_status', 'generate_skin', 'get_document_style', 'get_rules', 'get_style_contract', 'list_feedback',
       'list_skins', 'publish_document', 'read_document', 'resolve_feedback', 'save_skin',
       'search_documents', 'set_document_style', 'share_diagram', 'share_markdown', 'ack_feedback', 'record_correction',
-      'update_inline_card', 'upload_media',
+      'update_inline_card', 'upload_media', 'generate_image',
     ].sort(),
   );
   for (const t of mcp.TOOLS) {

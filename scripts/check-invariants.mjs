@@ -638,20 +638,20 @@ const checks = [
       }
       // 2. Inside tenant.js: every exported function that queries is owner-scoped, an insert, or on the fixed UNSCOPED list.
       const src = read(T);
-      const UNSCOPED = ['readForView', 'findTokenByHash', 'touchToken', 'pingDb', 'recentEventsAllUsers', 'ownerlessTables', 'findGrantByRefresh', 'findOAuthCode'];
+      const UNSCOPED = ['readForView', 'findTokenByHash', 'touchToken', 'pingDb', 'recentEventsAllUsers', 'ownerlessTables', 'findGrantByRefresh', 'findOAuthCode', 'imageSpendSince'];
       const listed = ((/export const UNSCOPED = \[([^\]]*)\];/.exec(src) || [])[1] || '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) || [];
       if (listed.join() !== UNSCOPED.join()) errs.push(`${T}: UNSCOPED must be exactly [${UNSCOPED.join(', ')}] (got [${listed.join(', ')}]). A new unscoped read is a cross-user leak until proven otherwise: scope it with ownerFilter(me) instead.`);
       if ((src.match(/\bfetch\(/g) || []).length !== 1 || !/function request\(table, query, init = \{\}\) \{\n\s*if \(!USER_TABLES\.includes\(table\) && !ACCOUNT_PATHS\.includes\(table\)\) throw/.test(src)) errs.push(`${T}: exactly one fetch(), inside request(table, query, init), which throws for a table outside USER_TABLES and ACCOUNT_PATHS.`);
       // Accounts (P3): the users table and the stats rpc, only in the Accounts section, which touches nothing else.
-      if (!/const USERS = 'mdshare_users';\nconst STATS_RPC = 'rpc\/mdshare_user_stats';\nconst SIGNUP_RPC = 'rpc\/mdshare_signup_user';\nconst QUOTA_RPC = 'rpc\/mdshare_reserve_doc';\nconst SKIN_QUOTA_RPC = 'rpc\/mdshare_reserve_skin_generate';\nconst STRUCTURE_QUOTA_RPC = 'rpc\/mdshare_reserve_structure_generate';\n(?:[^\n]*\n){7}const STYLE_PATCH_RPC = 'rpc\/mdshare_patch_style_meta';\nconst SKIN_SAVE_RPC = 'rpc\/mdshare_reserve_skin_save';\n(?:[^\n]*\n){3}const INLINE_CARD_QUOTA_RPC = 'rpc\/mdshare_reserve_inline_card_generate';\n(?:[^\n]*\n){0,10}const MEDIA_FINALIZE_RPC = 'rpc\/mdshare_finalize_media';\n(?:[^\n]*\n){0,6}const OAUTH_CLIENTS = 'mdshare_oauth_clients';\nconst ACCOUNT_PATHS = \[USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC, STYLE_PATCH_RPC, SKIN_SAVE_RPC, INLINE_CARD_QUOTA_RPC, MEDIA_FINALIZE_RPC, OAUTH_CLIENTS\];/.test(src)) errs.push(`${T}: keep the USERS/STATS_RPC/SIGNUP_RPC/QUOTA_RPC/SKIN_QUOTA_RPC/STRUCTURE_QUOTA_RPC/STYLE_PATCH_RPC/SKIN_SAVE_RPC/INLINE_CARD_QUOTA_RPC/MEDIA_FINALIZE_RPC consts and an ACCOUNT_PATHS listing all eleven (OAUTH_CLIENTS is the remote-MCP client registry).`);
-      const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'reserveInlineCardGenerate', 'finalizeMedia', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats', 'userProfile', 'registerOAuthClient', 'findOAuthClient', 'approveOAuthClient', 'purgeStaleOAuthClients', 'listOAuthClientIds'];
+      if (!/const USERS = 'mdshare_users';\nconst STATS_RPC = 'rpc\/mdshare_user_stats';\nconst SIGNUP_RPC = 'rpc\/mdshare_signup_user';\nconst QUOTA_RPC = 'rpc\/mdshare_reserve_doc';\nconst SKIN_QUOTA_RPC = 'rpc\/mdshare_reserve_skin_generate';\nconst STRUCTURE_QUOTA_RPC = 'rpc\/mdshare_reserve_structure_generate';\n(?:[^\n]*\n){7}const STYLE_PATCH_RPC = 'rpc\/mdshare_patch_style_meta';\nconst SKIN_SAVE_RPC = 'rpc\/mdshare_reserve_skin_save';\n(?:[^\n]*\n){3}const INLINE_CARD_QUOTA_RPC = 'rpc\/mdshare_reserve_inline_card_generate';\n(?:[^\n]*\n){0,10}const MEDIA_FINALIZE_RPC = 'rpc\/mdshare_finalize_media';\n(?:[^\n]*\n){0,6}const OAUTH_CLIENTS = 'mdshare_oauth_clients';\n(?:[^\n]*\n){0,6}const IMAGE_START_RPC = 'rpc\/mdshare_start_image_job';\nconst ACCOUNT_PATHS = \[USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC, STYLE_PATCH_RPC, SKIN_SAVE_RPC, INLINE_CARD_QUOTA_RPC, MEDIA_FINALIZE_RPC, OAUTH_CLIENTS, IMAGE_START_RPC\];/.test(src)) errs.push(`${T}: keep the USERS/STATS_RPC/SIGNUP_RPC/QUOTA_RPC/SKIN_QUOTA_RPC/STRUCTURE_QUOTA_RPC/STYLE_PATCH_RPC/SKIN_SAVE_RPC/INLINE_CARD_QUOTA_RPC/MEDIA_FINALIZE_RPC consts and an ACCOUNT_PATHS listing all twelve (OAUTH_CLIENTS is the remote-MCP client registry, IMAGE_START_RPC the image-job reservation).`);
+      const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'reserveInlineCardGenerate', 'finalizeMedia', 'startImageJob', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats', 'userProfile', 'registerOAuthClient', 'findOAuthClient', 'approveOAuthClient', 'purgeStaleOAuthClients', 'listOAuthClientIds'];
       const accList = ((/export const ACCOUNTS = \[([^\]]*)\];/.exec(src) || [])[1] || '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) || [];
       if (accList.join() !== ACCOUNTS.join()) errs.push(`${T}: ACCOUNTS must be exactly [${ACCOUNTS.join(', ')}] (got [${accList.join(', ')}]).`);
       const accAt = src.indexOf('\n// ---------- Accounts (');
       const accounts = accAt < 0 ? '' : src.slice(accAt);
       if (accAt < 0) errs.push(`${T}: keep the users-table code in a final "// ---------- Accounts (...) ----------" section.`);
-      for (const m of accounts.matchAll(/\brequest\((\w+)/g)) if (!['USERS', 'STATS_RPC', 'SIGNUP_RPC', 'QUOTA_RPC', 'SKIN_QUOTA_RPC', 'STRUCTURE_QUOTA_RPC', 'STYLE_PATCH_RPC', 'SKIN_SAVE_RPC', 'INLINE_CARD_QUOTA_RPC', 'MEDIA_FINALIZE_RPC', 'OAUTH_CLIENTS'].includes(m[1])) errs.push(`${T}: the Accounts section queries only USERS / STATS_RPC / SIGNUP_RPC / QUOTA_RPC / SKIN_QUOTA_RPC / STRUCTURE_QUOTA_RPC / STYLE_PATCH_RPC / SKIN_SAVE_RPC / INLINE_CARD_QUOTA_RPC / MEDIA_FINALIZE_RPC (found request(${m[1]}, ...)); user tables go through the scoped helpers above.`);
-      for (const m of src.slice(0, accAt < 0 ? src.length : accAt).matchAll(/\brequest\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC|INLINE_CARD_QUOTA_RPC|MEDIA_FINALIZE_RPC|OAUTH_CLIENTS)\b/g)) errs.push(`${T}: request(${m[1]}, ...) outside the Accounts section; add an ACCOUNTS function instead.`);
+      for (const m of accounts.matchAll(/\brequest\((\w+)/g)) if (!['USERS', 'STATS_RPC', 'SIGNUP_RPC', 'QUOTA_RPC', 'SKIN_QUOTA_RPC', 'STRUCTURE_QUOTA_RPC', 'STYLE_PATCH_RPC', 'SKIN_SAVE_RPC', 'INLINE_CARD_QUOTA_RPC', 'MEDIA_FINALIZE_RPC', 'OAUTH_CLIENTS', 'IMAGE_START_RPC'].includes(m[1])) errs.push(`${T}: the Accounts section queries only USERS / STATS_RPC / SIGNUP_RPC / QUOTA_RPC / SKIN_QUOTA_RPC / STRUCTURE_QUOTA_RPC / STYLE_PATCH_RPC / SKIN_SAVE_RPC / INLINE_CARD_QUOTA_RPC / MEDIA_FINALIZE_RPC / IMAGE_START_RPC (found request(${m[1]}, ...)); user tables go through the scoped helpers above.`);
+      for (const m of src.slice(0, accAt < 0 ? src.length : accAt).matchAll(/\brequest\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC|INLINE_CARD_QUOTA_RPC|MEDIA_FINALIZE_RPC|OAUTH_CLIENTS|IMAGE_START_RPC)\b/g)) errs.push(`${T}: request(${m[1]}, ...) outside the Accounts section; add an ACCOUNTS function instead.`);
       for (const m of accounts.matchAll(/\nexport (?:async )?function (\w+)\(/g)) if (!ACCOUNTS.includes(m[1]) && m[1] !== 'isAdmin' && m[1] !== 'maxUsers') errs.push(`${T}: ${m[1]}() is exported from the Accounts section but not listed in ACCOUNTS.`);
       if (/export (async )?function request\b/.test(src)) errs.push(`${T}: request() stays private; export scoped helpers instead.`);
       if (!/function ownerFilter\(me\) \{\n\s*return `owner_id=eq\.\$\{encodeURIComponent\(uidOf\(me\)\)\}`;\n\}/.test(src)) errs.push(`${T}: ownerFilter(me) returns \`owner_id=eq.\${encodeURIComponent(uidOf(me))}\`.`);
@@ -718,7 +718,7 @@ const checks = [
         if (!/body: JSON\.stringify\(rows\.map\(\(row\) => \(\{ \.\.\.cleanStored\(table, row\), owner_id: uid \}\)\)\)/.test(insM)) errs.push(`${T}: insertManyOwned() writes \`{ ...cleanStored(table, row), owner_id: uid }\` per row (the principal's uid last, so nothing in a row overrides it).`);
       }
       if ((src.match(/method: 'POST'/g) || []).length !== 2) errs.push(`${T}: insertOwned() and insertManyOwned() are the only two POSTs (inserts) in this file; the Accounts section POSTs only with request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC|INLINE_CARD_QUOTA_RPC|MEDIA_FINALIZE_RPC|OAUTH_CLIENTS, ..., jsonInit('POST', ...)).`);
-      src.split('\n').forEach((l, i) => { if (/jsonInit\('POST'/.test(l) && !/request\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC|INLINE_CARD_QUOTA_RPC|MEDIA_FINALIZE_RPC|OAUTH_CLIENTS), /.test(l)) errs.push(`${T}:${i + 1}: jsonInit('POST', ...) only for request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC|INLINE_CARD_QUOTA_RPC|MEDIA_FINALIZE_RPC, ...) ("${l.trim()}").`); });
+      src.split('\n').forEach((l, i) => { if (/jsonInit\('POST'/.test(l) && !/request\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC|INLINE_CARD_QUOTA_RPC|MEDIA_FINALIZE_RPC|OAUTH_CLIENTS|IMAGE_START_RPC), /.test(l)) errs.push(`${T}:${i + 1}: jsonInit('POST', ...) only for request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC|INLINE_CARD_QUOTA_RPC|MEDIA_FINALIZE_RPC, ...) ("${l.trim()}").`); });
       if (!/function assertNoOwner|const assertNoOwner = /.test(src) || !/assertNoOwner\(patch, 'patchOwned'\);/.test(src)) errs.push(`${T}: patchOwned() refuses a patch that sets owner_id (assertNoOwner(patch, 'patchOwned')).`);
       // Creates: the owner is creatorOf(req, res, agentAuth) (the token's user, the cookie's, or the site owner for anonymous).
       for (const f of CREATE_ROUTES) {
@@ -1702,6 +1702,49 @@ const checks = [
       const v = JSON.parse(read('vercel.json'));
       const want = { '/mcp': '/api/auth?mcp=1', '/oauth/register': '/api/auth?oauth=register', '/oauth/authorize': '/api/auth?oauth=authorize', '/oauth/token': '/api/auth?oauth=token', '/oauth/revoke': '/api/auth?oauth=revoke', '/.well-known/oauth-protected-resource': '/api/auth?oauth=prm', '/.well-known/oauth-protected-resource/mcp': '/api/auth?oauth=prm', '/.well-known/oauth-authorization-server': '/api/auth?oauth=as' };
       for (const [src, dest] of Object.entries(want)) if (!(v.rewrites || []).some((r) => r.source === src && r.destination === dest)) errs.push(`vercel.json: rewrite ${src} -> ${dest} is missing (remote MCP routes through api/auth.js, not a new function).`);
+      return errs;
+    },
+  },
+  {
+    id: 'image-spend-guarded',
+    why: 'Server-side images (2026-12-11) spend real money on every call. All provider calls and downloads live in api/_lib/image-gen.js; a job (and its quota unit) is created only by the atomic startImageJob(); a provider-supplied URL is fetched only after the host allow-list and never through a redirect; only user #1 is unlimited; the provider key stays in the environment and out of logs.',
+    run() {
+      const errs = [];
+      const F = 'api/_lib/image-gen.js';
+      if (!exists(F)) return [`${F} is missing: the one place that calls the image provider.`];
+      const src = read(F);
+      const code = src.split('\n').filter((l) => !isCommentLine(l)).join('\n');
+      // 1. The provider key, hosts and job table are named nowhere else a request can reach.
+      for (const g of apiFiles()) {
+        if (g === F) continue;
+        lines(g).forEach((l, i) => {
+          if (isCommentLine(l)) return;
+          if (/MONID_API_KEY|api\.monid\.ai|sfs\.monid\.ai|MDSHARE_MONID_BASE/.test(l)) errs.push(`${g}:${i + 1}: the image provider's key/host belongs only in ${F} ("${l.trim()}").`);
+          if (/mdshare_image_jobs/.test(l) && g !== 'api/_lib/tenant.js') errs.push(`${g}:${i + 1}: the image job table is touched only by ${F} and tenant.js ("${l.trim()}").`);
+        });
+      }
+      for (const g of walk('mcp', (f) => /\.(m?js|ts)$/.test(f) && !/node_modules|[\\/]dist[\\/]/.test(f)).concat(walk('public', (f) => /\.js$/.test(f)))) {
+        if (/MONID_API_KEY/.test(read(g))) errs.push(`${g}: MONID_API_KEY must never reach client-side or package code.`);
+      }
+      // 2. Exactly two outbound fetches here: the Monid call (no redirects) and the image download (allow-listed, no redirects).
+      const fetches = code.match(/\bfetch\(/g) || [];
+      if (fetches.length !== 2) errs.push(`${F}: exactly two fetch() calls are allowed (monidFetch and downloadImage), found ${fetches.length}.`);
+      if (!/await fetch\(`\$\{monidBase\(\)\}\$\{path\}`[\s\S]{0,500}?redirect: 'error'/.test(code)) errs.push(`${F}: monidFetch() must fetch only monidBase()+path with redirect: 'error'.`);
+      if (!/const u = allowedImageUrl\(url\);\s*\n\s*if \(!u\) return \{ error: 'url_not_allowed' \};[\s\S]{0,200}?fetch\(u\.href, \{ redirect: 'manual'/.test(code)) errs.push(`${F}: downloadImage() must run allowedImageUrl() first and fetch with redirect: 'manual' (a provider-supplied URL is never followed blindly: SSRF).`);
+      if (!/const MONID_FILE_HOST = 'sfs\.monid\.ai';/.test(code) || !/const ALIBABA_HOST = \/\^dashscope\[a-z0-9-\]\*\\\.\(\?:\[a-z0-9-\]\+\\\.\)\*aliyuncs\\\.com\$\/;/.test(code) || !/u\.protocol !== 'https:' \|\| u\.username \|\| u\.password \|\| u\.port/.test(code)) errs.push(`${F}: allowedImageUrl() keeps the host allow-list (sfs.monid.ai, dashscope*.aliyuncs.com) and refuses http, credentials and ports.`);
+      if (!/if \(!process\.env\.MDSHARE_MONID_BASE\) return null;/.test(code)) errs.push(`${F}: the test-only extra download host exists only while MDSHARE_MONID_BASE is set.`);
+      // 3. Quota: the job row is created only by the atomic reservation, never by a plain insert; the cap is never lifted for non-owners.
+      if (!/startImageJob\(uid,/.test(code)) errs.push(`${F}: a job is created only through startImageJob() (the atomic quota reservation).`);
+      if (/insertOwned\(|insertManyOwned\(/.test(code.replace(/storeGeneratedImage/g, ''))) errs.push(`${F}: no direct inserts here; jobs come from startImageJob(), media from storeGeneratedImage().`);
+      if (!/const maxMonth = owner \? null : monthlyLimit\(\);/.test(code) || !/const owner = uid === SITE_OWNER_UID;/.test(code)) errs.push(`${F}: only user #1 has an unlimited monthly quota: const maxMonth = owner ? null : monthlyLimit().`);
+      if (!/const maxDay = owner \? ownerDailyLimit\(\) : monthlyLimit\(\);/.test(code)) errs.push(`${F}: every user, user #1 included, has a daily ceiling (the runaway-cost rail).`);
+      const mig = walk('migrations', (f) => f.endsWith('.sql')).map((f) => read(f)).join('\n');
+      if (!/IF p_max_month IS NULL AND p_owner <> 1 THEN\s+RAISE EXCEPTION/.test(mig)) errs.push('migrations: mdshare_start_image_job must refuse an unlimited monthly cap for anyone but user 1.');
+      if (!/function startImageJob/.test(read('api/_lib/tenant.js')) || !/maxMonth === null && uid !== SITE_OWNER_UID/.test(read('api/_lib/tenant.js'))) errs.push('api/_lib/tenant.js: startImageJob() refuses maxMonth null for anyone but user #1.');
+      // 4. The key never leaves the Authorization header, and nothing here logs.
+      if ((code.match(/\$\{key\}/g) || []).length !== 1 || !/Authorization: `Bearer \$\{key\}`/.test(code)) errs.push(`${F}: the provider key is used once, in monidFetch()'s Authorization header, and nowhere else.`);
+      if (/\bconsole\.\w+\(/.test(code)) errs.push(`${F}: no console output here (a prompt, a URL or the key must not reach logs); record an event instead.`);
+      if (/process\.env\.MONID_API_KEY/.test(code.replace(/const key = process\.env\.MONID_API_KEY;|!{1,2}process\.env\.MONID_API_KEY|if \(process\.env\.MONID_API_KEY\)/g, ''))) errs.push(`${F}: MONID_API_KEY is read only to build the header and to check it is set.`);
       return errs;
     },
   },

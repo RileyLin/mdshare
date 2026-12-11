@@ -133,6 +133,7 @@ main mdshare repo fails the build if this table and the server's real tool list 
 | `share_markdown` | publish Markdown → URL (`markdown`, optionally `ttl`, `keep`, `parent`, `origin`, `ask`) |
 | `share_diagram` | publish a standalone SVG as a page |
 | `upload_media` | upload a small image (base64, <=5MB: png/jpeg/webp/gif) for `![](media:<id>)`, `:::gallery` or `:::video`; bigger files and video go through the CLI's `upload` instead (`documents:write`) |
+| `generate_image` | the SERVER draws one illustration from a scene description and stores it as your media; returns the `![alt](media:<id>)` to paste. Nothing to install, no image-model account (`prompt`, optional `style` ink/oil/paper, `aspect` 16:9/1:1/4:3/3:4/9:16, `alt`, `doc_id`); 50 free images per month per account, identical requests cached and free (`documents:write`). `mdshare-cli image "<scene>"` is the CLI form |
 | `auth_status` | what this token is and which scopes it holds |
 | `search_documents` | search/list the library (`documents:read`) |
 | `read_document` | read a document's raw content back by id + kind |
@@ -171,10 +172,12 @@ search|read|create|publish|feedback|ack|resolve|versions|setup|render|lint|init-
   `mdshare-cli video --help` lists each template's data. Use it only for change over time or a flow,
   at most 1-2 per doc. Remotion's own licence applies to you: free for individuals and companies of up
   to 3 people, paid above that (see remotion.dev/license).
-- `mdshare-cli image "<scene>" [--style ink|oil|paper] [--doc ID]` generates one illustration through
-  Amazon Bedrock and uploads it. **It currently needs an AWS machine (EC2) whose IAM role may call
-  `bedrock:InvokeModel`**: it reads that role's temporary credentials and stores no keys. Elsewhere it
-  stops with a clear error. Write any real text on the page, not inside the picture.
+- `mdshare-cli image "<scene>" [--style ink|oil|paper] [--aspect 16:9] [--doc ID]` asks the mdshare **server** to
+  draw one illustration (the same action as the `generate_image` tool) and prints the `![alt](media:ID)` to paste.
+  Nothing to install and no AWS needed; it uses the agent token the other commands use. 50 free images per
+  month per account, identical requests are cached and free; `image --status` shows your quota. The old local
+  route (`image "<scene>" --local-bedrock`, an EC2 machine whose IAM role may call `bedrock:InvokeModel`) is
+  an optional advanced path. Write any real text on the page, not inside the picture.
 
 ## License
 

@@ -34,6 +34,14 @@
       "destination": "/api/share?resource=media"
     },
     {
+      "source": "/api/image/:id",
+      "destination": "/api/share?resource=image&id=:id"
+    },
+    {
+      "source": "/api/image",
+      "destination": "/api/share?resource=image"
+    },
+    {
       "source": "/a/:id",
       "destination": "/api/archify-render?id=:id"
     },
@@ -109,5 +117,13 @@
       "source": "/oauth/revoke",
       "destination": "/api/auth?oauth=revoke"
     }
-  ]
+  ],
+  "functions": {
+    "api/share.js": {
+      "maxDuration": 120
+    },
+    "api/auth.js": {
+      "maxDuration": 120
+    }
+  }
 }

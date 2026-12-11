@@ -47,6 +47,7 @@ const MDSHARE_AUTH_API = process.env.MDSHARE_AUTH_API || `${BASE_ORIGIN}/api/aut
 // same convention list_feedback/resolve_feedback already used.
 const MDSHARE_DOC_API = process.env.MDSHARE_DOC_API || `${BASE_ORIGIN}/api/doc`;
 const MDSHARE_MEDIA_API = process.env.MDSHARE_MEDIA_API || `${BASE_ORIGIN}/api/media`;
+const MDSHARE_IMAGE_API = process.env.MDSHARE_IMAGE_API || `${BASE_ORIGIN}/api/image`;
 
 
 // Optional per-agent bearer token (owner-issued from the mdshare dashboard's "API Tokens"
@@ -89,6 +90,7 @@ const ENDPOINTS = {
   auth: MDSHARE_AUTH_API,
   doc: MDSHARE_DOC_API,
   media: MDSHARE_MEDIA_API,
+  image: MDSHARE_IMAGE_API,
 };
 
 // The tool implementations, with this process's environment as the context. The token is read per

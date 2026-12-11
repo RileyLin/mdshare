@@ -23,6 +23,7 @@ import { clientIp } from './_lib/rate-limit.js';
 import { tagOnPublishBestEffort } from './_lib/topics.js';
 import { embedOnPublishBestEffort } from './_lib/embeddings.js';
 import { handleMediaRequest, deleteMediaForDoc } from './_lib/media.js';
+import { handleImageRequest } from './_lib/image-gen.js';
 
 // --- Rate Limiting (in-memory, per Vercel serverless instance) ---
 // Vercel functions can be cold-started, so this is "best effort" rate limiting.
@@ -132,6 +133,13 @@ async function handler(req, res) {
   if (req.query && req.query.resource === 'media') {
     const agentAuth = await resolveAgentToken(req);
     return handleMediaRequest(req, res, agentAuth);
+  }
+  // Server-side AI illustrations (server-image-2026-12-11, POST/GET /api/image and GET /api/image/:id,
+  // mapped here by vercel.json rewrites with ?resource=image): same reason as media above, one more
+  // dispatch instead of a 13th function. api/_lib/image-gen.js owns the whole flow.
+  if (req.query && req.query.resource === 'image') {
+    const agentAuth = await resolveAgentToken(req);
+    return handleImageRequest(req, res, agentAuth);
   }
 
   const origin = req.headers.origin;

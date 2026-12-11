@@ -71,6 +71,10 @@ function route(pathname, query) {
   m = /^\/api\/media\/([^/]+)$/.exec(pathname);
   if (m) return { path: '/api/share', query: { ...query, resource: 'media', id: decodeURIComponent(m[1]) } };
   if (pathname === '/api/media') return { path: '/api/share', query: { ...query, resource: 'media' } };
+  // Server-side AI illustrations (server-image-2026-12-11): the same two rewrites vercel.json has.
+  m = /^\/api\/image\/([^/]+)$/.exec(pathname);
+  if (m) return { path: '/api/share', query: { ...query, resource: 'image', id: decodeURIComponent(m[1]) } };
+  if (pathname === '/api/image') return { path: '/api/share', query: { ...query, resource: 'image' } };
   return { path: pathname, query };
 }
 
@@ -145,7 +149,7 @@ export function toolContext(req, token) {
   return {
     endpoints: {
       share: `${origin}/api/share`, diagram: `${origin}/api/diagram`, archify: `${origin}/api/archify`, pastes: `${origin}/api/pastes`,
-      pin: `${origin}/api/pin`, auth: `${origin}/api/auth`, doc: `${origin}/api/doc`, media: `${origin}/api/media`,
+      pin: `${origin}/api/pin`, auth: `${origin}/api/auth`, doc: `${origin}/api/doc`, media: `${origin}/api/media`, image: `${origin}/api/image`,
     },
     token,
     fetch: inProcessFetch(req, token, origin),

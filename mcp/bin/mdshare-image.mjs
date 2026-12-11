@@ -1,14 +1,22 @@
 #!/usr/bin/env node
-// mcp/bin/mdshare-image.mjs — `mdshare-cli image "<scene prompt>" [--style oil|ink|paper]
-// [--doc ID] [--model ID] [--aspect 16:9] [--force]`. --style defaults to 'ink' (Riley's picked
-// default, 2026-12-09). Generates ONE metaphor illustration
-// through Amazon Bedrock's Stability AI image models, then uploads it through the existing
-// media API (POST /api/media -> PUT signed URL -> finalize, via mdshare-cli.mjs's own
-// uploadMediaFile, same path a browser upload or `create paste --attach` already uses) and
-// prints the `![alt](media:ID)` snippet.
+// mcp/bin/mdshare-image.mjs -- `mdshare-cli image "<scene prompt>" [--style oil|ink|paper] [--aspect 16:9]
+// [--doc ID] [--alt TEXT]`, `mdshare-cli image --status`, and the optional `--local-bedrock` path.
 //
-// Credentials (images-2026-12-09 plan: "no keys are stored in the repo"): fetched live from
-// EC2 IMDSv2 on every call (imdsCredentials() below) -- the instance role's temporary
+// DEFAULT (server-image-2026-12-11, Riley's decision "the agent installs nothing"): a THIN CLIENT of the
+// mdshare server. It POSTs the scene to /api/image (the same action as the `generate_image` MCP tool);
+// the server calls the image provider, stores the picture as your media and answers with the Markdown
+// snippet, which this command prints. Needs only the agent token every other command already uses
+// (documents:write). No AWS role, no image-model account, nothing to install. 50 free images per month
+// per account (the owner is unlimited); an identical request is cached server-side and free; `--status`
+// shows your quota.
+//
+// OPTIONAL ADVANCED PATH, only with `--local-bedrock`: the original behaviour (images-2026-12-09) --
+// generate through Amazon Bedrock's Stability models from THIS machine (needs an EC2 instance role that
+// can call bedrock:InvokeModel; `--model`, `--region`, `--force` apply only here), upload through the media
+// API, cache in ~/.mdshare/image-cache. Documented below the server path.
+//
+// Credentials for the local path (images-2026-12-09 plan: "no keys are stored in the repo"): fetched live
+// from EC2 IMDSv2 on every call (imdsCredentials() below) -- the instance role's temporary
 // access/secret/session-token triple, never read from an env var, a flag, or a file, so there
 // is nothing here to leak, rotate, or accidentally commit. This only works when run on an EC2
 // instance (or anything else) with an attached IAM role that can call bedrock:InvokeModel; a
@@ -28,7 +36,7 @@
 // real text drawn INSIDE the image is refused up front with a pointer to write that text on the
 // page instead, rather than spending money generating something that will need regenerating.
 //
-// Caching: every (prompt, style, model, aspect) combination is hashed (sha256) and recorded in
+// Caching (local path): every (prompt, style, model, aspect) combination is hashed (sha256) and recorded in
 // ~/.mdshare/image-cache/manifest.json the first time it succeeds; an identical later call reuses
 // the same media:<id> and markdown snippet -- zero network calls, zero spend, zero duplicate
 // uploads. Every call (hit or miss) appends one line to ~/.mdshare/image-costs.jsonl so spend is
@@ -39,7 +47,7 @@ import { request as httpsRequest } from 'node:https';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir } from 'node:os';
-import { IMAGE_STYLES, PRICE_PER_IMAGE_USD, requestsTextInImage, DEFAULT_STYLE } from '../lib/image-styles.mjs';
+import { IMAGE_STYLES, PRICE_PER_IMAGE_USD, requestsTextInImage, DEFAULT_STYLE, ASPECT_SIZES, DEFAULT_ASPECT } from '../lib/image-styles.mjs';
 
 const CACHE_DIR = join(homedir(), '.mdshare', 'image-cache');
 const MANIFEST_PATH = join(CACHE_DIR, 'manifest.json');
@@ -167,31 +175,129 @@ function appendCostLog(entry) {
 
 function usage() {
   return [
-    'usage: mdshare-cli image "<scene prompt>" [--style oil|ink|paper] [--doc ID] [--model ID] [--aspect 16:9] [--force]',
+    'usage: mdshare-cli image "<scene prompt>" [--style ink|oil|paper] [--aspect 16:9] [--doc ID] [--alt TEXT]',
+    '       mdshare-cli image --status',
+    '       mdshare-cli image "<scene prompt>" --local-bedrock [--model ID] [--region R] [--force]   (advanced)',
     '',
-    `  --style   oil (Every classical oil painting) | ink (Anthropic hand-drawn line + one accent)`,
-    `            | paper (The Pudding paper-cutout collage). Optional, defaults to '${DEFAULT_STYLE}'`,
-    `            (Riley's picked default, 2026-12-09); oil and paper stay fully selectable with an`,
-    `            explicit --style.`,
-    '  --doc     an existing paste id to attach the uploaded media to (optional).',
-    '  --model   override the style\'s default Bedrock model id (optional).',
-    '  --aspect  default 16:9.',
-    '  --force   regenerate even if an identical (prompt, style, model, aspect) is already cached.',
+    'The server draws the picture (nothing to install) and prints the Markdown to paste: ![alt](media:ID).',
+    `  --style   ink (Anthropic hand-drawn line + one accent; default '${DEFAULT_STYLE}') | oil (classical oil painting)`,
+    '            | paper (The Pudding paper-cutout collage).',
+    `  --aspect  ${Object.keys(ASPECT_SIZES).join(' | ')} (default ${DEFAULT_ASPECT}).`,
+    '  --doc     an existing paste id to attach the image to (optional).',
+    '  --alt     alt text for the Markdown (default: the start of the prompt).',
+    '  --status  show your quota (50 free per month; the owner is unlimited) and the default model.',
+    '  --local-bedrock  generate from THIS machine through Amazon Bedrock instead (needs an EC2 instance role',
+    '            that can call bedrock:InvokeModel); --model/--region/--force apply only here.',
     '',
     'The prompt should describe ONLY the visual scene (a life metaphor), never a request for text,',
     'words, or a caption to appear INSIDE the image -- image models render that as garbled nonsense.',
+    'Never paste private document text into it: the scene goes to a third-party image provider.',
     'For an accurate chart/diagram with real text, use `mdshare-cli diagram` (an SVG you write) or',
     'embed an SVG inline as a data: URI image instead; see public/agents.md\'s image guidance.',
   ].join('\n');
 }
 
+const REFUSE_TEXT_IN_IMAGE = [
+  'refusing: this prompt asks for text/words/a caption drawn INSIDE the generated image.',
+  'Image models render Chinese (and often English) text as garbled nonsense -- write that',
+  'sentence on the mdshare page instead (the alt text, a caption underneath, or the',
+  'surrounding prose) and describe only the VISUAL SCENE in this prompt. For a chart or',
+  'diagram that needs real, accurate text, use `mdshare-cli diagram` or an inline SVG data:',
+  'URI image instead. See public/agents.md\'s image guidance for the full diagram-vs-metaphor',
+  'split.',
+].join('\n') + '\n';
+
+// ---------- default path: a thin client of POST /api/image ----------
+const SERVER_TOTAL_MS = 120000;
+const sleepMs = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+
+async function readJson(res) {
+  const text = await res.text().catch(() => '');
+  try { return JSON.parse(text); } catch { return { error: text.slice(0, 300) || `HTTP ${res.status}` }; }
+}
+
+function printServerError(res, data) {
+  const lines = [`image generation failed (${res.status}): ${data.error || 'unknown error'}`];
+  if (data.hint) lines.push(data.hint);
+  if (data.quota && data.quota.resets_at && data.code === 'image_quota_exhausted') lines.push(`Quota resets ${String(data.quota.resets_at).slice(0, 10)} (UTC).`);
+  process.stderr.write(lines.join('\n') + '\n');
+  process.exitCode = 1;
+}
+
+async function runServerStatus(deps) {
+  const doFetch = deps.fetch || fetch;
+  const res = await doFetch(`${deps.baseUrl}/api/image`, { headers: deps.authHeaders(deps.flags || {}) });
+  const data = await readJson(res);
+  if (!res.ok) return printServerError(res, data);
+  const q = data.quota || {};
+  process.stdout.write(JSON.stringify(data, null, 2) + '\n');
+  process.stderr.write(`${q.unlimited ? 'unlimited' : `${q.used} of ${q.limit} used`} this month (UTC); default model ${data.default && data.default.model} (~$${data.default && data.default.price_usd}/image).\n`);
+}
+
+async function runServerImage(prompt, flags, deps) {
+  const doFetch = deps.fetch || fetch;
+  const styleName = typeof flags.style === 'string' ? flags.style : DEFAULT_STYLE;
+  if (!IMAGE_STYLES[styleName]) { process.stderr.write(`--style must be one of: ${Object.keys(IMAGE_STYLES).join(', ')}\n\n${usage()}\n`); process.exitCode = 1; return; }
+  const aspect = typeof flags.aspect === 'string' ? flags.aspect : DEFAULT_ASPECT;
+  if (!ASPECT_SIZES[aspect]) { process.stderr.write(`--aspect must be one of: ${Object.keys(ASPECT_SIZES).join(', ')}\n`); process.exitCode = 1; return; }
+  for (const f of ['model', 'region', 'force']) {
+    if (flags[f] !== undefined) { process.stderr.write(`--${f} only applies with --local-bedrock (the server picks the model and caches identical requests itself).\n`); process.exitCode = 1; return; }
+  }
+  if (requestsTextInImage(prompt)) { process.stderr.write(REFUSE_TEXT_IN_IMAGE); process.exitCode = 1; return; }
+
+  const headers = deps.authHeaders(flags);
+  const body = { prompt, style: styleName, aspect, wait: 40 };
+  if (typeof flags.doc === 'string') body.doc_id = flags.doc;
+  if (typeof flags.alt === 'string') body.alt = flags.alt;
+  const t0 = Date.now();
+  let res;
+  try {
+    res = await doFetch(`${deps.baseUrl}/api/image`, { method: 'POST', headers, body: JSON.stringify(body), signal: AbortSignal.timeout(SERVER_TOTAL_MS) });
+  } catch (e) {
+    process.stderr.write(`could not reach ${deps.baseUrl}: ${e.message}\n`);
+    process.exitCode = 1;
+    return;
+  }
+  let data = await readJson(res);
+  while (res.ok && data.status === 'pending' && Date.now() - t0 < SERVER_TOTAL_MS) {
+    await sleepMs(deps.pollMs ?? 3000);
+    try {
+      res = await doFetch(`${deps.baseUrl}/api/image/${encodeURIComponent(data.job_id)}`, { headers, signal: AbortSignal.timeout(30000) });
+    } catch (e) {
+      process.stderr.write(`lost the connection while waiting (${e.message}); the job ${data.job_id} keeps running -- re-run the same command to collect it (an identical request is free).\n`);
+      process.exitCode = 1;
+      return;
+    }
+    data = await readJson(res);
+  }
+  if (!res.ok) return printServerError(res, data);
+  if (data.status === 'pending') {
+    process.stderr.write(`still generating (job ${data.job_id}); run the same command again in a minute to collect it -- an identical request is cached and costs nothing more.\n`);
+    process.exitCode = 1;
+    return;
+  }
+  const q = data.quota || {};
+  const left = q.unlimited ? 'unlimited quota' : `${q.used} of ${q.limit} used this month`;
+  process.stderr.write(data.cached
+    ? `cache hit: reusing media:${data.media_id}, no regeneration, $0 spent (${left})\n`
+    : `generated in ${Math.round((Date.now() - t0) / 100) / 10}s, model ${data.model}${data.fallback ? ' (fallback)' : ''}, $${data.cost_usd} (${left})\n`);
+  process.stdout.write(data.markdown + '\n');
+}
+
 export async function runImageCli(argv, deps) {
-  const { uploadMediaFile } = deps;
   const [, ...rest] = argv; // argv[0] is 'image'
   const { positional, flags } = parseArgs(rest);
+  if (flags.help) { process.stdout.write(usage() + '\n'); return; }
+  if (flags.status) return runServerStatus({ ...deps, flags });
   const prompt = positional[0];
   if (!prompt) { process.stderr.write(usage() + '\n'); process.exitCode = 1; return; }
+  if (!flags['local-bedrock']) return runServerImage(prompt, flags, deps);
+  return runLocalBedrockImage(prompt, flags, deps);
+}
 
+// The optional advanced path (--local-bedrock): the original images-2026-12-09 behaviour, unchanged.
+async function runLocalBedrockImage(prompt, flags, deps) {
+  const { uploadMediaFile } = deps;
   const styleName = typeof flags.style === 'string' ? flags.style : DEFAULT_STYLE;
   if (!IMAGE_STYLES[styleName]) {
     process.stderr.write(`--style must be one of: ${Object.keys(IMAGE_STYLES).join(', ')}\n\n${usage()}\n`);
@@ -204,15 +310,7 @@ export async function runImageCli(argv, deps) {
   const region = typeof flags.region === 'string' ? flags.region : 'us-west-2';
 
   if (requestsTextInImage(prompt)) {
-    process.stderr.write([
-      'refusing: this prompt asks for text/words/a caption drawn INSIDE the generated image.',
-      'Image models render Chinese (and often English) text as garbled nonsense -- write that',
-      'sentence on the mdshare page instead (the alt text, a caption underneath, or the',
-      'surrounding prose) and describe only the VISUAL SCENE in this prompt. For a chart or',
-      'diagram that needs real, accurate text, use `mdshare-cli diagram` or an inline SVG data:',
-      'URI image instead. See public/agents.md\'s image guidance for the full diagram-vs-metaphor',
-      'split.',
-    ].join('\n') + '\n');
+    process.stderr.write(REFUSE_TEXT_IN_IMAGE);
     process.exitCode = 1;
     return;
   }

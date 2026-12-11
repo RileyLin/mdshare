@@ -26,7 +26,7 @@
 import { sessionUid, sessionIssuedAt, rejectSession, sessionRejected, safeHexEqual } from './session.js';
 import { sanitizeSvg, SvgRejected } from './svg-sanitize.js';
 
-export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media', 'mdshare_oauth_codes'];
+export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media', 'mdshare_oauth_codes', 'mdshare_image_jobs'];
 export const CONTENT_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify'];
 // media-2026-12-09: mdshare_media needs an unscoped-by-id lookup (readForView, for GET
 // /api/media/:id -- visibility comes from the LINKED DOCUMENT, checked by api/_lib/media.js, not
@@ -36,12 +36,12 @@ export const CONTENT_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_ar
 // (CONTENT_TABLES.includes(table)) await enforceQuota(...)` never runs for mdshare_media --
 // enforceQuota's daily counter sums CONTENT_TABLES rows created in the last 24h against the
 // 200-documents/day cap, and a media upload is not a document.
-const BY_ID_TABLES = [...CONTENT_TABLES, 'mdshare_media'];
+const BY_ID_TABLES = [...CONTENT_TABLES, 'mdshare_media', 'mdshare_image_jobs'];
 export const SITE_OWNER_UID = 1;
 // Not scoped to one user, on purpose: a document's own page (then isVisible), the credential
 // lookup, the token last-used touch, the health ping, the monitor's event counts and its
 // "every row has an owner" check.
-export const UNSCOPED = ['readForView', 'findTokenByHash', 'touchToken', 'pingDb', 'recentEventsAllUsers', 'ownerlessTables', 'findGrantByRefresh', 'findOAuthCode'];
+export const UNSCOPED = ['readForView', 'findTokenByHash', 'touchToken', 'pingDb', 'recentEventsAllUsers', 'ownerlessTables', 'findGrantByRefresh', 'findOAuthCode', 'imageSpendSince'];
 // Tables where every row must have an owner (COMPAT-CHECK G1). mdshare_events is not one: an event
 // with no signed-in user (an anonymous browser error, a crash before auth) is ownerless by design.
 export const OWNED_TABLES = USER_TABLES.filter((t) => t !== 'mdshare_events');
@@ -76,8 +76,12 @@ const MEDIA_FINALIZE_RPC = 'rpc/mdshare_finalize_media';
 // Remote MCP (migration 033, 2026-12-10): the registry of dynamically registered OAuth clients. A registry,
 // not user data (no owner_id; public clients only, nothing secret in it), so it is an account path.
 const OAUTH_CLIENTS = 'mdshare_oauth_clients';
-const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC, STYLE_PATCH_RPC, SKIN_SAVE_RPC, INLINE_CARD_QUOTA_RPC, MEDIA_FINALIZE_RPC, OAUTH_CLIENTS];
-export const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'reserveInlineCardGenerate', 'finalizeMedia', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats', 'userProfile', 'registerOAuthClient', 'findOAuthClient', 'approveOAuthClient', 'purgeStaleOAuthClients', 'listOAuthClientIds'];
+// Server-side images (migration 034, server-image-2026-12-11): the atomic "reuse the identical job, else
+// count this owner's month and day, else create the job" reservation, the same one-RPC-under-a-per-owner-
+// advisory-lock shape as every other cap above. Owned exclusively by api/_lib/image-gen.js.
+const IMAGE_START_RPC = 'rpc/mdshare_start_image_job';
+const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC, STYLE_PATCH_RPC, SKIN_SAVE_RPC, INLINE_CARD_QUOTA_RPC, MEDIA_FINALIZE_RPC, OAUTH_CLIENTS, IMAGE_START_RPC];
+export const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'reserveInlineCardGenerate', 'finalizeMedia', 'startImageJob', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats', 'userProfile', 'registerOAuthClient', 'findOAuthClient', 'approveOAuthClient', 'purgeStaleOAuthClients', 'listOAuthClientIds'];
 
 // A request refused for a reason the caller should see (a quota, a disabled account, owner-only):
 // withErrors() (api/_lib/events.js) answers it with `status` and `message`, never a 500.
@@ -551,6 +555,27 @@ export async function recentEventsAllUsers(sinceIso) {
   return { rows: await rowsOf(r) };
 }
 
+// Owner #1's spend view (api/_lib/image-gen.js, GET /api/image as user #1 only): what the image provider
+// billed since `sinceIso`, over ALL users, as numbers only: jobs, dollars, per model and per user id
+// counts. No prompt, no document text. UNSCOPED by nature, like recentEventsAllUsers.
+export async function imageSpendSince(sinceIso) {
+  const r = await request('mdshare_image_jobs', `select=owner_id,model,status,cost_usd&cost_usd=gt.0&created_at=gte.${encodeURIComponent(sinceIso)}&limit=5000`);
+  if (!r.ok) return { error: `image spend query failed: ${r.status}` };
+  const rows = await rowsOf(r);
+  const byModel = {};
+  let usd = 0;
+  const users = new Set();
+  for (const j of rows) {
+    const c = Number(j.cost_usd) || 0;
+    usd += c;
+    users.add(j.owner_id);
+    const m = (byModel[j.model] ||= { images: 0, usd: 0 });
+    m.images += 1;
+    m.usd = Math.round((m.usd + c) * 1e6) / 1e6;
+  }
+  return { images: rows.length, users: users.size, usd: Math.round(usd * 1e6) / 1e6, by_model: byModel, truncated: rows.length >= 5000 };
+}
+
 // The monitor's G1 check (api/health.js, x-monitor-key only): the names of OWNED_TABLES that have
 // at least one row without an owner. One `limit=1` probe per table; never counts or ids.
 // { ok: true, ownerless: [] } | { ok: false, ownerless: [...] } | { error }.
@@ -799,6 +824,29 @@ export async function finalizeMedia(uid, id, fields, maxTotal) {
   const rows = await rowsOf(r).catch(() => null);
   if (!Array.isArray(rows)) throw new Refused(503, 'Temporarily unavailable');
   return rows[0] || null;
+}
+
+// The atomic image-job reservation (migration 034, server-image-2026-12-11): ONE call decides whether
+// this request (a) reuses an identical pending/ready job (cache hit: nothing counted), (b) is refused
+// because the owner's UTC-month or UTC-day cap is used up, or (c) creates the job row. A plain
+// count-then-insert in the caller is the race 017/021/024/030 each fixed; N concurrent callers at
+// cap-1 must not all succeed. `maxMonth: null` (unlimited) is only for user #1 (G2); the SQL function
+// refuses it for anyone else too. `fields` become the job row: owner_id is the uid, never a field.
+// Returns { result: 'hit'|'created'|'month_cap'|'day_cap', job_id?, status?, used_month, used_day }.
+export async function startImageJob(uid, id, fields, maxMonth, maxDay) {
+  if (!isUid(uid)) throw new Error('startImageJob: uid required');
+  if (!isValidId(id)) throw new Error('startImageJob: id must be a valid row id');
+  if (maxMonth === null && uid !== SITE_OWNER_UID) throw new Error('startImageJob: only user #1 has an unlimited monthly quota');
+  if (maxMonth !== null && !(Number.isSafeInteger(maxMonth) && maxMonth > 0)) throw new Error('startImageJob: maxMonth must be a positive integer or null (user #1)');
+  if (!(Number.isSafeInteger(maxDay) && maxDay > 0)) throw new Error('startImageJob: maxDay must be a positive integer');
+  const r = await request(IMAGE_START_RPC, '', jsonInit('POST', {
+    p_owner: uid, p_id: id, p_cache_key: fields.cacheKey, p_style: fields.style, p_aspect: fields.aspect, p_prompt: fields.prompt,
+    p_alt: fields.alt ?? null, p_doc_id: fields.docId ?? null, p_model: fields.model, p_max_month: maxMonth, p_max_day: maxDay,
+  })).catch(() => null);
+  if (!r || !r.ok) throw new Refused(503, 'Temporarily unavailable');
+  const out = await r.json().catch(() => undefined);
+  if (!out || typeof out !== 'object' || !['hit', 'created', 'month_cap', 'day_cap'].includes(out.result)) throw new Refused(503, 'Temporarily unavailable');
+  return out;
 }
 
 // Entry link sign-in: the id of the user whose entry_hash is `hash` (compared in constant time), or

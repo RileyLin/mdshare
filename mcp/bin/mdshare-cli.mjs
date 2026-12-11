@@ -716,7 +716,7 @@ async function main() {
     case 'image': case 'diagram': {
       const { runImageCli, runDiagramCli } = await import(new URL('./mdshare-image.mjs', import.meta.url).href);
       if (command === 'diagram') return runDiagramCli([command, ...rest], { uploadMediaFile });
-      return runImageCli([command, ...rest], { uploadMediaFile });
+      return runImageCli([command, ...rest], { uploadMediaFile, baseUrl: BASE_URL, authHeaders });
     }
     // Explainer videos (diagram-motion-2026-12-10): `video` renders a short muted Remotion clip
     // locally and uploads it through the same uploadMediaFile(). Own file + its own runtime folder
@@ -760,11 +760,13 @@ async function main() {
         '      local image/video path already in the markdown and rewrites it to media:<id> first.',
         '  upload <file> [--doc <id>]   direct-to-storage image/video upload; prints {id, markdown}',
         '      (png/jpeg/webp/gif/mp4(h264)/webm; 15MB image / 100MB video cap; needs documents:write)',
-        '  image "<scene prompt>" [--style oil|ink|paper] [--doc ID] [--model ID] [--aspect 16:9] [--force]',
-        '      generate ONE metaphor illustration via Bedrock (instance role, no stored keys); --style',
-        '      defaults to ink (Riley\'s picked default, 2026-12-09; oil/paper also selectable). Cached by',
-        '      (prompt,style,model,aspect) hash, cost logged to ~/.mdshare/image-costs.jsonl. Refuses',
-        '      prompts asking for text/words drawn INSIDE the image -- see public/agents.md image guidance.',
+        '  image "<scene prompt>" [--style ink|oil|paper] [--aspect 16:9|1:1|4:3|3:4|9:16] [--doc ID] [--alt TEXT]',
+        '      the SERVER draws ONE metaphor illustration (nothing to install, no AWS) and prints the',
+        '      ![alt](media:ID) to paste; 50 free per month (owner unlimited), identical requests are free',
+        '      (cached server-side). --style defaults to ink. `image --status` shows your quota.',
+        '      `image "<scene>" --local-bedrock [--model ID] [--region R] [--force]` = the old advanced',
+        '      path (Bedrock from this machine, needs an EC2 instance role). Refuses prompts asking for',
+        '      text/words drawn INSIDE the image -- see public/agents.md image guidance.',
         '  video <flow|compare|timeline|architecture|metaphor> (--data spec.json | --from diagram.mmd) [--doc ID]',
         '      [--skin BASE] [--theme light|dark] [--caption "..."] [--force] [--no-upload]   render a 10-30 s muted',
         '      720p explainer video locally (Remotion; one-time `mdshare-cli video --setup`), upload it and print a',

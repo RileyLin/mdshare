@@ -14,7 +14,7 @@
 // ~4.5MB Vercel request-body limit a proxied upload would hit).
 import { randomBytes, createHash } from 'node:crypto';
 import { parseJsonBody } from './body.js';
-import { isValidId, ownerOf, readOwned, readForView, insertOwned, deleteOwnedWhere, owns, rowOwner, finalizeMedia } from './tenant.js';
+import { isValidId, ownerOf, readOwned, selectOwned, readForView, insertOwned, deleteOwnedWhere, owns, rowOwner, finalizeMedia } from './tenant.js';
 import { hasScope, isLegacyToken } from './agent-tokens.js';
 import { isVisible, setPrivacyHeaders } from './access.js';
 import { rateLimiter, clientIp } from './rate-limit.js';
@@ -227,6 +227,53 @@ export async function deleteMediaForDoc(me, docId) {
   } catch {
     // best-effort
   }
+}
+
+// Bytes of media space the owner has left (the 2 GB cap is over 'ready' rows). api/_lib/image-gen.js asks BEFORE it
+// starts a billed run, so a full media store can never turn into provider spend that cannot be kept.
+export async function mediaHeadroom(me) {
+  const rows = await selectOwned('mdshare_media', me, 'status=eq.ready&select=bytes&limit=20000');
+  const used = rows.reduce((sum, r) => sum + (Number(r.bytes) || 0), 0);
+  return Math.max(0, TOTAL_QUOTA_BYTES - used);
+}
+
+// ---------- server-generated images (server-image-2026-12-11) ----------
+// api/_lib/image-gen.js downloads the finished picture from the image provider and stores it HERE, so
+// a generated image is exactly the same kind of row as an uploaded one (same table, same finalize
+// quota, same serve path, same cascade on document delete), owned by the requesting user. Mirrors
+// handleCreate + the client's PUT + handleFinalize with the server doing the upload itself, through
+// the same signed-upload mechanism a browser uses (so nothing new is trusted from storage).
+// Returns { id, mime, bytes, width, height } or { error: <short code> }; never throws.
+const GENERATED_MIMES = ['image/png', 'image/jpeg', 'image/webp'];
+export async function storeGeneratedImage(me, buffer, { docId = null } = {}) {
+  if (!storageConfigured()) return { error: 'storage_unconfigured' };
+  if (!Buffer.isBuffer(buffer) || buffer.length === 0) return { error: 'empty' };
+  const sniffed = sniffMedia(buffer);
+  if (!sniffed || !GENERATED_MIMES.includes(sniffed.mime)) return { error: 'not_an_image' };
+  if (buffer.length > MAX_IMAGE_BYTES) return { error: 'too_large' };
+  const bytes = sniffed.mime === 'image/jpeg' ? stripJpegExif(buffer) : buffer;
+  const id = nanoid();
+  const path = objectPath(id, sniffed.mime);
+  const safeDoc = typeof docId === 'string' && isValidId(docId) ? docId : null;
+  try {
+    await insertOwned('mdshare_media', me, { id, doc_id: safeDoc, storage_path: path, mime: sniffed.mime, bytes: bytes.length, status: 'pending' });
+  } catch {
+    return { error: 'db' };
+  }
+  const signed = await createSignedUploadUrl(path);
+  if (signed.error) { await cleanupFailedUpload(me, id, path); return { error: 'storage' }; }
+  const put = await fetch(signed.url, { method: 'PUT', headers: { 'Content-Type': sniffed.mime }, body: bytes, signal: AbortSignal.timeout(20000) }).catch(() => null);
+  if (!put || !put.ok) { await cleanupFailedUpload(me, id, path); return { error: 'storage' }; }
+  const sha256 = createHash('sha256').update(bytes).digest('hex');
+  let finalized;
+  try {
+    finalized = await finalizeMedia(me.uid, id, { storagePath: path, mime: sniffed.mime, bytes: bytes.length, width: sniffed.width || null, height: sniffed.height || null, durationMs: null, sha256 }, TOTAL_QUOTA_BYTES);
+  } catch {
+    await cleanupFailedUpload(me, id, path);
+    return { error: 'db' };
+  }
+  if (!finalized) { await cleanupFailedUpload(me, id, path); return { error: 'media_quota' }; }
+  return { id, mime: sniffed.mime, bytes: bytes.length, width: sniffed.width || null, height: sniffed.height || null };
 }
 
 // ---------- the one entry point api/share.js dispatches to ----------

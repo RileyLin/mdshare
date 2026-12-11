@@ -39,18 +39,55 @@ export const IMAGE_STYLES = {
   },
 };
 
-// Verified live 2026-12-09 against https://docs.stability.ai/pricing (1 credit = $0.01; SD3.5
-// Large = 6.5 credits; Stable Image Ultra = 8 credits; Stable Image Core = 3 credits). AWS
-// Bedrock's own public pricing page (aws.amazon.com/bedrock/pricing) does not list a per-image
-// price for these specific models at all even though Bedrock can still invoke them (checked live
-// the same day) -- Stability's own page is the best available source for what Bedrock actually
-// bills, since Bedrock has never been observed charging a markup over the provider's own price
-// for a third-party model. Re-verify both pages if a bill ever looks off.
+// Bedrock's own per-image list price (AWS price list `bedrockfoundationmodels`, published
+// 2026-12-08, us-west-2 / us-east-1; projects/mdshare/image-providers-2026-12-10/pricing.md
+// section 5): Ultra $0.14, SD3.5 Large $0.08, Core $0.04. The 2026-12-09 constants here (0.08 /
+// 0.065 / 0.03) were Stability's OWN page, which is not what Bedrock bills; used only by the
+// optional `mdshare-cli image --local-bedrock` path's cost log. Re-check against a real AWS bill.
 export const PRICE_PER_IMAGE_USD = {
-  'stability.sd3-5-large-v1:0': 0.065,
-  'stability.stable-image-ultra-v1:1': 0.08,
-  'stability.stable-image-core-v1:1': 0.03,
+  'stability.sd3-5-large-v1:0': 0.08,
+  'stability.stable-image-ultra-v1:1': 0.14,
+  'stability.stable-image-core-v1:1': 0.04,
 };
+
+// ---- Server-side generation (server-image-2026-12-11) -----------------------------------------
+// The default path is no longer Bedrock from the agent's machine: api/_lib/image-gen.js calls
+// OpenAI gpt-image-2 (quality low, 1280x720) through Monid, falling back to Qwen-Image 3.0.
+// This file stays the ONE home of the style wording, so the server and the optional local path
+// can't drift. gpt-image-2 has no negative-prompt field, so for it the "avoid" list is written
+// into the prompt itself (the bake-off winner, image-providers-2026-12-10/scores-v2.md); Qwen
+// gets the real `negativePrompt` in its own field AND the same inline wording.
+const AVOID_COMMON = 'any text, letters, numbers, words, captions, signs, labels, watermarks, photographic or 3D-render look, gradients';
+const SERVER_AVOID = {
+  ink: `${AVOID_COMMON}, and any colour other than black ink, cream paper and ONE terracotta-orange accent`,
+  oil: `${AVOID_COMMON.replace(', gradients', '')}, a flat vector or cartoon look, and neon or oversaturated colours`,
+  paper: `${AVOID_COMMON.replace(', gradients', '')}, printed or stencilled marks on any paper surface, and painted or photographic textures`,
+};
+const SERVER_TAIL = {
+  ink: 'Not a photograph; this must look hand-made / illustrated.',
+  oil: 'Not a photograph; this must look hand-painted.',
+  paper: 'Not a photograph; this must look hand-cut from paper.',
+};
+
+// 16:9 is the default; every size is a multiple of 16 with 655,360-8,294,400 pixels (gpt-image-2's
+// rule) and inside Qwen's 512*512-2048*2048 / 1:8-8:1 window, so both providers accept it.
+export const ASPECT_SIZES = {
+  '16:9': [1280, 720],
+  '1:1': [1024, 1024],
+  '4:3': [1152, 864],
+  '3:4': [864, 1152],
+  '9:16': [720, 1280],
+};
+export const DEFAULT_ASPECT = '16:9';
+
+// The full text prompt the server sends: style suffix + the caller's scene + the avoid clause.
+// `scene` must already be validated/trimmed by the caller (api/_lib/image-gen.js cleanScene()).
+export function buildImagePrompt(styleName, scene) {
+  const style = IMAGE_STYLES[styleName];
+  if (!style) throw new Error(`unknown style ${styleName}`);
+  const body = String(scene).trim().replace(/[.!?。]+$/, '');
+  return `${style.promptSuffix} Scene: ${body}. Strictly avoid: ${SERVER_AVOID[styleName]}. No text, no letters, no numbers, no words anywhere in the image. ${SERVER_TAIL[styleName]}`;
+}
 
 // Refuses prompts that ask for actual words/letters DRAWN INSIDE the generated image -- image
 // models (this one included) routinely render such text as garbled nonsense, worst of all in

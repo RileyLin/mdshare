@@ -156,6 +156,7 @@ the server doesn't actually have):
 | `share_markdown` | publish Markdown → URL. Takes `markdown`, and optionally `ttl`, `keep`, `parent`, `origin`, `ask` |
 | `share_diagram` | publish a standalone SVG as a page |
 | `upload_media` | upload a small image (base64, <=5MB: png/jpeg/webp/gif) for `![](media:<id>)`, `:::gallery` or `:::video`; bigger files and video go through the mdshare-kit CLI's `upload` instead (`documents:write`) |
+| `generate_image` | the SERVER draws one illustration from a scene description, stores it as your media and returns the `![alt](media:<id>)` to paste: nothing to install, no image-model account. Takes `prompt` (a visual scene, never text to draw inside it), optionally `style` (`ink` default, `oil`, `paper`), `aspect` (`16:9` default, `1:1`, `4:3`, `3:4`, `9:16`), `alt`, `doc_id`; 50 free images per month per account, identical requests cached and free (`documents:write`) |
 | `auth_status` | what this token is and which scopes it holds |
 | `search_documents` | search/list the library (`documents:read`) |
 | `read_document` | read a document's raw content back by id + kind |
@@ -312,17 +313,23 @@ version of this; the short version:
     crisp vector, 100% correct, costs nothing. Only use `mdshare-cli diagram file.svg` (which
     rasterizes that SVG to a PNG and uploads it) when you specifically need it inside a
     `:::gallery` slot, which expects a real uploaded image, not a `data:` URI.
-  - **Metaphor** (a feeling/intuition for an abstract idea): generate an illustration with
-    `mdshare-cli image "<scene prompt>" [--doc ID]` (Riley picked **ink** -- Anthropic-style
-    hand-drawn line + one warm accent -- as the default style on 2026-12-09, so an omitted
-    `--style` already gets it; pass `--style oil` for Every-style classical oil painting or
-    `--style paper` for The Pudding-style paper-cutout collage when one of those fits the moment
-    better). It runs through Amazon Bedrock on the host's own
-    instance role (no AWS key ever touches this repo), caches by a hash of the exact prompt so
-    the same request is never regenerated or re-billed, and prints the `![alt](media:ID)`
-    snippet to paste straight into your document.
+  - **Metaphor** (a feeling/intuition for an abstract idea): call the **`generate_image`** tool
+    (the CLI equivalent is `mdshare-cli image "<scene prompt>" [--doc ID]`) -- **nothing to
+    install**: the mdshare server draws the picture, stores it as your media and returns the
+    `![alt](media:ID)` snippet to paste straight into your document. Riley picked **ink** --
+    Anthropic-style hand-drawn line + one warm accent -- as the default style on 2026-12-09, so
+    an omitted `style` already gets it; pass `oil` for Every-style classical oil painting or
+    `paper` for The Pudding-style paper-cutout collage when one of those fits the moment better.
+    `aspect` is `16:9` unless you pass `1:1`, `4:3`, `3:4` or `9:16`. Describe ONLY the visual
+    scene (never paste document text: the scene goes to a third-party image provider). It takes
+    15-60 s; every account gets **50 free images per calendar month (UTC)** (the site owner is
+    unlimited) and an identical request (same scene, style, aspect) is cached and costs nothing.
+    When the quota is used up the error says when it resets and what to do instead (a diagram
+    costs no quota). `mdshare-cli image --status` shows your quota. The old local Bedrock path
+    (`mdshare-cli image "<scene>" --local-bedrock`, needs an EC2 role) still exists as an
+    optional advanced route; you never need it.
 - **Never ask for text inside a generated metaphor image.** Image models render words -- worst of
-  all Chinese -- as garbled nonsense; `mdshare-cli image` already refuses prompts that ask for a
+  all Chinese -- as garbled nonsense; `generate_image` and `mdshare-cli image` already refuse prompts that ask for a
   sign/label/caption drawn INSIDE the picture. Write that sentence in your prose instead: a
   one-sentence caption right before or after the image, naming the idea it illustrates, plus real
   alt text describing what's shown. The image only has to carry the feeling; the words are the

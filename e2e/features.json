@@ -1773,5 +1773,61 @@
       "Chinese labels use the CJK font stack and request the self-hosted chunks",
       "no JS errors"
     ]
+  },
+  {
+    "id": "server-image-generate",
+    "name": "Server-side images: an agent sends only a scene; mdshare generates (fake Monid), stores it as the user's media, and it renders in a document on the press shell at 390 and 1280; the same tool works over /mcp; a repeat costs $0",
+    "path": "POST /api/image",
+    "steps": [
+      "mint an agent token (documents:write)",
+      "POST /api/image {prompt, alt} with only a scene",
+      "embed the returned Markdown in a document and open it on ?shell=press at 1280 and 390",
+      "repeat the request in other letter case",
+      "call generate_image through /mcp with the official SDK client (style paper, aspect 4:3)"
+    ],
+    "assertions": [
+      "gpt-image-2 low 1280x720 is the one Monid run; the response has the exact Markdown, model and billed cost",
+      "the image is the owner's ready media, private to strangers",
+      "the stored image loads in the press shell, fits the column at 16:9, no horizontal overflow, real alt text (both widths)",
+      "the identical request is a cache hit: same media id, cost 0, no second run",
+      "the MCP tool lists and runs, and the style/aspect reach Monid as 1152x864 with the paper prompt"
+    ]
+  },
+  {
+    "id": "server-image-quota",
+    "name": "Server-side images: 50 per user per month, atomic, refused with the reset date and next steps; user #1 unlimited",
+    "path": "POST /api/image",
+    "steps": [
+      "sign up a real stranger; seed 49 images this month",
+      "generate the 50th, then request a 51st",
+      "repeat an earlier image at the limit",
+      "burst 8 parallel requests at 49/50",
+      "as user #1 with 60 images this month generate again and read GET /api/image"
+    ],
+    "assertions": [
+      "GET /api/image shows 49 of 50 and no owner section",
+      "the 50th passes, the 51st is a 429 image_quota_exhausted whose hint names the reset date, --local-bedrock and diagrams",
+      "a refused request never calls the provider",
+      "a cached repeat is free even at the limit",
+      "exactly one of 8 parallel requests passes and the ledger says 50",
+      "user #1 stays unlimited and sees the wallet and month spend; another user cannot read the owner's job"
+    ]
+  },
+  {
+    "id": "server-image-failures",
+    "name": "Server-side images: Qwen fallback, Monid 402 as a clear operator error plus an alert event, hostile result URLs refused, input validation, anonymous 401",
+    "path": "POST /api/image",
+    "steps": [
+      "script the fake Monid: default run fails -> Qwen",
+      "script a 402 on the default",
+      "script result URLs at the metadata service and a foreign host",
+      "send a text-in-image prompt, an oversized prompt and an anonymous request"
+    ],
+    "assertions": [
+      "the fallback used Qwen's size format and negative prompt and was billed $0.03",
+      "402 -> HTTP 503 image_provider_unavailable, no billing details shown, an image_provider_alert event, no server_error, /api/health still 200, the job no longer counts",
+      "nothing is fetched from or stored for a hostile URL",
+      "text-in-image and oversized prompts are 400; anonymous is 401 with the Bearer hint"
+    ]
   }
 ]

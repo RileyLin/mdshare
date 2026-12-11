@@ -50,6 +50,8 @@ const PK_UNIQUE_TABLES = ['mdshare_doc_structure'];
 // participates (mirrors the index's own `WHERE source_question_key IS NOT NULL` -- a row that
 // doesn't participate, e.g. a seeded rule with no question_key, never conflicts with anything).
 const UNIQUE_CONSTRAINTS = {
+  // migration 034: one pending-or-ready image job per (owner, cache_key).
+  mdshare_image_jobs: [{ name: 'mdshare_image_jobs_cache_uniq', cols: ['owner_id', 'cache_key'], partial: (r) => r.status === 'pending' || r.status === 'ready' }],
   mdshare_rules: [{ name: 'mdshare_rules_owner_qkey_uniq', cols: ['owner_id', 'source_question_key'], partial: (r) => r.source_question_key != null }],
 };
 function uniqueConstraintViolation(table, newRows, existingRows) {
@@ -69,7 +71,7 @@ function uniqueConstraintViolation(table, newRows, existingRows) {
   }
   return null;
 }
-const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media', 'mdshare_oauth_codes'];
+const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media', 'mdshare_oauth_codes', 'mdshare_image_jobs'];
 // mdshare_users (013) is the accounts table itself: no owner_id, ids from an identity.
 // mdshare_oauth_clients (033) is a registry with no owner_id, like mdshare_users.
 const KNOWN_TABLES = [...OWNER_TABLES, 'mdshare_users', 'mdshare_oauth_clients'];
@@ -103,6 +105,8 @@ const TABLE_DEFAULTS = {
   mdshare_inline_card_generates: () => ({ owner_id: 1, created_at: new Date().toISOString() }),
   // media-2026-12-09 (migration 031): mirrors the real table's defaults exactly.
   mdshare_media: () => ({ owner_id: 1, doc_id: null, width: null, height: null, duration_ms: null, sha256: null, status: 'pending', created_at: new Date().toISOString(), finalized_at: null }),
+  // server-image-2026-12-11 (migration 034): mirrors the real table's defaults.
+  mdshare_image_jobs: () => ({ owner_id: 1, status: 'pending', alt: null, doc_id: null, attempt: 1, run_id: null, cost_usd: 0, media_id: null, error_code: null, error_message: null, seconds: null, claim_at: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
   mdshare_users: () => ({ created_at: new Date().toISOString(), label: null, entry_hash: null, disabled: false, quota_docs_per_day: 200, quota_bytes: 524288, sessions_valid_after: null }),
 };
 
@@ -310,6 +314,10 @@ const DEFAULT_CHECKS = {
     status: ['draft', 'open', 'resolved', 'dismissed'],
     // 028: a :::question card's own declared Intent -- additive, nullable, its own enum.
     card_intent: [null, 'decision', 'improve', 'understanding', 'depth', 'rating', 'other'],
+  },
+  // 034: the job's status check.
+  mdshare_image_jobs: {
+    status: ['pending', 'ready', 'failed', 'stale', 'lost'],
   },
   mdshare_rules: {
     // 027.
@@ -714,6 +722,39 @@ export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks:
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(allowed));
+      return;
+    }
+    // migrations/034_image_jobs.sql mdshare_start_image_job(p_owner, p_id, p_cache_key, p_style, p_aspect,
+    // p_prompt, p_alt, p_doc_id, p_model, p_max_month, p_max_day): reuse an identical pending/ready job, else
+    // count the owner's non-failed jobs this UTC month/day, refuse over the caps, else insert. No `await`
+    // between the reads and the push, so concurrent fake calls cannot interleave (like the SQL's advisory lock).
+    if (name === 'mdshare_start_image_job') {
+      let args;
+      try { args = JSON.parse((await readBody(req)) || '{}'); } catch { throw new UnsupportedQueryError('rpc body was not valid JSON'); }
+      const bad = (message) => { res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ code: 'P0001', message })); };
+      if (!Number.isInteger(args.p_owner) || !args.p_id || !args.p_cache_key || !Number.isInteger(args.p_max_day) || args.p_max_day <= 0) return bad('mdshare_start_image_job: owner, id, cache key and a positive daily cap are required');
+      if (args.p_max_month === null && args.p_owner !== 1) return bad('mdshare_start_image_job: only user 1 may be unlimited');
+      if (args.p_max_month !== null && !(Number.isInteger(args.p_max_month) && args.p_max_month > 0)) return bad('mdshare_start_image_job: the monthly cap must be positive');
+      const now = new Date();
+      const m = now.toISOString().slice(0, 7);
+      const d = now.toISOString().slice(0, 10);
+      const jobs = tables.mdshare_image_jobs;
+      const existing = jobs.filter((r) => r.owner_id === args.p_owner && r.cache_key === args.p_cache_key && (r.status === 'pending' || r.status === 'ready')).sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0];
+      let out;
+      if (existing) {
+        out = { result: 'hit', job_id: existing.id, status: existing.status };
+      } else {
+        const usedM = jobs.filter((r) => r.owner_id === args.p_owner && r.period_month === m && r.status !== 'failed').length;
+        const usedD = jobs.filter((r) => r.owner_id === args.p_owner && r.period_day === d && r.status !== 'failed').length;
+        if (args.p_max_month !== null && usedM >= args.p_max_month) out = { result: 'month_cap', used_month: usedM, used_day: usedD };
+        else if (usedD >= args.p_max_day) out = { result: 'day_cap', used_month: usedM, used_day: usedD };
+        else {
+          jobs.push({ ...TABLE_DEFAULTS.mdshare_image_jobs(), id: args.p_id, owner_id: args.p_owner, status: 'pending', cache_key: args.p_cache_key, style: args.p_style, aspect: args.p_aspect, prompt: args.p_prompt, alt: args.p_alt ?? null, doc_id: args.p_doc_id ?? null, model: args.p_model, period_month: m, period_day: d });
+          out = { result: 'created', job_id: args.p_id, status: 'pending', used_month: usedM + 1, used_day: usedD + 1 };
+        }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(out));
       return;
     }
     if (name === 'mdshare_user_stats') {

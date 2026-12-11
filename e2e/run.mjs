@@ -22,6 +22,8 @@ import { runPressShellFlag, runPressShellShelf, runPressShellBook, runPressShell
 import { runMotionBlock } from './motion-block.mjs';
 import { runPressDefaultNoThirdParty, runPressDefaultPhoneTitle, runPressDefaultResolution } from './press-default.mjs';
 import { runRemoteMcpBearer, runRemoteMcpOauth, runRemoteMcpDiscovery } from './remote-mcp.mjs';
+import { runServerImageGenerate, runServerImageQuota, runServerImageFailures } from './server-image.mjs';
+import { startFakeMonid, FAKE_MONID_KEY } from './fake-monid.mjs';
 import { makeDocs, checkInPage, monkey } from './fuzz.mjs';
 import { FIXTURES as RM_FIXTURES, fixtureConceptRows } from './_reading-modes-fixtures.mjs';
 
@@ -9322,6 +9324,9 @@ const RUNNERS = {
   'remote-mcp-bearer': (ctx, ok) => runRemoteMcpBearer(ctx, ok, PS_HELPERS),
   'remote-mcp-oauth': (ctx, ok) => runRemoteMcpOauth(ctx, ok, PS_HELPERS),
   'remote-mcp-discovery': (ctx, ok) => runRemoteMcpDiscovery(ctx, ok, PS_HELPERS),
+  'server-image-generate': (ctx, ok) => runServerImageGenerate(ctx, ok, PS_HELPERS),
+  'server-image-quota': (ctx, ok) => runServerImageQuota(ctx, ok, PS_HELPERS),
+  'server-image-failures': (ctx, ok) => runServerImageFailures(ctx, ok, PS_HELPERS),
   'home-page': runHomePage,
   'create-paste-ui': runCreatePasteUi,
   'anon-private-gate': runAnonPrivateGate,
@@ -9433,6 +9438,11 @@ async function main() {
   const openai = await startFakeOpenAI({});
   process.env.OPENAI_BASE_URL = openai.url;
   process.env.OPENAI_API_KEY = 'e2e-fake-openai-key';
+  // Server-side images: a fake Monid, so the e2e never makes a real, paid call (MONID_API_KEY is a fake too).
+  const monid = await startFakeMonid({});
+  process.env.MONID_API_KEY = FAKE_MONID_KEY;
+  process.env.MDSHARE_MONID_BASE = monid.url;
+  process.env.MDSHARE_IMAGE_POLL_MS = '50';
   const srv = await startServer({ root: appRoot, supabaseUrl: sb.url });
   const browser = await chromium.launch({
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined,
@@ -9452,10 +9462,11 @@ async function main() {
       const runner = RUNNERS[feature.id];
       sb.reset();
       openai.reset();
+      monid.reset();
       const t0 = Date.now();
       const assertions = [];
       const ok = (cond, message) => assertions.push({ message, pass: !!cond });
-      const ctx = { serverUrl: srv.url, sb, openai, browser, ownerCookie, jsErrors: [], proofPath: path.join(proofDir, `${feature.id}.png`) };
+      const ctx = { serverUrl: srv.url, sb, openai, monid, browser, ownerCookie, jsErrors: [], proofPath: path.join(proofDir, `${feature.id}.png`) };
       let error = null;
 
       if (!runner) {
@@ -9482,6 +9493,7 @@ async function main() {
     await srv.close();
     await sb.close();
     await openai.close();
+    await monid.close();
   }
 
   const report = {

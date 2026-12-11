@@ -112,6 +112,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 function copyApiTree() {
   const dir = mkdtempSync(join(tmpdir(), 'mdshare-h1-'));
   cpSync(join(ROOT, 'api'), join(dir, 'api'), { recursive: true });
+  cpSync(join(ROOT, 'mcp', 'lib'), join(dir, 'mcp', 'lib'), { recursive: true }); // api/_lib/image-gen.js imports the shared image styles (server-image-2026-12-11)
   return dir;
 }
 function patch(dir, relFile, fn) {

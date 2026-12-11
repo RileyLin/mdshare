@@ -30,6 +30,7 @@ const SCRIPT_SRC = readFileSync(join(ROOT, 'scripts', 'build-contract-assets.mjs
 // imports). Never the real repo's node_modules/.git, so this is cheap to copy repeatedly.
 function minimalTree(dir) {
   cpSync(join(ROOT, 'api'), join(dir, 'api'), { recursive: true });
+  cpSync(join(ROOT, 'mcp', 'lib'), join(dir, 'mcp', 'lib'), { recursive: true }); // api/_lib/image-gen.js imports the shared image styles (server-image-2026-12-11)
   cpSync(join(ROOT, 'scripts'), join(dir, 'scripts'), { recursive: true });
 }
 

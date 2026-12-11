@@ -218,7 +218,7 @@ const tenantMutations = [
   ['tenant-scoped', 'the library queries PostgREST directly', 'api/pastes.js', (s) => s.replace("  const me = sessionOwner(req, res);\n", "  const me = sessionOwner(req, res);\n  const raw = await fetch(`${process.env.SUPABASE_URL}/rest/v1/mdshare_pastes?select=id`); void raw;\n")],
   ['tenant-scoped', 'selectOwned drops the owner filter', 'api/_lib/tenant.js', (s) => s.replace("const res = await request(table, `${ownerFilter(me)}${query ? `&${query}` : ''}`);", "const res = await request(table, query || '');")],
   ['tenant-scoped', 'readOwned becomes an unscoped by-id read', 'api/_lib/tenant.js', (s) => s.replace("return byId(table, `${ownerFilter(me)}&`, id, select);", "return byId(table, '', id, select);")],
-  ['tenant-scoped', 'a new unscoped export joins UNSCOPED', 'api/_lib/tenant.js', (s) => s.replace("'findGrantByRefresh', 'findOAuthCode'];", "'findGrantByRefresh', 'findOAuthCode', 'allPastes'];\nexport async function allPastes() { return rowsOf(await request('mdshare_pastes', 'select=id')); }")],
+  ['tenant-scoped', 'a new unscoped export joins UNSCOPED', 'api/_lib/tenant.js', (s) => s.replace("'findGrantByRefresh', 'findOAuthCode', 'imageSpendSince'];", "'findGrantByRefresh', 'findOAuthCode', 'imageSpendSince', 'allPastes'];\nexport async function allPastes() { return rowsOf(await request('mdshare_pastes', 'select=id')); }")],
   ['tenant-scoped', 'a new export queries without the owner filter', 'api/_lib/tenant.js', (s) => s + "\nexport async function everyFeedback() {\n  return rowsOf(await request('mdshare_feedback', 'select=*'));\n}\n"],
   ['tenant-scoped', 'ownerFilter stops encoding / scoping', 'api/_lib/tenant.js', (s) => s.replace('return `owner_id=eq.${encodeURIComponent(uidOf(me))}`;', 'return `owner_id=not.is.null`;')],
   ['tenant-scoped', 'the anonymous-create principal becomes readable', 'api/_lib/tenant.js', (s) => s.replace(" && me.via !== 'anonymous-create'", '')],
@@ -983,3 +983,38 @@ test('invariant "motion-island-safe" fires: a page-wide loader, a second loadMot
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
 });
+
+// Server-side images (2026-12-11): the paid-call guard fires on break-it-on-purpose edits.
+const imageMutations = [
+  ['another module reads the provider key', 'api/pin.js', (s) => `${s}\nconst leak = process.env.MONID_API_KEY;\n`],
+  ['another module names the provider host', 'api/doc.js', (s) => `${s}\nconst h = 'https://api.monid.ai/v1/run';\n`],
+  ['another module touches the job table', 'api/doc.js', (s) => `${s}\nconst t = 'mdshare_image_jobs';\n`],
+  ['client code carries the key', 'mcp/src/tools-core.js', (s) => `${s}\n// x\nconst k = "MONID_API_KEY";\n`],
+  ['a third outbound fetch appears', 'api/_lib/image-gen.js', (s) => `${s}\nexport const extra = () => fetch('https://example.com');\n`],
+  ['the Monid call may follow redirects', 'api/_lib/image-gen.js', (s) => s.replace("redirect: 'error',", "redirect: 'follow',")],
+  ['the download follows redirects', 'api/_lib/image-gen.js', (s) => s.replace("{ redirect: 'manual', signal", "{ redirect: 'follow', signal")],
+  ['the download skips the host allow-list', 'api/_lib/image-gen.js', (s) => s.replace("const u = allowedImageUrl(url);\n  if (!u) return { error: 'url_not_allowed' };", 'const u = new URL(url);')],
+  ['the allow-list accepts any .com host', 'api/_lib/image-gen.js', (s) => s.replace("const ALIBABA_HOST = /^dashscope[a-z0-9-]*\\.(?:[a-z0-9-]+\\.)*aliyuncs\\.com$/;", "const ALIBABA_HOST = /\\.com$/;")],
+  ['plain http is accepted', 'api/_lib/image-gen.js', (s) => s.replace("u.protocol !== 'https:' || u.username", "u.username")],
+  ['the test host is always allowed', 'api/_lib/image-gen.js', (s) => s.replace('if (!process.env.MDSHARE_MONID_BASE) return null;', '')],
+  ['every user is unlimited', 'api/_lib/image-gen.js', (s) => s.replace('const maxMonth = owner ? null : monthlyLimit();', 'const maxMonth = null;')],
+  ['the daily rail is gone', 'api/_lib/image-gen.js', (s) => s.replace('const maxDay = owner ? ownerDailyLimit() : monthlyLimit();', 'const maxDay = 1000000;')],
+  ['the job is inserted without the atomic reservation', 'api/_lib/image-gen.js', (s) => s.replace('let started = await startImageJob(uid,', "await insertOwned('mdshare_image_jobs', me, {}); let started = await startImageJob(uid,")],
+  ['the key is logged', 'api/_lib/image-gen.js', (s) => s.replace("const key = process.env.MONID_API_KEY;", "const key = process.env.MONID_API_KEY; console.log(key);")],
+  ['the key is put in an error message', 'api/_lib/image-gen.js', (s) => s.replace("throw new MonidError('operator', 'no_key', 'MONID_API_KEY is not set', 0);", "throw new MonidError('operator', 'no_key', `bad key ${key}`, 0);")],
+  ['the SQL lets anyone be unlimited', 'migrations/034_image_jobs.sql', (s) => s.replace('IF p_max_month IS NULL AND p_owner <> 1 THEN', 'IF p_max_month IS NULL AND p_owner < 0 THEN')],
+  ['tenant accepts an unlimited non-owner', 'api/_lib/tenant.js', (s) => s.replace('if (maxMonth === null && uid !== SITE_OWNER_UID) throw', 'if (false) throw')],
+];
+for (const [label, file, fn] of imageMutations) {
+  test(`invariant "image-spend-guarded" fails when ${label}`, () => {
+    const dir = copyRepo();
+    try {
+      const before = readFileSync(join(dir, file), 'utf8');
+      edit(dir, file, fn);
+      assert.notEqual(readFileSync(join(dir, file), 'utf8'), before, 'the mutation applied');
+      const r = run(dir);
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, /✗ image-spend-guarded /, r.out);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+}

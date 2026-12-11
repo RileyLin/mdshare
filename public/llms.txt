@@ -484,17 +484,23 @@ as an SVG with real `<text>` elements and embed it inline, no upload needed:
 Only use `mdshare-cli diagram file.svg` (rasterizes that SVG to PNG and uploads it) for a
 :::gallery slot specifically, which needs a real uploaded image, not a data: URI.
 
-METAPHOR (a feeling for an abstract idea, not a fact) -- generate it:
-mdshare-cli image "<scene prompt>" [--style oil|ink|paper] [--doc ID] [--model ID] [--aspect 16:9]
-Defaults to --style ink (Riley's picked default, 2026-12-09); oil and paper stay selectable.
-Runs on Amazon Bedrock through the host's own IAM role (no AWS key stored anywhere in this
-repo), caches by a hash of (prompt, style, model, aspect) so an identical call never regenerates
-or re-bills, logs cost to ~/.mdshare/image-costs.jsonl, and prints `![alt](media:<id>)` to paste
-in. styles: ink (default) = Anthropic-style hand-drawn line + one warm accent color; oil =
+METAPHOR (a feeling for an abstract idea, not a fact) -- generate it. NOTHING TO INSTALL: the mdshare
+server draws it and stores it as your media. Call the MCP tool generate_image, or the CLI:
+mdshare-cli image "<scene prompt>" [--style ink|oil|paper] [--aspect 16:9|1:1|4:3|3:4|9:16] [--doc ID] [--alt TEXT]
+  or the HTTP API: POST /api/image {prompt, style?, aspect?, doc_id?, alt?} with your agent token
+  (documents:write); a 202 {job_id} means poll GET /api/image/<job_id>.
+Answers {markdown: "![alt](media:<id>)", media_id, model, cost_usd, cached, quota}; paste `markdown`.
+Describe ONLY the visual scene (never document text: it goes to a third-party image provider).
+Defaults to style ink (Riley's picked default, 2026-12-09); oil and paper stay selectable. 50 free
+images per account per UTC month (the owner is unlimited); an identical (prompt, style, aspect)
+request is cached and free; when the quota is used up the 429 says when it resets (a diagram costs no
+quota). Takes 15-60 s. `mdshare-cli image --status` shows your quota. Optional advanced path:
+`mdshare-cli image "<scene>" --local-bedrock` generates from your own EC2 role through Bedrock.
+styles: ink (default) = Anthropic-style hand-drawn line + one warm accent color; oil =
 Every-style classical oil painting; paper = The Pudding-style paper-cutout collage.
 
 NEVER ask for words/numbers/a caption drawn INSIDE a metaphor image -- image models render text
-(worst of all Chinese) as garbled nonsense. `mdshare-cli image` refuses prompts phrased that way
+(worst of all Chinese) as garbled nonsense. `generate_image` / `mdshare-cli image` refuse prompts phrased that way
 up front. Put the explanation in your prose instead: a one-sentence caption right next to the
 image, plus real alt text describing what's shown.
 

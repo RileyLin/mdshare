@@ -7,7 +7,7 @@
 // Both transports therefore expose the same tools with the same behaviour. It is .js rather than
 // .ts so the Vercel function bundler can trace it; tsc (allowJs) copies it into dist/ for npm.
 //
-// ctx = { endpoints: {share, diagram, archify, pastes, pin, auth, doc, media}, token,
+// ctx = { endpoints: {share, diagram, archify, pastes, pin, auth, doc, media, image}, token,
 //         fetch?, maxUploadBytes?, noTokenMessage? }. A token only ever arrives through ctx, never
 // through a tool argument.
 
@@ -156,6 +156,22 @@ export const TOOLS = [
         doc_id: { type: "string", description: "Optional: the document id this image belongs to, if you already know it. You can also omit this and reference the returned `markdown` in a document you create right after." },
       },
       required: ["data", "mime"],
+    },
+  },
+  {
+    name: "generate_image",
+    description:
+      "Generate ONE illustration on the mdshare server: nothing to install, no image-model account or AWS role needed. Describe the visual SCENE (a metaphor for an idea) in `prompt`; mdshare draws it in its house style, stores it as your media and returns {markdown, media_id, model, cost_usd, quota} -- paste `markdown` (`![alt](media:ID)`) where the image should go. NEVER ask for words, letters or numbers inside the picture (it is refused; write that text on the page), and never put private document text in `prompt`: it is sent to a third-party image provider. Takes 15-60 s. 50 free images per month per account (the owner is unlimited); an identical request is cached and free; when the quota is used up the error says when it resets. `style`: ink (default: hand-drawn line + one warm accent) | oil | paper. `aspect`: 16:9 (default) | 1:1 | 4:3 | 3:4 | 9:16. If the answer is {status: \"pending\"}, call again with that `job_id`. Needs the documents:write scope. For an accurate chart with real text use share_diagram or a ```mermaid block instead (no quota).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        prompt: { type: "string", description: "The visual scene to draw (8-800 characters), e.g. 'A single book wearing round reading glasses, a lightbulb glowing above it'. A scene only: no text to render in the image, no document content." },
+        style: { type: "string", enum: ["ink", "oil", "paper"], description: "ink (default), oil (classical oil painting) or paper (paper-cutout collage)" },
+        aspect: { type: "string", enum: ["16:9", "1:1", "4:3", "3:4", "9:16"], description: "Image shape (default 16:9)" },
+        alt: { type: "string", description: "Short alt text for the returned Markdown (optional; default: the start of the prompt)" },
+        doc_id: { type: "string", description: "Optional: the document this image belongs to, if you already know its id" },
+        job_id: { type: "string", description: "Only to resume: the job_id from an earlier {status: \"pending\"} answer. Omit `prompt` then." },
+      },
     },
   },
   {
@@ -568,6 +584,33 @@ export async function callTool(toolName, args, ctx) {
       "mdshare upload_media error (finalize) -- the uploaded bytes may not actually be a valid image of the declared type"
     );
     return jsonContent(finalized);
+  }
+
+  if (toolName === "generate_image") {
+    // The server does the work (api/_lib/image-gen.js). POST waits up to ~40 s and answers 200 with the
+    // image, or 202 {job_id} when it needs longer (the Qwen fallback takes up to ~80 s); this loop then
+    // polls the job so the agent still sees ONE call. Anything slower comes back as a pending job_id.
+    const IMAGE_TOTAL_MS = 100000;
+    const deadline = Date.now() + IMAGE_TOTAL_MS;
+    const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+    let data;
+    if (args.job_id !== undefined) {
+      if (typeof args.job_id !== "string" || !args.job_id) throw new Error("job_id must be the string from an earlier pending answer");
+      data = await fetchJson(`${E.image}/${encodeURIComponent(args.job_id)}`, { headers: authHeaders() }, "mdshare generate_image error", 30000);
+    } else {
+      if (typeof args.prompt !== "string" || !args.prompt.trim()) throw new Error("prompt is required: a short description of the visual scene");
+      const body = { prompt: args.prompt, wait: 40 };
+      for (const k of ["style", "aspect", "alt", "doc_id"]) if (args[k] !== undefined) body[k] = args[k];
+      data = await fetchJson(E.image, { method: "POST", headers: authHeaders(), body: JSON.stringify(body) }, "mdshare generate_image error. Needs the documents:write scope", 110000);
+    }
+    while (data && data.status === "pending" && Date.now() + 4000 < deadline) {
+      await sleep(3000);
+      data = await fetchJson(`${E.image}/${encodeURIComponent(data.job_id)}`, { headers: authHeaders() }, "mdshare generate_image error", 30000);
+    }
+    if (data && data.status === "pending") {
+      return jsonContent({ status: "pending", job_id: data.job_id, next: "Still generating (the provider is slow right now). Call generate_image again with this job_id to collect it; nothing more is charged." });
+    }
+    return jsonContent(data);
   }
 
   if (toolName === "auth_status") {
