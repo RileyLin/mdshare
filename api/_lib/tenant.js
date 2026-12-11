@@ -555,10 +555,10 @@ export async function recentEventsAllUsers(sinceIso) {
 // at least one row without an owner. One `limit=1` probe per table; never counts or ids.
 // { ok: true, ownerless: [] } | { ok: false, ownerless: [...] } | { error }.
 export async function ownerlessTables() {
-  // PK is doc_id (+ topic_id for doc_topics), never an `id` column, for these three.
-  const NO_ID_COLUMN = ['mdshare_reads', 'mdshare_doc_topics', 'mdshare_doc_embeddings'];
+  // Select owner_id itself: every owned table has it by definition, while primary keys differ
+  // (id, doc_id, code_hash...). Selecting a missing column is a PostgREST 400 that fails the check.
   const found = await Promise.all(OWNED_TABLES.map(async (t) => {
-    const r = await request(t, `select=${NO_ID_COLUMN.includes(t) ? 'doc_id' : 'id'}&owner_id=is.null&limit=1`);
+    const r = await request(t, 'select=owner_id&owner_id=is.null&limit=1');
     if (!r.ok) throw new Error(`${t}: ${r.status}`);
     return (await rowsOf(r)).length ? t : null;
   })).catch((e) => ({ error: `owner check failed: ${e.message}` }));
