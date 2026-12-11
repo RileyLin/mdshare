@@ -1063,3 +1063,25 @@ for (const [label, file, fn, re, opts] of ledgerMutations) {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 }
+
+// ---- bounded-text-regex (red team 2026-12-11): unbounded markdown-shaped regexes are a DoS on every publish
+const boundedRegexMutations = [
+  ['bounded-text-regex', 'the lint image regex is unbounded again', 'api/_lib/lint.js', (s) => s.replace('/!\\[([^\\]]{0,500})\\]\\((?!\\s)(?:data:[^)\\s\\][(]*|[^)\\s][^)]{0,2000})\\)/g', '/!\\[([^\\]]*)\\]\\(([^)\\s]+)[^)]*\\)/g')],
+  ['bounded-text-regex', 'plainText link regex is unbounded again', 'api/_lib/search.js', (s) => s.replace('/\\[([^\\]]{1,500})\\]\\([^)]{0,2000}\\)/g', '/\\[([^\\]]+)\\]\\([^)]*\\)/g')],
+  ['bounded-text-regex', 'plainText folds pipes with surrounding whitespace again', 'api/_lib/search.js', (s) => s.replace('const PIPE_RE = /\\|/g;', 'const PIPE_RE = /\\s*\\|\\s*/g;')],
+  ['bounded-text-regex', 'plainText collapses dot runs with the ambiguous group again', 'api/_lib/search.js', (s) => s.replace('const DOTS_RE = /(?<!\\s)\\s*·(?:\\s*·)+\\s*/g;', 'const DOTS_RE = /(\\s*·\\s*){2,}/g;')],
+  ['bounded-text-regex', 'a new unbounded image regex appears in inline-cards', 'api/_lib/inline-cards.js', (s) => `${s}\nconst NEW_IMG = /!\\[([^\\]]*)\\]\\(x\\)/g;\nvoid NEW_IMG;\n`],
+];
+for (const [id, label, file, fn] of boundedRegexMutations) {
+  test(`invariant "${id}" fails when ${label}`, () => {
+    const dir = copyRepo();
+    try {
+      const before = readFileSync(join(dir, file), 'utf8');
+      edit(dir, file, fn);
+      assert.notEqual(readFileSync(join(dir, file), 'utf8'), before, 'the mutation applied');
+      const r = run(dir);
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, new RegExp(`✗ ${id.replace(/[-]/g, '\\-')} `), r.out);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+}

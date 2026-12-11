@@ -55,7 +55,7 @@ export function chooseSection() {
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
-const IMG_LINE = /^\s*!\[[^\]]*\]\([^)\s]+[^)]*\)\s*$/;
+const IMG_LINE = /^\s*!\[[^\]]{0,500}\]\([^)\s][^)]{0,2000}\)\s*$/; // `[^)\s][^)]*` matches what `[^)\s]+[^)]*` did, without the ambiguous split (quadratic on a long unclosed url)
 const ARROW = /(-{1,2}>|={1,2}>|→|⇒)/g;
 const STAT_LEAD = /^\s*[-*+]\s+\**\s*(?:[~≈+-]?[$€£¥]\s?\d[\d,.]*\s?(?:[KMBkmb]\b|万|亿)?|[~≈+-]?\d[\d,.]*\s?%|[~≈+-]?\d[\d,.]*\s?(?:[KMBkmb]\b|x\b|ms\b|万|亿)|\d{1,3}(?:,\d{3})+)\**\s/;
 const DECISION_RE = /\b(which (?:one|option|approach|of these)\b[^?\n]*\?|should (?:we|i)\b[^?\n]*\bor\b[^?\n]*\?|let me know (?:which|if you (?:prefer|want))|please (?:choose|decide|pick)\b|need(?:s)? (?:your|a) decision|(?:do you|would you) prefer|your call\b)|请选择|请决定|你(?:更)?倾向|需要你(?:来)?(?:决定|选择)|选哪个|你觉得哪/i;
@@ -190,7 +190,7 @@ export function adviseBlocks(markdown) {
   for (const d of directives) {
     const body = d.body;
     if (d.name === 'gallery') {
-      const imgs = body.filter((l) => /!\[[^\]]*\]\(/.test(l)).length;
+      const imgs = body.filter((l) => /!\[[^\]]{0,500}\]\(/.test(l)).length;
       if (imgs === 1) add('gallery-single', d.line, ':::gallery with one image', 'a plain ![alt](media:ID) image', 'a grid of one is just an image');
     }
     if (d.name === 'stats') {
@@ -200,7 +200,7 @@ export function adviseBlocks(markdown) {
     if (d.name === 'tabs' && body.filter((l) => /^#{2,4}\s+\S/.test(l)).length < 2) add('tabs-single', d.line, ':::tabs with fewer than two tabs', 'plain content under a heading', 'tabs hide content for no reason');
     if (d.name === 'compare') {
       const heads = body.filter((l) => /^#{2,4}\s+\S/.test(l)).map((l) => l.replace(/^#+\s+/, '').trim().toLowerCase());
-      const media = body.some((l) => /!\[[^\]]*\]\(/.test(l) || FENCE.test(l));
+      const media = body.some((l) => /!\[[^\]]{0,500}\]\(/.test(l) || FENCE.test(l));
       if (heads.length === 2 && heads[0] === 'before' && heads[1] === 'after' && media) add('compare-before-after', d.line, ':::compare with Before/After panes holding images or code', ':::before-after', 'a draggable divider shows exactly what changed');
     }
   }

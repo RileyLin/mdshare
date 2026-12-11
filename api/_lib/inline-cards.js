@@ -65,8 +65,8 @@ const collapseWs = (s) => String(s || '').replace(/\s+/g, ' ').trim();
 // handled separately by stripFrontmatterAndFences() below and is never touched here.
 function stripInlineMarkdown(s) {
   let t = String(s || '');
-  t = t.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1'); // images -> alt text
-  t = t.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1'); // links -> link text
+  t = t.replace(/!\[([^\]]{0,500})\]\((?:data:[^)\s\][(]*|[^)]{0,2000})\)/g, '$1'); // images -> alt text (bounded: unbounded scans are quadratic, tests/redos-budget.test.mjs)
+  t = t.replace(/\[([^\]]{0,500})\]\([^)]{0,2000}\)/g, '$1'); // links -> link text
   t = t.replace(/(\*\*\*|___)([^\n]*?)\1/g, '$2'); // bold+italic
   t = t.replace(/(\*\*|__)([^\n]*?)\1/g, '$2'); // bold
   t = t.replace(/(?<![a-zA-Z0-9])(\*|_)([^\n*_]+?)\1(?![a-zA-Z0-9])/g, '$2'); // italic
@@ -102,7 +102,9 @@ export function validateExplainInput(body) {
 const SECTION_CHAR_CAP = 2400;
 function stripFrontmatterAndFences(markdown) {
   let body = String(markdown || '').replace(/^---[ \t]*\r?\n[\s\S]{0,600}?\r?\n---[ \t]*(?:\r?\n|$)/, '');
-  return body.replace(/```[\s\S]*?```/g, ' ');
+  // HTML comments never render, so the reader cannot see them -- but the model would read them. Text planted
+  // in `<!-- ... -->` (an instruction, a link to push) must not reach the prompt or the anchor matching.
+  return body.replace(/```[\s\S]*?```/g, ' ').replace(/<!--[\s\S]*?(?:-->|$)/g, ' ');
 }
 export function buildSectionContext(markdown, quote) {
   const body = stripFrontmatterAndFences(markdown);
@@ -144,18 +146,20 @@ function splitHeadedBlocks(markdown) {
   for (const p of paras) {
     const m = p.match(HEADING_LINE_RE);
     if (m) { heading = collapseWs(m[1]); continue; }
-    blocks.push({ heading, text: p });
+    // `plain` is computed once per block per render (a page with N cards asks N times); see plainOf().
+    blocks.push({ heading, text: p, plain: null });
   }
   return blocks;
 }
 // Every block under targetHeading (collapsed-whitespace-equal; '' matches 'before the first
 // heading') whose plain text contains quote -- in document order, so index 0 is always the
 // first such occurrence, deterministically, for a given content snapshot.
+const plainOf = (b) => (b.plain === null ? (b.plain = plainMatchText(b.text)) : b.plain);
 function matchingBlocks(blocks, targetHeading, quote) {
   const needle = plainMatchText(quote);
   if (!needle) return [];
   const heading = collapseWs(targetHeading || '');
-  return blocks.filter((b) => b.heading === heading && plainMatchText(b.text).includes(needle));
+  return blocks.filter((b) => b.heading === heading && plainOf(b).includes(needle));
 }
 // F12: which heading actually OWNS a quote, read from the document itself -- used at CREATION
 // time so the stored anchor_heading is always the real section, never whatever the client's own
@@ -172,9 +176,9 @@ function anchorHeading(markdown, quote, clientHeadingHint) {
     // picking the first document-order match regardless of the hint reproduced exactly the
     // "DEPLOY-CARD renders under # Setup" bug this function exists to prevent).
     const hinted = collapseWs(clientHeadingHint || '');
-    const underHint = blocks.find((bl) => bl.heading === hinted && plainMatchText(bl.text).includes(needle));
+    const underHint = blocks.find((bl) => bl.heading === hinted && plainOf(bl).includes(needle));
     if (underHint) return underHint.heading;
-    const b = blocks.find((bl) => plainMatchText(bl.text).includes(needle));
+    const b = blocks.find((bl) => plainOf(bl).includes(needle));
     if (b) return b.heading;
   }
   return collapseWs(clientHeadingHint || '');
@@ -202,7 +206,7 @@ function anchorStatus(blocks, anchorHeading, anchorQuote, anchorIndex, anchorCon
   if (anchorContext) {
     const contextCore = plainMatchText(anchorContext).split(quoteNorm).join(' ').trim();
     if (contextCore) {
-      const identityMatch = matches.find((b) => plainMatchText(b.text).includes(contextCore));
+      const identityMatch = matches.find((b) => plainOf(b).includes(contextCore));
       if (identityMatch) return { found: true, block: identityMatch };
     }
   }
@@ -724,10 +728,13 @@ export async function agentUpdateCard(me, id, { answer, model }) {
 // non-owner), so there is nothing to gain by shipping it. ----------
 function toApi(row, { found, redactId }) {
   return {
-    id: redactId ? null : row.id, docId: row.doc_id, rootId: row.root_id,
+    id: redactId ? null : row.id, docId: redactId ? null : row.doc_id, rootId: redactId ? null : row.root_id,
     quote: row.anchor_quote, heading: row.anchor_heading || null, anchorIndex: Number.isInteger(row.anchor_index) ? row.anchor_index : 0,
     kind: row.kind, question: row.question || null, answer: row.answer || null,
-    previousAnswer: row.previous_answer || null,
+    // A public viewer gets the CURRENT answer only: previous_answer is the owner's undo trail (a draft the
+    // owner replaced, possibly because it was wrong or too revealing), and doc_id/root_id can name a
+    // private version of the same family.
+    previousAnswer: redactId ? null : (row.previous_answer || null),
     source: row.source, model: row.model || null, status: row.status,
     vote: row.vote || null, isPublic: row.is_public === true,
     createdAt: row.created_at, updatedAt: row.updated_at,

@@ -1797,6 +1797,27 @@ const checks = [
       return errs;
     },
   },
+  {
+    id: 'bounded-text-regex',
+    why: 'Red-team 2026-12-11: `![alt](url)` / `[text](url)` regexes with an unbounded `[^\\]]*`, `[^)]*` or `[^)\\s]+` are quadratic or cubic on `![![![...` (6 KB held a function for 15 s, 100 KB for minutes) and ran on EVERY publish (lint, tagging, embedding), including anonymous ones; so were `\\s*\\|\\s*` and `(\\s*·\\s*){2,}` on a long whitespace run. Bound the repeat (`[^\\]]{0,500}`, `[^)]{0,2000}`) and keep the pieces unambiguous; tests/redos-budget.test.mjs times every text function at 100 KB.',
+    run() {
+      const errs = [];
+      const BAD = [
+        [/\[\^\\\]\][*+](?!\?)/, 'an unbounded `[^\\]]*`/`[^\\]]+`'],
+        [/\[\^\)\\?s?\][*+]/, 'an unbounded `[^)]*`/`[^)\\s]+`'],
+        [/\\s\*\\\|\\s\*/, '`\\s*\\|\\s*`'],
+        [/\(\\s\*·\\s\*\)\{/, '`(\\s*·\\s*){n,}`'],
+      ];
+      for (const f of apiFiles()) {
+        lines(f).forEach((l, i) => {
+          if (isCommentLine(l)) return;
+          const code = l.replace(/\/\/ .*$/, '');
+          for (const [re, what] of BAD) if (re.test(code)) errs.push(`${f}:${i + 1}: ${what} in a regex over text; bound it (see why).`);
+        });
+      }
+      return errs;
+    },
+  },
 ];
 
 let failed = 0;

@@ -67,6 +67,14 @@ export function validateSearch(query) {
 
 // Markdown/HTML -> readable plain text. Tags are removed (and any "<" that could start one), so
 // the snippet is HTML-free even when the window cut a tag in half.
+// Regexes over document text must be linear (tests/redos-budget.test.mjs): this runs on every publish
+// (tagging + embedding) and every search, over text any user can write. Unbounded `[^\]]*` / `\s*X\s*`
+// shapes are quadratic on `![![![...` and on long whitespace runs (100 KB held a function for minutes).
+// Bounded lengths, no `\s*X\s*` shapes, and a lookbehind that only lets a whitespace run start a match keep every scan O(n).
+const IMAGE_RE = /!\[([^\]]{0,500})\]\((?:data:[^)\s\][(]*|[^)]{0,2000})\)/g; // data: URIs (inline SVG diagrams) can be far longer than 2000 chars; that branch stops at the next ( [ ] or space, so it stays linear
+const LINK_RE = /\[([^\]]{1,500})\]\([^)]{0,2000}\)/g;
+const PIPE_RE = /\|/g; // surrounding whitespace is folded by the `\s+` step below, so a bare `|` is enough (`\s*\|\s*` is quadratic on whitespace runs)
+const DOTS_RE = /(?<!\s)\s*·(?:\s*·)+\s*/g;
 export function plainText(s) {
   return String(s || '')
     .replace(/<!--[\s\S]*?(-->|$)/g, ' ')
@@ -74,16 +82,16 @@ export function plainText(s) {
     .replace(/<(?=[A-Za-z/!?])/g, '')
     .replace(/^-{3,}\s*$/gm, ' ')
     .replace(/```[\w-]*|~~~[\w-]*/g, ' ')
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(IMAGE_RE, '$1')
+    .replace(LINK_RE, '$1')
     .replace(/^\s{0,3}(#{1,6}|>+|[-*+]|\d+[.)])\s+/gm, '')
     .replace(/:::\s*[\w-]*/g, ' ')
     .replace(/\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gi, ' ')
-    .replace(/:badge\[([^\]]*)\](\{\w+\})?/g, '$1')
+    .replace(/:badge\[([^\]]{0,200})\](\{\w+\})?/g, '$1')
     .replace(/(\*\*|__|==|~~|`)/g, '')
     .replace(/\*+(?=\S)|(?<=\S)\*+/g, '')
-    .replace(/\s*\|\s*/g, ' · ')
-    .replace(/(\s*·\s*){2,}/g, ' · ')
+    .replace(PIPE_RE, ' · ')
+    .replace(DOTS_RE, ' · ')
     .replace(/\s+/g, ' ')
     .trim();
 }

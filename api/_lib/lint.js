@@ -47,7 +47,8 @@ const VERDICT_MARKER_FULL_RE = /^:::verdict[ \t]*$/;
 // reading the body lines the main loop accumulated for it (BLOCK_SHAPE_NAMES).
 const BLOCK_SHAPE_NAMES = ['scrolly', 'stat', 'before-after', 'gallery', 'video', 'motion'];
 const MOTION_TEMPLATE_NAMES = ['flow', 'compare', 'timeline', 'architecture', 'metaphor'];
-const MD_IMAGE_RE = /!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g;
+// Bounded and unambiguous on purpose: `[^)\s]+[^)]*` is cubic on `![](x![](x...` (6 KB took 15 s; the create cap is 100 KB).
+const MD_IMAGE_RE = /!\[([^\]]{0,500})\]\((?!\s)(?:data:[^)\s\][(]*|[^)\s][^)]{0,2000})\)/g; // a data: URI (an inline SVG diagram) may be far longer than 2000 chars; its scan stops at the next ( [ ] or space, so it stays linear
 function checkBlockShape(directive, add) {
   const body = directive.body || [];
   if (directive.name === 'stat') {
@@ -251,7 +252,7 @@ export function lintMarkdown(markdown) {
   // (![alt](media:ID), a data: URI diagram, a real http(s) URL, or one inside a :::gallery --
   // galleries are just plain ![]() lines as far as this regex is concerned), so it only fires
   // when there is truly zero visual content in the whole document.
-  if (!/!\[[^\]]*\]\([^)\s]+[^)]*\)/.test(text) && text.trim()) add('no-image', 'info', 1, 'This document has no images (no "![alt](...)" anywhere). Every mdshare doc should carry at least one -- a cover/metaphor illustration (mdshare-cli image) or a diagram (an inline SVG data: URI, or mdshare-cli diagram) -- see public/agents.md\'s image guidance for how many and which kind for this doc type.');
+  if (!new RegExp(MD_IMAGE_RE.source).test(text) && text.trim()) add('no-image', 'info', 1, 'This document has no images (no "![alt](...)" anywhere). Every mdshare doc should carry at least one -- a cover/metaphor illustration (mdshare-cli image) or a diagram (an inline SVG data: URI, or mdshare-cli diagram) -- see public/agents.md\'s image guidance for how many and which kind for this doc type.');
   if (!text.trim()) add('empty', 'warn', 1, 'The document is empty.');
 
   const body = prose.join('\n');
