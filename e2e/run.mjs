@@ -20,6 +20,7 @@ import { startServer } from './server.mjs';
 import { installCdnStubs } from './_cdn-stubs.mjs';
 import { runPressShellFlag, runPressShellShelf, runPressShellBook, runPressShellShared, runPressShellFallbacks } from './press-shell.mjs';
 import { runMotionBlock } from './motion-block.mjs';
+import { runP5FixesA } from './p5-fixes-a.mjs';
 import { runPressDefaultNoThirdParty, runPressDefaultPhoneTitle, runPressDefaultResolution } from './press-default.mjs';
 import { runRemoteMcpBearer, runRemoteMcpOauth, runRemoteMcpDiscovery } from './remote-mcp.mjs';
 import { runServerImageGenerate, runServerImageQuota, runServerImageFailures } from './server-image.mjs';
@@ -3748,6 +3749,8 @@ async function runAgentReadV(ctx, ok) {
     const page = await openOwner(ctx, context, '/settings');
     await page.waitForSelector('#tokens-list .lib-empty, #tokens-list .token-row', { timeout: 5000 });
     await page.fill('#new-token-name', 'Kit test');
+    // P5 B5: the form now preselects the recommended four scopes; this check is about a READ-ONLY token, so narrow it by hand.
+    for (const id of ['scope-write', 'scope-activity-read', 'scope-activity-write']) await page.uncheck('#' + id);
     await page.click('#btn-create-token');
     await page.waitForSelector('#new-token-reveal:not([hidden])', { timeout: 5000 });
     const shown = (await page.textContent('#new-token-value')).trim();
@@ -9403,6 +9406,7 @@ async function runPressSkin(ctx, ok) {
 const PS_HELPERS = { seedPaste, withContext, openOwner, openAnon, waitRendered, ownerApi, gotoResilient, selectText };
 
 const RUNNERS = {
+  'p5-fixes-a': (ctx, ok) => runP5FixesA(ctx, ok, PS_HELPERS),
   'press-shell-flag': (ctx, ok) => runPressShellFlag(ctx, ok, PS_HELPERS),
   'press-shell-shelf': (ctx, ok) => runPressShellShelf(ctx, ok, PS_HELPERS),
   'press-shell-book': (ctx, ok) => runPressShellBook(ctx, ok, PS_HELPERS),

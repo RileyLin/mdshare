@@ -485,9 +485,10 @@ body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
 .table-wrap[data-view="cards"] tr { display: block; padding: 14px 16px 10px; border: 1px solid var(--line); border-radius: 13px; background: var(--card); box-shadow: var(--shadow-1, none); }
 .table-wrap[data-view="cards"] tbody tr:hover { background: var(--card); border-color: color-mix(in oklab, var(--accent) 35%, var(--line)); }
 .table-wrap[data-view="cards"] { --lw: 124px; }
-.table-wrap[data-view="cards"] td { display: block; padding: 5px 0 5px calc(var(--lw) + 12px); border: 0; white-space: normal; text-align: left; }
+.table-wrap[data-view="cards"] td { min-width: 0; overflow-wrap: anywhere; display: block; padding: 5px 0 5px calc(var(--lw) + 12px); border: 0; white-space: normal; text-align: left; }
 /* The label floats in the left gutter and the cell clears it, so long labels never overlap the next row
    and links/code inside the value keep flowing as normal text. */
+.table-wrap[data-view="cards"] td code { white-space: normal; }
 .table-wrap[data-view="cards"] td::before { content: attr(data-label); float: left; width: var(--lw); margin-left: calc(-1 * (var(--lw) + 12px)); font: 600 11px/1.9 var(--sans); letter-spacing: .05em; text-transform: uppercase; color: var(--ink-3); overflow-wrap: anywhere; }
 .table-wrap[data-view="cards"] td::after { content: ''; display: table; clear: both; }
 @media (max-width: 480px) { .table-wrap[data-view="cards"] { --lw: 92px; } }
@@ -898,7 +899,8 @@ body:has(#mdock:not([hidden])) .doc-layout > article { padding-bottom: calc(var(
 }
 .mdock .submit-bar[hidden] { display: none; }
 .mdock .submit-bar .submit-count { font: 500 12px var(--sans); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 26vw; }
-.mdock .submit-bar .submit-btn { flex-shrink: 0; height: 36px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); font: 600 13px var(--sans); cursor: pointer; white-space: nowrap; transition: transform var(--dur-ui) var(--ease), opacity var(--dur-ui) var(--ease); }
+.mdock .submit-bar .submit-btn { flex-shrink: 1; min-width: 0; max-width: 100%; display: inline-flex; align-items: center; height: 36px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); font: 600 13px var(--sans); cursor: pointer; white-space: nowrap; transition: transform var(--dur-ui) var(--ease), opacity var(--dur-ui) var(--ease); }
+.mdock .submit-bar .submit-btn .submit-lbl { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mdock .submit-bar .submit-btn:hover { opacity: .88; }
 .mdock .submit-bar .submit-btn:disabled { opacity: .55; cursor: default; }
 .mdock .submit-bar.submit-done .submit-count { color: var(--ok); font-weight: 600; }
@@ -1250,6 +1252,8 @@ body.editing .doc-layout, body.editing .doc-footer-wrap { display: none; }
 .site-footer a:hover { color: var(--ink); }
 
 /* ---------- Responsive header ---------- */
+/* P5 B10: on a phone the Connect/Guide header drops the machine-file link so nothing is pushed off screen. */
+@media (max-width: 560px) { .hide-xs { display: none !important; } }
 @media (max-width: 720px) {
   .crumb { display: none; }
   .hide-sm { display: none !important; }

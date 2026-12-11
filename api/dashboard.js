@@ -6,7 +6,7 @@
 // /assets/library.js); this handler only renders the shell.
 import { checkAuthAndRefresh } from './auth.js';
 import { sessionOwner, SITE_OWNER_UID } from './_lib/tenant.js';
-import { head, header, libraryNav, toast, scripts, loginPage, CSP_PAGE, ASSET_V, esc, jsonForScript } from './_lib/ui.js';
+import { head, header, libraryNav, toast, scripts, loginPage, ENTRY_LINK_HINT, CSP_PAGE, ASSET_V, esc, jsonForScript } from './_lib/ui.js';
 import { withErrors } from './_lib/events.js';
 import { ALLOWED_SCOPES, SCOPE_UI } from './_lib/agent-tokens.js';
 
@@ -202,9 +202,12 @@ const ENTRY_LINK = `<section class="set-card" id="entry-link">
 // its checkbox id are declared. Previously library.js held its own hard-coded copy of this list
 // (missing style:read/style:write entirely, so there was no documented way to mint a token the
 // new style tools would accept); that duplicate is gone now, replaced by SCOPE_CATALOG below.
+// P5 B5: "recommended for an agent" preset (same four scopes public/agents.md names), ticked by default so a
+// token made with the defaults can publish and read feedback. Untick to narrow; "Legacy" is untouched.
+const RECOMMENDED_SCOPES = ['documents:read', 'documents:write', 'activity:read', 'activity:write'];
 function scopeCheckbox(scope) {
   const meta = SCOPE_UI[scope];
-  const checkedAttr = scope === 'documents:read' ? ' checked' : '';
+  const checkedAttr = RECOMMENDED_SCOPES.includes(scope) ? ' checked' : '';
   const titleAttr = meta.hint ? ` title="${esc(meta.hint)}"` : '';
   const style = meta.danger ? ' style="color:var(--bad)"' : '';
   return `<label class="check"${style}${titleAttr}><input type="checkbox" id="${esc(meta.id)}"${checkedAttr}> <span><code class="inline">${esc(scope)}</code> ${esc(meta.label)}</span></label>`;
@@ -212,7 +215,7 @@ function scopeCheckbox(scope) {
 // Non-legacy scope ids, in ALLOWED_SCOPES order -- library.js reads this instead of keeping its
 // own copy, so onLegacy()'s disable-list and createToken()'s payload builder can't drift from
 // the real scope set either.
-const SCOPE_CATALOG = ALLOWED_SCOPES.map((s) => ({ scope: s, id: SCOPE_UI[s].id }));
+const SCOPE_CATALOG = ALLOWED_SCOPES.map((s) => ({ scope: s, id: SCOPE_UI[s].id, rec: RECOMMENDED_SCOPES.includes(s) }));
 
 const SETTINGS = (owner) => `<main class="page" id="settings">
   <div class="page-head"><div><h1>Settings</h1><p>Publishing defaults, reading preferences and API access.</p></div></div>
@@ -230,7 +233,7 @@ const SETTINGS = (owner) => `<main class="page" id="settings">
     </section>
     <section class="set-card" id="tokens">
       <h2>API tokens <span class="tag" id="tokens-count">0</span></h2>
-      <p>Bearer tokens let agents and scripts publish and read through the API. New tokens are read-only over your whole library unless you add scopes. Apps you connected from Claude.ai, ChatGPT or similar (a pasted <code>/mcp</code> link) are listed here too, tagged <i>connected app</i>; Revoke disconnects them.</p>
+      <p>Bearer tokens let agents and scripts publish and read through the API. A token can only do what its ticked scopes allow. Apps you connected from Claude.ai, ChatGPT or similar (a pasted <code>/mcp</code> link) are listed here too, tagged <i>connected app</i>; Revoke disconnects them.</p>
       <div class="token-form">
         <div class="row">
           <input class="input" id="new-token-name" type="text" placeholder="Token name, e.g. &quot;Kit&quot;" maxlength="100" style="flex:1;min-width:180px">
@@ -239,6 +242,7 @@ const SETTINGS = (owner) => `<main class="page" id="settings">
           </select>
           <button class="btn primary" type="button" id="btn-create-token">Create token</button>
         </div>
+        <p class="fine" id="scope-preset" style="margin:0 0 6px;font-size:12.5px;color:var(--ink-3)">Preselected: the scopes we recommend for an agent (read, publish, see and resolve feedback). Untick any you don't want it to have.</p>
         <div class="scopes" id="scope-row">${['documents:read', ...ALLOWED_SCOPES.filter((s) => !SCOPE_UI[s].advanced && s !== 'documents:read')].map(scopeCheckbox).join('')}</div>
         <details><summary>Advanced</summary>
           <div class="scopes" style="margin-top:10px">${ALLOWED_SCOPES.filter((s) => SCOPE_UI[s].advanced).map(scopeCheckbox).join('')}
@@ -270,7 +274,7 @@ async function handler(req, res) {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   if (!checkAuthAndRefresh(req, res)) {
-    return res.status(401).send(loginPage({ title: 'Sign in', heading: 'Welcome back', sub: 'Sign in to open your library.' }));
+    return res.status(401).send(loginPage({ title: 'Sign in', heading: 'Welcome back', sub: 'Sign in to open your library.', fine: ENTRY_LINK_HINT }));
   }
   res.setHeader('Content-Security-Policy', CSP_PAGE);
   const view = req.query && req.query.view;

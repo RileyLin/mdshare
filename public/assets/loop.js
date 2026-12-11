@@ -42,8 +42,8 @@
   var content = $('content');
   var zh = ((D.content || '').match(/[\u3400-\u9fff]/g) || []).length > 30;
   var T = zh
-    ? { note: '写一句…', sent: '已记下，Kit 会处理', fail: '没发出去：', notePh: '想让 Kit 怎么改？', send: '发送', cancel: '取消', fb: '反馈', none: '还没有反馈。选中文字就能反馈。', open: '待处理', draft: '草稿', resolved: '已处理', dismissed: '已忽略', inVer: '新版', diffTitle: '和上一版相比', same: '两版内容一样。', loading: '加载中…', close: '关闭', verdictLabel: '这篇文档：', verdictNotePh: '可以但…想说点什么？', verdictSaved: '已记下你的看法', verdictCurrent: '当前：', verdictHintDefault: '已记下，还没发送 · 点"发送"发出', verdictHintNamed: '已记下，还没发送 · 点"发给 %s"发出', answerLabel: '回答', annotations: '标注', edit: '编辑', save: '保存', delete: '删除', deleted: '已删除', editSaved: '已保存', submitMarked: '已标 %n 处', submitAnswered: '已答 %a/%t', submitBtnDefault: '发送', submitBtnNamed: '发给 %s', submitDone: '已发给 %s ✓', submitDoneDefault: '已发送 ✓', submitFail: '没发出去，再试一次：', handled: '%s 已处理', dock: '文档操作栏', sentToKitDefault: '已发给 Kit，一般 2 分钟内开始处理', sentToKitNamed: '已发给 %s，一般 2 分钟内开始处理', sentToKitToken: '已发给 %s，等 %s 下次开工时处理', replyPrefix: 'Kit：', replyPrefixNamed: '%s：', resolvedShort: '已改好', viewNewVersion: '看新版 →', sentState: '已发送', stuck: '还没接到 · 已等 %n 分钟', ackLineDefault: 'Kit 收到了 · %t', ackLineNamed: '%s 收到了 · %t', repliesBadge: '回复 %n', repliesHead: '回复 (%n)' }
-    : { note: 'Note…', sent: 'Sent to the author', fail: 'Not sent: ', notePh: 'What should change?', send: 'Send', cancel: 'Cancel', fb: 'Feedback', none: 'No feedback yet. Select text to leave some.', open: 'Open', draft: 'Draft', resolved: 'Resolved', dismissed: 'Dismissed', inVer: 'new version', diffTitle: 'Changes from the previous version', same: 'Both versions are identical.', loading: 'Loading…', close: 'Close', verdictLabel: 'This document:', verdictNotePh: 'Approved, but what should change?', verdictSaved: 'Your verdict is saved', verdictCurrent: 'Current:', verdictHintDefault: 'Saved, not sent yet \u00b7 Tap "Send" to send', verdictHintNamed: 'Saved, not sent yet \u00b7 Tap "Send to %s" to send', answerLabel: 'Answer', annotations: 'Annotations', edit: 'Edit', save: 'Save', delete: 'Delete', deleted: 'Deleted', editSaved: 'Saved', submitMarked: '%n marked', submitAnswered: '%a/%t answered', submitBtnDefault: 'Send', submitBtnNamed: 'Send to %s', submitDone: 'Sent to %s ✓', submitDoneDefault: 'Sent ✓', submitFail: 'Not sent, try again: ', handled: '%s handled this', dock: 'Document actions', sentToKitDefault: 'Sent to Kit, usually picked up within 2 minutes', sentToKitNamed: 'Sent to %s, usually picked up within 2 minutes', sentToKitToken: 'Sent to %s, picked up next time %s starts working', replyPrefix: 'Kit: ', replyPrefixNamed: '%s: ', resolvedShort: 'Fixed', viewNewVersion: 'See the new version →', sentState: 'Sent', stuck: 'Not picked up yet \u00b7 waited %n min', ackLineDefault: 'Kit received it \u00b7 %t', ackLineNamed: '%s received it \u00b7 %t', repliesBadge: '%n replied', repliesHead: 'Replies (%n)' };
+    ? { note: '写一句…', sent: '已记下，Kit 会处理', fail: '没发出去：', notePh: '想让 Kit 怎么改？', send: '发送', cancel: '取消', fb: '反馈', none: '还没有反馈。选中文字就能反馈。', open: '待处理', draft: '草稿', resolved: '已处理', dismissed: '已忽略', inVer: '新版', diffTitle: '和上一版相比', same: '两版内容一样。', loading: '加载中…', close: '关闭', verdictLabel: '这篇文档：', verdictNotePh: '可以但…想说点什么？', verdictSaved: '已记下你的看法', verdictCurrent: '当前：', verdictHintDefault: '已记下，还没发送 · 点"发送"发出', verdictHintNamed: '已记下，还没发送 · 点"发给 %s"发出', answerLabel: '回答', annotations: '标注', edit: '编辑', save: '保存', delete: '删除', deleted: '已删除', editSaved: '已保存', submitMarked: '已标 %n 处', submitAnswered: '已答 %a/%t', submitBtnDefault: '发送', submitBtnNamed: '发给 %s', submitDone: '已发给 %s ✓', submitDoneDefault: '已发送 ✓', submitFail: '没发出去，再试一次：', handled: '%s 已处理', dock: '文档操作栏', sentToKitDefault: '已发给 Kit，一般 2 分钟内开始处理', sentToKitNamed: '已发给 %s，一般 2 分钟内开始处理', sentToKitToken: '已发给 %s，它下次开工时处理', replyPrefix: 'Kit：', replyPrefixNamed: '%s：', resolvedShort: '已改好', viewNewVersion: '看新版 →', sentState: '已发送', stuck: '还没接到 · 已等 %n 分钟', ackLineDefault: 'Kit 收到了 · %t', ackLineNamed: '%s 收到了 · %t', repliesBadge: '回复 %n', repliesHead: '回复 (%n)' }
+    : { note: 'Note…', sent: 'Sent to the author', fail: 'Not sent: ', notePh: 'What should change?', send: 'Send', cancel: 'Cancel', fb: 'Feedback', none: 'No feedback yet. Select text to leave some.', open: 'Open', draft: 'Draft', resolved: 'Resolved', dismissed: 'Dismissed', inVer: 'new version', diffTitle: 'Changes from the previous version', same: 'Both versions are identical.', loading: 'Loading…', close: 'Close', verdictLabel: 'This document:', verdictNotePh: 'Approved, but what should change?', verdictSaved: 'Your verdict is saved', verdictCurrent: 'Current:', verdictHintDefault: 'Saved, not sent yet \u00b7 Tap "Send" to send', verdictHintNamed: 'Saved, not sent yet \u00b7 Tap "Send to %s" to send', answerLabel: 'Answer', annotations: 'Annotations', edit: 'Edit', save: 'Save', delete: 'Delete', deleted: 'Deleted', editSaved: 'Saved', submitMarked: '%n marked', submitAnswered: '%a/%t answered', submitBtnDefault: 'Send', submitBtnNamed: 'Send to %s', submitDone: 'Sent to %s ✓', submitDoneDefault: 'Sent ✓', submitFail: 'Not sent, try again: ', handled: '%s handled this', dock: 'Document actions', sentToKitDefault: 'Sent to Kit, usually picked up within 2 minutes', sentToKitNamed: 'Sent to %s, usually picked up within 2 minutes', sentToKitToken: 'Sent to %s, picked up next time it starts working', replyPrefix: 'Kit: ', replyPrefixNamed: '%s: ', resolvedShort: 'Fixed', viewNewVersion: 'See the new version →', sentState: 'Sent', stuck: 'Not picked up yet \u00b7 waited %n min', ackLineDefault: 'Kit received it \u00b7 %t', ackLineNamed: '%s received it \u00b7 %t', repliesBadge: '%n replied', repliesHead: 'Replies (%n)' };
   var fmt = function (s, repl) { return Object.keys(repl).reduce(function (acc, k) { return acc.split('%' + k).join(repl[k]); }, s); };
   // Legacy kinds whose buttons loop.js has always shown; 'label'/'verdict'/'answer' are new
   // storage kinds (api/_lib/activity.js FEEDBACK_KINDS), never rendered as their own button here.
@@ -577,6 +577,15 @@
     var base = D.agentLabel ? fmt(T.submitBtnNamed, { s: D.agentLabel }) : T.submitBtnDefault;
     return n ? base + ' (' + n + ')' : base;
   }
+  // P5 B11: the label comes from the agent's own label and can be long. The wording goes in its own span
+  // that ellipsises, the "(n)" stays visible beside it, and the full text is the tooltip/aria-label.
+  function setSubmitLabel(n) {
+    var base = D.agentLabel ? fmt(T.submitBtnNamed, { s: D.agentLabel }) : T.submitBtnDefault;
+    submitBtn.textContent = '';
+    var lbl = document.createElement('span'); lbl.className = 'submit-lbl'; lbl.textContent = base; submitBtn.appendChild(lbl);
+    if (n) submitBtn.appendChild(document.createTextNode(' (' + n + ')'));
+    submitBtn.title = submitButtonLabel(n);
+  }
   // `items`: the full feedback list loadFeedback() already fetched -- no second request.
   function renderSubmitBar(items) {
     var drafts = items.filter(function (f) { return f.status === 'draft'; });
@@ -589,7 +598,7 @@
     submitBar.hidden = false;
     submitBar.classList.remove('submit-done');
     submitCount.textContent = parts.join(' · ');
-    submitBtn.textContent = submitButtonLabel(drafts.length);
+    setSubmitLabel(drafts.length);
     submitBtn.disabled = false;
     syncDockVisibility();
   }
@@ -625,7 +634,7 @@
       toast(D.agentTokenOrigin && D.agentLabel ? fmt(T.sentToKitToken, { s: D.agentLabel }) : (D.agentLabel ? fmt(T.sentToKitNamed, { s: D.agentLabel }) : T.sentToKitDefault));
       submitBar.classList.add('submit-done');
       submitCount.textContent = D.agentLabel ? fmt(T.submitDone, { s: D.agentLabel }) : T.submitDoneDefault;
-      submitBtn.textContent = submitButtonLabel(0);
+      setSubmitLabel(0);
       // The verdict bar's own "not sent yet" hint (above) is now stale -- this submit (whether
       // from the dock button directly or the hint's own one-tap shortcut) just sent everything.
       if (vbHint) vbHint.hidden = true;

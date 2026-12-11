@@ -1866,5 +1866,26 @@
       "a database or migration problem refuses paid calls (503) instead of letting them through unrecorded"
     ],
     "proof": "tests/spend-caps.test.mjs (unit, fake database), tests/invariants.test.mjs (paid-calls-through-ledger, 19 mutations), e2e/run.mjs (restyle + inline answers record ledger entries)"
+  },
+  {
+    "id": "p5-fixes-a",
+    "name": "P5 fresh-user bug batch A: token preset, home editor ink, /agents wording + no sideways scroll, answer-bar ellipsis, frontmatter-free previews, entry-link hint, toast copy, resume pill vs H1, skill-only publish note",
+    "path": "/agents, /settings, /dashboard, /v/:id, /",
+    "steps": [
+      "seed a token with a long label, a document with frontmatter, one draft answer, a private page",
+      "open the library, settings, agents, guide, home and the reading page at 390 and 1280 px, light and dark (press default)",
+      "press Send on the answer bar"
+    ],
+    "assertions": [
+      "token form preselects documents:read/write + activity:read/write",
+      "home editor text has >= 7:1 contrast in both themes",
+      "/agents and /guide have no sideways page scroll at 390 and 360",
+      "answer-bar button stays on screen with a long label, count visible",
+      "library preview has no frontmatter",
+      "signed-out dashboard and private page carry the entry-link line",
+      "toast names the agent once",
+      "the Continue pill never covers an h1",
+      "/agents has the OpenClaw install line, owner-only login note, Claude Code /mcp line"
+    ]
   }
 ]

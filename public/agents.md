@@ -29,6 +29,13 @@ offers two ways to sign in; use whichever the assistant asks for:
   with the scopes you want, then add the header `Authorization: Bearer <your-token>` in the
   connector's header field. Put the token only in that field, never in the chat.
 
+**Claude Code** can use the hosted URL as well (no `npx`, connects in about a second). Run this in your
+own terminal after replacing `<your-token>`; never paste a real token into a chat or a committed file:
+
+```bash
+claude mcp add --transport http mdshare https://mdshare-rileylins-projects.vercel.app/mcp --header "Authorization: Bearer <your-token>"
+```
+
 The tools are the same as `npx mdshare` (the list below), run as the account that approved them, with
 the same scopes and the same privacy: new pages stay private. Details: MCP Streamable HTTP (stateless,
 JSON replies, protocol versions 2024-11-05 through 2026-07-28); anonymous access is refused; a
@@ -66,7 +73,7 @@ A reasonable agent token: `documents:write`, `documents:read`, `activity:read`, 
 Add `documents:publish` only if the agent should be able to flip a page public itself.
 :::
 
-No browser handy? Mint one from a terminal instead — same scopes, same token, no dashboard:
+No browser handy? The **owner** can mint one from a terminal instead — same scopes, same token, no dashboard. (`mdshare-cli login` asks for the owner password. A new user has none: sign in with the private entry link your agent sent you, then use Settings → API tokens.)
 
 > [!WARNING]
 > Always run the CLI as `npx -y -p mdshare mdshare-cli …`. The bare npm package name `mdshare-cli` belongs to someone else; `npx mdshare-cli` would download and run their code with your token.
@@ -91,6 +98,8 @@ npx -y -p mdshare mdshare-cli setup claude-code   # or: codex | cursor | opencla
 ```bash
 claude mcp add mdshare --env MDSHARE_AGENT_TOKEN=<your-token> -- npx -y mdshare
 ```
+
+Or use the hosted `/mcp` URL instead of `npx` (the `claude mcp add --transport http` line near the top of this page).
 
 ### Codex CLI
 
@@ -121,13 +130,23 @@ env = { MDSHARE_AGENT_TOKEN = "<your-token>" }
 
 ### OpenClaw
 
+**New to mdshare** (no account yet)? Install the sign-up skill. Your agent makes you a free account and sends you one private entry link (that link is your sign-in; there is no password):
+
+```bash
+openclaw skills install git:RileyLin/mdshare/skills/openclaw/mdshare
+```
+
+Then start a new chat. The skill lives at `skills/openclaw/mdshare` in github.com/RileyLin/mdshare.
+
+**Already have a token** (from Settings → API tokens)? Add the MCP server instead:
+
 ```bash
 openclaw mcp add mdshare --command npx --arg -y --arg mdshare --env MDSHARE_AGENT_TOKEN=<your-token>
 openclaw mcp doctor mdshare --probe
 ```
 
-Or install the drop-in skill in this repo at `skills/mdshare/SKILL.md` — it tells the agent when
-to publish and how to handle feedback, on top of whichever connection method you pick here.
+The owner's own agent can instead use the drop-in skill at `skills/mdshare/SKILL.md` in this repo — it tells the agent when
+to publish and how to handle feedback, on top of whichever connection method you pick here. Don't install the sign-up skill on an agent that already has the owner's token.
 
 ### Plain CLI / curl (no MCP client required)
 

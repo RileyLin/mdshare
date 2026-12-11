@@ -398,13 +398,16 @@ export function loginPage({ title = 'Sign in', heading = 'Sign in', sub = 'Sign 
 </body></html>`;
 }
 
+// P5 B13: entry-link users have no password, so every owner sign-in card says where they go instead.
+export const ENTRY_LINK_HINT = 'Not the owner? Open your private entry link in this browser first, then reload this page.';
+
 export function privateGatePage({ hint } = {}) {
   return loginPage({
     title: 'Private',
     heading: 'This content is private',
     sub: 'Sign in as the owner to view it. If it is ever shared publicly, this link will work for anyone without signing in.',
     // Same text for every private document: tells an agent how to authenticate, says nothing about the document.
-    fine: `Agent or script? Send <code>Authorization: Bearer &lt;token&gt;</code>. See <a href="/llms.txt">/llms.txt</a>.${hint ? ` <span id="agent-hint">${esc(hint)}</span>` : ''}`,
+    fine: `${ENTRY_LINK_HINT}<br>Agent or script? Send <code>Authorization: Bearer &lt;token&gt;</code>. See <a href="/llms.txt">/llms.txt</a>.${hint ? ` <span id="agent-hint">${esc(hint)}</span>` : ''}`,
   });
 }
 // The one answer for "nothing here you may see" on /v, /d and /a (multi-user, 2026-11-27): a missing
@@ -417,7 +420,7 @@ export function hiddenGatePage({ what = 'document', hint } = {}) {
     title: 'Private or expired',
     heading: 'Private or expired',
     sub: `This ${what} is private, has expired, or doesn't exist. If it's yours, sign in to open it. A document shared publicly works for anyone without signing in.`,
-    fine: `Agent or script? Send <code>Authorization: Bearer &lt;token&gt;</code>. See <a href="/llms.txt">/llms.txt</a>.${hint ? ` <span id="agent-hint">${esc(hint)}</span>` : ''}`,
+    fine: `${ENTRY_LINK_HINT}<br>Agent or script? Send <code>Authorization: Bearer &lt;token&gt;</code>. See <a href="/llms.txt">/llms.txt</a>.${hint ? ` <span id="agent-hint">${esc(hint)}</span>` : ''}`,
   });
 }
 

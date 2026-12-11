@@ -252,7 +252,7 @@ export function lintMarkdown(markdown) {
   // (![alt](media:ID), a data: URI diagram, a real http(s) URL, or one inside a :::gallery --
   // galleries are just plain ![]() lines as far as this regex is concerned), so it only fires
   // when there is truly zero visual content in the whole document.
-  if (!new RegExp(MD_IMAGE_RE.source).test(text) && text.trim()) add('no-image', 'info', 1, 'This document has no images (no "![alt](...)" anywhere). Every mdshare doc should carry at least one -- a cover/metaphor illustration (mdshare-cli image) or a diagram (an inline SVG data: URI, or mdshare-cli diagram) -- see public/agents.md\'s image guidance for how many and which kind for this doc type.');
+  if (!new RegExp(MD_IMAGE_RE.source).test(text) && text.trim()) add('no-image', 'info', 1, 'This document has no images (no "![alt](...)" anywhere). A cover/metaphor illustration or a diagram helps. Use whichever your connection offers: an inline SVG data: URI always works; mdshare-cli image/diagram or the MCP upload_media tool only if you have that CLI or MCP server. An agent that only has the OpenClaw skill (publish/link/read/search) can ignore this note.');
   if (!text.trim()) add('empty', 'warn', 1, 'The document is empty.');
 
   const body = prose.join('\n');

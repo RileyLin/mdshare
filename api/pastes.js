@@ -23,6 +23,7 @@
 // header at all.
 import { resolveAgentToken, hasScope } from './_lib/agent-tokens.js';
 import { searchCatalog } from './_lib/catalog.js';
+import { stripFrontmatter } from './_lib/search.js';
 import { withErrors } from './_lib/events.js';
 import { sessionOwner, tokenOwner, selectOwned } from './_lib/tenant.js';
 
@@ -97,7 +98,7 @@ async function handler(req, res) {
       title = m ? m[1].trim() : 'Untitled';
     }
     // Strip markdown syntax for preview
-    const preview = content
+    const preview = stripFrontmatter(content)
       .replace(/^#+\s+.+$/gm, '') // remove headings
       .replace(/\*\*(.+?)\*\*/g, '$1')
       .replace(/\*(.+?)\*/g, '$1')
@@ -130,7 +131,7 @@ async function handler(req, res) {
     const dgRows = await selectOwned('mdshare_diagrams', me, `select=id,title,markdown,created_at,expires_at,pinned,is_public&${expiryFilter}&order=${orderClause}&limit=100`);
     diagrams = dgRows.map(row => {
       const md = row.markdown || '';
-      const preview = md
+      const preview = stripFrontmatter(md)
         .replace(/^#+\s+.+$/gm, '')
         .replace(/\*\*(.+?)\*\*/g, '$1')
         .replace(/`(.+?)`/g, '$1')

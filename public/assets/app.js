@@ -1085,6 +1085,18 @@
     if (label) { var s = document.createElement('span'); s.className = 'sec'; s.textContent = '\u00a0\u00b7\u00a0' + label; pill.appendChild(s); }
     var live = document.createElement('div'); live.className = 'resume'; live.setAttribute('role', 'status');
     live.appendChild(pill); document.body.appendChild(live);
+    // P5 B16: at phone width a title can sit exactly where the fixed pill lands. Lift the pill to just
+    // above any <h1> it would cover; if that leaves no room under the header, skip the offer.
+    for (var tries = 0; tries < 3; tries++) {
+      var pr = pill.getBoundingClientRect(), pTop = pr.top - 10, pBot = pr.bottom - 10; // -10: the hidden pill's slide-in offset
+      var hit = Array.prototype.find.call(document.querySelectorAll('h1'), function (e) {
+        var b = e.getBoundingClientRect();
+        return b.height > 0 && b.bottom > pTop - 4 && b.top < pBot + 4;
+      });
+      if (!hit) break;
+      pill.style.bottom = (innerHeight - hit.getBoundingClientRect().top + 12) + 'px';
+      if (pill.getBoundingClientRect().top - 10 < 60) { live.remove(); return; }
+    }
     var y0 = scrollY, hideTimer = 0;
     function hide() {
       clearTimeout(hideTimer);

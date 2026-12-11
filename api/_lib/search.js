@@ -65,6 +65,13 @@ export function validateSearch(query) {
   };
 }
 
+// A leading frontmatter block ("---\nask: decide\n---"): only key: value lines between the fences, so a
+// horizontal rule that happens to start a text window is never mistaken for one. Library rows and
+// search snippets must not show it as text (P5 B12).
+export function stripFrontmatter(s) {
+  return String(s || '').replace(/^\uFEFF?\s*---[ \t]*\r?\n(?:[\w-]+[ \t]*:[^\n]*\n)+---[ \t]*(?:\r?\n|$)/, '');
+}
+
 // Markdown/HTML -> readable plain text. Tags are removed (and any "<" that could start one), so
 // the snippet is HTML-free even when the window cut a tag in half.
 // Regexes over document text must be linear (tests/redos-budget.test.mjs): this runs on every publish
@@ -76,7 +83,7 @@ const LINK_RE = /\[([^\]]{1,500})\]\([^)]{0,2000}\)/g;
 const PIPE_RE = /\|/g; // surrounding whitespace is folded by the `\s+` step below, so a bare `|` is enough (`\s*\|\s*` is quadratic on whitespace runs)
 const DOTS_RE = /(?<!\s)\s*·(?:\s*·)+\s*/g;
 export function plainText(s) {
-  return String(s || '')
+  return stripFrontmatter(s)
     .replace(/<!--[\s\S]*?(-->|$)/g, ' ')
     .replace(/<\/?[A-Za-z][^>]*(>|$)/g, ' ')
     .replace(/<(?=[A-Za-z/!?])/g, '')

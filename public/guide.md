@@ -688,6 +688,7 @@ sign in, pick what the assistant may do and press Allow; revoke it any time in S
 (*connected app*). A header-based connector (Grok Bot) uses `Authorization: Bearer <your-token>` with a
 token from the same Settings page. The assistant then publishes Markdown to mdshare like any other agent;
 the pages it makes are private until you share them. Full steps: [/agents](/agents).
+Claude Code can use the same URL: `claude mcp add --transport http mdshare https://mdshare-rileylins-projects.vercel.app/mcp --header "Authorization: Bearer <your-token>"` (fill in your own token; never paste it into a chat).
 
 ## For agents
 

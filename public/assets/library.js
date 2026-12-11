@@ -164,7 +164,7 @@
   // Server previews are a plain slice of the source; drop syntax a reader shouldn't see.
   function cleanPreview(s) {
     return String(s || '')
-      .replace(/^-{2,}\s*(?:(?:accent|toc|layout):\s*[\w-]+\s*)+-{2,}\s*/, '')
+      .replace(/^-{2,}\s*(?:[a-z][\w-]*:\s*[\w-]+\s*)+-{2,}\s*/, '')
       .replace(/:::\s*[a-z]*/g, ' ').replace(/\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]/gi, ' ')
       .replace(/\{(up|down|accent)\}/g, '').replace(/:badge\[([^\]]*)\](\{\w+\})?/g, '$1').replace(/==([^=]+)==/g, '$1')
       .replace(/\s+/g, ' ').trim();
@@ -418,7 +418,7 @@
       $('new-token-reveal').hidden = false;
       $('new-token-name').value = '';
       $('scope-legacy').checked = false;
-      SCOPE_CATALOG.forEach(function (x) { $(x.id).checked = x.scope === 'documents:read'; });
+      SCOPE_CATALOG.forEach(function (x) { $(x.id).checked = !!x.rec; });
       onLegacy();
       toast('Token created. Copy it now');
       loadTokens();

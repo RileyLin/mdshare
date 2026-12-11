@@ -21,6 +21,7 @@ mdshare page and picks the scopes) or a header `Authorization: Bearer <agent tok
 headers). Transport: MCP Streamable HTTP, stateless, JSON replies; no anonymous access (401 with a
 WWW-Authenticate pointer). Pages you publish are private by default. upload_media takes images up to 3 MB
 there. The owner revokes a connected app in Settings -> API tokens.
+Claude Code connects to the same URL with: claude mcp add --transport http mdshare https://mdshare-rileylins-projects.vercel.app/mcp --header "Authorization: Bearer <your-token>"
 
 ## Publish
 
