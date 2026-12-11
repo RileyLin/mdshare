@@ -1,12 +1,6 @@
 import React from 'react';
 import { SkinProvider } from './skin.jsx';
-import { Flow } from './templates/Flow.jsx';
-import { Compare } from './templates/Compare.jsx';
-import { Timeline } from './templates/Timeline.jsx';
-import { Architecture } from './templates/Architecture.jsx';
-import { Metaphor } from './templates/Metaphor.jsx';
-
-const TEMPLATES = { flow: Flow, compare: Compare, timeline: Timeline, architecture: Architecture, metaphor: Metaphor };
+import { TEMPLATE_COMPONENTS as TEMPLATES } from './Templates.jsx';
 
 export const Scene = ({ scene, skin, imageDataUrl }) => {
   const T = TEMPLATES[scene.template];

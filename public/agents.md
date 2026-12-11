@@ -164,7 +164,7 @@ the server doesn't actually have):
 | `resolve_feedback` | mark feedback resolved/dismissed, optionally linking the revision and an inline `reply` shown under the passage (`activity:write`) |
 | `ack_feedback` | mark a submitted item picked up before you've finished the fix -- the owner's open page shows it live, no reload (`activity:write`) |
 | `update_inline_card` | update an inline answer card after “让 Kit 核实” (migration 030) -- stamps source: agent, keeps the previous answer as one level of undo (`activity:write`) |
-| `get_style_contract` | the customization contract: built-in skins, your saved skins, every variant axis + allowed values + when to use each, the `:::scrolly`/`:::stat`/`:::before-after`/`:::gallery`/`:::video` content blocks with a copy-pasteable example each, and `imageGuidance` (how many images per doc type, the diagram-vs-metaphor split, that a generated image must never contain text, and when to use `mdshare-cli video`: only for change over time, max 1-2 per doc), and `diagramGuidance` + `diagramRecipes` (how ```mermaid diagrams take the reader's skin, the `%% look: hand|classic|neo` and `%% flow: on` hints, per-skin recipes) (`style:read`) |
+| `get_style_contract` | the customization contract: built-in skins, your saved skins, every variant axis + allowed values + when to use each, the `:::scrolly`/`:::stat`/`:::before-after`/`:::gallery`/`:::video`/`:::motion` content blocks with a copy-pasteable example each, and `imageGuidance` (images per doc type, diagram-vs-metaphor, no text inside generated images, and when to animate: `:::motion`, or `mdshare-cli video` only for an MP4; change over time only, max 1-2 per doc), and `diagramGuidance` + `diagramRecipes` (how ```mermaid diagrams take the reader's skin, the `%% look: hand|classic|neo` and `%% flow: on` hints, per-skin recipes) (`style:read`) |
 | `get_document_style` | a document's current style metadata (`style:read`) |
 | `set_document_style` | merge-patch a document's style metadata, no new version, `null` clears an axis (`style:write`) |
 | `generate_skin` | preview colour/font tokens from a one-sentence description -- not saved (`style:write`) |
@@ -328,7 +328,18 @@ version of this; the short version:
   alt text describing what's shown. The image only has to carry the feeling; the words are the
   page's job.
 
-- **Explainer video, only for change over time (a sequence, a flow, something moving):**
+- **Animated explainer: `:::motion` is the DEFAULT, only for change over time (a sequence, a flow,
+  something moving).** Write Markdown, nothing else: `:::motion <flow|compare|timeline|architecture|metaphor>
+  caption="the point in one sentence"` followed by a few lines of YAML/JSON data (the shapes
+  `mdshare-cli video --data` takes; for `flow` a Mermaid flowchart, or `from=mermaid` to reuse the
+  document's own ```mermaid block) and `:::`. The reader's browser plays it, muted, in the page's own
+  colours and fonts (any skin, light/dark, phone layout), pauses it offscreen and shows the final
+  frame under reduced motion / the Motion switch off. No video file, nothing installed on your machine.
+  The caption (or the text after a final `---` line) is real text under the player and its accessible
+  name. **Max 1-2 per document**, never the cover; a single state stays an image or diagram. Bad data
+  shows a readable fallback and a warning in the publish receipt. Reference with examples: `/motion.md`.
+- **Video FILE (`mdshare-cli video`), only when you need an MP4 to share elsewhere** (a slide deck,
+  a chat). For change over time inside a document use `:::motion` above instead.
   `mdshare-cli video <flow|compare|timeline|architecture|metaphor> (--data spec.json | --from
   diagram.mmd) [--doc ID] [--skin BASE] [--caption "..."] [--force] [--no-upload]` renders a
   10-30 s muted 720p MP4 locally (Remotion; one-time `mdshare-cli video --setup`), reads colours and

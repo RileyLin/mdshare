@@ -26,3 +26,11 @@ Vendored, unmodified browser builds (same-origin so pages don't depend on third-
   Loaded ONLY by `public/assets/press-shell/scene.mjs`, itself a dynamic `import()` that runs
   only when the press shell is on, WebGL2 works and motion is allowed. The default shell never
   requests it.
+
+- motion-island-1.js — the `:::motion` block's player: `@remotion/player@4.0.549` + `remotion@4.0.549`
+  (Remotion License: free for individuals and for-profit companies up to 3 people; source-available,
+  see https://www.remotion.dev/license), `react@19.2.0` + `react-dom@19.2.0` (MIT), plus the
+  `mdshare-cli video` templates from `mcp/video/src`. Built by `motion-island/build.mjs` (esbuild 0.24.0,
+  IIFE, minified; `motion-island.manifest.json` records the source hash and sizes). Loaded ONLY by
+  `public/assets/blocks.js` (`loadMotionIsland()`), the first time a `:::motion` block nears the viewport;
+  a page without the block never requests it.

@@ -1,19 +1,20 @@
 import React from 'react';
 import { useCurrentFrame } from 'remotion';
-import { useSkin } from '../skin.jsx';
+import { useSkin } from '../skin-context.jsx';
 import { Frame, Title, Captions, StepChip, prog } from '../ui.jsx';
+import { LANDSCAPE } from '../lib/view.js';
 import { NodeShape, Arrow } from '../graph.jsx';
 
 export const Architecture = ({ scene }) => {
   const t = useSkin(); const frame = useCurrentFrame();
-  const { layout, lines, steps } = scene;
+  const { layout, lines, steps } = scene; const V = scene.view || LANDSCAPE;
   let cur = -1; steps.forEach((s, i) => { if (frame >= s.start) cur = i; });
   const travelF = Math.round(scene.stepFrames * 0.6);
   const arrived = (id) => steps.reduce((best, s) => (s.to === id && frame >= s.start + travelF ? Math.max(best, s.start + travelF) : best), -1);
   return (
-    <Frame>
-      <Title lines={scene.titleLines} />
-      {cur >= 0 && <StepChip n={cur + 1} total={steps.length} />}
+    <Frame view={V}>
+      <Title lines={scene.titleLines} view={V} />
+      {cur >= 0 && <StepChip n={cur + 1} total={steps.length} view={V} />}
       <svg width={scene.width} height={scene.height} style={{ position: 'absolute', left: 0, top: 0 }}>
         {lines.map((l, i) => {
           const used = steps.filter((s) => s.line === i); const first = used[0] ? used[0].start : 1e9;
@@ -36,16 +37,16 @@ export const Architecture = ({ scene }) => {
           const l = lines[s.line]; const e = prog(frame, s.start, travelF);
           const x = l.p[0] + (l.p[2] - l.p[0]) * e; const y = l.p[1] + (l.p[3] - l.p[1]) * e;
           const fade = q > 1 ? 1 - (q - 1) / 0.15 : 1;
-          const w = Math.max(30, (s.label || '').length * 12 + 26);
+          const pk = V.portrait ? 0.66 : 1; const w = Math.max(30 * pk, ((s.label || '').length * 12 + 26) * pk);
           return (
             <g key={i} opacity={fade}>
-              <rect x={x - w / 2} y={y - 18} width={w} height={36} rx={18} fill={s.reply ? t['ok'] || t.accent : t.accent} stroke={t.paper} strokeWidth={3} />
-              {s.label && <text x={x} y={y + 6} textAnchor="middle" fontFamily={t.fontMono} fontSize={19} fontWeight={600} fill={t.paper}>{s.label}</text>}
+              <rect x={x - w / 2} y={y - 18 * pk} width={w} height={36 * pk} rx={18 * pk} fill={s.reply ? t['ok'] || t.accent : t.accent} stroke={t.paper} strokeWidth={3} />
+              {s.label && <text x={x} y={y + 6 * pk} textAnchor="middle" fontFamily={t.fontMono} fontSize={19 * pk} fontWeight={600} fill={s.reply ? t.onOk : t.onAccent}>{s.label}</text>}
             </g>
           );
         })}
       </svg>
-      <Captions items={steps.map((s) => ({ lines: s.caption, start: s.start }))} />
+      <Captions items={steps.map((s) => ({ lines: s.caption, start: s.start }))} view={V} />
     </Frame>
   );
 };

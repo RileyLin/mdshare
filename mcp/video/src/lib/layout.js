@@ -7,11 +7,14 @@ import { wrapText, textWidth } from './text.js';
 export const BASE_FONT = 28;
 const MIN_FONT = 18; // below this a 720p clip is not readable on a phone
 
-function sizeNode(label) {
-  const maxLine = 250;
-  const lines = wrapText(label, BASE_FONT, maxLine).slice(0, 3);
-  const widest = Math.max(...lines.map((l) => textWidth(l, BASE_FONT)));
-  return { lines, w: Math.max(130, Math.min(300, Math.ceil(widest + 48))), h: Math.max(64, lines.length * 35 + 26) };
+// font = the node text size before fitting; k scales every box metric from the 28 px baseline, so
+// the default (font 28, k 1) gives exactly the numbers the 720p video always had.
+function sizeNode(label, font = BASE_FONT) {
+  const k = font / BASE_FONT;
+  const maxLine = 250 * k;
+  const lines = wrapText(label, font, maxLine).slice(0, 3);
+  const widest = Math.max(...lines.map((l) => textWidth(l, font)));
+  return { lines, w: Math.max(130 * k, Math.min(300 * k, Math.ceil(widest + 48 * k))), h: Math.max(64 * k, lines.length * 35 * k + 26 * k) };
 }
 
 // Returns { layer: Map(id->n), back: Set(edgeIndex) }
@@ -83,10 +86,9 @@ function placeUnscaled(cols, sizes, orient, gapLayer, gapNode) {
   return { placed, width: orient === 'LR' ? total : crossMax, height: orient === 'LR' ? crossMax : total };
 }
 
-function route(a, b, orient, isBack, bow = 0) {
+function route(a, b, orient, isBack, bow = 0, drop = 70) {
   const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 }; const bc = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
   if (isBack) {
-    const drop = 70;
     if (orient === 'LR') return [ac.x, a.y + a.h, ac.x, a.y + a.h + drop, bc.x, b.y + b.h + drop, bc.x, b.y + b.h];
     return [a.x + a.w, ac.y, a.x + a.w + drop, ac.y, b.x + b.w + drop, bc.y, b.x + b.w, bc.y];
   }
@@ -107,15 +109,19 @@ export function bezierPoint(b, t) {
 }
 
 // nodes: [{id,label,shape}], edges: [{from,to,label}], area {x,y,w,h}; opts {direction:'LR'|'TD'|'auto'}
+// Responsive options (the in-page player, narrow containers): font (node text size at scale 1),
+// minFont, gapLayer, gapNode, orients (e.g. ['TD'] = top-down only), fitHeight (ignore area.h: the
+// width decides the scale and `contentH` reports the height used). Defaults = the 720p video.
 export function layoutGraph(nodes, edges, area, opts = {}) {
+  const font = opts.font || BASE_FONT; const k = font / BASE_FONT; const minFont = opts.minFont || MIN_FONT;
   const ids = nodes.map((n) => n.id);
   const { layer, back } = layerNodes(ids, edges);
   const cols = orderLayers(ids, edges, back, layer);
-  const sizes = new Map(nodes.map((n) => { const s = sizeNode(n.label); if (n.shape === 'diamond') { s.w = Math.round(s.w * 1.3); s.h = Math.round(s.h * 1.35); } return [n.id, s]; }));
+  const sizes = new Map(nodes.map((n) => { const s = sizeNode(n.label, font); if (n.shape === 'diamond') { s.w = Math.round(s.w * 1.3); s.h = Math.round(s.h * 1.35); } return [n.id, s]; }));
   const declared = opts.direction === 'LR' || opts.direction === 'RL' ? 'LR' : 'TD';
-  const tries = ['LR', 'TD'].map((orient) => {
-    const r = placeUnscaled(cols, sizes, orient, 110, 34);
-    const scale = Math.min(area.w / r.width, area.h / r.height, opts.maxScale || 1.2);
+  const tries = (opts.orients || ['LR', 'TD']).map((orient) => {
+    const r = placeUnscaled(cols, sizes, orient, opts.gapLayer || 110, opts.gapNode || 34);
+    const scale = Math.min(area.w / r.width, opts.fitHeight ? Infinity : area.h / r.height, opts.maxScale || 1.2);
     return { orient, r, scale };
   });
   tries.sort((a, b) => (b.scale - a.scale) || (a.orient === declared ? -1 : 1));
@@ -125,11 +131,11 @@ export function layoutGraph(nodes, edges, area, opts = {}) {
     if (forced && forced.scale >= pick.scale * 0.85) pick = forced; // keep the author's direction unless it costs much legibility
   }
   const { orient, r, scale } = pick;
-  if (BASE_FONT * scale < MIN_FONT) {
-    const e = new Error(`this graph has too many/wide nodes to stay readable in a 720p clip (${nodes.length} nodes would need a ${Math.round(BASE_FONT * scale)}px font). Split it into two videos or shorten the labels.`);
+  if (font * scale < minFont) {
+    const e = new Error(`this graph has too many/wide nodes to stay readable (${nodes.length} nodes would need a ${Math.round(font * scale)}px font). Split it into two videos or shorten the labels.`);
     e.code = 'TOO_LARGE'; throw e;
   }
-  const ox = area.x + (area.w - r.width * scale) / 2; const oy = area.y + (area.h - r.height * scale) / 2;
+  const ox = area.x + (area.w - r.width * scale) / 2; const oy = opts.fitHeight ? area.y : area.y + (area.h - r.height * scale) / 2;
   const out = new Map();
   for (const n of nodes) {
     const p = r.placed.get(n.id); const s = sizes.get(n.id);
@@ -145,14 +151,14 @@ export function layoutGraph(nodes, edges, area, opts = {}) {
       const hi = orient === 'LR' ? Math.max(a.y + a.h / 2, b.y + b.h / 2) + 6 : Math.max(a.x + a.w / 2, b.x + b.w / 2) + 6;
       const blockers = [...out.values()].filter((n) => n.layer > a.layer && n.layer < b.layer && (orient === 'LR' ? n.y < hi && n.y + n.h > lo : n.x < hi && n.x + n.w > lo));
       if (blockers.length) {
-        const reach = Math.max(...blockers.map((n) => (orient === 'LR' ? n.h : n.w) / 2)) + 26;
+        const reach = Math.max(...blockers.map((n) => (orient === 'LR' ? n.h : n.w) / 2)) + 26 * k;
         bow = (reach / 0.75) * bowSide; bowSide = -bowSide;
       }
     }
-    const bez = route(a, b, orient, back.has(i), bow).map((v) => Math.round(v * 10) / 10);
+    const bez = route(a, b, orient, back.has(i), bow, Math.round(70 * k)).map((v) => Math.round(v * 10) / 10);
     const mid = bezierPoint(bez, 0.5);
     return { from: e.from, to: e.to, label: e.label || '', dotted: !!e.dotted, back: back.has(i), bez, mid: [Math.round(mid[0]), Math.round(mid[1])] };
   });
   const order = cols.flat();
-  return { orient, scale: Math.round(scale * 1000) / 1000, fontSize: Math.round(BASE_FONT * scale), nodes: order.map((id) => out.get(id)), edges: eOut };
+  return { orient, scale: Math.round(scale * 1000) / 1000, fontSize: Math.round(font * scale), contentH: Math.round(r.height * scale), nodes: order.map((id) => out.get(id)), edges: eOut };
 }

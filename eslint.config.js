@@ -25,7 +25,7 @@ const ourRules = {
 };
 
 export default [
-  { ignores: ['node_modules/**', 'mcp/**', 'public/vendor/**', 'e2e/proof/**', '.vercel/**', 'docs/**', '.font-src/**'] },
+  { ignores: ['node_modules/**', 'motion-island/node_modules/**', 'mcp/**', 'public/vendor/**', 'e2e/proof/**', '.vercel/**', 'docs/**', '.font-src/**'] },
   js.configs.recommended,
   {
     files: ['**/*.js', '**/*.mjs'],

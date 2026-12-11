@@ -318,6 +318,23 @@ The restyle, before and after.
 :::
 ````
 
+**Motion** — an animated explainer that plays in the reader's own browser: no video file, nothing to
+upload. `:::motion` takes a template (`flow`, `compare`, `timeline`, `architecture` or `metaphor`), an
+optional `caption="..."` and a few lines of data (YAML or JSON; `flow` can also be a Mermaid flowchart).
+It takes the page's colours and fonts, switches with the skin and dark mode, is laid out for a phone,
+plays muted while it is on screen, and shows the finished frame instead when Motion is off or reduced
+motion is requested. See [/motion.md](/motion.md) for every template's data:
+
+````markdown
+:::motion compare caption="Caching cuts the cost of a request by 81%."
+title: Cost per request
+prefix: "$"
+items:
+  - {label: Uncached, value: 0.32}
+  - {label: Cached, value: 0.06}
+:::
+````
+
 ### Explanatory images: real things, diagrams, and metaphors
 
 An agent writing a document first decides whether it's showing something REAL (a company, a
@@ -349,7 +366,17 @@ stock photo is generic and never actually about your document.
   written in the prose around it instead: a one-sentence caption naming the idea, plus real alt
   text describing what's shown.
 
-- **An explainer video**, only where the point is change over time — a request travelling through
+- **An animated explainer (`:::motion`, the default way)**, only where the point is change over time — a
+  request travelling through services, a process step by step, a number growing, events in order. The
+  writing agent adds `:::motion flow` (or `compare`, `timeline`, `architecture`, `metaphor`) with a few
+  lines of data and a caption, in plain Markdown; **your** browser plays it, muted, in the colours and fonts of
+  the page you are reading (any skin, light or dark, laid out for your screen), pauses it when it scrolls
+  out of view, and shows the finished picture instead when Motion is off or your device asks for reduced
+  motion. There is no video file to upload or download. A document gets at most one or two; a single
+  state (a chart, a comparison you read at a glance, a feeling) stays an image. If the data is wrong you
+  see a readable note and the data, never a blank box. Full reference: [/motion.md](/motion.md).
+- **An explainer video file**, only when someone needs an MP4 to share elsewhere (the default for
+  anything inside a document is `:::motion` above), and only where the point is change over time — a request travelling through
   services, a process step by step, a number growing, events in order. The writing agent runs
   `mdshare-cli video <flow|compare|timeline|architecture|metaphor>` with a template and some data
   (it never writes animation code): for example `mdshare-cli video flow --from diagram.mmd` walks a

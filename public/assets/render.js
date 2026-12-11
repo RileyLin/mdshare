@@ -9,7 +9,7 @@
 (function () {
   'use strict';
   var CJK = '\u3400-\u9fff\uf900-\ufaff';
-  var DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tabs', 'note', 'tip', 'warning', 'important', 'caution', 'table', 'scrolly', 'stat', 'before-after', 'gallery', 'video'];
+  var DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tabs', 'note', 'tip', 'warning', 'important', 'caution', 'table', 'scrolly', 'stat', 'before-after', 'gallery', 'video', 'motion'];
   // Media blocks (media-2026-12-09, projects/mdshare/media-2026-12-09): 'gallery' falls straight
   // through buildDirectives() unchanged, same as 'scrolly'/'before-after' above -- it is plain
   // markdown (images via the `media:` scheme below) wrapped in a .md-dir box; public/assets/
@@ -29,6 +29,7 @@
   // `inner` every other directive gets -- the question parser reads markdown syntax
   // (`- [ ]`, `Recommended:`) that marked's own block tokenizer would otherwise already have
   // turned into <ul>/<li> before this renderer ever saw it.
+  var MOTION_TEMPLATES = ['flow', 'compare', 'timeline', 'architecture', 'metaphor'];
   var QUESTION_DIRECTIVES = (window.MDShareQuestionBlocks && window.MDShareQuestionBlocks.KINDS) || ['question', 'question-multi', 'question-text'];
   var CALLOUT_LABELS = { note: 'Note', tip: 'Tip', warning: 'Warning', important: 'Important', caution: 'Caution' };
   // titleVariant/summaryVariant (component variants, 2026-12-02): which already-written layout a
@@ -273,6 +274,29 @@
           return '<div class="md-dir" data-dir="video"' + (vId ? ' data-media="' + esc(vId) + '"' : '') + (vId && vPosterM ? ' data-poster="' + esc(vPosterM[1]) + '"' : '') + (vFlags.length ? ' data-flags="' + esc(vFlags.join(' ')) + '"' : '') + '>' +
             (vId ? '' : '<p>' + esc(vFirst || '(no media id)') + '</p>') +
             (vCaptionMd ? '<p class="md-video-caption-raw">' + marked.parseInline(vCaptionMd) + '</p>' : '') + '</div>\n';
+        }
+        // ":::motion <template> [caption=...] [from=mermaid[:N]]" (motion-block-2026-12-10): an animated
+        // explainer the READER'S browser plays (Remotion Player island, blocks.js -> <mdshare-motion>).
+        // The body is DATA (YAML or JSON in the shape `mdshare-cli video --data` takes, or a Mermaid
+        // flowchart for `flow`), kept RAW here and shown as a readable <pre> until the island takes over
+        // (no JS / export without JS / a failed island load all still show the caption + the data).
+        // Caption: `caption=...` in the opening line, or the text after a lone `---` line at the end.
+        // The island only ever receives the parsed text; nothing here becomes HTML except esc()'d text
+        // and the marked.parseInline() caption (sanitised by DOMPurify like every other caption).
+        if (t.name === 'motion') {
+          var mArg = t.arg || '';
+          var mCapM = /(?:^|\s)caption=(?:"([^"]*)"|'([^']*)'|(.*))$/.exec(mArg);
+          var mCaption = mCapM ? (mCapM[1] !== undefined ? mCapM[1] : mCapM[2] !== undefined ? mCapM[2] : (mCapM[3] || '')).trim() : '';
+          var mHead = (mCapM ? mArg.slice(0, mCapM.index) : mArg).trim().split(/\s+/).filter(Boolean);
+          var mTemplate = MOTION_TEMPLATES.indexOf(mHead[0]) !== -1 ? mHead[0] : '';
+          var mFromM = /^from=mermaid(?::([1-9][0-9]?))?$/.exec(mHead[1] || '');
+          var mBody = t.body.replace(/^---[ \t]*\n/, '');
+          var mParts = mBody.split(/\n---[ \t]*(?:\n|$)/);
+          if (mParts.length > 1 && mParts[mParts.length - 1].trim()) { if (!mCaption) mCaption = mParts[mParts.length - 1].trim(); mBody = mParts.slice(0, -1).join('\n---\n'); }
+          return '<div class="md-dir" data-dir="motion" data-template="' + esc(mTemplate) + '"' + (mFromM ? ' data-from="' + (mFromM[1] || '1') + '"' : '') + '>' +
+            (mTemplate ? '' : '<p>:::motion needs a template: ' + MOTION_TEMPLATES.join(', ') + '. Got &ldquo;' + esc(mHead[0] || '') + '&rdquo;.</p>') +
+            '<pre class="md-motion-src"><code>' + esc(mBody.trim()) + '</code></pre>' +
+            (mCaption ? '<p class="md-motion-caption-raw">' + marked.parseInline(mCaption) + '</p>' : '') + '</div>\n';
         }
         return '<div class="md-dir" data-dir="' + t.name + '" data-arg="' + esc(t.arg) + '">' + inner + '</div>\n';
       },

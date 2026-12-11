@@ -1,12 +1,13 @@
 import React from 'react';
 import { useCurrentFrame, interpolate } from 'remotion';
-import { useSkin } from '../skin.jsx';
+import { useSkin } from '../skin-context.jsx';
 import { Frame, Title, Captions, StepChip, prog } from '../ui.jsx';
+import { LANDSCAPE } from '../lib/view.js';
 import { NodeShape, bez, bezPoint, Arrow, endAngle } from '../graph.jsx';
 
 export const Flow = ({ scene }) => {
   const t = useSkin(); const frame = useCurrentFrame();
-  const { layout, steps } = scene;
+  const { layout, steps } = scene; const V = scene.view || LANDSCAPE;
   const nodeById = new Map(layout.nodes.map((n) => [n.id, n]));
   const stepIdx = new Map(steps.map((s, i) => [s.node, i]));
   // when each node is lit / edge drawn
@@ -17,9 +18,9 @@ export const Flow = ({ scene }) => {
   const caps = steps.map((s) => ({ lines: s.caption, start: s.start }));
   if (scene.outroCaption.length) caps.push({ lines: scene.outroCaption, start: scene.outroFrom + 6 });
   return (
-    <Frame>
-      <Title lines={scene.titleLines} />
-      {cur >= 0 && <StepChip n={Math.min(cur + 1, steps.length)} total={steps.length} />}
+    <Frame view={V}>
+      <Title lines={scene.titleLines} view={V} />
+      {cur >= 0 && <StepChip n={Math.min(cur + 1, steps.length)} total={steps.length} view={V} />}
       <svg width={scene.width} height={scene.height} style={{ position: 'absolute', left: 0, top: 0 }}>
         {layout.edges.map((e, k) => {
           const start = edgeStart(e); const travel = steps[stepIdx.get(e.to)].travel;
@@ -30,7 +31,7 @@ export const Flow = ({ scene }) => {
               <path d={bez(e.bez)} fill="none" stroke={t['line-2']} strokeWidth={2.5} strokeDasharray={e.dotted ? '6 6' : undefined} />
               <path d={bez(e.bez)} fill="none" stroke={t.accent} strokeWidth={3.5} pathLength={1} strokeDasharray="1" strokeDashoffset={1 - p} strokeLinecap="round" opacity={p > 0 ? 1 : 0} />
               <Arrow x={e.bez[6]} y={e.bez[7]} angle={endAngle(e.bez)} color={p >= 0.98 ? t.accent : t['line-2']} />
-              {e.label && <g opacity={0.95}><rect x={mx - (e.label.length * 8 + 16)} y={my - 17} width={e.label.length * 16 + 32} height={32} rx={14} fill={t.paper} stroke={t.line} /><text x={mx} y={my + 7} textAnchor="middle" fontFamily={t.fontBody} fontSize={Math.max(18, layout.fontSize * 0.8)} fill={t['ink-2']}>{e.label}</text></g>}
+              {e.label && (() => { const fs = Math.max(V.labelMin, layout.fontSize * 0.8); const q = V.portrait ? fs / 18 : 1; return <g opacity={0.95}><rect x={mx - (e.label.length * 8 + 16) * q} y={my - 17 * q} width={(e.label.length * 16 + 32) * q} height={32 * q} rx={14 * q} fill={t.paper} stroke={t.line} /><text x={mx} y={my + 7 * q} textAnchor="middle" fontFamily={t.fontBody} fontSize={fs} fill={t['ink-2']}>{e.label}</text></g>; })()}
             </g>
           );
         })}
@@ -56,7 +57,7 @@ export const Flow = ({ scene }) => {
           );
         })}
       </svg>
-      <Captions items={caps} />
+      <Captions items={caps} view={V} />
     </Frame>
   );
 };

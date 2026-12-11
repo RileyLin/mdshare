@@ -5,7 +5,7 @@
 // tests/lint.test.mjs has a firing and a must-not-fire case for every rule; the directive list is
 // checked against public/assets/render.js so the two can't drift.
 
-export const DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tabs', 'note', 'tip', 'warning', 'important', 'caution', 'table', 'scrolly', 'stat', 'before-after', 'gallery', 'video'];
+export const DIRECTIVES = ['summary', 'stats', 'steps', 'compare', 'cards', 'tabs', 'note', 'tip', 'warning', 'important', 'caution', 'table', 'scrolly', 'stat', 'before-after', 'gallery', 'video', 'motion'];
 
 // Dynamic document endings (2026-12-06): these two are recognised as known blocks too, but kept
 // OUT of DIRECTIVES itself -- tests/lint.test.mjs pins DIRECTIVES byte-for-byte against
@@ -45,7 +45,8 @@ const VERDICT_MARKER_FULL_RE = /^:::verdict[ \t]*$/;
 // :::stat row, a :::stat line with no "|" at all, a :::before-after with the wrong number of
 // ###-level sections. checkBlockShape() below runs once per closed block of these 3 names,
 // reading the body lines the main loop accumulated for it (BLOCK_SHAPE_NAMES).
-const BLOCK_SHAPE_NAMES = ['scrolly', 'stat', 'before-after', 'gallery', 'video'];
+const BLOCK_SHAPE_NAMES = ['scrolly', 'stat', 'before-after', 'gallery', 'video', 'motion'];
+const MOTION_TEMPLATE_NAMES = ['flow', 'compare', 'timeline', 'architecture', 'metaphor'];
 const MD_IMAGE_RE = /!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g;
 function checkBlockShape(directive, add) {
   const body = directive.body || [];
@@ -62,6 +63,21 @@ function checkBlockShape(directive, add) {
   // any image with empty alt text -- a screen-reader user, and the lightbox's own caption, both
   // get nothing for it. ":::video" needs a real "media:<id>" line (warn if missing/malformed --
   // the video silently won't play) and warns (info) when there is no caption line.
+  // :::motion (motion-block-2026-12-10): the shape an agent can get wrong while it still parses. The
+  // data itself is validated strictly by api/_lib/motion-check.js on publish (the same builders the
+  // reader's browser runs); here only the cheap, import-free structure: a known template, some data,
+  // a caption that states the point (it is the real text under the player and the aria label).
+  if (directive.name === 'motion') {
+    const arg = directive.arg || '';
+    const capM = /(?:^|\s)caption=/.exec(arg);
+    const head = (capM ? arg.slice(0, capM.index) : arg).trim().split(/\s+/).filter(Boolean);
+    if (!MOTION_TEMPLATE_NAMES.includes(head[0])) { add('motion-template', 'warn', directive.line, `:::motion needs a template: ${MOTION_TEMPLATE_NAMES.join(', ')} (got "${(head[0] || '').slice(0, 20)}"); it will show as plain text.`); return; }
+    const dataLines = body.map((l) => l.trim()).filter((l) => l && l !== '---' && !l.startsWith('#') && !FENCE.test(l));
+    if (!dataLines.length && !/^from=mermaid/.test(head[1] || '')) { add('motion-empty', 'warn', directive.line, `:::motion ${head[0]} has no data; the reader will see the "could not be drawn" note instead of an animation.`); return; }
+    const trailer = /(^|\n)---[ \t]*\n\s*\S/.test(body.join('\n'));
+    if (!capM && !trailer) add('motion-caption', 'info', directive.line, ':::motion has no caption; add caption="the point in one sentence" (it is the real text under the player and its accessible name).');
+    return;
+  }
   if (directive.name === 'gallery') {
     const images = [];
     for (const l of body) { let m; const re = new RegExp(MD_IMAGE_RE); while ((m = re.exec(l))) images.push({ alt: m[1] }); }
@@ -182,7 +198,7 @@ export function lintMarkdown(markdown) {
           add('unclosed-block', 'warn', directive.line, `:::${directive.name} (line ${directive.line}) is not closed before :::${dm[1]} opens; add a line with just ::: after it.`);
           if (BLOCK_SHAPE_NAMES.includes(directive.name)) checkBlockShape(directive, add);
         }
-        directive = { name: dm[1], line: n, body: [] };
+        directive = { name: dm[1], line: n, body: [], arg: raw.slice(dm[0].length).trim() };
       } else {
         add('unknown-block', 'info', n, `:::${dm[1]} is not a block mdshare knows (${DIRECTIVES.join(', ')}, question, question-multi, question-text, verdict); it will show as plain text.`);
       }

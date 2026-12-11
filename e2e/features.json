@@ -1751,5 +1751,27 @@
       "the consent page cannot be framed",
       "a cross-site consent POST is 403 and issues no code"
     ]
+  },
+  {
+    "id": "motion-block",
+    "name": "Motion 2026-12-10: :::motion animated explainers played by the reader's browser (Remotion Player island), all 5 templates",
+    "path": "/v/:id",
+    "steps": [
+      "seed a document with all five :::motion templates (flow, compare, timeline, architecture, metaphor) + one block with bad data, a plain page, a page with the block far below the fold, and variants with a classic skin / `motion: off`",
+      "open at 390 and 1280 px (press shell, light) and play every block; keyboard-focus the control; scroll away and back; let one finish and tap it",
+      "reopen under prefers-reduced-motion in press light/dark and editorial light/dark",
+      "open with the reader's Motion switch off, with `motion: off`, with the player blocked, and flip data-skin/data-theme under a mounted block",
+      "a Chinese flow"
+    ],
+    "assertions": [
+      "a page without the block never requests motion-island-*.js; a far block requests it only once it nears the viewport, once",
+      "every template plays when scrolled into view (state playing, frames advance, first-frame time recorded), pauses offscreen, resumes, ends on its final frame (Replay), a tap replays",
+      "the caption is real visible text under the player and the block's aria-label; the controls are keyboard-operable buttons; no sideways scroll at 390 and 1280",
+      "under reduced motion / Motion off / `motion: off` every template shows its final frame (static), nothing animates, no controls; every text is >= 4.5:1 against what is behind it in press + a classic skin, light + dark",
+      "bad data or an unloadable player -> a readable note + the data + the caption, never a blank box",
+      "changing data-skin/data-theme under a mounted block re-reads the tokens",
+      "Chinese labels use the CJK font stack and request the self-hosted chunks",
+      "no JS errors"
+    ]
   }
 ]

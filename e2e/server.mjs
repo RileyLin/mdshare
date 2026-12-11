@@ -11,6 +11,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { pathToFileURL } from 'node:url';
 import { ensureNoProxyEnv } from './_proxy-guard.mjs';
 
@@ -76,7 +77,10 @@ function readRawBody(req) {
   });
 }
 
-function serveStatic(root, pathname, res) {
+// The production host serves vendored bundles brotli-compressed; do the same for the :::motion player so the e2e
+// transfer-size / throttled first-frame numbers are what a phone really downloads (everything else stays uncompressed).
+const brCache = new Map();
+function serveStatic(root, pathname, res, req) {
   const publicDir = path.join(root, 'public');
   const rel = pathname === '/' ? '/index.html' : pathname;
   const filePath = path.normalize(path.join(publicDir, rel));
@@ -92,6 +96,12 @@ function serveStatic(root, pathname, res) {
       return;
     }
     const ext = path.extname(filePath);
+    if (req && /\/vendor\/motion-island-[^/]*\.js$/.test(filePath) && /\bbr\b/.test(String(req.headers['accept-encoding'] || ''))) {
+      if (!brCache.has(filePath)) brCache.set(filePath, zlib.brotliCompressSync(data, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 9 } }));
+      res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Content-Encoding': 'br', Vary: 'Accept-Encoding' });
+      res.end(brCache.get(filePath));
+      return;
+    }
     res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
     res.end(data);
   });
@@ -235,7 +245,7 @@ export async function startServer({ port = 0, root, supabaseUrl } = {}) {
         return;
       }
 
-      serveStatic(root, pathname, rawRes);
+      serveStatic(root, pathname, rawRes, rawReq);
     } catch (err) {
       rawRes.writeHead(500, { 'Content-Type': 'application/json' });
       rawRes.end(JSON.stringify({ error: String((err && err.stack) || err) }));

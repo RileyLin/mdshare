@@ -351,7 +351,7 @@ Side-by-side comparison (each ### starts a column; the last is highlighted):
 Cards (:::cards, same ### structure) and tabs (:::tabs, each ### is a tab).
 Callout with your own label: :::note Label / :::tip / :::warning / :::important / :::caution, closed by :::.
 
-## Blocks (phase 1, 2026-12-08: scrolly, stat, before-after; media-2026-12-09 adds gallery, video)
+## Blocks (phase 1, 2026-12-08: scrolly, stat, before-after; media-2026-12-09 adds gallery, video; motion-block-2026-12-10 adds motion)
 
 These are native custom elements (public/assets/blocks.js), lazily hydrated as the reader scrolls
 to them, choreographed by the `motion` page setting below. Each degrades to plain readable text
@@ -498,8 +498,28 @@ NEVER ask for words/numbers/a caption drawn INSIDE a metaphor image -- image mod
 up front. Put the explanation in your prose instead: a one-sentence caption right next to the
 image, plus real alt text describing what's shown.
 
-VIDEO (only for change over time: a sequence, a flow, something moving) -- you pick a template and
-pass data, you never write animation code:
+ANIMATED EXPLAINER, `:::motion` -- the DEFAULT way to animate (only for change over time: a sequence, a
+flow, something moving). You write Markdown only; the READER'S browser plays it in the page's own colours
+and fonts (every skin, light/dark), laid out for the reader's screen. No video file, nothing to install:
+:::motion flow caption="A cache hit skips the model call and returns at once."
+flowchart LR
+  A[Request] --> B{Cache hit?}
+  B -->|yes| C[Return cached answer]
+  B -->|no| D[Call the model] --> C
+:::
+Templates (data is YAML or JSON in the shapes `mdshare-cli video --data` takes): flow (a Mermaid flowchart,
+or `:::motion flow from=mermaid` to reuse the document's own ```mermaid block), compare
+({items:[{label,value}],prefix:"$"}), timeline ({events:[{when,title,detail}]}), architecture
+({nodes:[{id,label,kind?}],flows:[{from,to,label,reply?}]}), metaphor ({image:"media:ID",captions:[...]}).
+Caption: `caption="..."` on the opening line, or the text after a final `---` line; it states the point, shows as
+real text under the player and is its accessible name. At most 1-2 per document, never the cover; a single
+state (a chart, a glance comparison, a feeling) stays an image/diagram. Muted; plays while in view, pauses
+offscreen, shows the final frame under reduced motion / the Motion switch off. Bad data shows a readable
+fallback and a warning in the publish receipt (`checks`). Full reference and examples: /motion.md
+
+VIDEO FILE (`mdshare-cli video`: ONLY when you need an MP4 file to share elsewhere; for an animation inside
+the document use `:::motion` above). Only for change over time: a sequence, a flow, something moving -- you
+pick a template and pass data, you never write animation code:
 mdshare-cli video <flow|compare|timeline|architecture|metaphor> (--data spec.json | --from diagram.mmd)
   [--doc ID] [--skin BASE] [--theme light|dark] [--caption "..."] [--force] [--no-upload]
 Renders a 10-30 s muted 720p MP4 locally with Remotion (one-time: `mdshare-cli video --setup`),

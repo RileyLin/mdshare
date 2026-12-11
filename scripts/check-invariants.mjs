@@ -6,6 +6,7 @@
 import { readFileSync, readdirSync, existsSync, statSync, lstatSync } from 'node:fs';
 import { join, relative, dirname } from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const argRoot = process.argv.indexOf('--root');
@@ -1460,6 +1461,42 @@ const checks = [
           });
         }
       }
+      return errs;
+    },
+  },
+  {
+    id: 'motion-island-safe',
+    why: 'motion-block-2026-12-10 (Riley approved): the `:::motion` player is an island, not part of the page. (1) Only blocks.js may name the bundle, and only inside loadMotionIsland() called from hydrate(): a page-wide <script> would put ~200 KB of Remotion/React on every page. (2) The island and the templates it reuses must never build HTML from document text (innerHTML, dangerouslySetInnerHTML, eval, new Function): block data is untrusted Markdown and React draws it as text nodes only. (3) The committed bundle must be the one the sources produce (cd motion-island && npm run build).',
+    run() {
+      const errs = [];
+      const have = (f) => exists(f);
+      for (const dir of ['api', 'public/assets']) {
+        for (const f of walk(dir, (x) => /\.(m?js|html)$/.test(x))) {
+          if (f.endsWith('public/assets/blocks.js')) continue;
+          lines(f).forEach((l, i) => { if (/motion-island/.test(l)) errs.push(`${f}:${i + 1}: names the :::motion island. Only public/assets/blocks.js (loadMotionIsland, called from hydrate) may load it; a page-wide loader would ship the Player to every page.`); });
+        }
+      }
+      if (have('public/assets/blocks.js')) {
+        const b = read('public/assets/blocks.js');
+        if ((b.match(/loadMotionIsland\(/g) || []).length !== 2 || !/hydrate\(\) \{[\s\S]{0,400}loadMotionIsland\(\)/.test(b)) errs.push('public/assets/blocks.js: loadMotionIsland() must be defined once and called only from the <mdshare-motion> hydrate() (lazy: when the block nears the viewport).');
+      }
+      for (const dir of ['motion-island/src', 'mcp/video/src']) {
+        if (!have(dir)) continue;
+        for (const f of walk(dir, (x) => /\.(jsx?|mjs)$/.test(x))) {
+          lines(f).forEach((l, i) => {
+            if (isCommentLine(l)) return;
+            if (/dangerouslySetInnerHTML|\.innerHTML\s*=|insertAdjacentHTML|\beval\s*\(|new\s+Function\s*\(|document\.write/.test(l)) errs.push(`${f}:${i + 1}: builds HTML or code from data. The :::motion island must draw document text as React text nodes only (labels are untrusted Markdown).`);
+          });
+        }
+      }
+      if (have('public/vendor/motion-island.manifest.json')) {
+        // same recipe as motion-island/hash.mjs (sourceHash): sorted src + mcp/video/src files, then package.json
+        const h = createHash('sha256');
+        const files = [...walk('motion-island/src', (x) => /\.(jsx?|mjs)$/.test(x) && !/render\.mjs$/.test(x)).sort(), ...walk('mcp/video/src', (x) => /\.(jsx?|mjs)$/.test(x) && !/render\.mjs$/.test(x)).sort(), 'motion-island/package.json'];
+        for (const f of files) { h.update(f); h.update('\0'); h.update(readFileSync(join(ROOT, f))); h.update('\0'); }
+        const m = JSON.parse(read('public/vendor/motion-island.manifest.json'));
+        if (m.sourceSha256 !== h.digest('hex')) errs.push('public/vendor/motion-island-*.js is stale: mcp/video/src or motion-island/src changed after the last build. Run `cd motion-island && npm run build` and commit the bundle + manifest.');
+      } else errs.push('public/vendor/motion-island.manifest.json is missing: build the island (cd motion-island && npm run build).');
       return errs;
     },
   },

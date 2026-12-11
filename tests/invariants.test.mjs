@@ -2,7 +2,7 @@
 // dir, break exactly one invariant, and expect that check (and only a failure) to be reported.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, cpSync, mkdtempSync, readFileSync, writeFileSync, rmSync, appendFileSync, symlinkSync } from 'node:fs';
+import { readdirSync, cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync, appendFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -31,6 +31,11 @@ function copyRepo() {
   // reads mcp/package.json and checks mcp/README.md's existence) -- node_modules and dist/ are
   // generated/gitignored and irrelevant to that check, so skip them to keep the copy small.
   cpSync(join(ROOT, 'mcp'), join(dir, 'mcp'), { recursive: true, filter: (src) => !/[\\/](node_modules|dist)(?:[\\/]|$)/.test(src) });
+  // motion-island-safe (motion-block-2026-12-10): the island sources, its manifest and the one file allowed to load it.
+  cpSync(join(ROOT, 'motion-island'), join(dir, 'motion-island'), { recursive: true, filter: (src) => !/[\\/]node_modules(?:[\\/]|$)/.test(src) });
+  mkdirSync(join(dir, 'public', 'assets'), { recursive: true }); mkdirSync(join(dir, 'public', 'vendor'), { recursive: true });
+  cpSync(join(ROOT, 'public/assets/blocks.js'), join(dir, 'public/assets/blocks.js'));
+  cpSync(join(ROOT, 'public/vendor/motion-island.manifest.json'), join(dir, 'public/vendor/motion-island.manifest.json'));
   return dir;
 }
 
@@ -953,3 +958,28 @@ for (const [id, label, file, fn] of remoteMcpMutations) {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 }
+// ---- motion-island-safe (motion-block-2026-12-10)
+test('invariant "motion-island-safe": the real repo passes', () => {
+  const r = run(ROOT);
+  assert.doesNotMatch(r.out, /✗ motion-island-safe/, r.out);
+});
+test('invariant "motion-island-safe" fires: a page-wide loader, a second loadMotionIsland call, HTML built from data, a stale bundle', () => {
+  const cases = [
+    ['api/_lib/ui.js', (t) => `${t}\nexport const BAD = '<script src="/vendor/motion-island-1.js"></script>';\n`, /page-wide loader/],
+    ['public/assets/blocks.js', (t) => t.replace("function defineMotion() {", "function defineMotion() { loadMotionIsland();"), /loadMotionIsland\(\) must be defined once/],
+    ['mcp/video/src/templates/Flow.jsx', (t) => `${t}\nexport const X = (p) => <div dangerouslySetInnerHTML={{ __html: p.label }} />;\n`, /builds HTML or code from data/],
+    ['motion-island/src/entry.jsx', (t) => `${t}\nconst h = (el, s) => { el.innerHTML = s; };\n`, /builds HTML or code from data/],
+    ['mcp/video/src/lib/scene.js', (t) => `${t}\n// touched without rebuilding the bundle\n`, /stale/],
+  ];
+  for (const [file, fn, re] of cases) {
+    const dir = copyRepo();
+    try {
+      if (file === 'api/_lib/ui.js' && !readFileSync(join(dir, file), 'utf8')) throw new Error('fixture');
+      edit(dir, file, fn);
+      const r = run(dir);
+      assert.equal(r.code, 1, `${file}: ${r.out}`);
+      assert.match(r.out, /✗ motion-island-safe /, `${file}: ${r.out}`);
+      assert.match(r.out, re, `${file}: ${r.out}`);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }
+});

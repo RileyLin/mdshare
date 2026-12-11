@@ -1,0 +1,203 @@
+// The :::motion island: Remotion Player + the mdshare-cli video templates, running in the READER'S browser.
+// Loaded lazily (blocks.js -> <mdshare-motion>) only on a page that has a :::motion block. It reads the
+// page's live design tokens (CSS custom properties), lays the scene out for the container's real width,
+// plays muted while visible, pauses offscreen, and shows the final frame (no animation) when motion is off.
+// It receives text (the block's data) and parses it with the same strict builders as `mdshare-cli video`;
+// React only ever draws the validated scene as SVG/text nodes: no HTML string is ever injected.
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Player, Thumbnail } from '@remotion/player';
+import { SkinContext } from '../../mcp/video/src/skin-context.jsx';
+import { readTokens } from '../../mcp/video/src/lib/tokens.js';
+import { TEMPLATE_COMPONENTS } from '../../mcp/video/src/Templates.jsx';
+import { buildMotionScene, transcript } from '../../mcp/video/src/lib/motion-spec.js';
+import { PORTRAIT_BELOW } from '../../mcp/video/src/lib/view.js';
+
+const VERSION = '1';
+
+// Last-resort tokens if the page defines none (the block must still be readable, never blank).
+const FALLBACK = { paper: 'Canvas', 'paper-2': 'Canvas', card: 'Canvas', ink: 'CanvasText', 'ink-2': 'CanvasText', 'ink-3': 'GrayText', 'ink-4': 'GrayText', line: 'GrayText', 'line-2': 'GrayText', accent: 'LinkText', 'accent-ink': 'LinkText', 'accent-soft': 'Canvas', ok: 'LinkText', bad: 'LinkText', radius: '8px', sans: 'system-ui, sans-serif', head: 'system-ui, sans-serif', mono: 'ui-monospace, monospace' };
+
+function useLiveTokens(hostRef) {
+  const read = useCallback(() => {
+    const el = hostRef.current || document.documentElement;
+    const t = readTokens(getComputedStyle(el));
+    for (const k of Object.keys(FALLBACK)) if (!t[k]) t[k] = FALLBACK[k];
+    if (!t.fontBody || t.fontBody.startsWith(',')) t.fontBody = FALLBACK.sans;
+    if (!t.fontHead || t.fontHead.startsWith(',')) t.fontHead = FALLBACK.head;
+    t.radiusPx = parseFloat(t.radius) || 8;
+    return t;
+  }, [hostRef]);
+  const [tokens, setTokens] = useState(read);
+  useEffect(() => {
+    const again = () => setTokens((old) => { const n = read(); return JSON.stringify(n) === JSON.stringify(old) ? old : n; });
+    again();
+    const mo = new MutationObserver(again);
+    const opts = { attributes: true, attributeFilter: ['class', 'style', 'data-theme', 'data-skin', 'data-shell', 'data-motif', 'data-color-field'] };
+    mo.observe(document.documentElement, opts);
+    if (document.body) mo.observe(document.body, opts);
+    const fonts = document.fonts; if (fonts && fonts.addEventListener) fonts.addEventListener('loadingdone', again);
+    return () => { mo.disconnect(); if (fonts && fonts.removeEventListener) fonts.removeEventListener('loadingdone', again); };
+  }, [read]);
+  return tokens;
+}
+
+// true = animate; false = show the final frame only (Motion switch off, the document's `motion: off`,
+// prefers-reduced-motion). Read live: the reader can flip the switch while the page is open.
+function readAnimate() {
+  const html = document.documentElement;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  if (html.getAttribute('data-motion') === 'off') return false;
+  if (!html.classList.contains('motion-ok')) return false;
+  const lvl = window.MDShareMotionLevel && window.MDShareMotionLevel.resolve ? window.MDShareMotionLevel.resolve() : 'lively';
+  return lvl !== 'off';
+}
+function useAnimate() {
+  const [animate, setAnimate] = useState(readAnimate);
+  useEffect(() => {
+    const again = () => setAnimate(readAnimate());
+    const mo = new MutationObserver(again);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class', 'data-motion', 'data-motion-level'] });
+    const mq = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    if (mq && mq.addEventListener) mq.addEventListener('change', again);
+    return () => { mo.disconnect(); if (mq && mq.removeEventListener) mq.removeEventListener('change', again); };
+  }, []);
+  return animate;
+}
+
+function useWidth(ref) {
+  const [w, setW] = useState(() => (ref.current ? ref.current.clientWidth : 0));
+  useEffect(() => {
+    const el = ref.current; if (!el) return undefined;
+    const set = () => setW(el.clientWidth);
+    set();
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver(set); ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return w;
+}
+
+const SceneView = ({ scene, imageUrl }) => {
+  const T = TEMPLATE_COMPONENTS[scene.template];
+  return <T scene={scene} imageDataUrl={imageUrl} />;
+};
+
+const Fallback = ({ message, body }) => (
+  <div className="mds-motion-fallback" role="note">
+    <p><strong>This animation could not be drawn.</strong> {message}</p>
+    {body ? <pre><code>{body}</code></pre> : null}
+  </div>
+);
+
+function MotionBlock({ host, template, body, ttff0 }) {
+  const stageRef = useRef(null);
+  const playerRef = useRef(null);
+  const tokens = useLiveTokens(host.current ? host : stageRef);
+  const animate = useAnimate();
+  const rawW = useWidth(stageRef);
+  const w = rawW >= PORTRAIT_BELOW ? 1280 : Math.max(280, Math.round(rawW / 8) * 8);
+  const built = useMemo(() => {
+    if (!rawW) return null;
+    try { return buildMotionScene(template, body, rawW >= PORTRAIT_BELOW ? 1280 : w); } catch (e) { return { error: String((e && e.message) || e).slice(0, 300) }; }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [template, body, w, rawW > 0]);
+  const state = (s) => { host.current && host.current.setAttribute('data-state', s); };
+  const [playing, setPlaying] = useState(false);
+  const [ended, setEnded] = useState(false);
+  const flags = useRef({ visible: false, userPaused: false, ended: false });
+
+  const scene = built && built.scene;
+  const sync = useCallback(() => {
+    const p = playerRef.current; const f = flags.current;
+    if (!p) return;
+    if (f.visible && !f.userPaused && !f.ended) p.play(); else if (!f.visible && p.isPlaying()) p.pause();
+  }, []);
+
+  // play/pause/ended events -> state + host attribute (the e2e and the CSS read data-state)
+  useEffect(() => {
+    const p = playerRef.current; if (!p || !animate || !scene) return undefined;
+    const onPlay = () => { setPlaying(true); setEnded(false); flags.current.ended = false; state('playing'); };
+    const onPause = () => { setPlaying(false); if (!flags.current.ended) state('paused'); };
+    const onEnded = () => { setPlaying(false); setEnded(true); flags.current.ended = true; state('ended'); };
+    // Never trust a missed 'play' event: while frames are advancing the block says so.
+    const onFrame = () => { if (!flags.current.ended && p.isPlaying() && host.current && host.current.getAttribute('data-state') !== 'playing') onPlay(); };
+    p.addEventListener('play', onPlay); p.addEventListener('pause', onPause); p.addEventListener('ended', onEnded); p.addEventListener('frameupdate', onFrame);
+    state(p.isPlaying() ? 'playing' : flags.current.ended ? 'ended' : 'paused');
+    sync();
+    return () => { p.removeEventListener('play', onPlay); p.removeEventListener('pause', onPause); p.removeEventListener('ended', onEnded); p.removeEventListener('frameupdate', onFrame); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [animate, !!scene, sync]);
+
+  // visible >= 35% -> play; offscreen -> pause
+  useEffect(() => {
+    const el = stageRef.current; if (!el || typeof IntersectionObserver === 'undefined') { flags.current.visible = true; sync(); return undefined; }
+    const io = new IntersectionObserver((entries) => {
+      const e = entries[entries.length - 1];
+      flags.current.visible = e.isIntersecting && e.intersectionRatio >= 0.35;
+      sync();
+    }, { threshold: [0, 0.35, 0.6, 1] });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [sync, animate, !!scene]);
+
+  // first frame painted -> data-ttff (ms since the host started loading the island)
+  useEffect(() => {
+    if (!scene || !host.current || host.current.hasAttribute('data-ttff')) return undefined;
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (host.current && !host.current.hasAttribute('data-ttff')) host.current.setAttribute('data-ttff', String(Math.round(performance.now() - ttff0)));
+    }));
+    return () => cancelAnimationFrame(id);
+  }, [!!scene, ttff0, host]);
+
+  useEffect(() => { if (built && built.error) state('error'); else if (scene && !animate) state('static'); });
+
+  const toggle = () => {
+    const p = playerRef.current; if (!p) return;
+    const f = flags.current;
+    if (f.ended) { f.userPaused = false; f.ended = false; p.seekTo(0); p.play(); return; }
+    if (p.isPlaying()) { f.userPaused = true; p.pause(); } else { f.userPaused = false; p.play(); }
+  };
+  const replay = () => { const p = playerRef.current; if (!p) return; const f = flags.current; f.userPaused = false; f.ended = false; p.seekTo(0); p.play(); };
+
+  let inner = null;
+  if (built && built.error) inner = <Fallback message={built.error} body={body} />;
+  else if (scene) {
+    const imageUrl = built.imageId ? `/api/media/${built.imageId}` : '';
+    const common = { component: SceneView, inputProps: { scene, imageUrl }, durationInFrames: scene.durationInFrames, fps: scene.fps, compositionWidth: scene.width, compositionHeight: scene.height, style: { width: '100%', display: 'block' }, errorFallback: ({ error }) => <Fallback message={String(error && error.message).slice(0, 200)} body={body} /> };
+    inner = (
+      <>
+        {animate ? (
+          <div className="mds-motion-stage-inner" onClick={toggle}>
+            <Player ref={playerRef} {...common} controls={false} clickToPlay={false} loop={false} moveToBeginningWhenEnded={false} autoPlay={false} numberOfSharedAudioTags={0} acknowledgeRemotionLicense />
+          </div>
+        ) : (
+          <div className="mds-motion-stage-inner mds-motion-static"><Thumbnail {...common} frameToDisplay={Math.min(scene.durationInFrames - 1, scene.posterFrame || scene.durationInFrames - 1)} /></div>
+        )}
+        {animate && (
+          <div className="mds-motion-controls">
+            <button type="button" className="mds-motion-btn" onClick={toggle} aria-label={ended ? 'Replay animation' : playing ? 'Pause animation' : 'Play animation'}>{ended ? 'Replay' : playing ? 'Pause' : 'Play'}</button>
+            {!ended && <button type="button" className="mds-motion-btn" onClick={replay} aria-label="Restart animation">Restart</button>}
+          </div>
+        )}
+        <ol className="mds-motion-sr">{transcript(scene).map((l, i) => <li key={i}>{l}</li>)}</ol>
+      </>
+    );
+  }
+  return (
+    <SkinContext.Provider value={tokens}>
+      <div className="mds-motion-stage" ref={stageRef}>{inner}</div>
+    </SkinContext.Provider>
+  );
+}
+
+window.MDShareMotionIsland = {
+  version: VERSION,
+  // host: the <mdshare-motion> element; mountEl: where to render; opts: { template, body }
+  mount(host, mountEl, opts) {
+    const root = createRoot(mountEl);
+    const hostRef = { current: host };
+    root.render(<MotionBlock host={hostRef} template={opts.template} body={opts.body} ttff0={opts.t0 || 0} />);
+    return { unmount() { root.unmount(); } };
+  },
+};

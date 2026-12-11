@@ -1,0 +1,13 @@
+{
+  "version": "1",
+  "file": "motion-island-1.js",
+  "sourceSha256": "73a31e696c289c1a8b3b3a85e876646a3c7659e60c3e49a1ad6a480cec6a00bb",
+  "bytes": 624559,
+  "gzipBytes": 199868,
+  "remotion": {
+    "@remotion/player": "4.0.549",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.549"
+  }
+}

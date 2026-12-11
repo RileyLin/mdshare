@@ -109,6 +109,8 @@ const ALWAYS_JS = [
 const CONDITIONAL_JS = [
   ['vendor-hljs', 'public/vendor/highlight-11.9.0.min.js'],
   ['vendor-mermaid', 'public/vendor/mermaid-11.17.2.min.js'],
+  // :::motion player island (motion-block-2026-12-10): inlined only into a document that has a :::motion block.
+  ['vendor-motion', 'public/vendor/motion-island-1.js'],
 ];
 
 function main() {

@@ -1,0 +1,16 @@
+{
+  "name": "mdshare-motion-island",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Build-time only: bundles the :::motion block island (Remotion Player + the mdshare-cli video templates) into public/vendor/motion-island-*.js. Not a runtime dependency of the app; see README.md.",
+  "license": "SEE-REMOTION-LICENSE",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": {
+    "@remotion/player": "4.0.549",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.549"
+  },
+  "devDependencies": { "esbuild": "0.24.0" }
+}

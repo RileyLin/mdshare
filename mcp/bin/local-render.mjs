@@ -229,6 +229,8 @@ function needsHighlight(markdown) {
   }
   return false;
 }
+// :::motion needs the player island (public/vendor/motion-island-N.js); a document without the block ships none of it.
+function needsMotion(markdown) { return /^:::motion\b/m.test(markdown); }
 function hasQuestionCards(markdown) { return /^:::question(-multi|-text)?\b/m.test(markdown); }
 function looksZh(markdown) { return (markdown.match(/[\u3400-\u9fff]/g) || []).length > 30; }
 
@@ -325,12 +327,13 @@ function jsonForScript(value) {
   return JSON.stringify(value).replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 }
 
-function buildHtml({ title, markdown, zh, mermaid, highlight, questions }) {
+function buildHtml({ title, markdown, zh, mermaid, highlight, questions, motion }) {
   const css = readAsset('bundle.css');
   const scriptNames = ['vendor-marked', 'vendor-purify', 'contract', 'qblocks', 'render', 'app', 'skins', 'blocks', 'wow'];
   let headScripts = '';
   if (highlight) headScripts += `<script>/* highlight.js (vendored, conditional: this document has a code block) */\n${readAsset('vendor-hljs.js')}</script>\n`;
   if (mermaid) headScripts += `<script>/* mermaid.js (vendored, conditional: this document uses a \`\`\`mermaid block). Inlined BEFORE render.js runs so render.js's own lazy-loader (mermaidRun(): "if (window.mermaid) return go();") never attempts a network fetch for it. */\n${readAsset('vendor-mermaid.js')}</script>\n`;
+  if (motion) headScripts += `<script>/* :::motion player (Remotion Player + templates, vendored, conditional: this document has a :::motion block). Inlined BEFORE blocks.js so its lazy-loader (loadMotionIsland(): "if (window.MDShareMotionIsland) ...") never fetches it. */\n${readAsset('vendor-motion.js')}</script>\n`;
   const bodyScripts = scriptNames.map((n) => `<script>${readAsset(`${n}.js`)}</script>`).join('\n');
 
   const data = {
@@ -464,8 +467,9 @@ async function cmdRender(positional, flags) {
   const mermaid = needsMermaid(inlinedMarkdown);
   const highlight = needsHighlight(inlinedMarkdown);
   const questions = hasQuestionCards(inlinedMarkdown);
+  const motion = needsMotion(inlinedMarkdown);
 
-  const html = buildHtml({ title, markdown: inlinedMarkdown, zh, mermaid, highlight, questions });
+  const html = buildHtml({ title, markdown: inlinedMarkdown, zh, mermaid, highlight, questions, motion });
   writeFileSync(outPath, html);
 
   const manifest = JSON.parse(readFileSync(join(ASSETS_DIR, 'manifest.json'), 'utf8'));
@@ -473,6 +477,7 @@ async function cmdRender(positional, flags) {
   const alwaysJsBytes = ['vendor-marked', 'vendor-purify', 'contract', 'qblocks', 'render', 'app', 'skins', 'blocks', 'wow'].reduce((s, n) => s + manifest.js[n].bytes, 0);
   const hlBytes = highlight ? manifest.js['vendor-hljs'].bytes : 0;
   const mmBytes = mermaid ? manifest.js['vendor-mermaid'].bytes : 0;
+  const moBytes = motion ? manifest.js['vendor-motion'].bytes : 0;
   const total = Buffer.byteLength(html, 'utf8');
 
   const warns = checks.warnings.filter((w) => w.severity === 'warn');
@@ -480,8 +485,9 @@ async function cmdRender(positional, flags) {
 
   process.stderr.write([
     `wrote ${outPath}`,
-    `  total: ${fmtBytes(total)} (css ${fmtBytes(cssBytes)}, js ${fmtBytes(alwaysJsBytes)}${highlight ? `, highlight.js ${fmtBytes(hlBytes)}` : ''}${mermaid ? `, mermaid.js ${fmtBytes(mmBytes)}` : ''}, media ${fmtBytes(mediaBytes)}, markdown ${fmtBytes(Buffer.byteLength(inlinedMarkdown, 'utf8'))})`,
+    `  total: ${fmtBytes(total)} (css ${fmtBytes(cssBytes)}, js ${fmtBytes(alwaysJsBytes)}${highlight ? `, highlight.js ${fmtBytes(hlBytes)}` : ''}${mermaid ? `, mermaid.js ${fmtBytes(mmBytes)}` : ''}${motion ? `, motion player ${fmtBytes(moBytes)}` : ''}, media ${fmtBytes(mediaBytes)}, markdown ${fmtBytes(Buffer.byteLength(inlinedMarkdown, 'utf8'))})`,
     `  mermaid: ${mermaid ? 'included (document uses ```mermaid)' : 'not included (document has no mermaid block)'}`,
+    `  motion player: ${motion ? 'included (document uses :::motion; plays offline, a metaphor block needs its uploaded image online)' : 'not included (document has no :::motion block)'}`,
     `  highlight.js: ${highlight ? 'included (document has a code block)' : 'not included'}`,
     `  local media: ${mediaCount} file(s), ${fmtBytes(mediaBytes)}${flags['no-inline-media'] ? ' (copied beside the output, not inlined)' : ' (inlined as data: URIs)'}`,
     '',
@@ -541,4 +547,4 @@ async function runLocalCli(argv) {
   }
 }
 
-export { runLocalCli, cmdRender, cmdLint, cmdInitSkill, LOCAL_COMMANDS, parseArgs, applyFrontmatterOverrides, inlineLocalMedia, needsMermaid, needsHighlight, hasQuestionCards, looksZh, overMediaBudget, fmtBytes, USAGE };
+export { runLocalCli, cmdRender, cmdLint, cmdInitSkill, LOCAL_COMMANDS, parseArgs, applyFrontmatterOverrides, inlineLocalMedia, needsMermaid, needsHighlight, needsMotion, hasQuestionCards, looksZh, overMediaBudget, fmtBytes, USAGE };

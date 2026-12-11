@@ -13,6 +13,7 @@ import { randomBytes } from 'crypto';
 import { wantsKeep, expiryFields, baseUrl, guideUrl, FORMAT_GUIDE_PATH, CREATES_PER_HOUR, MAX_PASTE_SIZE, DOC_KINDS, parseKind } from './_lib/content.js';
 import { withErrors } from './_lib/events.js';
 import { lintMarkdown } from './_lib/lint.js';
+import { addMotionChecks } from './_lib/motion-check.js';
 import { canUseParent, canLinkTranslation, versionFields, translationFields, parseLang, detectLang } from './_lib/activity.js';
 import { isReservedOrigin, isReservedCorrectionsOrigin } from './_lib/reserved-origins.js';
 import { sanitizeStyleMeta } from './_lib/style.js';
@@ -269,6 +270,7 @@ async function handler(req, res) {
 
     const base = baseUrl(req);
     const out = { url: `${base}/v/${id}`, id, expires_in: keep ? null : ttl, kept: keep, format_guide: `${base}${FORMAT_GUIDE_PATH}`, checks: lintMarkdown(markdown) };
+    await addMotionChecks(out.checks, markdown); // strict :::motion data check (same builders as the reader's browser)
     if (body?.keep === true && !keep) out.keep_ignored = 'keep:true needs the owner session or an agent token (Authorization: Bearer <token>); this document expires normally.';
     if (parentId) out.parent = parentId;
     if (origin) out.origin = origin;

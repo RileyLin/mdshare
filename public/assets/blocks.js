@@ -556,6 +556,118 @@
     box.replaceWith(el);
   }
 
+
+  // ======================================================================
+  // :::motion — an animated explainer the READER'S browser plays (motion-block-2026-12-10).
+  // The Remotion Player island (public/vendor/motion-island-N.js, ~200 KB gzip) is fetched ONLY
+  // here, the first time a :::motion block nears the viewport: pages without the block never
+  // request it. The island parses the block's text with the same strict builders as
+  // `mdshare-cli video`, reads the live design tokens, plays muted while visible, pauses
+  // offscreen, and shows the final frame when motion is off / reduced. render.js already put
+  // the caption (real text) and the raw data (<pre>, the no-JS fallback) in the box.
+  // ======================================================================
+  var MOTION_ISLAND_SRC = '/vendor/motion-island-1.js';
+  var motionIslandLoading = null;
+  function loadMotionIsland() {
+    if (window.MDShareMotionIsland) return Promise.resolve(true);
+    if (!motionIslandLoading) {
+      motionIslandLoading = new Promise(function (resolve) {
+        var s = document.createElement('script');
+        s.src = MOTION_ISLAND_SRC;
+        s.onload = function () { resolve(!!window.MDShareMotionIsland); };
+        s.onerror = function () { resolve(false); };
+        document.head.appendChild(s);
+      });
+    }
+    return motionIslandLoading;
+  }
+  function motionFail(el, why) {
+    el.setAttribute('data-state', 'error');
+    var mount = el.querySelector(':scope > .mds-motion-mount');
+    if (!mount) return;
+    while (mount.firstChild) mount.removeChild(mount.firstChild);
+    var box = document.createElement('div');
+    box.className = 'mds-motion-fallback';
+    box.setAttribute('role', 'note');
+    var p = document.createElement('p');
+    var strong = document.createElement('strong');
+    strong.textContent = 'This animation could not be drawn.';
+    p.appendChild(strong);
+    p.appendChild(document.createTextNode(' ' + why));
+    box.appendChild(p);
+    if (el.__motionBody) {
+      var pre = document.createElement('pre'), code = document.createElement('code');
+      code.textContent = el.__motionBody; pre.appendChild(code); box.appendChild(pre);
+    }
+    mount.appendChild(box);
+  }
+  function defineMotion() {
+    if (customElements.get('mdshare-motion')) return;
+    customElements.define('mdshare-motion', class extends HTMLElement {
+      connectedCallback() { registerLazy(this); }
+      disconnectedCallback() {
+        unregisterLazy(this);
+        if (this.__motion) { try { this.__motion.unmount(); } catch (e) { /* already gone */ } this.__motion = null; }
+      }
+      hydrate() {
+        var el = this;
+        var t0 = performance.now();
+        el.setAttribute('data-state', 'loading');
+        loadMotionIsland().then(function (ok) {
+          if (!el.isConnected) return;
+          if (!ok) { motionFail(el, 'The animation player could not be loaded.'); return; }
+          var mount = el.querySelector(':scope > .mds-motion-mount');
+          if (!mount) return;
+          while (mount.firstChild) mount.removeChild(mount.firstChild);
+          try {
+            el.__motion = window.MDShareMotionIsland.mount(el, mount, { template: el.getAttribute('data-template'), body: el.__motionBody || '', t0: t0 });
+          } catch (e) { motionFail(el, 'The animation player failed to start.'); }
+        });
+      }
+      pause() { /* the island pauses itself offscreen (its own 35% visibility observer) */ }
+      resume() { /* see pause() */ }
+    });
+  }
+
+  function upgradeMotion(box, root) {
+    var template = box.getAttribute('data-template');
+    var pre = box.querySelector(':scope > pre.md-motion-src');
+    if (!template || !pre) return; // unknown template: leave the plain, readable box (its own message + the data)
+    var body = pre.textContent;
+    var from = box.getAttribute('data-from');
+    if (from) {
+      // `from=mermaid[:N]`: use the document's own N-th ```mermaid block as the flow's data.
+      var srcs = [];
+      var scope = (root && root.querySelectorAll) ? root : document;
+      Array.prototype.forEach.call(scope.querySelectorAll('pre > code.language-mermaid, div.mermaid[data-src]'), function (n) {
+        srcs.push(n.tagName === 'CODE' ? n.textContent : (n.getAttribute('data-src') || ''));
+      });
+      body = srcs[parseInt(from, 10) - 1] || '';
+      if (!body) body = '# no ```mermaid block number ' + from + ' in this document';
+    }
+    var el = document.createElement('mdshare-motion');
+    el.setAttribute('data-template', template);
+    el.setAttribute('role', 'group');
+    el.__motionBody = body;
+    var caption = box.querySelector('.md-motion-caption-raw');
+    el.setAttribute('aria-label', 'Animated explainer' + (caption && caption.textContent.trim() ? ': ' + caption.textContent.trim().slice(0, 140) : ' (' + template + ')'));
+    var mount = document.createElement('div');
+    mount.className = 'mds-motion-mount';
+    // Until the player is ready (or if it never loads): the data as readable text, never a blank box.
+    var ph = document.createElement('pre'); ph.className = 'mds-motion-src'; var phc = document.createElement('code'); phc.textContent = body; ph.appendChild(phc);
+    mount.appendChild(ph);
+    el.appendChild(mount);
+    if (caption) {
+      var capId = 'mds-motion-cap-' + Math.random().toString(36).slice(2, 9);
+      caption.id = capId;
+      caption.classList.remove('md-motion-caption-raw');
+      caption.classList.add('mds-motion-caption');
+      el.setAttribute('aria-describedby', capId);
+      el.appendChild(caption);
+    }
+    box.replaceWith(el);
+  }
+
   // ---------- entry point render.js's enhance() calls ----------
   function build(root) {
     defineScrolly();
@@ -563,12 +675,14 @@
     defineBeforeAfter();
     defineGallery();
     defineVideo();
+    defineMotion();
     if (!root || !root.querySelectorAll) return;
     Array.prototype.slice.call(root.querySelectorAll('.md-dir[data-dir="scrolly"]')).forEach(upgradeScrolly);
     Array.prototype.slice.call(root.querySelectorAll('.md-dir[data-dir="stat"]')).forEach(upgradeStat);
     Array.prototype.slice.call(root.querySelectorAll('.md-dir[data-dir="before-after"]')).forEach(upgradeBeforeAfter);
     Array.prototype.slice.call(root.querySelectorAll('.md-dir[data-dir="gallery"]')).forEach(upgradeGallery);
     Array.prototype.slice.call(root.querySelectorAll('.md-dir[data-dir="video"]')).forEach(upgradeVideo);
+    Array.prototype.slice.call(root.querySelectorAll('.md-dir[data-dir="motion"]')).forEach(function (box) { upgradeMotion(box, root); });
   }
 
   window.MDShareBlocks = { build: build };

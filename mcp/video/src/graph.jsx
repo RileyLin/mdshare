@@ -1,5 +1,5 @@
 import React from 'react';
-import { useSkin } from './skin.jsx';
+import { useSkin } from './skin-context.jsx';
 
 // Shared node drawing for flow + architecture. `lit` is 0..1 (how much of the "active" look to blend in).
 export const NodeShape = ({ n, lit = 1, glow = 0, scale = 1, fontSize, dim = 1 }) => {
