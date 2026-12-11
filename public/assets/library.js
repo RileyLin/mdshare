@@ -455,6 +455,28 @@
       btn.disabled = false;
     });
     if ($('btn-copy-entry')) $('btn-copy-entry').addEventListener('click', function () { var v = $('entry-link-value').textContent; if (v) navigator.clipboard.writeText(v).then(function () { toast('Copied'); }, function () { toast('Copy failed: select it manually', true); }); });
+    // Delete my account (users other than the owner): a type-to-confirm panel, then POST delete-account.
+    // The download is a plain link to GET /api/auth?action=export (the browser streams it to disk).
+    if ($('btn-delete-open')) {
+      var panel = $('delete-panel'), typed = $('delete-confirm'), go = $('btn-delete-account'), err = $('delete-error');
+      var matches = function () { return typed.value.trim().toLowerCase() === 'delete my account'; };
+      var closePanel = function () { panel.hidden = true; $('btn-delete-open').setAttribute('aria-expanded', 'false'); typed.value = ''; go.disabled = true; err.hidden = true; };
+      $('btn-delete-open').addEventListener('click', function () { panel.hidden = false; $('btn-delete-open').setAttribute('aria-expanded', 'true'); typed.focus(); });
+      $('btn-delete-cancel').addEventListener('click', closePanel);
+      typed.addEventListener('input', function () { go.disabled = !matches(); });
+      typed.addEventListener('keydown', function (e) { if (e.key === 'Enter' && matches()) go.click(); });
+      go.addEventListener('click', async function () {
+        if (!matches()) return;
+        go.disabled = true; typed.disabled = true; go.textContent = 'Deleting…'; err.hidden = true;
+        try {
+          await api('/api/auth?action=delete-account', json('POST', { confirm: typed.value }));
+          location.href = '/?account=deleted';
+        } catch (e) {
+          err.textContent = 'Not deleted: ' + e.message; err.hidden = false;
+          typed.disabled = false; go.disabled = !matches(); go.textContent = 'Delete everything';
+        }
+      });
+    }
     $('btn-signout').addEventListener('click', async function () {
       try { await api('/api/auth', json('POST', { action: 'logout' })); } catch (e) { /* cookie may already be gone */ }
       location.href = '/';

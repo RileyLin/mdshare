@@ -21,6 +21,7 @@ import { installCdnStubs } from './_cdn-stubs.mjs';
 import { runPressShellFlag, runPressShellShelf, runPressShellBook, runPressShellShared, runPressShellFallbacks } from './press-shell.mjs';
 import { runMotionBlock } from './motion-block.mjs';
 import { runP5FixesA } from './p5-fixes-a.mjs';
+import { runAccountData } from './account-data.mjs';
 import { runPressDefaultNoThirdParty, runPressDefaultPhoneTitle, runPressDefaultResolution } from './press-default.mjs';
 import { runRemoteMcpBearer, runRemoteMcpOauth, runRemoteMcpDiscovery } from './remote-mcp.mjs';
 import { runServerImageGenerate, runServerImageQuota, runServerImageFailures } from './server-image.mjs';
@@ -9506,6 +9507,7 @@ const RUNNERS = {
   'media-blocks': runMediaBlocks,
   'motion-block': (ctx, ok) => runMotionBlock(ctx, ok, PS_HELPERS),
   'choose-guide': runChooseGuide,
+  'account-data': (ctx, ok) => runAccountData(ctx, ok, PS_HELPERS),
   'wow-signature-a': runWowSignatureA,
   'wow-signature-c': runWowSignatureC,
   'heading-no-leading-punct': runHeadingPunctuation,
