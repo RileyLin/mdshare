@@ -1,11 +1,11 @@
 // tests/motion-spec.test.mjs: the `:::motion` data pipeline (motion-block-2026-12-10): the YAML subset, the
-// strict spec parser, the responsive scene builders (landscape + real-pixel portrait) and the publish-time check.
+// strict spec parser, the page-view scene builders (real pixels at every width) and the publish-time check.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
 const { parseYamlLite, YAMLError } = await import('../mcp/video/src/lib/yaml-lite.js');
 const { parseMotionSpec, buildMotionScene, transcript, looksLikeFlowchart, MOTION_MAX_BODY } = await import('../mcp/video/src/lib/motion-spec.js');
-const { viewFor, PORTRAIT_BELOW, LANDSCAPE } = await import('../mcp/video/src/lib/view.js');
+const { viewFor, WIDE_FROM, LANDSCAPE } = await import('../mcp/video/src/lib/view.js');
 const { buildScene, VIDEO } = await import('../mcp/video/src/lib/scene.js');
 const { motionChecks, addMotionChecks, splitMotionBlock } = await import('../api/_lib/motion-check.js');
 
@@ -97,43 +97,44 @@ test('labels are data, never markup: <script>/<img onerror> stay inert strings i
 });
 
 // ---------------------------------------------------------------- responsive scenes
-test('landscape: wide containers get the 1280x720 scene exactly as `mdshare-cli video` builds it', () => {
+test('page view: the player builds each scene for the container\'s real width; `mdshare-cli video` (no view) still gets the 1280x720 video', () => {
   for (const [t, body] of Object.entries(SAMPLES)) {
     const a = buildMotionScene(t, body, 1200).scene;
+    assert.equal(a.width, 1200); assert.ok(a.view.page && a.view.wide, `${t}: real-pixel wide view`);
     const spec = parseMotionSpec(t, body);
     const b = buildScene(t, spec, { imageSha256: a.imageSha256 || '' });
-    assert.equal(a.width, VIDEO.width); assert.equal(a.height, VIDEO.height);
-    assert.equal(JSON.stringify(a), JSON.stringify(b), `${t}: the player and the CLI share one scene builder`);
+    assert.equal(b.width, VIDEO.width); assert.equal(b.height, VIDEO.height); assert.ok(!b.view, `${t}: the CLI scene has no page view`);
   }
 });
 
-test('portrait: a phone-width container gets a real-pixel layout (width = container, readable fonts, nothing off canvas)', () => {
-  for (const w of [320, 360, 390, 430, 600, PORTRAIT_BELOW - 1]) {
+test('page view: any container width gets a real-pixel layout (width = container, readable fonts, nothing off canvas)', () => {
+  for (const w of [320, 360, 390, 430, 600, WIDE_FROM - 1, WIDE_FROM, 900, 1280]) {
     for (const [t, body] of Object.entries(SAMPLES)) {
       const { scene } = buildMotionScene(t, body, w);
       assert.equal(scene.width, w, `${t}@${w}: composition width is the container width, so the Player scales it 1:1`);
       assert.ok(scene.height >= 140 && scene.height <= 1400, `${t}@${w}: height ${scene.height}`);
-      assert.ok(scene.view.portrait, `${t}@${w}`);
+      assert.ok(scene.view.page, `${t}@${w}`);
       if (scene.layout) {
-        assert.ok(scene.layout.fontSize >= 12, `${t}@${w}: node font ${scene.layout.fontSize}px`);
+        assert.ok(scene.layout.fontSize >= 13.5, `${t}@${w}: node font ${scene.layout.fontSize}px`);
         for (const n of scene.layout.nodes) assert.ok(n.x >= 0 && n.x + n.w <= w + 0.5 && n.y + n.h <= scene.height, `${t}@${w}: node ${n.id} inside the canvas`);
       }
-      assert.ok(scene.view.capSize >= 16 && scene.view.titleSize >= 20, 'caption/title are real pixels, not a 40 px frame scaled to 27%');
+      assert.ok(scene.view.capSize >= 14 && scene.view.titleSize >= 19, 'caption/title are real pixels, not a 40 px frame scaled down');
     }
   }
 });
 
-test('portrait: a container below 280 px is clamped, and the breakpoint is the one documented', () => {
+test('page view: a container below 280 px is clamped, and the wide breakpoint is the one documented', () => {
   assert.equal(viewFor(100).width, 280);
-  assert.equal(viewFor(PORTRAIT_BELOW).portrait, false);
-  assert.equal(viewFor(PORTRAIT_BELOW - 1).portrait, true);
-  assert.equal(viewFor(1280), LANDSCAPE);
+  assert.equal(viewFor(WIDE_FROM).wide, true);
+  assert.equal(viewFor(WIDE_FROM - 1).wide, false);
+  assert.equal(viewFor(1280).width, 1280); assert.ok(viewFor(1280).page);
+  assert.ok(LANDSCAPE.width === 1280 && !LANDSCAPE.page, 'the video view is frozen');
 });
 
-test('portrait: a graph too wide to read on a phone is refused with the layout message (the island shows the fallback)', () => {
-  const body = 'flowchart TD\n  S[Start] --> A[Alpha]\n  S --> B[Bravo]\n  S --> C[Charlie]\n  S --> D[Delta]\n  S --> E[Echo]';
-  assert.doesNotThrow(() => buildMotionScene('flow', body, 1280));
-  assert.throws(() => buildMotionScene('flow', body, 320), (e) => e.code === 'TOO_LARGE' && /readable/.test(e.message));
+const WIDE_GRAPH = 'flowchart TD\n' + Array.from({ length: 6 }, (_, i) => `  S[Start] --> X${i}[Node ${i} label] --> Y${i}[Next ${i} label] --> Z${i}[Last ${i} label]`).join('\n');
+test('page view: a graph too wide to read on a phone is refused with the layout message (the island shows the fallback)', () => {
+  assert.doesNotThrow(() => buildMotionScene('flow', WIDE_GRAPH, 1280));
+  assert.throws(() => buildMotionScene('flow', WIDE_GRAPH, 320), (e) => e.code === 'TOO_LARGE' && /readable/.test(e.message));
 });
 
 test('Chinese data builds on both layouts (text measured as CJK, no empty lines)', () => {
@@ -160,8 +161,7 @@ test('motionChecks: good blocks are silent, bad data warns on the right line, fe
 });
 
 test('motionChecks: the phone layout is checked too (a graph that only fails at 390 px still warns)', async () => {
-  const body = 'flowchart TD\n' + Array.from({ length: 6 }, (_, i) => `  S[Start] --> X${i}[Node ${i} label]`).join('\n');
-  const w = await motionChecks(`:::motion flow caption="x"\n${body}\n:::\n`);
+  const w = await motionChecks(`:::motion flow caption="x"\n${WIDE_GRAPH}\n:::\n`);
   assert.equal(w.length, 1); assert.match(w[0].message, /phone layout/);
 });
 

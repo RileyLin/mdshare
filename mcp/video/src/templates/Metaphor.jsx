@@ -19,7 +19,7 @@ export const Metaphor = ({ scene, imageDataUrl }) => {
       <AbsoluteFill style={{ background: `linear-gradient(to top, color-mix(in oklab, ${t.ink} 94%, transparent) 0%, color-mix(in oklab, ${t.ink} 55%, transparent) 26%, transparent 52%)` }} />
       {scene.titleLines.length > 0 && <AbsoluteFill style={{ background: `linear-gradient(to bottom, color-mix(in oklab, ${t.ink} 78%, transparent) 0%, transparent 24%)` }} />}
       <Title lines={scene.titleLines} view={V} color={t.paper} shadow="0 1px 14px rgba(0,0,0,.45)" />
-      <div style={{ position: 'absolute', left: V.portrait ? V.pad : 80, right: V.portrait ? V.pad : 80, bottom: V.portrait ? 18 : 56, textAlign: 'center', color: t.paper, fontFamily: t.fontBody, fontSize: V.portrait ? V.capSize : 38, fontWeight: 500, lineHeight: 1.35, opacity: a, transform: `translateY(${(1 - a) * 12}px)`, textShadow: '0 1px 12px rgba(0,0,0,.35)' }}>
+      <div style={{ position: 'absolute', left: V.page ? V.pad : 80, right: V.page ? V.pad : 80, bottom: V.page ? V.pad - 2 : 56, textAlign: 'center', color: t.paper, fontFamily: t.fontBody, fontSize: V.page ? V.capSize + 2 : 38, fontWeight: 500, lineHeight: 1.35, opacity: a, transform: `translateY(${(1 - a) * 12}px)`, textShadow: '0 1px 12px rgba(0,0,0,.35)' }}>
         {c.lines.map((l, i) => <div key={i}>{l}</div>)}
       </div>
     </Frame>

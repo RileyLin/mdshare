@@ -18,7 +18,7 @@ function sizeNode(label, font = BASE_FONT) {
 }
 
 // Returns { layer: Map(id->n), back: Set(edgeIndex) }
-function layerNodes(ids, edges) {
+export function layerNodes(ids, edges) {
   const out = new Map(ids.map((id) => [id, []]));
   edges.forEach((e, i) => { if (out.has(e.from) && out.has(e.to)) out.get(e.from).push({ to: e.to, i }); });
   const state = new Map(); const back = new Set();
@@ -48,7 +48,7 @@ function layerNodes(ids, edges) {
   return { layer, back };
 }
 
-function orderLayers(ids, edges, back, layer) {
+export function orderLayers(ids, edges, back, layer) {
   const maxL = Math.max(0, ...layer.values());
   const cols = Array.from({ length: maxL + 1 }, () => []);
   ids.forEach((id) => cols[layer.get(id)].push(id));
@@ -86,7 +86,7 @@ function placeUnscaled(cols, sizes, orient, gapLayer, gapNode) {
   return { placed, width: orient === 'LR' ? total : crossMax, height: orient === 'LR' ? crossMax : total };
 }
 
-function route(a, b, orient, isBack, bow = 0, drop = 70) {
+export function route(a, b, orient, isBack, bow = 0, drop = 70) {
   const ac = { x: a.x + a.w / 2, y: a.y + a.h / 2 }; const bc = { x: b.x + b.w / 2, y: b.y + b.h / 2 };
   if (isBack) {
     if (orient === 'LR') return [ac.x, a.y + a.h, ac.x, a.y + a.h + drop, bc.x, b.y + b.h + drop, bc.x, b.y + b.h];

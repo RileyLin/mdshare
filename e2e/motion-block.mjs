@@ -58,6 +58,56 @@ async function measureContrast(page, i) {
   }, { texts, b64: png.toString('base64') });
 }
 
+
+// ---- motion-polish (2026-12-11): the layout the reader sees is DESIGNED, not squeezed. Measured on the DOM of the final frame:
+// no two texts overlap, every node's text sits inside its node, no ellipsis anywhere, no edge runs through a box, the caption
+// is whole, and a scene that cannot be drawn says so calmly (no URL, no stack, no retry count).
+async function polishFacts(page, i) {
+  return page.evaluate((i) => {
+    const block = document.querySelectorAll('#content mdshare-motion')[i];
+    const out = { texts: 0, overlaps: [], outside: [], ellipsis: [], edgeThrough: [], clipped: [], nodes: 0, edges: 0, fallback: (block.querySelector('.mds-motion-fallback') || {}).textContent || '' };
+    const stage = block.querySelector('.mds-motion-stage-inner'); if (!stage) return { ...out, noStage: true };
+    const sb = stage.getBoundingClientRect();
+    const texts = [...stage.querySelectorAll('svg text, div')].filter((el) => !el.querySelector('svg, div') && (el.textContent || '').trim());
+    const boxes = texts.map((el) => { const r = el.getBoundingClientRect(); return { el, r, t: el.textContent.trim().slice(0, 24) }; }).filter((b) => b.r.width > 1 && b.r.height > 1);
+    out.texts = boxes.length;
+    for (const b of boxes) {
+      if (b.r.left < sb.left - 1 || b.r.right > sb.right + 1 || b.r.top < sb.top - 1 || b.r.bottom > sb.bottom + 1) out.outside.push(b.t);
+      if (/…/.test(b.el.textContent) || getComputedStyle(b.el).textOverflow === 'ellipsis') out.ellipsis.push(b.t);
+    }
+    for (let a = 0; a < boxes.length; a++) for (let c = a + 1; c < boxes.length; c++) {
+      const p = boxes[a].r; const q = boxes[c].r;
+      const ix = Math.min(p.right, q.right) - Math.max(p.left, q.left); const iy = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
+      if (ix > 2 && iy > 3) out.overlaps.push(`${boxes[a].t} / ${boxes[c].t}`);
+    }
+    // a node's text sits inside the node's own shape
+    const nodes = [...stage.querySelectorAll('g[data-node]')];
+    out.nodes = nodes.length;
+    const nodeBox = new Map();
+    for (const g of nodes) {
+      const shape = g.querySelector('rect, polygon, ellipse'); const text = g.querySelector('text'); if (!shape || !text) continue;
+      const s = shape.getBoundingClientRect(); const t = text.getBoundingClientRect(); nodeBox.set(g.getAttribute('data-node'), s);
+      if (t.left < s.left - 0.5 || t.right > s.right + 0.5 || t.top < s.top - 0.5 || t.bottom > s.bottom + 0.5) out.outside.push(`node text "${text.textContent.trim().slice(0, 16)}" leaves its box`);
+    }
+    // an edge never runs through a box that is not one of its two ends
+    const edges = [...stage.querySelectorAll('g[data-edge]')];
+    out.edges = edges.length;
+    for (const g of edges) {
+      const [from, to] = g.getAttribute('data-edge').split('>'); const path = g.querySelector('path'); if (!path) continue;
+      const m = path.getScreenCTM(); const len = path.getTotalLength();
+      for (let k = 2; k <= 48; k++) {
+        const pt = path.getPointAtLength((len * k) / 50); const x = m.a * pt.x + m.c * pt.y + m.e; const y = m.b * pt.x + m.d * pt.y + m.f;
+        for (const [id, r] of nodeBox) { if (id === from || id === to) { if (k <= 3 || k >= 47) continue; } if (x > r.left + 2 && x < r.right - 2 && y > r.top + 2 && y < r.bottom - 2) { out.edgeThrough.push(`${g.getAttribute('data-edge')} through ${id}`); break; } }
+      }
+    }
+    const cap = block.querySelector('.mds-motion-caption');
+    if (cap) { const r = cap.getBoundingClientRect(); const br = block.getBoundingClientRect(); if (cap.scrollWidth > cap.clientWidth + 1 || r.right > br.right + 1 || r.left < br.left - 1) out.clipped.push('caption'); }
+    out.fallback = (block.querySelector('.mds-motion-fallback') || {}).textContent || '';
+    out.overflow = document.documentElement.scrollWidth - innerWidth;
+    return out;
+  }, i);
+}
+
 async function seed(ctx, h, markdown, ip) {
   const doc = await h.seedPaste(ctx.serverUrl, markdown, { forwardedFor: ip });
   const storagePath = 'u/imgMOT0001.png';
@@ -297,6 +347,48 @@ export async function runMotionBlock(ctx, ok, h) {
     ok(/WenKai|Noto|Songti|SC/i.test(info.family), `CJK: the label's font stack includes the self-hosted CJK families (${info.family.slice(0, 90)})`);
     ok(fontReqs.length > 0, `CJK: the self-hosted CJK font chunks were requested (${fontReqs.length})`);
   }, { viewport: { width: 390, height: 844 }, reducedMotion: 'reduce' });
+
+
+  // ================= polish: the layout is designed (final frame, every look, both widths) =================
+  const POLISH = fs.readFileSync(path.join(E2E_DIR, 'fixtures', 'motion-polish.md'), 'utf8');
+  const polishLooks = [
+    { name: 'press-light', url: '?shell=press', theme: 'light', front: '' },
+    { name: 'press-dark', url: '?shell=press', theme: 'dark', front: '' },
+    { name: 'editorial-light', url: '?shell=classic', theme: 'light', front: '---\nskin: editorial\n---\n' },
+  ];
+  let pIp = 60;
+  for (const look of polishLooks) {
+    const pd = await seed(ctx, h, look.front + POLISH, `10.71.2.${pIp++}`);
+    for (const width of [390, 1280]) {
+      await h.withContext(ctx, async (context) => {
+        await context.addInitScript((theme) => { try { localStorage.setItem('mdshare-theme', theme); } catch { /* ignore */ } }, look.theme);
+        const page = await h.openOwner(ctx, context, `/v/${pd.id}${look.url}`);
+        await h.waitRendered(page);
+        const n = await page.locator('#content mdshare-motion').count();
+        ok(n === 8, `polish ${look.name} ${width}px: all 8 blocks upgraded (${n})`);
+        for (let i = 0; i < 8; i++) {
+          await toBlock(page, i);
+          ok(await waitState(page, i, i === 7 ? /error/ : /static/, 15000), `polish ${look.name} ${width}px #${i}: settled`);
+          await page.waitForTimeout(200);
+          const f = await polishFacts(page, i);
+          const tag = `polish ${look.name} ${width}px #${i} (${TEMPLATES[[0, 1, 2, 3, 0, 2, 1, 4][i]]})`;
+          if (i === 7) {
+            ok(/could not be drawn/.test(f.fallback) && !/http|maxRetries|server-side|Error loading|127\.0\.0\.1|localhost|\bat \w+\(/.test(f.fallback) && /这张图片不存在/.test(f.fallback), `${tag}: a missing image gives a calm note + the captions, no URL / retries / stack (${JSON.stringify(f.fallback.slice(0, 110))})`);
+            continue;
+          }
+          ok(f.texts >= 2, `${tag}: drawn text found (${f.texts})`);
+          ok(f.overlaps.length === 0, `${tag}: no two texts overlap (${f.overlaps.slice(0, 3).join('; ')})`);
+          ok(f.outside.length === 0, `${tag}: every text is inside the stage and inside its node (${f.outside.slice(0, 3).join('; ')})`);
+          ok(f.ellipsis.length === 0, `${tag}: nothing is ellipsized (${f.ellipsis.slice(0, 3).join('; ')})`);
+          ok(f.edgeThrough.length === 0, `${tag}: no edge runs through a box (${f.edgeThrough.slice(0, 3).join('; ')})`);
+          ok(f.clipped.length === 0, `${tag}: the caption is whole`);
+          ok(f.overflow <= 0, `${tag}: no sideways scroll`);
+          if ([0, 3, 4].includes(i)) ok(f.nodes >= 3 && f.edges >= 2, `${tag}: nodes and edges are drawn and measurable (${f.nodes}/${f.edges})`);
+          await shot(page, i, `polish-${look.name}-${width}-${i}`);
+        }
+      }, { viewport: { width, height: width < 600 ? 844 : 900 }, reducedMotion: 'reduce', isMobile: width < 600, hasTouch: width < 600 });
+    }
+  }
 
   fs.writeFileSync(path.join(path.dirname(ctx.proofPath), 'motion-block.json'), JSON.stringify(report, null, 2));
 }

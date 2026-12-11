@@ -52,9 +52,9 @@ export function buildMotionScene(template, body, containerWidth) {
 export function transcript(scene) {
   const j = (l) => (l || []).join(' ');
   switch (scene.template) {
-    case 'flow': return [...scene.steps.map((s) => j(s.caption)), j(scene.outroCaption)].filter(Boolean);
+    case 'flow': return [...scene.steps.map((s) => s.sr || j(s.caption)), j(scene.outroCaption)].filter(Boolean);
     case 'timeline': return scene.events.map((e) => [e.when, e.title].filter(Boolean).join(': '));
-    case 'architecture': return scene.steps.map((s) => j(s.caption));
+    case 'architecture': return scene.steps.map((s) => s.sr || j(s.caption));
     case 'compare': return scene.items.map((i) => `${i.label}: ${i.display}${i.note ? ` (${i.note})` : ''}`).concat(scene.delta ? [scene.delta.text] : []);
     default: return scene.captions.map((c) => j(c.lines));
   }

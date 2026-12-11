@@ -6,12 +6,13 @@
 // React only ever draws the validated scene as SVG/text nodes: no HTML string is ever injected.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createPortal } from 'react-dom';
 import { Player, Thumbnail } from '@remotion/player';
 import { SkinContext } from '../../mcp/video/src/skin-context.jsx';
 import { readTokens } from '../../mcp/video/src/lib/tokens.js';
 import { TEMPLATE_COMPONENTS } from '../../mcp/video/src/Templates.jsx';
 import { buildMotionScene, transcript } from '../../mcp/video/src/lib/motion-spec.js';
-import { PORTRAIT_BELOW } from '../../mcp/video/src/lib/view.js';
+import { setMeasurer } from '../../mcp/video/src/lib/text.js';
 
 const VERSION = '1';
 
@@ -83,12 +84,51 @@ const SceneView = ({ scene, imageUrl }) => {
   return <T scene={scene} imageDataUrl={imageUrl} />;
 };
 
-const Fallback = ({ message, body }) => (
+// A calm, readable fallback: one friendly line (never a URL, a stack or a retry count), then the data in a form a person can read.
+// Spec errors (SpecError / YAMLError / TOO_LARGE) carry a useful, safe message; anything else is described, not quoted.
+const SAFE = (e) => !!e && (e.code === 'SPEC' || e.code === 'TOO_LARGE');
+const REASON = { image: "The picture for this animation isn't available right now.", draw: 'Something went wrong while drawing it.', data: 'The data could not be read.' };
+const Fallback = ({ message, body, lines }) => (
   <div className="mds-motion-fallback" role="note">
-    <p><strong>This animation could not be drawn.</strong> {message}</p>
-    {body ? <pre><code>{body}</code></pre> : null}
+    <p><strong>This animation could not be drawn here.</strong> {message}</p>
+    {lines && lines.length ? <ol className="mds-motion-fb-list">{lines.map((l, i) => <li key={i}>{l}</li>)}</ol> : body ? <pre><code>{body}</code></pre> : null}
   </div>
 );
+
+// Measure text with the page's real fonts (canvas), so boxes fit the glyphs the reader sees; Node uses a heuristic.
+let measureCtx = null;
+function installMeasurer(tokens) {
+  if (!measureCtx) { const c = document.createElement('canvas'); measureCtx = c.getContext('2d'); }
+  const fam = { body: tokens.fontBody, head: tokens.fontHead, mono: tokens.fontMono };
+  setMeasurer((text, size, weight, role) => { measureCtx.font = `${weight || 500} ${size}px ${fam[role] || fam.body}`; return measureCtx.measureText(text).width; });
+}
+// Wait (briefly) until the fonts this text needs are loaded, so the first layout is measured with the real glyphs.
+function useFontsEpoch(tokens, text) {
+  const [epoch, setEpoch] = useState(0);
+  useEffect(() => {
+    let alive = true; const fonts = document.fonts; if (!fonts || !fonts.load) { setEpoch(1); return undefined; }
+    const sample = String(text).slice(0, 600);
+    const loads = [];
+    for (const [fam, w] of [[tokens.fontBody, 500], [tokens.fontBody, 600], [tokens.fontHead, 600], [tokens.fontHead, 700]]) loads.push(fonts.load(`${w} 16px ${fam}`, sample).catch(() => []));
+    // First layout after at most 250 ms (the page has usually loaded these glyphs already); re-measured once the fonts really arrive.
+    const all = Promise.all(loads);
+    Promise.race([all, new Promise((r) => setTimeout(r, 250))]).then(() => { if (alive) setEpoch((e) => e + 1); });
+    all.then(() => { if (alive) setEpoch((e) => e + 1); });
+    return () => { alive = false; };
+  }, [tokens.fontBody, tokens.fontHead, text]);
+  return epoch;
+}
+// 'loading' | 'ok' | 'error' for a picture, decided BEFORE the Player mounts, so a missing image never reaches Remotion's error path.
+function useImageStatus(url) {
+  const [st, setSt] = useState(url ? 'loading' : 'ok');
+  useEffect(() => {
+    if (!url) { setSt('ok'); return undefined; }
+    let alive = true; setSt('loading');
+    const im = new Image(); im.onload = () => alive && setSt('ok'); im.onerror = () => alive && setSt('error'); im.src = url;
+    return () => { alive = false; im.onload = im.onerror = null; };
+  }, [url]);
+  return st;
+}
 
 function MotionBlock({ host, template, body, ttff0 }) {
   const stageRef = useRef(null);
@@ -96,12 +136,16 @@ function MotionBlock({ host, template, body, ttff0 }) {
   const tokens = useLiveTokens(host.current ? host : stageRef);
   const animate = useAnimate();
   const rawW = useWidth(stageRef);
-  const w = rawW >= PORTRAIT_BELOW ? 1280 : Math.max(280, Math.round(rawW / 8) * 8);
+  const w = Math.max(280, Math.min(1280, Math.round(rawW / 4) * 4)); // the scene is laid out for the real width, in real pixels
+  const epoch = useFontsEpoch(tokens, body);
   const built = useMemo(() => {
-    if (!rawW) return null;
-    try { return buildMotionScene(template, body, rawW >= PORTRAIT_BELOW ? 1280 : w); } catch (e) { return { error: String((e && e.message) || e).slice(0, 300) }; }
+    if (!rawW || !epoch) return null;
+    installMeasurer(tokens);
+    try { return buildMotionScene(template, body, w); } catch (e) { return { error: SAFE(e) ? String(e.message).slice(0, 300) : REASON.data }; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [template, body, w, rawW > 0]);
+  }, [template, body, w, epoch, tokens.fontBody, tokens.fontHead, tokens.fontMono]);
+  const imageUrl = built && built.imageId ? `/api/media/${built.imageId}` : '';
+  const imageStatus = useImageStatus(imageUrl);
   const state = (s) => { host.current && host.current.setAttribute('data-state', s); };
   const [playing, setPlaying] = useState(false);
   const [ended, setEnded] = useState(false);
@@ -133,7 +177,7 @@ function MotionBlock({ host, template, body, ttff0 }) {
     const raf1 = requestAnimationFrame(() => { raf2 = requestAnimationFrame(() => { flags.current.ready = true; sync(); }); });
     return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2); flags.current.ready = false; p.removeEventListener('play', onPlay); p.removeEventListener('pause', onPause); p.removeEventListener('ended', onEnded); p.removeEventListener('frameupdate', onFrame); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [animate, !!scene, sync]);
+  }, [animate, !!scene && imageStatus === 'ok', sync]);
 
   // visible >= 35% -> play; offscreen -> pause
   useEffect(() => {
@@ -145,18 +189,18 @@ function MotionBlock({ host, template, body, ttff0 }) {
     }, { threshold: [0, 0.35, 0.6, 1] });
     io.observe(el);
     return () => io.disconnect();
-  }, [sync, animate, !!scene]);
+  }, [sync, animate, !!scene && imageStatus === 'ok']);
 
   // first frame painted -> data-ttff (ms since the host started loading the island)
   useEffect(() => {
-    if (!scene || !host.current || host.current.hasAttribute('data-ttff')) return undefined;
+    if (!scene || imageStatus !== 'ok' || !host.current || host.current.hasAttribute('data-ttff')) return undefined;
     const id = requestAnimationFrame(() => requestAnimationFrame(() => {
       if (host.current && !host.current.hasAttribute('data-ttff')) host.current.setAttribute('data-ttff', String(Math.round(performance.now() - ttff0)));
     }));
     return () => cancelAnimationFrame(id);
-  }, [!!scene, ttff0, host]);
+  }, [!!scene && imageStatus === 'ok', ttff0, host]);
 
-  useEffect(() => { if (built && built.error) state('error'); else if (scene && !animate) state('static'); });
+  useEffect(() => { if (built && built.error) state('error'); else if (scene && imageStatus === 'error') state('error'); else if (scene && imageStatus === 'ok' && !animate) state('static'); });
 
   const toggle = () => {
     const p = playerRef.current; if (!p) return;
@@ -166,11 +210,18 @@ function MotionBlock({ host, template, body, ttff0 }) {
   };
   const replay = () => { const p = playerRef.current; if (!p) return; const f = flags.current; f.userPaused = false; f.ended = false; p.seekTo(0); p.play(); };
 
+  const ctlHost = host.current ? host.current.querySelector(':scope > .mds-motion-foot .mds-motion-ctl') : null;
   let inner = null;
   if (built && built.error) inner = <Fallback message={built.error} body={body} />;
-  else if (scene) {
-    const imageUrl = built.imageId ? `/api/media/${built.imageId}` : '';
-    const common = { component: SceneView, inputProps: { scene, imageUrl }, durationInFrames: scene.durationInFrames, fps: scene.fps, compositionWidth: scene.width, compositionHeight: scene.height, style: { width: '100%', display: 'block' }, errorFallback: ({ error }) => <Fallback message={String(error && error.message).slice(0, 200)} body={body} /> };
+  else if (scene && imageStatus === 'error') inner = <Fallback message={REASON.image} lines={transcript(scene)} />;
+  else if (scene && imageStatus === 'ok') {
+    const common = { component: SceneView, inputProps: { scene, imageUrl }, durationInFrames: scene.durationInFrames, fps: scene.fps, compositionWidth: scene.width, compositionHeight: scene.height, style: { width: '100%', display: 'block' }, errorFallback: () => <Fallback message={REASON.draw} lines={transcript(scene)} /> };
+    const controls = animate ? (
+      <div className="mds-motion-controls">
+        <button type="button" className="mds-motion-btn" data-act={ended ? 'replay' : playing ? 'pause' : 'play'} onClick={toggle} aria-label={ended ? 'Replay animation' : playing ? 'Pause animation' : 'Play animation'}><i aria-hidden="true" />{ended ? 'Replay' : playing ? 'Pause' : 'Play'}</button>
+        {!ended && <button type="button" className="mds-motion-btn" data-act="restart" onClick={replay} aria-label="Restart animation"><i aria-hidden="true" />Restart</button>}
+      </div>
+    ) : null;
     inner = (
       <>
         {animate ? (
@@ -180,12 +231,7 @@ function MotionBlock({ host, template, body, ttff0 }) {
         ) : (
           <div className="mds-motion-stage-inner mds-motion-static"><Thumbnail {...common} frameToDisplay={Math.min(scene.durationInFrames - 1, scene.posterFrame || scene.durationInFrames - 1)} /></div>
         )}
-        {animate && (
-          <div className="mds-motion-controls">
-            <button type="button" className="mds-motion-btn" onClick={toggle} aria-label={ended ? 'Replay animation' : playing ? 'Pause animation' : 'Play animation'}>{ended ? 'Replay' : playing ? 'Pause' : 'Play'}</button>
-            {!ended && <button type="button" className="mds-motion-btn" onClick={replay} aria-label="Restart animation">Restart</button>}
-          </div>
-        )}
+        {controls && (ctlHost ? createPortal(controls, ctlHost) : controls)}
         <ol className="mds-motion-sr">{transcript(scene).map((l, i) => <li key={i}>{l}</li>)}</ol>
       </>
     );

@@ -3,7 +3,8 @@
 // only draws it. Keeping this out of the browser makes it unit-testable and hashable.
 import { parseMermaidFlow } from './mermaid-flow.js';
 import { layoutGraph } from './layout.js';
-import { wrapText, textWidth } from './text.js';
+import { layoutPageGraph, roundedPath, resample, pillOf } from './layout-page.js';
+import { wrapText, textWidth, widest } from './text.js';
 import { formatValue } from './format.js';
 import { LANDSCAPE, titleZone, captionZone } from './view.js';
 
@@ -20,25 +21,148 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 function captionLines(text, v = LANDSCAPE) {
   const { capSize: size, capW: maxWidth, capLines: maxLines } = v;
   const lines = wrapText(text, size, maxWidth);
-  if (lines.length <= maxLines) return lines;
+  if (v.page || lines.length <= maxLines) return lines; // the page view never shortens text
   const kept = lines.slice(0, maxLines);
   kept[maxLines - 1] = kept[maxLines - 1].replace(/[\s,.;:，。；：、]*$/, '') + '…';
   return kept;
 }
-function titleLines(text, v = LANDSCAPE) { return text ? wrapText(text, v.titleSize, v.titleW).slice(0, v.titleLines) : []; }
+function titleLines(text, v = LANDSCAPE) { return text ? (v.page ? wrapText(text, v.titleSize, v.titleW, 600, 'head') : wrapText(text, v.titleSize, v.titleW).slice(0, v.titleLines)) : []; }
 const maxLinesOf = (lists) => Math.max(1, ...lists.map((l) => l.length));
-// Portrait graphs: top-down only, real-pixel fonts, the width decides the scale and the height follows.
-function portraitGraph(nodes, edges, v, top) {
-  const opts = { orients: ['TD'], direction: 'TD', font: 16, minFont: 12, maxScale: 1.15, gapLayer: 46, gapNode: 14, fitHeight: true };
-  let area = { x: v.pad, y: top, w: v.width - 2 * v.pad, h: 0 };
-  let lay = layoutGraph(nodes, edges, area, opts);
-  if (lay.edges.some((e) => e.back)) { area = { ...area, w: area.w - 52 }; lay = layoutGraph(nodes, edges, area, opts); } // room for the loop-back curve
-  return lay;
-}
-
 function finish(scene) {
   need(scene.durationInFrames <= VIDEO.maxFrames, `video would be ${(scene.durationInFrames / VIDEO.fps).toFixed(1)} s; the limit is ${VIDEO.maxSeconds} s. Use fewer steps.`);
   return { fps: VIDEO.fps, width: VIDEO.width, height: VIDEO.height, ...scene };
+}
+
+// ================================================================ page view (the in-page player, real pixels)
+// One system for every template: title (head, 600) + mono counter, hairline shapes, generous padding, the
+// scene sized for the container's real width. Text is never shortened: it wraps as far as it needs to.
+const MONO_W = 0.6; // mono glyph width in em (the date line of a timeline card)
+const bottomOf = (v, rows) => (rows ? captionZone(v, rows) : v.pad);
+const minWideH = (v) => (v.wide ? Math.round(v.width * 0.46) : 176);
+
+function flowPage({ nodes, edges, captions, title, tl, direction, outro }, v) {
+  const nodeById = new Map(nodes.map((n) => [n.id, n]));
+  const explicit = (id) => optStr(captions[id], 300) || nodeById.get(id).caption || ''; // auto captions ('yes: Return...') only restate the diagram: not drawn in the page
+  const capLines = new Map(nodes.map((n) => [n.id, explicit(n.id) ? captionLines(explicit(n.id), v) : []]));
+  const outroCaption = outro ? captionLines(outro, v) : [];
+  const rows = Math.max(0, outroCaption.length, ...[...capLines.values()].map((l) => l.length));
+  const top = titleZone(v, tl); const bottom = bottomOf(v, rows);
+  const layout = layoutPageGraph(nodes, edges, v, { top, bottom, minH: minWideH(v), direction });
+  const order = layout.nodes.map((n) => n.id); const stepOf = new Map(order.map((id, i) => [id, i])); const N = order.length;
+  const intro = 36; const outro_ = 78;
+  const stepF = clamp(Math.floor((VIDEO.maxFrames - 40 - intro - outro_) / N), 27, 66);
+  const steps = order.map((id, i) => {
+    const inc = layout.edges.map((e, k) => ({ e, k })).filter(({ e }) => e.to === id && !e.back && stepOf.get(e.from) < i);
+    const backs = layout.edges.map((e, k) => ({ e, k })).filter(({ e }) => e.back && Math.max(stepOf.get(e.from), stepOf.get(e.to)) === i);
+    const lab = inc.find(({ e }) => e.label)?.e.label; const n = nodeById.get(id);
+    return { node: id, edges: inc.map((x) => x.k), backEdges: backs.map((x) => x.k), start: intro + i * stepF, travel: inc.length ? Math.round(stepF * 0.45) : 0, caption: capLines.get(id), sr: explicit(id) || (lab ? `${lab}: ${n.label}` : n.label) };
+  });
+  const total = intro + N * stepF + outro_;
+  return finish({ template: 'flow', title, titleLines: tl, layout, steps, intro, stepFrames: stepF, outroFrom: intro + N * stepF, outroCaption, durationInFrames: total, posterFrame: total - 12, width: v.width, height: Math.max(minWideH(v), layout.contentBottom + bottom), view: v });
+}
+
+function comparePage({ items, delta, tl, caption }, v) {
+  const n = items.length; const W = v.width;
+  const numSize = v.wide ? 32 : 26; const labelSize = v.wide ? 15 : 14; const noteSize = 12.5; const lh = labelSize * 1.3;
+  const deltaW = delta ? Math.ceil(textWidth(delta.text, v.wide ? 22 : 19, 700, 'head')) + 34 : 0; const deltaH = v.wide ? 40 : 34;
+  const sideDelta = !!delta && v.wide;
+  const areaW = W - 2 * v.pad - (sideDelta ? deltaW + 28 : 0);
+  const slot = Math.min(v.wide ? 230 : 190, areaW / n);
+  const top = titleZone(v, tl); const bottom = bottomOf(v, caption.length);
+  if (slot < 96) {
+    // many bars on a narrow screen: one row per item (label above, bar below, value at the bar's end), nothing squeezed
+    const valSize = 18; const barH = 14; const rowGap = 16; const inner = W - 2 * v.pad;
+    const valW = Math.max(...items.map((it) => textWidth(it.display, valSize, 700, 'head'))) + 10;
+    let y = top + 2;
+    const rows = items.map((it) => {
+      it.labelLines = wrapText(it.label, labelSize, inner, 600); it.noteLines = it.note ? wrapText(it.note, noteSize, inner) : [];
+      const labelY = y + labelSize; const noteY = labelY + (it.labelLines.length - 1) * lh + noteSize * 1.5; const barY = (it.noteLines.length ? noteY + (it.noteLines.length - 1) * noteSize * 1.4 : labelY + (it.labelLines.length - 1) * lh) + 8;
+      const r = { labelY, noteY, barY }; y = barY + barH + rowGap; return r;
+    });
+    return { width: W, height: Math.round(y - rowGap + bottom), view: v, p: { mode: 'rows', rows, labelSize, noteSize, lh, barH, barX: v.pad, barMaxW: inner - valW, valSize, delta: null } };
+  }
+  items.forEach((it) => { it.labelLines = wrapText(it.label, labelSize, slot - 14, 600); it.noteLines = it.note ? wrapText(it.note, noteSize, slot - 10) : []; });
+  const barW = Math.round(clamp(slot * 0.46, 34, v.wide ? 120 : 86));
+  const deltaRow = delta && !sideDelta ? deltaH + 14 : 0;
+  const rowsLabel = Math.max(...items.map((it) => it.labelLines.length * lh + (it.noteLines.length ? it.noteLines.length * noteSize * 1.4 + 2 : 0)));
+  let maxH = v.wide ? 200 : 150;
+  const chartTop = top + deltaRow + numSize + 10;
+  const height0 = chartTop + maxH + 14 + rowsLabel + bottom;
+  const minH = minWideH(v);
+  if (height0 < minH) maxH += Math.min(80, minH - height0);
+  const base = chartTop + maxH;
+  const x0 = v.pad + (areaW - slot * n) / 2;
+  return { width: W, height: Math.round(base + 14 + rowsLabel + bottom), view: v, p: { mode: 'cols', base, maxH, slot, barW, x0, numSize, labelSize, noteSize, lh, delta: delta ? { w: deltaW, h: deltaH, size: v.wide ? 22 : 19, cx: sideDelta ? x0 + slot * n + 28 + deltaW / 2 : W / 2, cy: sideDelta ? base - maxH * 0.55 : top + deltaH / 2 } : null } };
+}
+
+function timelinePage({ events, tl }, v) {
+  const n = events.length; const W = v.width; const tf = v.font; const df = 12.5; const padX = 14;
+  const rows = Math.max(0, ...events.map((e) => (e.detail ? e.caption.length : 0)));
+  events.forEach((e) => { if (!e.detail) e.caption = []; });
+  const top = titleZone(v, tl); const bottom = bottomOf(v, rows);
+  const avail = W - 2 * v.pad;
+  const cwFit = Math.floor((2 * avail / Math.max(1, n - 1) - 14) / (1 + 2 / Math.max(1, n - 1)));
+  const cw = Math.min(228, cwFit);
+  const horizontal = v.wide || cw >= 150;
+  if (horizontal && n > 1 && cw >= 124) {
+    const gap = (avail - cw) / (n - 1); const conn = 26;
+    events.forEach((e, i) => {
+      e.pageLines = wrapText(e.title, tf, cw - 2 * padX, 600);
+      e.cardW = cw; e.cardH = Math.round(12 + 16 + 6 + e.pageLines.length * tf * 1.3 + 12);
+      e.x = Math.round(v.pad + cw / 2 + gap * i); e.side = i % 2 === 0 ? 'up' : 'down'; e.last = i === n - 1; e.cardX = Math.round(e.x - cw / 2);
+    });
+    const upH = Math.max(0, ...events.filter((e) => e.side === 'up').map((e) => e.cardH)); const dnH = Math.max(0, ...events.filter((e) => e.side === 'down').map((e) => e.cardH));
+    let baseline = top + (upH ? upH + conn : 14); let H = baseline + (dnH ? conn + dnH : 14) + bottom;
+    const minH = minWideH(v); if (H < minH) { const extra = (minH - H) / 2; baseline += extra; H = minH; }
+    events.forEach((e) => { e.cardY = Math.round(e.side === 'up' ? baseline - conn - e.cardH : baseline + conn); });
+    return { width: W, height: Math.round(H), view: v, mode: 'h', events, p: { baseline: Math.round(baseline), conn, x0: v.pad, x1: W - v.pad, dateSize: df, titleSize: tf, padX } };
+  }
+  // vertical rail: one card per event, stacked
+  const railX = v.pad + 6; const cardX = v.pad + 30; const cardW = W - v.pad - cardX; let y = top + 2;
+  events.forEach((e, i) => {
+    e.pageLines = wrapText(e.title, tf, cardW - 2 * padX, 600);
+    e.cardW = cardW; e.cardX = cardX; e.cardH = Math.round(10 + 16 + 4 + e.pageLines.length * tf * 1.3 + 10); e.cardY = Math.round(y); e.last = i === n - 1;
+    y += e.cardH + 12;
+  });
+  const first = events[0]; const lastE = events[n - 1];
+  return { width: W, height: Math.round(y - 12 + bottom), view: v, mode: 'v', events, p: { railX, top: first.cardY + first.cardH / 2, bottom: lastE.cardY + lastE.cardH / 2, dateSize: df, titleSize: tf, padX } };
+}
+
+function archPage({ nodes, flows, layEdges, t, tl, direction }, v) {
+  const rows = Math.max(0, ...flows.map((f) => (f.caption ? captionLines(f.caption, v).length : 0)));
+  const top = titleZone(v, tl); const bottom = bottomOf(v, rows);
+  const layout = layoutPageGraph(nodes, layEdges.map((e) => ({ ...e, label: '' })), v, { top, bottom, minH: minWideH(v), direction, gapHint: Math.max(0, ...flows.map((f) => (f.label ? pillOf(f.label, 12).w : 0))) + 44 });
+  const rect = new Map(layout.nodes.map((n) => [n.id, n]));
+  const pairs = new Set(flows.map((f) => `${f.from}>${f.to}`));
+  const lines = []; const lineIdx = new Map();
+  const lineFor = (a, b) => {
+    const key = `${a}>${b}`; if (lineIdx.has(key)) return lineIdx.get(key);
+    const ra = rect.get(a); const rb = rect.get(b);
+    const le = layout.edges.find((e) => (e.from === a && e.to === b) || (e.from === b && e.to === a));
+    let d; let pts;
+    if (le && le.poly && le.long) {
+      const poly = le.from === a ? le.poly : [...le.poly].reverse();
+      const rp = roundedPath(poly, 10); d = rp.d; pts = rp.samples;
+    } else {
+      const ca = [ra.x + ra.w / 2, ra.y + ra.h / 2]; const cb = [rb.x + rb.w / 2, rb.y + rb.h / 2];
+      const len = Math.hypot(cb[0] - ca[0], cb[1] - ca[1]) || 1; const nx = -(cb[1] - ca[1]) / len; const ny = (cb[0] - ca[0]) / len;
+      const off = pairs.has(`${b}>${a}`) ? 6 : 0;
+      const pa = [ca[0] + nx * off, ca[1] + ny * off]; const pb = [cb[0] + nx * off, cb[1] + ny * off];
+      const s = clipToRect(pa, pb, ra); const e = clipToRect(pb, pa, rb);
+      const rd = (x) => Math.round(x * 10) / 10;
+      d = `M ${rd(s[0])} ${rd(s[1])} L ${rd(e[0])} ${rd(e[1])}`; pts = resample([[s[0], s[1]], [e[0], e[1]]], 40);
+    }
+    const end = pts[pts.length - 1]; const p0 = pts[pts.length - 3] || pts[0];
+    lines.push({ from: a, to: b, d, pts, end, angle: Math.round((Math.atan2(end[1] - p0[1], end[0] - p0[0]) * 1800) / Math.PI) / 10, reply: false });
+    lineIdx.set(key, lines.length - 1); return lines.length - 1;
+  };
+  const intro = 36; const N = flows.length; const stepF = clamp(Math.floor((VIDEO.maxFrames - 40 - intro - 84) / N), 36, 72);
+  const steps = flows.map((f, i) => {
+    const li = lineFor(f.from, f.to); if (f.reply) lines[li].reply = true;
+    return { line: li, from: f.from, to: f.to, label: f.label, pill: f.label ? pillOf(f.label, 12, 'mono') : null, reply: f.reply, start: intro + i * stepF, caption: f.caption ? captionLines(f.caption, v) : [], sr: f.caption || `${rect.get(f.from).label} → ${rect.get(f.to).label}${f.label ? `: ${f.label}` : ''}` };
+  });
+  const total = intro + N * stepF + 84;
+  return finish({ template: 'architecture', title: t, titleLines: tl, layout: { nodes: layout.nodes, fontSize: layout.fontSize, lineH: layout.lineH }, lines, steps, intro, stepFrames: stepF, durationInFrames: total, posterFrame: total - 12, width: v.width, height: Math.max(minWideH(v), layout.contentBottom + bottom), view: v });
 }
 
 // ---------------------------------------------------------------- flow
@@ -62,7 +186,8 @@ export function buildFlowScene(spec, v = LANDSCAPE) {
   const captions = { ...mCaptions, ...(spec.captions && typeof spec.captions === 'object' ? spec.captions : {}) };
   const hasTitle = !!title;
   const tl = titleLines(title, v);
-  const layout = v.portrait ? portraitGraph(nodes, edges, v, titleZone(v, tl)) : layoutGraph(nodes, edges, { x: 56, y: hasTitle ? 128 : 70, w: 1168, h: hasTitle ? 400 : 460 }, { direction });
+  if (v.page) return flowPage({ nodes, edges, captions, title, tl, direction, outro: optStr(spec.outro, 400) }, v);
+  const layout = layoutGraph(nodes, edges, { x: 56, y: hasTitle ? 128 : 70, w: 1168, h: hasTitle ? 400 : 460 }, { direction });
   const order = layout.nodes.map((n) => n.id);
   const stepOf = new Map(order.map((id, i) => [id, i]));
   const N = order.length;
@@ -80,10 +205,9 @@ export function buildFlowScene(spec, v = LANDSCAPE) {
   const total = intro + N * stepF + outro;
   const outroText = optStr(spec.outro, 200);
   const outroCaption = outroText ? captionLines(outroText, v) : [];
-  const portrait = v.portrait ? { width: v.width, height: Math.round(titleZone(v, tl) + layout.contentH + 16 + captionZone(v, maxLinesOf([...steps.map((s) => s.caption), outroCaption]))), view: v } : {};
   return finish({
     template: 'flow', title, titleLines: tl, layout, steps, intro, stepFrames: stepF, outroFrom: intro + N * stepF,
-    outroCaption, durationInFrames: total, posterFrame: total - 12, ...portrait,
+    outroCaption, durationInFrames: total, posterFrame: total - 12,
   });
 }
 
@@ -100,7 +224,7 @@ export function buildCompareScene(spec, v = LANDSCAPE) {
   if (!items.some((it) => it.highlight)) items[items.length - 1].highlight = true;
   const max = Math.max(...items.map((i) => i.value), 1e-9);
   const intro = 24; const per = 30; const grow = 54;
-  items.forEach((it, i) => { it.start = intro + i * per; it.grow = grow; it.display = formatValue(it.value, fmt); it.labelLines = wrapText(it.label, v.portrait ? 15 : 26, v.portrait ? Math.min(170, (v.width - 2 * v.pad) / items.length) - 8 : 760 / items.length).slice(0, 2); });
+  items.forEach((it, i) => { it.start = intro + i * per; it.grow = grow; it.display = formatValue(it.value, fmt); it.labelLines = wrapText(it.label, 26, 760 / items.length).slice(0, 2); });
   let delta = null;
   if (items.length === 2 && spec.delta !== false && items[0].value > 0) {
     const pct = ((items[1].value - items[0].value) / items[0].value) * 100;
@@ -109,18 +233,10 @@ export function buildCompareScene(spec, v = LANDSCAPE) {
   const lastEnd = intro + (items.length - 1) * per + grow + (delta ? 30 : 0);
   const total = Math.max(300, lastEnd + 120);
   const title = optStr(spec.title, 120);
-  const tl = titleLines(title, v);
+  const tl = titleLines(title, v.page ? { ...v, titleW: v.width - 2 * v.pad } : v);
   const caption = spec.caption ? captionLines(optStr(spec.caption, 200), v) : [];
-  let portrait = {};
-  if (v.portrait) {
-    const n = items.length; const slot = Math.min(170, (v.width - 2 * v.pad) / n); const barW = Math.min(96, Math.round(slot * 0.6));
-    const deltaY = titleZone(v, tl) + 30; const numSize = 26; const maxH = 190;
-    const base = titleZone(v, tl) + (delta ? 64 : 0) + numSize + 14 + maxH;
-    const labelRows = maxLinesOf(items.map((i) => i.labelLines)) + (items.some((i) => i.note) ? 1 : 0);
-    const height = Math.round(base + 14 + labelRows * 19 + 14 + (caption.length ? captionZone(v, caption.length) : 6));
-    portrait = { width: v.width, height, view: v, p: { base, maxH, slot, barW, x0: (v.width - slot * n) / 2, deltaY, numSize, labelSize: 15, noteSize: 13 } };
-  }
-  return finish({ template: 'compare', title, titleLines: tl, items, max, fmt, delta, caption, source: optStr(spec.source, 120), captionFrom: intro, durationInFrames: total, posterFrame: total - 12, ...portrait });
+  if (v.page) return finish({ ...comparePage({ items, max, fmt, delta, title, tl, caption }, v), template: 'compare', title, titleLines: tl, items, max, fmt, delta, caption, source: optStr(spec.source, 120), captionFrom: intro, durationInFrames: total, posterFrame: total - 12 });
+  return finish({ template: 'compare', title, titleLines: tl, items, max, fmt, delta, caption, source: optStr(spec.source, 120), captionFrom: intro, durationInFrames: total, posterFrame: total - 12 });
 }
 
 // ---------------------------------------------------------------- timeline
@@ -133,20 +249,14 @@ export function buildTimelineScene(spec, v = LANDSCAPE) {
   const intro = 36; const stepF = clamp(Math.floor((VIDEO.maxFrames - 40 - intro - 84) / n), 45, 72);
   const events = spec.events.map((e, i) => {
     const title = str(String(e.title ?? ''), 80, `events[${i}].title`);
-    const pCardW = v.width - 50 - v.pad;
-    return { when: optStr(String(e.when ?? ''), 24), title, titleLines: v.portrait ? wrapText(title, 15, pCardW - 24).slice(0, 3) : wrapText(title, 26, cardW - 28).slice(0, 2), x: Math.round(x0 + gap * i), side: i % 2 === 0 ? 'up' : 'down', start: intro + i * stepF, caption: captionLines(optStr(e.detail, 200) || title, v) };
+    const detail = optStr(e.detail, 200);
+    return { when: optStr(String(e.when ?? ''), 24), title, titleLines: wrapText(title, 26, cardW - 28).slice(0, 2), x: Math.round(x0 + gap * i), side: i % 2 === 0 ? 'up' : 'down', start: intro + i * stepF, caption: captionLines(detail || title, v), detail };
   });
   const total = intro + n * stepF + 84;
   const t = optStr(spec.title, 120);
   const tl = titleLines(t, v);
-  let portrait = {};
-  if (v.portrait) {
-    // A vertical timeline: a rail on the left, one card per event, stacked. Real-pixel text.
-    let y = titleZone(v, tl) + 4;
-    events.forEach((e) => { const h = 12 + 17 + e.titleLines.length * 20 + 12; e.py = y; e.ph = h; y += h + 10; });
-    portrait = { width: v.width, height: Math.round(y + 6 + captionZone(v, maxLinesOf(events.map((e) => e.caption)))), view: v, p: { railX: 24, cardX: 50, cardW: v.width - 50 - v.pad, top: events[0].py, bottom: events[events.length - 1].py + events[events.length - 1].ph / 2 } };
-  }
-  return finish({ template: 'timeline', title: t, titleLines: tl, events, cardW, baselineY: 340, intro, stepFrames: stepF, durationInFrames: total, posterFrame: total - 12, ...portrait });
+  if (v.page) return finish({ ...timelinePage({ events, tl }, v), template: 'timeline', title: t, titleLines: tl, intro, stepFrames: stepF, durationInFrames: total, posterFrame: total - 12 });
+  return finish({ template: 'timeline', title: t, titleLines: tl, events, cardW, baselineY: 340, intro, stepFrames: stepF, durationInFrames: total, posterFrame: total - 12 });
 }
 
 // ---------------------------------------------------------------- architecture
@@ -169,7 +279,8 @@ export function buildArchitectureScene(spec, v = LANDSCAPE) {
   for (const f of flows) { const k = [f.from, f.to].sort().join('|'); if (!seen.has(k)) { seen.add(k); layEdges.push({ from: f.from, to: f.to }); } }
   const t = optStr(spec.title, 120);
   const tl = titleLines(t, v);
-  const layout = v.portrait ? portraitGraph(nodes, layEdges, v, titleZone(v, tl)) : layoutGraph(nodes, layEdges, { x: 56, y: t ? 128 : 70, w: 1168, h: t ? 390 : 450 }, { direction: spec.direction || 'LR', maxScale: 1.45 });
+  if (v.page) return archPage({ nodes, flows, layEdges, t, tl, direction: spec.direction || 'LR' }, v);
+  const layout = layoutGraph(nodes, layEdges, { x: 56, y: t ? 128 : 70, w: 1168, h: t ? 390 : 450 }, { direction: spec.direction || 'LR', maxScale: 1.45 });
   const rect = new Map(layout.nodes.map((n) => [n.id, n]));
   const pairs = new Set(flows.map((f) => `${f.from}>${f.to}`));
   const lines = []; const lineIdx = new Map();
@@ -190,8 +301,7 @@ export function buildArchitectureScene(spec, v = LANDSCAPE) {
     return { line: li, from: f.from, to: f.to, label: f.label, reply: f.reply, start: intro + i * stepF, caption: captionLines(f.caption || `${rect.get(f.from).label} → ${rect.get(f.to).label}${f.label ? `: ${f.label}` : ''}`, v) };
   });
   const total = intro + N * stepF + 84;
-  const portrait = v.portrait ? { width: v.width, height: Math.round(titleZone(v, tl) + layout.contentH + 20 + captionZone(v, maxLinesOf(steps.map((s) => s.caption)))), view: v } : {};
-  return finish({ template: 'architecture', title: t, titleLines: tl, layout: { nodes: layout.nodes, fontSize: layout.fontSize }, lines, steps, intro, stepFrames: stepF, durationInFrames: total, posterFrame: total - 12, ...portrait });
+  return finish({ template: 'architecture', title: t, titleLines: tl, layout: { nodes: layout.nodes, fontSize: layout.fontSize }, lines, steps, intro, stepFrames: stepF, durationInFrames: total, posterFrame: total - 12 });
 }
 
 // ---------------------------------------------------------------- metaphor (Ken Burns)
@@ -204,11 +314,12 @@ export function buildMetaphorScene(spec, ctx = {}, v = LANDSCAPE) {
   const seed = parseInt((ctx.imageSha256 || '0').slice(0, 2) || '0', 16);
   const dir = seed % 2 ? 1 : -1;
   const t = optStr(spec.title, 120);
-  const portrait = v.portrait ? { width: v.width, height: Math.round(v.width * 0.9), view: v } : {};
+  const cv = v.page ? { ...v, capSize: v.capSize + 2, capW: v.width - 2 * v.pad } : v; // the page draws metaphor captions 2 px larger, on the picture
+  const page = v.page ? { width: v.width, height: Math.round(v.wide ? v.width * 0.5625 : v.width * 0.86), view: v } : {};
   return finish({
-    ...portrait, template: 'metaphor', title: t, titleLines: titleLines(t, v), imageSha256: ctx.imageSha256 || '', imageSize: ctx.imageSize || null,
+    ...page, template: 'metaphor', title: t, titleLines: titleLines(t, v.page ? { ...v, titleW: v.width - 2 * v.pad } : v), imageSha256: ctx.imageSha256 || '', imageSize: ctx.imageSize || null,
     kenBurns: { scaleFrom: 1.02, scaleTo: 1.16, panX: dir * 22, panY: (seed % 3 - 1) * 10 },
-    captions: caps.map((c, i) => ({ lines: captionLines(c, v), start: intro + i * per, end: i === caps.length - 1 ? total : intro + (i + 1) * per })),
+    captions: caps.map((c, i) => ({ lines: captionLines(c, cv), start: intro + i * per, end: i === caps.length - 1 ? total : intro + (i + 1) * per })),
     durationInFrames: total, posterFrame: Math.min(total - 1, intro + 40),
   });
 }

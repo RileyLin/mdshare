@@ -591,9 +591,9 @@
     box.setAttribute('role', 'note');
     var p = document.createElement('p');
     var strong = document.createElement('strong');
-    strong.textContent = 'This animation could not be drawn.';
+    strong.textContent = 'This animation could not be drawn here.';
     p.appendChild(strong);
-    p.appendChild(document.createTextNode(' ' + why));
+    p.appendChild(document.createTextNode(why));
     box.appendChild(p);
     if (el.__motionBody) {
       var pre = document.createElement('pre'), code = document.createElement('code');
@@ -657,14 +657,21 @@
     var ph = document.createElement('pre'); ph.className = 'mds-motion-src'; var phc = document.createElement('code'); phc.textContent = body; ph.appendChild(phc);
     mount.appendChild(ph);
     el.appendChild(mount);
+    // The foot row: the caption (real text, like a figure caption) + a slot for the playback control (the island portals into .mds-motion-ctl).
+    var foot = document.createElement('div');
+    foot.className = 'mds-motion-foot';
     if (caption) {
       var capId = 'mds-motion-cap-' + Math.random().toString(36).slice(2, 9);
       caption.id = capId;
       caption.classList.remove('md-motion-caption-raw');
       caption.classList.add('mds-motion-caption');
       el.setAttribute('aria-describedby', capId);
-      el.appendChild(caption);
+      foot.appendChild(caption);
     }
+    var ctl = document.createElement('div');
+    ctl.className = 'mds-motion-ctl';
+    foot.appendChild(ctl);
+    el.appendChild(foot);
     box.replaceWith(el);
   }
 
