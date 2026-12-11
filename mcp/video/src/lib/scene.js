@@ -38,7 +38,7 @@ function finish(scene) {
 // scene sized for the container's real width. Text is never shortened: it wraps as far as it needs to.
 const MONO_W = 0.6; // mono glyph width in em (the date line of a timeline card)
 const bottomOf = (v, rows) => (rows ? captionZone(v, rows) : v.pad);
-const minWideH = (v) => (v.wide ? Math.round(v.width * 0.46) : 176);
+const minWideH = (v) => (v.wide ? Math.round(v.width * 0.46) : 208);
 
 function flowPage({ nodes, edges, captions, title, tl, direction, outro }, v) {
   const nodeById = new Map(nodes.map((n) => [n.id, n]));
@@ -82,6 +82,10 @@ function comparePage({ items, delta, tl, caption }, v) {
     return { width: W, height: Math.round(y - rowGap + bottom), view: v, p: { mode: 'rows', rows, labelSize, noteSize, lh, barH, barX: v.pad, barMaxW: inner - valW, valSize, delta: null } };
   }
   items.forEach((it) => { it.labelLines = wrapText(it.label, labelSize, slot - 14, 600); it.noteLines = it.note ? wrapText(it.note, noteSize, slot - 10) : []; });
+  // a bilingual label that has to wrap in one bar must wrap the same way in all of them: native line over the Latin line
+  if (items.some((it) => it.labelLines.length > 1) && items.some((it) => it.labelLines.length === 1)) {
+    items.forEach((it) => { const m = /^(.*?[\u2e80-\u9fff\uff00-\uffef])\s+([A-Za-z0-9].*)$/.exec(it.label); if (m && it.labelLines.length === 1) it.labelLines = [m[1], m[2]]; });
+  }
   const barW = Math.round(clamp(slot * 0.46, 34, v.wide ? 120 : 86));
   const deltaRow = delta && !sideDelta ? deltaH + 14 : 0;
   const rowsLabel = Math.max(...items.map((it) => it.labelLines.length * lh + (it.noteLines.length ? it.noteLines.length * noteSize * 1.4 + 2 : 0)));
@@ -112,7 +116,7 @@ function timelinePage({ events, tl }, v) {
       e.x = Math.round(v.pad + cw / 2 + gap * i); e.side = i % 2 === 0 ? 'up' : 'down'; e.last = i === n - 1; e.cardX = Math.round(e.x - cw / 2);
     });
     const upH = Math.max(0, ...events.filter((e) => e.side === 'up').map((e) => e.cardH)); const dnH = Math.max(0, ...events.filter((e) => e.side === 'down').map((e) => e.cardH));
-    let baseline = top + (upH ? upH + conn : 14); let H = baseline + (dnH ? conn + dnH : 14) + bottom;
+    let baseline = top + 8 + (upH ? upH + conn : 14); let H = baseline + (dnH ? conn + dnH : 14) + bottom;
     const minH = minWideH(v); if (H < minH) { const extra = (minH - H) / 2; baseline += extra; H = minH; }
     events.forEach((e) => { e.cardY = Math.round(e.side === 'up' ? baseline - conn - e.cardH : baseline + conn); });
     return { width: W, height: Math.round(H), view: v, mode: 'h', events, p: { baseline: Math.round(baseline), conn, x0: v.pad, x1: W - v.pad, dateSize: df, titleSize: tf, padX } };

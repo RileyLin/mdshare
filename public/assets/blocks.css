@@ -248,7 +248,7 @@ mdshare-motion:not([data-state="playing"]):not([data-state="paused"]):not([data-
 .mds-motion-foot { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; margin-top: 10px; min-height: 0; }
 .mds-motion-foot:not(:has(.mds-motion-caption)) { justify-content: flex-end; }
 .mds-motion-foot:not(:has(.mds-motion-caption)):not(:has(.mds-motion-btn)) { display: none; }
-.mds-motion-caption { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--ink-2); text-wrap: pretty; }
+.mds-motion-caption { flex: 1 1 auto; min-width: 0; margin: 0; font-size: 13.5px; line-height: 1.55; color: var(--ink-2); text-wrap: balance; }
 .mds-motion-caption :first-child { margin-top: 0; }
 .mds-motion-caption :last-child { margin-bottom: 0; }
 .mds-motion-ctl { flex: none; display: flex; align-items: center; margin: -9px -8px -9px 0; }

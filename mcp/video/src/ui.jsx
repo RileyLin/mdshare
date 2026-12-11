@@ -33,10 +33,10 @@ export const Title = ({ lines, color, shadow, view = LANDSCAPE, width }) => {
 
 // One caption line block at the bottom; `items` = [{lines, start}] — the latest started item shows.
 export const Captions = ({ items, end, view = LANDSCAPE }) => {
-  const t = useSkin(); const frame = useCurrentFrame();
+  const t = useSkin(); const frame = useCurrentFrame(); const { durationInFrames } = useVideoConfig();
   let idx = -1; items.forEach((it, i) => { if (frame >= it.start) idx = i; });
   if (idx < 0) return null;
-  const it = items[idx]; const p = prog(frame, it.start, 10); const out = end ? 1 - prog(frame, end, 12) : 1;
+  const it = items[idx]; const p = prog(frame, it.start, 10); const out = view.page ? 1 - prog(frame, durationInFrames - 46, 14) : (end ? 1 - prog(frame, end, 12) : 1); // page: narration clears at the end, so the finished frame is the clean diagram
   if (!it.lines || !it.lines.length) return null; // the page view only draws captions the author wrote
   if (view.page) {
     return (
@@ -58,6 +58,7 @@ export const Captions = ({ items, end, view = LANDSCAPE }) => {
 
 export const StepChip = ({ n, total, view = LANDSCAPE }) => {
   const t = useSkin();
+  if (view.page) return null; // the page view has no step counter: the title and the figure caption say what it is
   return <div style={{ position: 'absolute', right: view.pad, top: view.chipTop, fontFamily: t.fontMono, fontSize: view.chipSize, lineHeight: 1, color: t.muted || t['ink-3'], letterSpacing: '.04em' }}>{String(n).padStart(2, '0')} / {String(total).padStart(2, '0')}</div>;
 };
 

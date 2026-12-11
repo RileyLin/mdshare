@@ -23,7 +23,7 @@ export function pageView(containerWidth) {
   const capSize = wide ? 15 : 14;
   return {
     page: true, portrait: !wide, wide, width: W, height: 0, W,
-    pad, font, minFont: 13.5, titleSize, titleTop: pad - 2, titleW: W - 2 * pad - 64, titleLines: 6,
+    pad, font, minFont: 13.5, titleSize, titleTop: pad - 2, titleW: W - 2 * pad, titleLines: 6,
     capSize, capW: W - 2 * pad - 28, capLines: 8, capBottom: pad - 4, capMin: 0, capPadX: 14, capPadY: 8,
     chipSize: 11, chipTop: pad + 2, bar: 2, labelMin: 12, small: 12.5,
     // line weights: hairline nodes, thin edges, a slightly firmer lit state; arrow + token scaled to match
@@ -35,5 +35,5 @@ export const viewFor = (containerWidth) => pageView(containerWidth);
 export const PORTRAIT_BELOW = WIDE_FROM; // kept for callers that name the old breakpoint; see WIDE_FROM
 
 // Vertical space a title block / caption block needs (page view; landscape uses fixed zones).
-export const titleZone = (v, lines) => (lines.length ? v.titleTop + Math.round(lines.length * v.titleSize * 1.25) + 14 : v.pad + 20);
+export const titleZone = (v, lines) => (lines.length ? v.titleTop + Math.round(lines.length * v.titleSize * 1.25) + 22 : v.pad + 8);
 export const captionZone = (v, lines) => (lines > 0 ? Math.round(lines * v.capSize * 1.4 + v.capPadY * 2) + 2 + v.capBottom + 10 : v.pad);

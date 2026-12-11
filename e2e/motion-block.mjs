@@ -335,7 +335,7 @@ export async function runMotionBlock(ctx, ok, h) {
   }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
 
   // ================= Chinese text: the self-hosted CJK fonts are used =================
-  const zh = await seed(ctx, h, '# CJK\n\nEnglish prose only here.\n\n:::motion flow caption="缓存命中时直接返回。"\nflowchart LR\n  A[用户请求] --> B{命中缓存？}\n  B -->|是| C[直接返回结果]\n  B -->|否| D[调用模型] --> C\n:::\n', '10.71.2.41');
+  const zh = await seed(ctx, h, '# CJK\n\nEnglish prose only here.\n\n:::motion flow caption="缓存命中时直接返回。"\n%% title: 缓存命中\nflowchart LR\n  A[用户请求] --> B{命中缓存？}\n  B -->|是| C[直接返回结果]\n  B -->|否| D[调用模型] --> C\n:::\n', '10.71.2.41');
   await h.withContext(ctx, async (context) => {
     const fontReqs = []; context.on('request', (r) => { if (/\/fonts\/cjk\//.test(r.url())) fontReqs.push(r.url()); });
     const page = await h.openOwner(ctx, context, `/v/${zh.id}?shell=press`);

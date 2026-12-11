@@ -24,6 +24,8 @@ function useLiveTokens(hostRef) {
     const el = hostRef.current || document.documentElement;
     const t = readTokens(getComputedStyle(el));
     for (const k of Object.keys(FALLBACK)) if (!t[k]) t[k] = FALLBACK[k];
+    // labels use the page's own body stack (the Chinese in the document's prose), not the display CJK serif the video's titles use
+    t.fontBody = t.sans || FALLBACK.sans;
     if (!t.fontBody || t.fontBody.startsWith(',')) t.fontBody = FALLBACK.sans;
     if (!t.fontHead || t.fontHead.startsWith(',')) t.fontHead = FALLBACK.head;
     t.radiusPx = parseFloat(t.radius) || 8;

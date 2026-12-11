@@ -27,6 +27,18 @@ const NO_END = /[（【「『《〈“‘(\[{$¥]$/;
 // punctuation / after opening punctuation. Never drops text: a single unbreakable word wider than
 // maxWidth gets a line of its own. Returns lines (never empty).
 export function wrapText(text, fontSize, maxWidth, weight = 500, role = 'body') {
+  const first = wrapGreedy(text, fontSize, maxWidth, weight, role);
+  const last = first[first.length - 1];
+  if (first.length < 2 || textWidth(last, fontSize, weight, role) >= maxWidth * 0.28) return first;
+  // a short orphan on the last line (e.g. "览器。"): narrow the measure a little so the lines come out even, never adding a line
+  for (let k = 1; k <= 12; k++) {
+    const tryW = maxWidth * (1 - k * 0.03); const lines = wrapGreedy(text, fontSize, tryW, weight, role);
+    if (lines.length > first.length) break;
+    if (textWidth(lines[lines.length - 1], fontSize, weight, role) >= maxWidth * 0.28) return lines;
+  }
+  return first;
+}
+function wrapGreedy(text, fontSize, maxWidth, weight, role) {
   const out = []; let cur = '';
   const tokens = String(text).match(new RegExp(`[${CJK}]|[^\\s${CJK}]+|\\s+`, 'g')) || [];
   for (let i = 0; i < tokens.length; i++) {
