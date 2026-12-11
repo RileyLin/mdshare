@@ -96,6 +96,8 @@ test('timeline: cards stay inside the canvas, never overlap, and every title kee
       assert.ok(r.x >= 0 && r.y >= 0 && r.x + r.w <= scene.width + 0.5 && r.y + r.h <= scene.height + 0.5, `timeline${n}@${w}: card ${i} inside the canvas`);
       assert.equal(squash(e.pageLines.join('')), squash(e.title), `timeline${n}@${w}: card ${i} keeps every word`);
       assert.ok(Math.max(...e.pageLines.map((l) => textWidth(l, scene.p.titleSize, 600))) <= e.cardW - 2 * scene.p.padX + 1, `timeline${n}@${w}: card ${i} title fits`);
+      assert.equal(squash(e.detailLines.join('')), squash(`${e.title}。`), `timeline${n}@${w}: card ${i} keeps its whole detail`);
+      assert.ok(Math.max(0, ...e.detailLines.map((l) => textWidth(l, scene.p.dateSize, 500))) <= e.cardW - 2 * scene.p.padX + scene.p.dateSize, `timeline${n}@${w}: card ${i} detail fits`);
     });
     for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) assert.ok(!overlap(rects[i], rects[j], 4), `timeline${n}@${w}: cards ${i}/${j} do not overlap`);
     noEllipsis(scene);

@@ -101,9 +101,10 @@ function comparePage({ items, delta, tl, caption }, v) {
 
 function timelinePage({ events, tl }, v) {
   const n = events.length; const W = v.width; const tf = v.font; const df = 12.5; const padX = 14;
-  const rows = Math.max(0, ...events.map((e) => (e.detail ? e.caption.length : 0)));
-  events.forEach((e) => { if (!e.detail) e.caption = []; });
-  const top = titleZone(v, tl); const bottom = bottomOf(v, rows);
+  // an event's detail is part of its card (always readable, in the finished frame too); nothing is narrated at the bottom
+  events.forEach((e) => { e.caption = []; });
+  const top = titleZone(v, tl); const bottom = bottomOf(v, 0);
+  const withDetail = (e, innerW) => { e.detailLines = e.detail ? wrapText(e.detail, df, innerW, 500) : []; if (e.detailLines.length) e.cardH += Math.round(4 + e.detailLines.length * df * 1.35); };
   const avail = W - 2 * v.pad;
   const cwFit = Math.floor((2 * avail / Math.max(1, n - 1) - 14) / (1 + 2 / Math.max(1, n - 1)));
   const cw = Math.min(228, cwFit);
@@ -112,7 +113,7 @@ function timelinePage({ events, tl }, v) {
     const gap = (avail - cw) / (n - 1); const conn = 26;
     events.forEach((e, i) => {
       e.pageLines = wrapText(e.title, tf, cw - 2 * padX, 600);
-      e.cardW = cw; e.cardH = Math.round(12 + 16 + 6 + e.pageLines.length * tf * 1.3 + 12);
+      e.cardW = cw; e.cardH = Math.round(12 + 16 + 6 + e.pageLines.length * tf * 1.3 + 12); withDetail(e, cw - 2 * padX);
       e.x = Math.round(v.pad + cw / 2 + gap * i); e.side = i % 2 === 0 ? 'up' : 'down'; e.last = i === n - 1; e.cardX = Math.round(e.x - cw / 2);
     });
     const upH = Math.max(0, ...events.filter((e) => e.side === 'up').map((e) => e.cardH)); const dnH = Math.max(0, ...events.filter((e) => e.side === 'down').map((e) => e.cardH));
@@ -125,7 +126,7 @@ function timelinePage({ events, tl }, v) {
   const railX = v.pad + 6; const cardX = v.pad + 30; const cardW = W - v.pad - cardX; let y = top + 2;
   events.forEach((e, i) => {
     e.pageLines = wrapText(e.title, tf, cardW - 2 * padX, 600);
-    e.cardW = cardW; e.cardX = cardX; e.cardH = Math.round(10 + 16 + 4 + e.pageLines.length * tf * 1.3 + 10); e.cardY = Math.round(y); e.last = i === n - 1;
+    e.cardW = cardW; e.cardX = cardX; e.cardH = Math.round(10 + 16 + 4 + e.pageLines.length * tf * 1.3 + 10); withDetail(e, cardW - 2 * padX); e.cardY = Math.round(y); e.last = i === n - 1;
     y += e.cardH + 12;
   });
   const first = events[0]; const lastE = events[n - 1];
@@ -323,9 +324,9 @@ export function buildMetaphorScene(spec, ctx = {}, v = LANDSCAPE) {
   const page = v.page ? { width: v.width, height: Math.round(v.wide ? v.width * 0.5625 : v.width * 0.86), view: v } : {};
   return finish({
     ...page, ...(v.page ? { titleW: v.width - 2 * v.pad } : {}), template: 'metaphor', title: t, titleLines: titleLines(t, v.page ? { ...v, titleW: v.width - 2 * v.pad } : v), imageSha256: ctx.imageSha256 || '', imageSize: ctx.imageSize || null,
-    kenBurns: { scaleFrom: 1.02, scaleTo: 1.16, panX: dir * 22, panY: (seed % 3 - 1) * 10 },
+    kenBurns: v.page ? { scaleFrom: 1.02, scaleTo: 1.07, panX: dir * 8, panY: (seed % 3 - 1) * 4 } : { scaleFrom: 1.02, scaleTo: 1.16, panX: dir * 22, panY: (seed % 3 - 1) * 10 }, // the page keeps the whole picture in frame
     captions: caps.map((c, i) => ({ lines: captionLines(c, cv), start: intro + i * per, end: i === caps.length - 1 ? total : intro + (i + 1) * per })),
-    durationInFrames: total, posterFrame: Math.min(total - 1, intro + 40),
+    durationInFrames: total, posterFrame: v.page ? Math.max(intro + 40, total - 28) : Math.min(total - 1, intro + 40), // the page's finished frame shows the last beat
   });
 }
 
