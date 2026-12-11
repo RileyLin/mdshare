@@ -214,6 +214,24 @@ function scopeCheckbox(scope) {
 // the real scope set either.
 const SCOPE_CATALOG = ALLOWED_SCOPES.map((s) => ({ scope: s, id: SCOPE_UI[s].id }));
 
+// Self-serve account data (launch P1): download everything, or delete the account. The owner (user #1) can
+// download but never delete here (the server refuses it too; this only says so instead of showing a button).
+const YOUR_DATA = (owner) => `<section class="set-card" id="your-data">
+      <h2>Your data</h2>
+      <p>You own what you write here. Download all of it, or delete your account and everything in it.</p>
+      <div class="set-row"><span class="lbl">Download all my data<small>One JSON file: your documents and every version, feedback and answers, collections, skins, rules, media list, token names and usage. Token values are never included.</small></span><a class="btn" id="btn-export" href="/api/auth?action=export" download>Download</a></div>
+      ${owner
+    ? `<div class="set-row"><span class="lbl">Delete my account<small>This is the owner account (user #1). It cannot be deleted from here.</small></span></div>`
+    : `<div class="set-row" id="delete-row"><span class="lbl">Delete my account<small>Permanently deletes your account, every document and version, feedback, collections, skins, uploaded files and API tokens, and signs you out. This cannot be undone.</small></span><button class="btn danger" type="button" id="btn-delete-open" aria-expanded="false" aria-controls="delete-panel">Delete my account…</button></div>
+      <div class="delete-panel" id="delete-panel" hidden>
+        <p><b>This cannot be undone.</b> Download your data first if you want a copy. Everything below is deleted for good:</p>
+        <ul><li>all your documents, diagrams and every version</li><li>your feedback, answers and read history</li><li>collections, skins, rules and reading results</li><li>uploaded images and videos</li><li>every API token and connected app</li></ul>
+        <label for="delete-confirm">Type <code>delete my account</code> to confirm</label>
+        <div class="row"><input class="input" id="delete-confirm" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="delete my account"><button class="btn danger" type="button" id="btn-delete-account" disabled>Delete everything</button><button class="btn" type="button" id="btn-delete-cancel">Cancel</button></div>
+        <p class="delete-error" id="delete-error" role="alert" hidden></p>
+      </div>`}
+    </section>`;
+
 const SETTINGS = (owner) => `<main class="page" id="settings">
   <div class="page-head"><div><h1>Settings</h1><p>Publishing defaults, reading preferences and API access.</p></div></div>
   <div class="settings">
@@ -258,6 +276,7 @@ const SETTINGS = (owner) => `<main class="page" id="settings">
       <div class="rules-list" id="rules-list"><div class="lib-empty">Loading…</div></div>
     </section>
     ${owner ? '' : ENTRY_LINK}
+    ${YOUR_DATA(owner)}
     <section class="set-card">
       <h2>Session</h2>
       <div class="set-row"><span class="lbl">Signed in${owner ? ' as the owner' : ''}<small>Signing out only affects this browser.</small></span><button class="btn" type="button" id="btn-signout">Sign out</button></div>

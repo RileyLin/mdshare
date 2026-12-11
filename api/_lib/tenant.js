@@ -26,7 +26,7 @@
 import { sessionUid, sessionIssuedAt, rejectSession, sessionRejected, safeHexEqual } from './session.js';
 import { sanitizeSvg, SvgRejected } from './svg-sanitize.js';
 
-export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media', 'mdshare_oauth_codes'];
+export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media', 'mdshare_oauth_codes', 'mdshare_quota_usage'];
 export const CONTENT_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify'];
 // media-2026-12-09: mdshare_media needs an unscoped-by-id lookup (readForView, for GET
 // /api/media/:id -- visibility comes from the LINKED DOCUMENT, checked by api/_lib/media.js, not
@@ -42,6 +42,8 @@ export const SITE_OWNER_UID = 1;
 // lookup, the token last-used touch, the health ping, the monitor's event counts and its
 // "every row has an owner" check.
 export const UNSCOPED = ['readForView', 'findTokenByHash', 'touchToken', 'pingDb', 'recentEventsAllUsers', 'ownerlessTables', 'findGrantByRefresh', 'findOAuthCode'];
+// mdshare_quota_usage (016) is listed above although only rpc/mdshare_reserve_doc writes it: it has an owner_id
+// foreign key to mdshare_users, so account deletion (api/_lib/account-data.js) must be able to remove those rows.
 // Tables where every row must have an owner (COMPAT-CHECK G1). mdshare_events is not one: an event
 // with no signed-in user (an anonymous browser error, a crash before auth) is ownerless by design.
 export const OWNED_TABLES = USER_TABLES.filter((t) => t !== 'mdshare_events');
@@ -77,7 +79,7 @@ const MEDIA_FINALIZE_RPC = 'rpc/mdshare_finalize_media';
 // not user data (no owner_id; public clients only, nothing secret in it), so it is an account path.
 const OAUTH_CLIENTS = 'mdshare_oauth_clients';
 const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC, STYLE_PATCH_RPC, SKIN_SAVE_RPC, INLINE_CARD_QUOTA_RPC, MEDIA_FINALIZE_RPC, OAUTH_CLIENTS];
-export const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'reserveInlineCardGenerate', 'finalizeMedia', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats', 'userProfile', 'registerOAuthClient', 'findOAuthClient', 'approveOAuthClient', 'purgeStaleOAuthClients', 'listOAuthClientIds'];
+export const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'reserveInlineCardGenerate', 'finalizeMedia', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats', 'userProfile', 'registerOAuthClient', 'findOAuthClient', 'approveOAuthClient', 'purgeStaleOAuthClients', 'listOAuthClientIds', 'deleteUserRow'];
 
 // A request refused for a reason the caller should see (a quota, a disabled account, owner-only):
 // withErrors() (api/_lib/events.js) answers it with `status` and `message`, never a 500.
@@ -320,6 +322,32 @@ export async function deleteOwnedWhere(table, me, filter) {
   const res = await request(table, `${ownerFilter(me)}&${filter}`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
   if (!res.ok) return { ok: false, status: 502, error: await res.text() };
   return { ok: true, rows: await rowsOf(res) };
+}
+
+// Account deletion / export helpers (api/_lib/account-data.js). All scoped by ownerFilter(me).
+// Delete every row `me` owns in `table`; returns how many went. Asks for owner_id only back, so deleting a
+// whole library never ships document bodies over the wire just to count them. Throws on a database error.
+export async function deleteAllOwned(table, me) {
+  if (me === null) return 0;
+  const res = await request(table, `${ownerFilter(me)}&select=owner_id`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
+  if (!res.ok) throw new Error(`Supabase delete all from ${table} failed: ${res.status}`);
+  return (await rowsOf(res)).length;
+}
+
+// Does `me` still own at least one row in `table`? Throws on a database error.
+export async function hasOwned(table, me) {
+  if (me === null) return false;
+  const res = await request(table, `${ownerFilter(me)}&select=owner_id&limit=1`);
+  if (!res.ok) throw new Error(`Supabase select ${table} failed: ${res.status}`);
+  return (await rowsOf(res)).length > 0;
+}
+
+// A row as it appears in a user's own data export: the row without its owner column, or null when `me` does not
+// own it (defence in depth on top of the owner filter every query already carries).
+export function exportableRow(me, row) {
+  if (!owns(me, row)) return null;
+  const { owner_id: ownerColumn, ...rest } = row;
+  return ownerColumn === me.uid ? rest : null;
 }
 
 // Stored user markup that a browser could run: a diagram's SVG is sanitised on every insert and
@@ -906,4 +934,15 @@ export async function listOAuthClientIds(limit) {
   const n = Math.min(Math.max(1, Math.floor(limit) || 1), 5000);
   const r = await request(OAUTH_CLIENTS, `select=client_id&limit=${n}`).catch(() => null);
   return r && r.ok ? (await rowsOf(r)).map((x) => x.client_id) : null;
+}
+
+// Self-serve account deletion (api/_lib/account-data.js): the users row itself, the last step after every owned
+// row is gone (the foreign keys refuse it before that). Never user #1, never another user: the id comes from
+// the principal and the filter pins it. true when the row was removed.
+export async function deleteUserRow(me) {
+  const uid = uidOf(me);
+  if (uid === SITE_OWNER_UID) throw new Refused(403, 'User #1 (the owner) cannot be deleted.');
+  const r = await request(USERS, `id=eq.${encodeURIComponent(uid)}&id=neq.${encodeURIComponent(SITE_OWNER_UID)}&select=id`, { method: 'DELETE', headers: { Prefer: 'return=representation' } });
+  if (!r.ok) throw new Error(`deleting the user row failed: ${r.status}`);
+  return (await rowsOf(r)).length === 1;
 }

@@ -6,7 +6,8 @@ Your documents are private until you publish them. We store what's needed to run
 documents and their history, your feedback, your preferences, read receipts, agent tokens), run
 it on Vercel + Supabase, and never sell your data, show you ads, or load third-party trackers. A
 few things you type do go to an AI provider (OpenAI) for processing — this page says exactly
-which ones. Export and deletion aren't self-serve yet; see the end of this page.
+which ones. You can download all your data and delete your account yourself, in Settings; see the
+end of this page.
 
 ## What we store
 
@@ -122,10 +123,38 @@ don't make that claim either way.
 
 ## Export and deletion
 
-Not self-serve yet. Open an issue on
-[our GitHub repo](https://github.com/RileyLin/mdshare) and we'll export or delete everything
-tied to your account by hand.
+Both are self-serve, in **Settings → Your data**, for any signed-in user.
+
+**Download all my data.** One JSON file, streamed to your browser: your documents (every version
+of each), diagrams and Archify diagrams, collections, feedback and answers (including drafts and
+verdicts), saved skins, topics, reading-mode results, rules, inline answer cards, read receipts,
+the list of files you uploaded, your agent tokens' names, scopes and dates, usage counters, and the
+error-log entries tied to your account. It holds only your own rows. It does **not** contain token
+values or other credentials (they are stored hashed and cannot be recovered), the numeric search
+embeddings (a helper index, not readable data), or the uploaded files themselves: the list gives
+each file's `/api/media/<id>` address, so save the files you want before you delete the account.
+
+**Delete my account.** Type `delete my account` to confirm. We then delete, for good: every
+document and version (public pages you published stop working at once), diagrams, collections,
+feedback and answers, skins, topics, rules, reading results, inline cards, read receipts, usage
+counters, your error-log entries, every agent token and connected app (OAuth grant), your uploaded
+files in storage, and finally the account itself. You are signed out and nothing can sign back in:
+your entry link stops working. This cannot be undone. If something fails halfway, your account
+stays open and you can run it again. Only an account's own signed-in browser session can do this:
+a token, an agent or another user cannot. The site owner's own account (user #1) cannot be deleted
+this way.
+
+**What deletion does not reach.** Copies outside mdshare: someone who saved or copied a document you
+published keeps their copy. Text that was already sent to OpenAI for processing is covered by
+OpenAI's own retention, not ours (see above). Our database host (Supabase) may keep automatic
+backups for a limited time and Vercel keeps request logs (addresses and URLs, never document
+bodies) for its own retention period; a deletion here does not rewrite those, and they age out on
+their schedule. Error-log entries that were never tied to an account have no account data in them
+and stay.
+
+If you can't sign in, or something looks wrong, open an issue on
+[our GitHub repo](https://github.com/RileyLin/mdshare) and we'll export or delete by hand.
 
 ## Last updated
 
-December 7, 2026 (corrected: CSP/images, the explain signal record, previous-answer reuse, and short-document context -- adversarial review F11).
+December 11, 2026 (added self-serve data download and account deletion; earlier on December 7: corrected: CSP/images, the explain signal record, previous-answer reuse, and short-document context -- adversarial review F11).

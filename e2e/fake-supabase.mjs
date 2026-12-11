@@ -69,7 +69,7 @@ function uniqueConstraintViolation(table, newRows, existingRows) {
   }
   return null;
 }
-const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media', 'mdshare_oauth_codes'];
+const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media', 'mdshare_oauth_codes', 'mdshare_quota_usage'];
 // mdshare_users (013) is the accounts table itself: no owner_id, ids from an identity.
 // mdshare_oauth_clients (033) is a registry with no owner_id, like mdshare_users.
 const KNOWN_TABLES = [...OWNER_TABLES, 'mdshare_users', 'mdshare_oauth_clients'];
@@ -517,6 +517,17 @@ export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks:
     for (const row of tables[table]) {
       if (filterFn(row)) removed.push(row);
       else kept.push(row);
+    }
+    // Like the real foreign keys (migration 013 onwards, no ON DELETE CASCADE): a users row cannot go while
+    // any table still holds a row that names it as owner (account deletion must empty them first).
+    if (table === 'mdshare_users') {
+      const gone = new Set(removed.map((u) => u.id));
+      const holder = OWNER_TABLES.find((t) => tables[t].some((r) => gone.has(r.owner_id)));
+      if (holder) {
+        res.writeHead(409, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ code: '23503', message: `update or delete on table "mdshare_users" violates foreign key constraint "${holder}_owner_id_fkey" on table "${holder}"` }));
+        return;
+      }
     }
     tables[table] = kept;
     res.writeHead(200, { 'Content-Type': 'application/json' });

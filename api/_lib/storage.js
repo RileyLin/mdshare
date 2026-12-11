@@ -113,3 +113,11 @@ export async function deleteObject(path) {
     // best-effort
   }
 }
+
+// Strict delete for account deletion: true when the object is gone (200, or 404 = already gone), false on any
+// other answer or a network error, so the caller can stop and let the user retry instead of orphaning bytes.
+export async function removeObject(path) {
+  assertSafePath(path);
+  const res = await fetch(`${baseUrl()}/object/${BUCKET}/${path}`, { method: 'DELETE', headers: authHeaders() }).catch(() => null);
+  return !!res && (res.ok || res.status === 404);
+}

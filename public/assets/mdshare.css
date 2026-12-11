@@ -1156,6 +1156,13 @@ body.editing .doc-layout, body.editing .doc-footer-wrap { display: none; }
 .set-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 14px 0; border-top: 1px solid var(--line); }
 .set-row:first-of-type { border-top: 0; }
 .set-row .lbl { font-size: 14px; color: var(--ink); }
+.delete-panel { border-top: 1px solid var(--bad-line); margin-top: 2px; padding: 16px 0 2px; font-size: 13.5px; color: var(--ink-2, var(--ink)); line-height: 1.55; }
+.delete-panel p { margin: 0 0 8px; }
+.delete-panel ul { margin: 0 0 14px; padding-left: 20px; color: var(--ink-3); }
+.delete-panel label { display: block; margin: 0 0 6px; font-size: 13px; color: var(--ink); }
+.delete-panel .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.delete-panel .input { flex: 1 1 200px; min-width: 0; }
+.delete-panel .delete-error { margin: 10px 0 0; color: var(--bad); }
 .set-row .lbl small { display: block; margin-top: 3px; font-size: 12.5px; color: var(--ink-3); line-height: 1.45; }
 .token-form { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 13px; background: var(--card-2); margin: 0 0 16px; }
 .token-form .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }

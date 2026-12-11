@@ -1773,5 +1773,25 @@
       "Chinese labels use the CJK font stack and request the self-hosted chunks",
       "no JS errors"
     ]
+  },
+  {
+    "id": "account-data",
+    "name": "Launch P1 2026-12-11: Settings → Your data: download all my data, delete my account (type-to-confirm), owner refused",
+    "path": "/settings",
+    "steps": [
+      "seed three non-owner users with documents, versions, feedback, skins, a token and an uploaded file, plus an owner document",
+      "at 390 px: open Settings → Your data, open the delete panel, Cancel",
+      "at 1280 px as Dana: click Download and read the file; open the delete panel, type a partial then the full phrase, click Delete everything",
+      "reload Settings and call the export with the old cookie",
+      "as the owner: open Settings, and POST delete-account directly"
+    ],
+    "assertions": [
+      "the download is one JSON file with only Dana's rows (both versions, feedback, skins, media list, token names, collections), no token hash, no storage path",
+      "the delete button stays disabled until the exact phrase is typed; Cancel deletes nothing; no sideways scroll at 390",
+      "after deleting: Dana's rows, account and uploaded file are gone, the cookie is cleared, Settings asks to sign in, the old cookie exports nothing",
+      "another user's and the owner's rows, files and accounts are untouched",
+      "the owner has Download but no delete button, and the server answers 403 to a direct delete",
+      "no JS errors; screenshots at 390 and 1280 (account-data*.png)"
+    ]
   }
 ]

@@ -498,6 +498,10 @@ const p3Mutations = [
   ['user-one-protected', 'an entry link can sign in user #1', 'api/_lib/tenant.js', (s) => s.replace(' || u.id === SITE_OWNER_UID) return null;', ') return null;')],
   ['user-one-protected', 'the password signs in whoever the body names', 'api/auth.js', (s) => s.replace("    res.setHeader('Set-Cookie', freshSessionCookie(OWNER_UID));", "    res.setHeader('Set-Cookie', freshSessionCookie(Number(body.user_id) || OWNER_UID));")],
   ['user-one-protected', 'the route stops refusing user #1', 'api/auth.js', (s) => s.replace("  if (uid === OWNER_UID) return res.status(400).json({ error: 'User #1 (the owner) can never be disabled' });\n", '')],
+  ['user-one-protected', 'deleteUserRow() stops refusing user #1', 'api/_lib/tenant.js', (s) => s.replace("  if (uid === SITE_OWNER_UID) throw new Refused(403, 'User #1 (the owner) cannot be deleted.');\n", '')],
+  ['user-one-protected', 'deleteAccount() stops refusing user #1', 'api/_lib/account-data.js', (s) => s.replace("  if (uid === SITE_OWNER_UID) throw new Refused(403, 'The owner account (user #1) cannot be deleted here.');\n", '')],
+  ['user-one-protected', 'the delete-account route stops refusing user #1', 'api/auth.js', (s) => s.replace("  if (me.uid === OWNER_UID) return res.status(403).json({ error: 'The owner account (user #1) cannot be deleted here.' });\n", '')],
+  ['user-one-protected', 'a token can delete the account (the route takes the principal from ownerOf)', 'api/auth.js', (s) => s.replace("async function deleteAccountRoute(req, res, body) {\n  res.setHeader('Cache-Control', 'no-store');\n  if (fromOtherSite(req)) return res.status(403).json({ error: 'Delete your account from Settings on this site.' });\n  const me = sessionOwner(req, res);", "async function deleteAccountRoute(req, res, body) {\n  res.setHeader('Cache-Control', 'no-store');\n  if (fromOtherSite(req)) return res.status(403).json({ error: 'Delete your account from Settings on this site.' });\n  const me = ownerOf(req, res, await resolveAgentToken(req));")],
   ['user-one-protected', 'migration 014 stops making user #1 unlimited', 'migrations/014_signup_quotas_stats.sql', (s) => s.replace('UPDATE mdshare_users SET quota_docs_per_day = NULL, quota_bytes = NULL WHERE id = 1', 'UPDATE mdshare_users SET quota_docs_per_day = NULL WHERE id = 1')],
   ['owner-only-admin', 'any user may read the stats', 'api/doc.js', (s) => s.replace("auth: 'admin|activity:read', httpMethod: 'GET'", "auth: 'owner|activity:read', httpMethod: 'GET'")],
   ['owner-only-admin', "allowed() stops checking for user #1", 'api/_lib/activity.js', (s) => s.replace("  if (auth.startsWith('admin') && me.uid !== SITE_OWNER_UID) return false;\n", '')],
@@ -518,7 +522,7 @@ const p3Mutations = [
   ['disabled-user-gated', "a disabled user's create is filed under user #1", 'api/_lib/tenant.js', (s) => s.replace("  if (sessionRejected(req)) throw new Refused(403, 'This account is disabled.');\n", '')],
   ['tenant-scoped', 'a new accounts function reads a user table', 'api/_lib/tenant.js', (s) => s + "\nexport async function everyonesPastes() {\n  return rowsOf(await request('mdshare_pastes', 'select=id'));\n}\n"],
   ['tenant-scoped', 'the users table is queried outside the Accounts section', 'api/_lib/tenant.js', (s) => s.replace('export async function pingDb() {\n', "export async function pingDb() {\n  await request(USERS, 'select=id');\n")],
-  ['tenant-scoped', 'ACCOUNTS grows without the invariant', 'api/_lib/tenant.js', (s) => s.replace("'listOAuthClientIds'];", "'listOAuthClientIds', 'listUsers'];")],
+  ['tenant-scoped', 'ACCOUNTS grows without the invariant', 'api/_lib/tenant.js', (s) => s.replace("'deleteUserRow'];", "'deleteUserRow', 'listUsers'];")],
 ];
 for (const [id, label, file, fn] of p3Mutations) {
   test(`invariant "${id}" fails when ${label}`, () => {

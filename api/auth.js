@@ -10,6 +10,9 @@
 //   entry-link    Bearer (documents:write) or the user's cookie -> 200 {entry_url}; the old link stops,
 //                 and browsers signed in before now are signed out (the asking browser is re-issued).
 //   disable-user  {user_id, disabled} -> the kill switch. User #1's session only; never user #1.
+//   delete-account {confirm} -> deletes the signed-in user's account and every row and file they own
+//                 (api/_lib/account-data.js). Browser session only, never a token; never user #1.
+// GET ?action=export -> "Download all my data": the signed-in user's own rows as one streamed JSON file.
 // The entry secret exists only in the link (a URL fragment never reaches a server log) and in the
 // one response that creates it; the database keeps entryHash(secret) (invariant "entry-secret-hashed").
 //
@@ -23,6 +26,7 @@ import {
 } from './_lib/session.js';
 import { createToken, listTokens, revokeToken, resolveAgentToken, hasScope, sha256Hex, ALLOWED_SCOPES } from './_lib/agent-tokens.js';
 import { sessionOwner, ownerOf, isAdmin, maxUsers, createUser, findUserByEntry, rotateEntry, setUserDisabled } from './_lib/tenant.js';
+import { streamExport, deleteAccount, CONFIRM_PHRASE } from './_lib/account-data.js';
 import { parseJsonBody } from './_lib/body.js';
 import { withErrors } from './_lib/events.js';
 import { rateLimiter, clientIp } from './_lib/rate-limit.js';
@@ -153,7 +157,56 @@ async function disableUser(req, res, body) {
   return res.status(200).json({ ok: true, ...r });
 }
 
-const POST_ACTIONS = { signup, enter, 'entry-link': rotateEntryLink, 'disable-user': disableUser };
+// Account data (launch P1): both routes act only on the signed-in browser user's own account, so a bearer token
+// (an agent, a connected app) never reaches them. A request a browser marks as coming from another site is refused.
+const EXPORT_LIMIT = rateLimiter({ limit: 10, windowMs: 60 * 60 * 1000 });
+const DELETE_LIMIT = rateLimiter({ limit: 5, windowMs: 60 * 60 * 1000 });
+const fromOtherSite = (req) => ['cross-site', 'same-site'].includes(String(req.headers?.['sec-fetch-site'] || ''));
+const ACCOUNT_DELETED_COOKIE = `${COOKIE_NAME}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax; Secure`;
+
+async function exportData(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (fromOtherSite(req)) return res.status(403).json({ error: 'Open your data download from Settings on this site.' });
+  const me = sessionOwner(req, res);
+  if (!me) return res.status(401).json({ error: 'Unauthorized' });
+  const rate = EXPORT_LIMIT.check(`uid:${me.uid}`);
+  if (!rate.allowed) return tooMany(res, rate, `data downloads (at most ${EXPORT_LIMIT.limit} an hour)`);
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="mdshare-export-user${me.uid}-${new Date().toISOString().slice(0, 10)}.json"`);
+  res.status(200);
+  const parts = [];
+  const streaming = typeof res.write === 'function';
+  const write = async (chunk) => {
+    if (!streaming) { parts.push(chunk); return; }
+    if (!res.write(chunk) && typeof res.once === 'function') await new Promise((resolve) => { res.once('drain', resolve); });
+  };
+  try {
+    await streamExport(me, write);
+  } catch (err) {
+    // Part of the file may already be on the wire: cut the connection so the browser reports a failed download
+    // instead of saving a truncated file as if it were complete; withErrors() records the error.
+    if (res.headersSent && typeof res.destroy === 'function') res.destroy();
+    throw err;
+  }
+  return streaming ? res.end() : res.send(parts.join(''));
+}
+
+async function deleteAccountRoute(req, res, body) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (fromOtherSite(req)) return res.status(403).json({ error: 'Delete your account from Settings on this site.' });
+  const me = sessionOwner(req, res);
+  if (!me) return res.status(401).json({ error: 'Unauthorized' });
+  if (me.uid === OWNER_UID) return res.status(403).json({ error: 'The owner account (user #1) cannot be deleted here.' });
+  const typed = typeof body.confirm === 'string' ? body.confirm.trim().toLowerCase() : '';
+  if (typed !== CONFIRM_PHRASE) return res.status(400).json({ error: `Type "${CONFIRM_PHRASE}" to confirm.` });
+  const rate = DELETE_LIMIT.check(`uid:${me.uid}`);
+  if (!rate.allowed) return tooMany(res, rate, `delete attempts (at most ${DELETE_LIMIT.limit} an hour)`);
+  const deleted = await deleteAccount(me);
+  res.setHeader('Set-Cookie', ACCOUNT_DELETED_COOKIE);
+  return res.status(200).json({ ok: true, deleted });
+}
+
+const POST_ACTIONS = { signup, enter, 'entry-link': rotateEntryLink, 'disable-user': disableUser, 'delete-account': deleteAccountRoute };
 
 // --- Owner-only per-agent bearer token management (additive, parallel to the password/cookie
 // flow above). Dispatched by method + an explicit `action` field so the existing bare
@@ -168,6 +221,7 @@ async function handler(req, res) {
   if (req.query && req.query.oauth !== undefined) return (await import('./_lib/oauth.js')).default(req, res, String(req.query.oauth));
 
   if (req.method === 'GET') {
+    if (req.query && req.query.action === 'export') return exportData(req, res);
     if (req.query && req.query.action === 'tokens') {
       const me = sessionOwner(req, res);
       if (!me) return res.status(401).json({ error: 'Unauthorized' });
