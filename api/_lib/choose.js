@@ -58,7 +58,7 @@ const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/;
 const IMG_LINE = /^\s*!\[[^\]]*\]\([^)\s]+[^)]*\)\s*$/;
 const ARROW = /(-{1,2}>|={1,2}>|→|⇒)/g;
 const STAT_LEAD = /^\s*[-*+]\s+\**\s*(?:[~≈+-]?[$€£¥]\s?\d[\d,.]*\s?(?:[KMBkmb]\b|万|亿)?|[~≈+-]?\d[\d,.]*\s?%|[~≈+-]?\d[\d,.]*\s?(?:[KMBkmb]\b|x\b|ms\b|万|亿)|\d{1,3}(?:,\d{3})+)\**\s/;
-const DECISION_RE = /\b(which (?:one|option|approach|of these)\b[^.\n]*\?|should (?:we|i)\b[^.?\n]*\bor\b[^.?\n]*\?|let me know (?:which|if you (?:prefer|want))|please (?:choose|decide|pick)\b|need(?:s)? (?:your|a) decision|(?:do you|would you) prefer|your call\b)|请选择|请决定|你(?:更)?倾向|需要你(?:来)?(?:决定|选择)|选哪个|你觉得哪/i;
+const DECISION_RE = /\b(which (?:one|option|approach|of these)\b[^?\n]*\?|should (?:we|i)\b[^?\n]*\bor\b[^?\n]*\?|let me know (?:which|if you (?:prefer|want))|please (?:choose|decide|pick)\b|need(?:s)? (?:your|a) decision|(?:do you|would you) prefer|your call\b)|请选择|请决定|你(?:更)?倾向|需要你(?:来)?(?:决定|选择)|选哪个|你觉得哪/i;
 const OPTION_LEAD = /^\s*(?:[-*+]\s+|#{2,4}\s+)?\**(?:option|choice|方案|选项)\s*[A-C1-3]\b/i;
 const STEP_LEAD = /^\s*(?:[-*+]\s+)?\**(?:step\s*\d+|first|second|third|then|next|after that|finally|lastly|第[一二三四五六七八九十]步|首先|然后|接着|最后)\**\s*[,:：，.]/i;
 const DATE_LEAD = /^\s*(?:[-*+]\s+)?\**(?:\d{4}-\d{2}-\d{2}|\d{4}\/\d{1,2}(?:\/\d{1,2})?|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? \d{1,2}|q[1-4](?: \d{4})?|\d{1,2}月\d{1,2}[日号]?)\**\s*[:：—–-]/i;

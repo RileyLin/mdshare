@@ -61,6 +61,7 @@ const T = '# T\n\n';
 test('decision-prose fires on a prose question and on Option lines; not when a :::question exists, not on a statement', () => {
   assert.deepEqual(rules(`${T}Which option should we pick for storage?\n`), ['decision-prose']);
   assert.deepEqual(rules(`${T}Option A: local\n\nOption B: server\n`), ['decision-prose']);
+  assert.deepEqual(rules(`${T}Which option should we pick: Fly.io, Railway or Lambda v2.0?\n`), ['decision-prose'], 'dots in names do not hide the question');
   assert.deepEqual(rules(`${T}Which option should we pick?\n\n:::question\nWhere?\n\n- [ ] a\n- [ ] b\n:::\n`), []);
   assert.deepEqual(rules(`${T}Which option won is explained below.\n`), []);
   assert.deepEqual(rules(`${T}\`\`\`\nWhich option should we pick?\n\`\`\`\n`), [], 'inside a fence is not prose');
