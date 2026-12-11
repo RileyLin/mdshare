@@ -18,7 +18,7 @@ import { startFakeSupabase } from './fake-supabase.mjs';
 import { startFakeOpenAI } from './fake-openai.mjs';
 import { startServer } from './server.mjs';
 import { installCdnStubs } from './_cdn-stubs.mjs';
-import { runPressShellFlag, runPressShellShelf, runPressShellBook, runPressShellShared, runPressShellFallbacks } from './press-shell.mjs';
+import { runPressShellFlag, runPressShellShelf, runPressShellBook, runPressShellShared, runPressShellFallbacks, runPressShellList, runPressShellOils } from './press-shell.mjs';
 import { runMotionBlock } from './motion-block.mjs';
 import { runP5FixesA } from './p5-fixes-a.mjs';
 import { runHomeEntry } from './home-entry.mjs';
@@ -9414,6 +9414,8 @@ const RUNNERS = {
   'press-shell-book': (ctx, ok) => runPressShellBook(ctx, ok, PS_HELPERS),
   'press-shell-shared': (ctx, ok) => runPressShellShared(ctx, ok, PS_HELPERS),
   'press-shell-fallbacks': (ctx, ok) => runPressShellFallbacks(ctx, ok, PS_HELPERS),
+  'press-shell-list': (ctx, ok) => runPressShellList(ctx, ok, PS_HELPERS),
+  'press-shell-oils': (ctx, ok) => runPressShellOils(ctx, ok, PS_HELPERS),
   'press-default-no-third-party': (ctx, ok) => runPressDefaultNoThirdParty(ctx, ok, PS_HELPERS),
   'press-default-phone-title': (ctx, ok) => runPressDefaultPhoneTitle(ctx, ok, PS_HELPERS),
   'press-book-laptop': (ctx, ok) => runPressBookLaptop(ctx, ok, PS_HELPERS),
