@@ -1582,7 +1582,7 @@
       "shelf covers=1 API",
       "open the shelf at 1440 and 390",
       "ArrowRight",
-      "[ ENTER ] TO OPEN"
+      "Enter to open"
     ],
     "assertions": [
       "covers=1 returns chars/cover/backdrop, never content; default shelf call unchanged",
@@ -1604,8 +1604,8 @@
     ],
     "assertions": [
       "table/code/callout/question render inside the text column",
-      "owner chrome and [ESC] TO SHELF in the column; stage left of (desktop) / above (phone) the text",
-      "tokens set by the shell; + by … + byline",
+      "owner chrome and the Esc-to-shelf link in the column; stage left of (desktop) / above (phone) the text",
+      "tokens set by the shell; a by-line (no + signs)",
       "question card answers and the dock counts it; label toolbar opens inside the viewport",
       "CLS < 0.1; no overflow",
       "Escape returns to the shelf focused on that book"
@@ -1622,7 +1622,7 @@
     ],
     "assertions": [
       "visitor reads the whole doc in the shell",
-      "no shelf link, [ SHARED DOCUMENT ], no library request",
+      "no shelf link, a Shared document label, no library request",
       "private doc still shows only the gate"
     ]
   },
@@ -1639,6 +1639,44 @@
       "flat mode, one flat cover per book, no canvas",
       "book page shows the flat book",
       "three.js never downloaded"
+    ]
+  },
+  {
+    "id": "press-shell-list",
+    "name": "Press shell: the list view (the shelf's other face) and the margin-note labels",
+    "path": "/shelf?shell=press (List)",
+    "steps": [
+      "open the shelf at 1440 and 390, press List",
+      "walk the rows with the keyboard, press /",
+      "toggle back and forth",
+      "search + Topic/date filters",
+      "open a row, Esc back"
+    ],
+    "assertions": [
+      "labels are mono sentence case with a CSS pilcrow, no [ brackets ]",
+      "one book per row, large serif title, mono meta line (date, reading time, topic), no sideways scroll",
+      "labelled list semantics, aria-pressed toggle, visible focus ring",
+      "the choice is remembered (localStorage + ?view=list); place kept both ways",
+      "search and filters use the classic shelf's endpoints",
+      "?shell=default stays reachable (Classic link); NoWebGL works",
+      "regression: opening the list, toggling back and reloading never write localStorage.mds_shell and no URL carries ?shell="
+    ]
+  },
+  {
+    "id": "press-shell-oils",
+    "name": "Press shell: the earlier oil paintings and grey-blue paper stay available (Aa → Style → Press · oils)",
+    "path": "/shelf + /v/:id (Aa → Style)",
+    "steps": [
+      "default press: ink paintings, warm paper, terracotta accent",
+      "Aa → Style → Press · oils",
+      "open a book page, then back to Press",
+      "a document with backdrop: troyon-normandy"
+    ],
+    "assertions": [
+      "default set is the 10 ink paintings; the oils set is the 20 earlier paintings",
+      "the oils choice flips paper to grey-blue and the accent to navy, and persists across pages",
+      "Press restores the default; the picker marks the current choice",
+      "a document's own backdrop works in either set"
     ]
   },
   {
@@ -1686,7 +1724,7 @@
     ],
     "assertions": [
       "nothing saved -> press (doc frame; other pages press look without a frame)",
-      "404: no emoji tile, no wordmark dot, square, [ MDSHARE ] kicker",
+      "404: no emoji tile, no wordmark dot, square, ¶ mdshare kicker",
       "skin: keeps its skin on classic; shell: classic pins classic",
       "picker lists Press (current), Classic, skins; Skin row hidden in press",
       "each choice is saved, follows to other pages and Settings, and Press brings the book back",

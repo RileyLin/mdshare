@@ -58,7 +58,7 @@ function pagesTexture() {
 function shadowTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 4, 64, 64, 64);
-  r.addColorStop(0, 'rgba(20,18,14,.42)'); r.addColorStop(1, 'rgba(20,18,14,0)');
+  r.addColorStop(0, 'rgba(20,18,14,.6)'); r.addColorStop(1, 'rgba(20,18,14,0)');
   g.fillStyle = r; g.fillRect(0, 0, 128, 128);
   return new CanvasTexture(c);
 }

@@ -18,44 +18,69 @@
   if (d.getAttribute('data-shell') !== 'press') return;
   var PAGE = d.getAttribute('data-shell-page');
 
-  // ---------- Backdrops: 20 CC0 landscapes (paintings/README.md). Source + licence per file. ----------
-  var LICENCE = 'CC0 1.0 — Art Institute of Chicago Open Access (public domain)';
-  var PAINTINGS = [
-    { slug: "keith-landscape", title: "Landscape Painting", artist: "William Keith", date: "1868-1900", source: "https://www.artic.edu/artworks/269223", avg: "#736148" },
-    { slug: "cole-niagara", title: "Distant View of Niagara Falls", artist: "Thomas Cole", date: "1830", source: "https://www.artic.edu/artworks/90048", avg: "#66513b" },
-    { slug: "inness-marine", title: "A Marine", artist: "George Inness", date: "c. 1874–75", source: "https://www.artic.edu/artworks/68792", avg: "#3a4025" },
-    { slug: "velde-pastoral", title: "Pastoral Landscape with Ruins", artist: "Adriaen van de Velde", date: "1664", source: "https://www.artic.edu/artworks/863", avg: "#4b4235" },
-    { slug: "inness-summer-shower", title: "After a Summer Shower", artist: "George Inness", date: "1894", source: "https://www.artic.edu/artworks/64715", avg: "#7c8152" },
-    { slug: "inness-catskills", title: "Catskill Mountains", artist: "George Inness", date: "1870", source: "https://www.artic.edu/artworks/68388", avg: "#837351" },
-    { slug: "cazin-landscape", title: "Landscape", artist: "Jean Charles Cazin", date: "c. 1895", source: "https://www.artic.edu/artworks/874", avg: "#645739" },
-    { slug: "lorrain-delphi", title: "View of Delphi with a Procession", artist: "Claude Lorrain", date: "1673", source: "https://www.artic.edu/artworks/43145", avg: "#5a5e5c" },
-    { slug: "inness-old-mill", title: "The Old Mill", artist: "George Inness", date: "1849", source: "https://www.artic.edu/artworks/30701", avg: "#635c40" },
-    { slug: "inness-heron", title: "The Home of the Heron", artist: "George Inness", date: "1893", source: "https://www.artic.edu/artworks/64724", avg: "#4e2c0c" },
-    { slug: "church-cotopaxi", title: "View of Cotopaxi", artist: "Frederic Edwin Church", date: "1857", source: "https://www.artic.edu/artworks/76571", avg: "#686152" },
-    { slug: "heade-york-harbor", title: "York Harbor, Coast of Maine", artist: "Martin Johnson Heade", date: "1877", source: "https://www.artic.edu/artworks/152747", avg: "#98896d" },
-    { slug: "bradford-labrador", title: "The Coast of Labrador", artist: "William Bradford", date: "1866", source: "https://www.artic.edu/artworks/100489", avg: "#d0c897" },
-    { slug: "rousseau-landscape", title: "Landscape", artist: "Théodore Rousseau", date: "c. 1850", source: "https://www.artic.edu/artworks/893", avg: "#6c6342" },
-    { slug: "rousseau-springtime", title: "Springtime", artist: "Théodore Rousseau", date: "c. 1860", source: "https://www.artic.edu/artworks/894", avg: "#787555" },
-    { slug: "hobbema-watermill", title: "The Watermill with the Great Red Roof", artist: "Meindert Hobbema", date: "c. 1665", source: "https://www.artic.edu/artworks/869", avg: "#595243" },
-    { slug: "troyon-normandy", title: "Pasture in Normandy", artist: "Constant Troyon", date: "1852", source: "https://www.artic.edu/artworks/897", avg: "#666753" },
-    { slug: "gifford-catskills-mist", title: "Mist Rising at Sunset in the Catskills", artist: "Sanford Robinson Gifford", date: "c. 1861", source: "https://www.artic.edu/artworks/71971", avg: "#575454" },
-    { slug: "whistler-nocturne", title: "Nocturne: Blue and Gold—Southampton Water", artist: "James McNeill Whistler", date: "1872", source: "https://www.artic.edu/artworks/56905", avg: "#5b5e55" },
-    { slug: "monet-wheatstacks", title: "Stacks of Wheat (End of Summer)", artist: "Claude Monet", date: "1890–91", source: "https://www.artic.edu/artworks/64818", avg: "#8d867c" }
+  // ---------- Backdrops: two sets (paintings/README.md, paintings/CREDITS.md). ----------
+  // `ink` (the default): 10 Chinese + Japanese landscapes. `oil`: the earlier 20 European/American oils (Art Institute of Chicago,
+  // CC0), kept as the alternative, chosen with Aa → Style → "Press · oils" (localStorage.mds_ps_set='oil', which the inline
+  // loader turns into <html data-ps-set="oil"> so the grey-blue paper + navy accent come with it).
+  // Every one is an Open Access / CC0 work: Cleveland Museum of Art (CMA) or The Metropolitan Museum
+  // of Art (Met); `museum`, `id` (the museum's own object id), `source` (its object page) and
+  // `licence` are checked by tests/press-shell.test.mjs. Screens and scrolls are cropped to the picture.
+  var CMA = 'CC0 1.0 — Cleveland Museum of Art Open Access (public domain)';
+  var AIC = 'CC0 1.0 — Art Institute of Chicago Open Access (public domain)';
+  var MET = 'CC0 1.0 — The Metropolitan Museum of Art Open Access (public domain)';
+  var INK = [
+    { slug: "kano-misty-pines", title: "Landscape", artist: "Kano Motonobu", date: "16th century", museum: "The Met", id: "45070", source: "https://www.metmuseum.org/art/collection/search/45070", licence: MET },
+    { slug: "li-anzhong-misty-grove", title: "Cottages in a Misty Grove in Autumn", artist: "Li Anzhong", date: "1117", museum: "Cleveland Museum of Art", id: "139830", source: "https://clevelandart.org/art/1963.588", licence: CMA },
+    { slug: "mei-qing-river", title: "Landscapes in Various Styles after Old Masters", artist: "Mei Qing", date: "1690", museum: "Cleveland Museum of Art", id: "137211", source: "https://clevelandart.org/art/1962.157.8", licence: CMA },
+    { slug: "ma-lin-flying-geese", title: "Landscape with Flying Geese", artist: "Ma Lin", date: "mid-1200s", museum: "Cleveland Museum of Art", id: "129861", source: "https://clevelandart.org/art/1952.285", licence: CMA },
+    { slug: "kuncan-spring", title: "Spring Landscape", artist: "Kuncan", date: "1666", museum: "Cleveland Museum of Art", id: "142642", source: "https://clevelandart.org/art/1966.367", licence: CMA },
+    { slug: "shokei-xiaoxiang", title: "View of Xiao Xiang", artist: "Kenkō Shōkei", date: "c. 1478–1506", museum: "Cleveland Museum of Art", id: "159741", source: "https://clevelandart.org/art/1997.113", licence: CMA },
+    { slug: "tanyu-four-seasons", title: "The Four Seasons", artist: "Kano Tan’yū", date: "1668", museum: "Cleveland Museum of Art", id: "156809", source: "https://clevelandart.org/art/1992.394.1", licence: CMA },
+    { slug: "snow-moon-screen", title: "Chinese Landscape", artist: "Unknown artist", date: "1500s", museum: "Cleveland Museum of Art", id: "140324", source: "https://clevelandart.org/art/1964.279.2", licence: CMA },
+    { slug: "soga-mountain", title: "Mountain Landscape", artist: "Soga Shōhaku", date: "c. 1761–63", museum: "The Met", id: "49079", source: "https://www.metmuseum.org/art/collection/search/49079", licence: MET },
+    { slug: "matabei-misty-cove", title: "Coastal Landscape", artist: "Iwasa Matabei", date: "1573–1615", museum: "Cleveland Museum of Art", id: "86104", source: "https://clevelandart.org/art/2015.507", licence: CMA }
   ];
-  // Page tints, peach -> pale blue (base #E2E9F0).
-  var TINTS = ['#f3e2d6', '#f1e6dc', '#ede7df', '#e8e8e2', '#e4e8ea', '#e2e9f0', '#e6e5ee', '#efe3e3'];
-  // Jacket colours for the procedural cover: [background, ink, foil].
+  var OIL = [
+    { slug: "keith-landscape", title: "Landscape Painting", artist: "William Keith", date: "1868-1900", museum: "Art Institute of Chicago", id: "269223", source: "https://www.artic.edu/artworks/269223", licence: AIC },
+    { slug: "cole-niagara", title: "Distant View of Niagara Falls", artist: "Thomas Cole", date: "1830", museum: "Art Institute of Chicago", id: "90048", source: "https://www.artic.edu/artworks/90048", licence: AIC },
+    { slug: "inness-marine", title: "A Marine", artist: "George Inness", date: "c. 1874–75", museum: "Art Institute of Chicago", id: "68792", source: "https://www.artic.edu/artworks/68792", licence: AIC },
+    { slug: "velde-pastoral", title: "Pastoral Landscape with Ruins", artist: "Adriaen van de Velde", date: "1664", museum: "Art Institute of Chicago", id: "863", source: "https://www.artic.edu/artworks/863", licence: AIC },
+    { slug: "inness-summer-shower", title: "After a Summer Shower", artist: "George Inness", date: "1894", museum: "Art Institute of Chicago", id: "64715", source: "https://www.artic.edu/artworks/64715", licence: AIC },
+    { slug: "inness-catskills", title: "Catskill Mountains", artist: "George Inness", date: "1870", museum: "Art Institute of Chicago", id: "68388", source: "https://www.artic.edu/artworks/68388", licence: AIC },
+    { slug: "cazin-landscape", title: "Landscape", artist: "Jean Charles Cazin", date: "c. 1895", museum: "Art Institute of Chicago", id: "874", source: "https://www.artic.edu/artworks/874", licence: AIC },
+    { slug: "lorrain-delphi", title: "View of Delphi with a Procession", artist: "Claude Lorrain", date: "1673", museum: "Art Institute of Chicago", id: "43145", source: "https://www.artic.edu/artworks/43145", licence: AIC },
+    { slug: "inness-old-mill", title: "The Old Mill", artist: "George Inness", date: "1849", museum: "Art Institute of Chicago", id: "30701", source: "https://www.artic.edu/artworks/30701", licence: AIC },
+    { slug: "inness-heron", title: "The Home of the Heron", artist: "George Inness", date: "1893", museum: "Art Institute of Chicago", id: "64724", source: "https://www.artic.edu/artworks/64724", licence: AIC },
+    { slug: "church-cotopaxi", title: "View of Cotopaxi", artist: "Frederic Edwin Church", date: "1857", museum: "Art Institute of Chicago", id: "76571", source: "https://www.artic.edu/artworks/76571", licence: AIC },
+    { slug: "heade-york-harbor", title: "York Harbor, Coast of Maine", artist: "Martin Johnson Heade", date: "1877", museum: "Art Institute of Chicago", id: "152747", source: "https://www.artic.edu/artworks/152747", licence: AIC },
+    { slug: "bradford-labrador", title: "The Coast of Labrador", artist: "William Bradford", date: "1866", museum: "Art Institute of Chicago", id: "100489", source: "https://www.artic.edu/artworks/100489", licence: AIC },
+    { slug: "rousseau-landscape", title: "Landscape", artist: "Théodore Rousseau", date: "c. 1850", museum: "Art Institute of Chicago", id: "893", source: "https://www.artic.edu/artworks/893", licence: AIC },
+    { slug: "rousseau-springtime", title: "Springtime", artist: "Théodore Rousseau", date: "c. 1860", museum: "Art Institute of Chicago", id: "894", source: "https://www.artic.edu/artworks/894", licence: AIC },
+    { slug: "hobbema-watermill", title: "The Watermill with the Great Red Roof", artist: "Meindert Hobbema", date: "c. 1665", museum: "Art Institute of Chicago", id: "869", source: "https://www.artic.edu/artworks/869", licence: AIC },
+    { slug: "troyon-normandy", title: "Pasture in Normandy", artist: "Constant Troyon", date: "1852", museum: "Art Institute of Chicago", id: "897", source: "https://www.artic.edu/artworks/897", licence: AIC },
+    { slug: "gifford-catskills-mist", title: "Mist Rising at Sunset in the Catskills", artist: "Sanford Robinson Gifford", date: "c. 1861", museum: "Art Institute of Chicago", id: "71971", source: "https://www.artic.edu/artworks/71971", licence: AIC },
+    { slug: "whistler-nocturne", title: "Nocturne: Blue and Gold—Southampton Water", artist: "James McNeill Whistler", date: "1872", museum: "Art Institute of Chicago", id: "56905", source: "https://www.artic.edu/artworks/56905", licence: AIC },
+    { slug: "monet-wheatstacks", title: "Stacks of Wheat (End of Summer)", artist: "Claude Monet", date: "1890–91", museum: "Art Institute of Chicago", id: "64818", source: "https://www.artic.edu/artworks/64818", licence: AIC }
+  ];
+  var SET = d.getAttribute('data-ps-set') === 'oil' ? 'oil' : 'ink';
+  var PAINTINGS = SET === 'oil' ? OIL : INK, ALL_PAINTINGS = INK.concat(OIL);
+  // Page tints: warm paper tones (ink) / peach -> pale blue (oil). base = the shell's paper.
+  var TINTS = SET === 'oil'
+    ? ['#f3e2d6', '#f1e6dc', '#ede7df', '#e8e8e2', '#e4e8ea', '#e2e9f0', '#e6e5ee', '#efe3e3']
+    : ['#f1e4d4', '#efe5d5', '#ede5d8', '#ebe5da', '#e9e4da', '#efe3d6', '#eee2d4', '#f0e5da'];
+  // Jacket colours for the procedural cover: [background, ink, foil]. The 6th is terracotta (ink) / plum (oil).
   var JACKETS = [
     ['#1f2a44', '#efe8d8', '#d9cba6'], ['#5b2a26', '#f2e6d6', '#e0c08c'], ['#24402f', '#ece6d4', '#cfc39a'],
-    ['#c9a24a', '#1d1b17', '#2b2620'], ['#3b3f4a', '#ece8de', '#c9c2b0'], ['#4a3350', '#f1e7e4', '#dcc3c9'],
+    ['#c9a24a', '#1d1b17', '#2b2620'], ['#3b3f4a', '#ece8de', '#c9c2b0'],
+    SET === 'oil' ? ['#4a3350', '#f1e7e4', '#dcc3c9'] : ['#b4532a', '#f7ece0', '#f1cfb0'],
     ['#2f5560', '#eaece4', '#c7d3cc'], ['#d8d2c4', '#1f1d1a', '#3a352c'],
   ];
-  var BASE_TINT = '#e2e9f0';
+  var BASE_TINT = SET === 'oil' ? '#e2e9f0' : '#efe9dd';
 
   // Same hash as public/assets/shelf.js so a document's identity is stable across shells.
   function hash(s) { var h = 0; s = String(s || ''); for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
   function paintingFor(id, backdrop) {
-    if (backdrop) for (var i = 0; i < PAINTINGS.length; i++) if (PAINTINGS[i].slug === backdrop) return PAINTINGS[i];
+    if (backdrop) for (var i = 0; i < ALL_PAINTINGS.length; i++) if (ALL_PAINTINGS[i].slug === backdrop) return ALL_PAINTINGS[i]; // a document's own pick works in either set
     return PAINTINGS[hash(id) % PAINTINGS.length];
   }
   function tintFor(id) { return TINTS[hash(id + ':tint') % TINTS.length]; }
@@ -135,8 +160,8 @@
     m.lineWidth = 1.5; m.strokeRect(18, 18, W - 36, H - 36);
     // labels
     c.fillStyle = j[1]; c.font = '500 15px "Press Mono", "IBM Plex Mono", monospace'; c.textBaseline = 'alphabetic';
-    var label = (book.topic || 'mdshare').toUpperCase().slice(0, 26);
-    if (!img) { c.fillText('[ ' + label + ' ]', 40, 54); }
+    var label = (book.topic || 'mdshare').slice(0, 26);
+    if (!img) { c.fillText('¶ ' + label, 40, 54); }
     c.textAlign = 'right'; if (!img) c.fillText(book.lang === 'zh' ? '中' : (book.lang === 'en' ? 'EN' : ''), W - 40, 54); c.textAlign = 'left';
     // title
     var t = fitTitle(c, book.title || 'Untitled', W - 92, titleBottom - top - (img ? 0 : 40), cjk, img ? 44 : (cjk ? 58 : 76), cjk ? 26 : 30);
@@ -201,7 +226,8 @@
     b.appendChild(w); var r = el('div', 'ps-bar-right'); (right || []).forEach(function (x) { r.appendChild(x); }); b.appendChild(r);
     return b;
   }
-  function label(text, href) { var a = el(href ? 'a' : 'span', 'ps-label', '[ ' + text + ' ]'); if (href) a.href = href; return a; }
+  // Margin-note label: mono sentence-case text; the terracotta pilcrow is CSS (.ps-label::before), so the text stays clean for screen readers and tests.
+  function label(text, href) { var a = el(href ? 'a' : 'span', 'ps-label', text); if (href) a.href = href; return a; }
   function stage() {
     var s = el('div', 'ps-stage'); s.id = 'ps-stage';
     var p = el('div', 'ps-paint'); p.setAttribute('aria-hidden', 'true');
@@ -219,8 +245,8 @@
     var show = function () { next.classList.add('is-on'); prev.classList.remove('is-on'); st.cur = 1 - st.cur; };
     next.onload = show; next.src = paintSrc(p);
     if (next.complete && next.naturalWidth) show();
-    st.credit.textContent = p.artist + ', ' + p.title + ' (' + p.date + ') · CC0';
-    st.credit.href = p.source; st.credit.title = LICENCE;
+    st.credit.textContent = p.artist + ', ' + p.title + ' (' + p.date + ')' + (isMobile() ? '' : ' · ' + p.museum) + ' · CC0';
+    st.credit.href = p.source; st.credit.title = p.licence;
   }
   // CJK titles wrap by phrase (BudouX, app.js) so the phone title band never breaks inside a word.
   function phrase(t) {
@@ -293,69 +319,275 @@
     add((data.recent || []).slice(8), 'Recent', '');
     return out;
   }
+
+  // ---------- List view (press-own-2026-12-11): the shelf's other face, same data, same look ----------
+  // Same sources, filters and endpoints as the classic shelf (public/assets/shelf.js): `shelf`
+  // (+ covers=1 for length), `topics`, and `search` with topic / source / date filters. No new sort.
+  var ORIGIN_RE = /^agent:([A-Za-z0-9_-]+):(cron|telegram|subagent|main)(?::(.+))?$/;
+  function parseOriginJob(origin) { // mirrors shelf.js parseOriginJob (source filter keys + labels)
+    var m = origin && ORIGIN_RE.exec(origin);
+    if (!m) return { job: origin ? 'other' : null, label: origin ? origin : 'No source' };
+    var source = m[2], detail = m[3], job = source + (detail ? ':' + detail : '');
+    return { job: job, label: source === 'cron' ? 'Cron · ' + (detail || '') : source === 'telegram' ? 'Telegram' : source === 'subagent' ? 'Subagent · ' + (detail || '') : 'Main chat' };
+  }
+  function readMins(chars, lang) { return Math.max(1, Math.round((chars || 0) / (lang === 'zh' ? 400 : 1250))); } // same 400 CJK chars / 220 words per minute as the doc page
+  function rowMeta(r) {
+    var zh = r.lang === 'zh', parts = [];
+    if (r.created_at) {
+      var dt = new Date(r.created_at), cy = dt.getFullYear() !== new Date().getFullYear();
+      parts.push(dt.toLocaleDateString(zh ? 'zh-CN' : undefined, { month: 'short', day: 'numeric', year: cy ? 'numeric' : undefined }));
+    }
+    if (r.chars) parts.push(zh ? readMins(r.chars, 'zh') + ' 分钟' : readMins(r.chars, r.lang) + ' min read');
+    if (r.maxScroll != null) parts.push(Math.round(r.maxScroll) + '% read');
+    if (r.topic) parts.push(r.topic);
+    return parts.join(' · ');
+  }
+  function viewChoice() {
+    var q = ''; try { q = new URL(location.href).searchParams.get('view') || ''; } catch (e) { /* old browser */ }
+    if (q === 'list' || q === 'shelf') return q;
+    try { var s = localStorage.getItem('mds_shelf_view'); if (s === 'list' || s === 'shelf') return s; } catch (e) { /* private mode */ }
+    return 'shelf';
+  }
+  function saveView(v) {
+    try { localStorage.setItem('mds_shelf_view', v); } catch (e) { /* private mode */ }
+    try { history.replaceState(history.state, '', v === 'list' ? '/shelf?view=list' : '/shelf'); } catch (e) { /* sandboxed */ }
+  }
+  function fillSnippet(host, text, q) {
+    var lower = text.toLowerCase(), needle = q.toLowerCase(), at = 0, i;
+    while (needle && (i = lower.indexOf(needle, at)) >= 0) {
+      if (i > at) host.appendChild(document.createTextNode(text.slice(at, i)));
+      var m = document.createElement('mark'); m.textContent = text.slice(i, i + needle.length); host.appendChild(m);
+      at = i + needle.length;
+    }
+    if (at < text.length) host.appendChild(document.createTextNode(text.slice(at)));
+  }
+  // Builds the list DOM once; `api` returns {root, show(id), current(), setData(data), count}.
+  function buildList(onOpen) {
+    var root = el('section', 'ps-list'); root.id = 'ps-list'; root.setAttribute('aria-labelledby', 'ps-list-h');
+    var h1 = el('h1', 'ps-sr', 'Library'); h1.id = 'ps-list-h'; root.appendChild(h1);
+    var form = el('form', 'ps-tools'); form.setAttribute('role', 'search'); form.addEventListener('submit', function (e) { e.preventDefault(); run(); });
+    var qrow = el('div', 'ps-qrow');
+    var ql = el('label', 'ps-label ps-qlabel', 'Search'); ql.setAttribute('for', 'ps-q');
+    var q = el('input', 'ps-q'); q.id = 'ps-q'; q.type = 'search'; q.placeholder = 'Search your library'; q.autocomplete = 'off'; q.setAttribute('enterkeyhint', 'search');
+    var fbtn = el('button', 'ps-label ps-fbtn', 'Filters'); fbtn.type = 'button'; fbtn.setAttribute('aria-expanded', 'false'); fbtn.setAttribute('aria-controls', 'ps-filters');
+    qrow.appendChild(ql); qrow.appendChild(q); qrow.appendChild(fbtn); form.appendChild(qrow);
+    var fp = el('div', 'ps-filters'); fp.id = 'ps-filters'; fp.hidden = true;
+    function field(text, input) { var l = el('label', 'ps-field'); l.appendChild(el('span', 'ps-label', text)); l.appendChild(input); fp.appendChild(l); return input; }
+    var selTopic = field('Topic', el('select', 'ps-sel')); selTopic.appendChild(new Option('All topics', ''));
+    var selSrc = field('Source', el('select', 'ps-sel')); selSrc.appendChild(new Option('Any source', ''));
+    var from = field('From', el('input', 'ps-date')); from.type = 'date';
+    var to = field('To', el('input', 'ps-date')); to.type = 'date';
+    var clear = el('button', 'ps-label ps-fclear', 'Clear'); clear.type = 'button'; fp.appendChild(clear);
+    form.appendChild(fp); root.appendChild(form);
+    var status = el('p', 'ps-list-status'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); root.appendChild(status);
+    var body = el('div', 'ps-list-body'); root.appendChild(body);
+
+    var data = null, topicsLoaded = false, seq = 0, timer = 0, curId = '';
+    var topicOf = {}; // doc id -> topic label (only docs that sit on a shelf)
+    fbtn.addEventListener('click', function () { var open = fp.hidden; fp.hidden = !open; fbtn.setAttribute('aria-expanded', String(open)); });
+    clear.addEventListener('click', function () { selTopic.value = ''; selSrc.value = ''; from.value = ''; to.value = ''; run(); });
+    [selTopic, selSrc, from, to].forEach(function (x) { x.addEventListener('change', run); });
+    q.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(run, 250); });
+    q.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && q.value) { e.preventDefault(); q.value = ''; run(); }
+      else if (e.key === 'ArrowDown') { var r0 = body.querySelector('.ps-row'); if (r0) { e.preventDefault(); r0.focus(); } }
+    });
+
+    function rowEl(r) {
+      var li = el('li', 'ps-row-item'), a = el('a', 'ps-row'); a.href = '/v/' + encodeURIComponent(r.id); a.setAttribute('data-id', r.id);
+      var t = el('span', 'ps-row-title', r.title || 'Untitled'); if (r.lang) t.lang = r.lang; a.appendChild(t);
+      var m = rowMeta(r); if (m) a.appendChild(el('span', 'ps-row-meta', m));
+      if (r.snippet != null) { var sn = el('span', 'ps-row-snip'); fillSnippet(sn, r.snippet, r.q || ''); a.appendChild(sn); }
+      a.addEventListener('focus', function () { curId = r.id; });
+      a.addEventListener('click', function (e) { if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) onOpen(r.id); });
+      li.appendChild(a); return li;
+    }
+    function section(title, count, rows, href) {
+      var sec = el('section', 'ps-sec'); var h = el('h2', 'ps-label ps-sec-h'); h.appendChild(document.createTextNode(title));
+      if (count != null) h.appendChild(el('span', 'ps-sec-n', ' · ' + count));
+      if (href) { var o = el('a', 'ps-sec-open', 'Open shelf →'); o.href = href; h.appendChild(o); }
+      sec.appendChild(h);
+      var ol = el('ol', 'ps-rows'); rows.forEach(function (r) { ol.appendChild(rowEl(r)); }); sec.appendChild(ol); return sec;
+    }
+    function keep(r) {
+      if (selSrc.value && parseOriginJob(r.origin).job !== selSrc.value) return false;
+      var day = r.created_at ? String(r.created_at).slice(0, 10) : '';
+      if (from.value && day < from.value) return false;
+      if (to.value && day > to.value) return false;
+      return true;
+    }
+    function norm(x, extra) {
+      var c = (data.covers || {})[x.id] || {};
+      return Object.assign({ id: x.id, title: x.title, lang: x.lang || '', created_at: x.created_at, origin: x.origin, chars: c.chars || 0, topic: topicOf[x.id] || '' }, extra || {});
+    }
+    function filtered() { return !!(selTopic.value || selSrc.value || from.value || to.value); }
+    function renderBrowse() {
+      body.textContent = ''; var shown = 0;
+      var frag = document.createDocumentFragment();
+      if (!selTopic.value && data.continueReading && data.continueReading.length) {
+        var cr = data.continueReading.map(function (x) { return norm(x, { maxScroll: x.maxScroll }); }).filter(keep);
+        if (cr.length) { frag.appendChild(section('Continue reading', null, cr)); shown += cr.length; }
+      }
+      var recent = (data.recent || []).map(function (x) { return norm(x); }).filter(keep);
+      if (!selTopic.value && recent.length) { frag.appendChild(section('Recent', null, recent)); shown += recent.length; }
+      (data.shelves || []).forEach(function (s) {
+        if (selTopic.value && s.slug !== selTopic.value) return;
+        var rows = (s.docs || []).map(function (x) { return norm(x, { topic: s.label }); }).filter(keep);
+        if (rows.length) { frag.appendChild(section(s.label, s.count, rows, '/topic/' + encodeURIComponent(s.slug))); shown += rows.length; }
+      });
+      var total = data.totalDocs || 0;
+      body.appendChild(frag);
+      if (!shown) status.textContent = filtered() ? 'No documents match these filters.' : 'Nothing published yet.';
+      else status.textContent = filtered() ? shown + (shown === 1 ? ' document' : ' documents') + ' (filtered)' : (total || shown) + ' documents';
+      markCurrent();
+    }
+    function run() {
+      var query = q.value.trim(), my = ++seq;
+      if (!data) return;
+      if (!query) { renderBrowse(); return; }
+      var qs = 'q=' + encodeURIComponent(query) + '&limit=30';
+      if (selTopic.value) qs += '&topic=' + encodeURIComponent(selTopic.value);
+      if (selSrc.value) qs += '&agent=' + encodeURIComponent(selSrc.value);
+      if (from.value) qs += '&date_from=' + encodeURIComponent(from.value);
+      if (to.value) qs += '&date_to=' + encodeURIComponent(to.value);
+      status.textContent = 'Searching…';
+      api('/api/doc?action=search&' + qs).then(function (res) {
+        if (my !== seq) return;
+        var results = res.results || [], sem = results.filter(function (x) { return x.semantic; }).length, exact = results.length - sem;
+        body.textContent = '';
+        if (results.length) body.appendChild(section('Results', null, results.map(function (x) { return { id: x.id, title: x.title, lang: x.lang || '', created_at: x.created_at, snippet: x.snippet || '', q: query }; })));
+        status.textContent = results.length
+          ? (exact ? exact + (exact === 1 ? ' result' : ' results') : '0 exact matches') + (sem ? ', ' + sem + ' more by meaning' : '') + (res.filtered ? ' (filtered)' : '')
+          : 'No matches for “' + query + '”' + (res.filtered ? ' with these filters' : '');
+      }).catch(function (e) { if (my === seq) status.textContent = 'Search failed: ' + e.message; });
+    }
+    function markCurrent() {
+      var rows = body.querySelectorAll('.ps-row');
+      Array.prototype.forEach.call(rows, function (a) { var on = !!curId && a.getAttribute('data-id') === curId; a.classList.toggle('is-current', on); if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current'); });
+    }
+    function rowFor(id) { var rows = body.querySelectorAll('.ps-row'); for (var i = 0; i < rows.length; i++) if (rows[i].getAttribute('data-id') === id) return rows[i]; return null; }
+    function loadTopics() {
+      if (topicsLoaded) return; topicsLoaded = true;
+      api('/api/doc?action=topics').then(function (r) {
+        (r.topics || []).forEach(function (t) { selTopic.appendChild(new Option(t.label + ' (' + t.count + ')', t.slug)); });
+      }).catch(function () { topicsLoaded = false; });
+    }
+    root.addEventListener('keydown', function (e) {
+      var a = e.target && e.target.closest ? e.target.closest('.ps-row') : null;
+      if (!a || e.metaKey || e.ctrlKey || e.altKey) return;
+      var rows = Array.prototype.slice.call(body.querySelectorAll('.ps-row')), i = rows.indexOf(a);
+      if (e.key === 'ArrowDown' || e.key === 'j') { e.preventDefault(); if (rows[i + 1]) rows[i + 1].focus(); }
+      else if (e.key === 'ArrowUp' || e.key === 'k') { e.preventDefault(); if (i > 0) rows[i - 1].focus(); else q.focus(); }
+      else if (e.key === 'Home') { e.preventDefault(); rows[0].focus(); }
+      else if (e.key === 'End') { e.preventDefault(); rows[rows.length - 1].focus(); }
+    });
+    return {
+      root: root, search: q,
+      setData: function (d0) {
+        data = d0; topicOf = {};
+        (d0.shelves || []).forEach(function (s) { (s.docs || []).forEach(function (x) { if (!topicOf[x.id]) topicOf[x.id] = s.label; }); });
+        var seen = {}; selSrc.length = 1;
+        (d0.recent || []).concat(d0.continueReading || []).forEach(function (x) { var j = parseOriginJob(x.origin); if (j.job && !seen[j.job]) { seen[j.job] = 1; selSrc.appendChild(new Option(j.label, j.job)); } });
+        run();
+      },
+      activate: loadTopics,
+      // The row the reader is at: the last one they focused or were put on, while it is still on screen;
+      // otherwise (they scrolled away) the row nearest the middle of the screen.
+      current: function () {
+        var cur = curId && rowFor(curId);
+        if (cur) { var cr = cur.getBoundingClientRect(); if (cr.bottom > 0 && cr.top < window.innerHeight) return curId; }
+        var rows = body.querySelectorAll('.ps-row'), mid = window.innerHeight / 2, best = '', bd = 1e9;
+        for (var i = 0; i < rows.length; i++) { var r = rows[i].getBoundingClientRect(); var dd = Math.abs(r.top + r.height / 2 - mid); if (dd < bd) { bd = dd; best = rows[i].getAttribute('data-id'); } }
+        return best || curId;
+      },
+      show: function (id) { // scroll to a doc's row (centred) and mark it as the place
+        curId = id || curId; markCurrent();
+        var a = curId && rowFor(curId); if (!a) return false;
+        var r = a.getBoundingClientRect(); window.scrollTo(0, Math.max(0, window.scrollY + r.top - (window.innerHeight / 2 - r.height / 2)));
+        return true;
+      },
+    };
+  }
+
   function initShelf() {
     var main = document.getElementById('shelf'); if (main) main.setAttribute('aria-hidden', 'true');
     var st = stage(), handoff = takeHandoff();
-    var count = el('span', 'ps-label', '[ LIBRARY … ]');
-    var list = label('LIST VIEW', '/shelf?shell=default');
+    var view = viewChoice();
+    d.setAttribute('data-ps-view', view);
+    var count = label('Library'); count.classList.add('ps-count');
+    var vt = el('span', 'ps-views'); vt.setAttribute('role', 'group'); vt.setAttribute('aria-label', 'View');
+    var bShelf = el('button', 'ps-label ps-vbtn', 'Shelf'), bList = el('button', 'ps-label ps-vbtn', 'List');
+    bShelf.type = 'button'; bList.type = 'button'; vt.appendChild(bShelf); vt.appendChild(bList);
+    var classic = label('Classic', '/shelf?shell=default'); classic.classList.add('ps-classic'); classic.title = 'Switch to the classic look (it is remembered; Aa → Style brings Press back)';
     var root = el('div', 'ps-shelf'); root.id = 'ps-shelf';
-    root.appendChild(bar([count, list]));
-    var strip = el('div', 'ps-strip'), sec = el('span', 'ps-label ps-section', '[ RECENT ]');
+    root.appendChild(bar([count, vt, classic]));
+    var strip = el('div', 'ps-strip'), sec = el('span', 'ps-label ps-section', 'Recent');
     strip.appendChild(sec); root.appendChild(strip); root.appendChild(st.root);
-    var caption = el('div', 'ps-caption'); var capT = el('span', 'ps-cap-title', ''); var open = el('a', 'ps-label ps-open', '[ ENTER ] TO OPEN');
-    caption.appendChild(el('span', 'ps-cap-mark', '[▸]')); caption.appendChild(capT); caption.appendChild(open); st.root.appendChild(caption);
+    var caption = el('div', 'ps-caption'); var capT = el('span', 'ps-cap-title', ''); var open = el('a', 'ps-label ps-open', 'Enter to open');
+    caption.appendChild(el('span', 'ps-cap-mark', '¶')); caption.appendChild(capT); caption.appendChild(open); st.root.appendChild(caption);
     var spacer = el('div', 'ps-scroll'); root.appendChild(spacer);
+    var list = buildList(function (id) { setHandoff({ id: id, from: 'list' }); });
+    root.appendChild(list.root);
     document.body.insertBefore(root, document.body.firstChild);
     document.body.classList.add('ps-ready');
 
-    api('/api/doc?action=shelf&covers=1').then(function (data) {
-      var books = booksFrom(data);
-      count.textContent = '[ LIBRARY ' + (data.totalDocs || books.length) + ' ]';
-      if (!books.length) { capT.textContent = 'Nothing published yet.'; open.hidden = true; return; }
-      var focus = 0;
-      if (handoff && handoff.id) for (var k = 0; k < books.length; k++) if (books[k].id === handoff.id) focus = k;
-      var mq = marquee(books, function (i) { if (i === cur) openBook(i); else goTo(i); });
-      strip.appendChild(mq.root);
-      var cur = -1, scene = null, step = isMobile() ? 90 : 120, opening = false;
-      function setFocus(i) {
-        if (i === cur) return;
-        if (cur >= 0 && mq.items[cur]) { mq.items[cur].classList.remove('is-focus'); mq.items[cur].removeAttribute('aria-current'); }
-        cur = i; var bk = books[i];
-        mq.items[i].classList.add('is-focus'); mq.items[i].setAttribute('aria-current', 'true');
-        capT.textContent = bk.title; if (bk.lang) capT.lang = bk.lang; else capT.removeAttribute('lang');
-        open.href = '/v/' + encodeURIComponent(bk.id);
-        sec.textContent = '[ ' + (bk.section === 'Recent' ? 'RECENT' : 'TOPIC · ' + bk.section) + ' ]';
-        setPainting(st, paintingFor(bk.id, bk.backdrop));
+    var books = [], cur = -1, scene = null, step = isMobile() ? 90 : 120, opening = false, mq = null, itemX = null, stageStarted = false, ready = false;
+    function setViewButtons() {
+      bShelf.setAttribute('aria-pressed', String(view === 'shelf')); bList.setAttribute('aria-pressed', String(view === 'list'));
+      d.setAttribute('data-ps-view', view);
+    }
+    setViewButtons();
+    function indexOf(id) { for (var k = 0; k < books.length; k++) if (books[k].id === id) return k; return -1; }
+    function setView(v, opts) {
+      if (v === view && !(opts && opts.force)) return;
+      var from = view, leaving = ready && from === 'list' ? list.current() : ''; // read the list's place while it is still laid out
+      view = v; setViewButtons(); saveView(v);
+      if (!ready) return;
+      if (v === 'list') {
+        list.activate(); list.show(cur >= 0 && books[cur] ? books[cur].id : '');
+      } else {
+        var i = leaving ? indexOf(leaving) : -1;
+        startStage();
+        itemX = null;
+        if (i >= 0) { cur = -1; window.scrollTo(0, i * step); setFocus(i); placeMarquee(i); }
+        else { window.scrollTo(0, Math.max(0, cur) * step); placeMarquee(Math.max(0, cur)); }
+        if (scene) scene.wake();
       }
-      // Marquee position follows the damped focus scalar: transform only, no DOM rebuild.
-      var itemX = null;
-      function measure() { itemX = []; for (var i = 0; i < mq.items.length; i++) itemX.push(mq.items[i].offsetLeft + mq.items[i].offsetWidth / 2); }
-      function placeMarquee(f) {
-        if (!itemX) measure();
-        var i0 = Math.max(0, Math.min(itemX.length - 1, Math.floor(f))), i1 = Math.min(itemX.length - 1, i0 + 1), t = f - i0;
-        var x = itemX[i0] + (itemX[i1] - itemX[i0]) * t;
-        mq.track.style.transform = 'translate3d(' + (mq.root.clientWidth / 2 - x).toFixed(1) + 'px,0,0)';
-      }
-      function goTo(i) { window.scrollTo({ top: i * step, behavior: MODE === 'gl' ? 'smooth' : 'auto' }); if (MODE !== 'gl') { setFocus(i); placeMarquee(i); } }
-      function openBook(i) {
-        if (opening) return; opening = true;
-        var bk = books[i];
-        setHandoff({ id: bk.id, from: 'shelf' });
-        var go = function () { location.href = '/v/' + encodeURIComponent(bk.id); };
-        if (scene) { d.classList.add('ps-flying'); scene.flyOut(i, bookStageRect()).then(go, go); } else go();
-      }
-      window.addEventListener('keydown', function (e) {
-        if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
-        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); goTo(Math.min(books.length - 1, cur + 1)); }
-        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); goTo(Math.max(0, cur - 1)); }
-        else if (e.key === 'Enter' && document.activeElement === document.body) { e.preventDefault(); openBook(cur); }
-      });
-      open.addEventListener('click', function (e) { e.preventDefault(); openBook(cur); });
-      spacer.style.height = 'calc(100vh + ' + ((books.length - 1) * step) + 'px)';
-      setFocus(focus); placeMarquee(focus);
-      if (focus) window.scrollTo(0, focus * step);
-      window.addEventListener('resize', function () { itemX = null; step = isMobile() ? 90 : 120; spacer.style.height = 'calc(100vh + ' + ((books.length - 1) * step) + 'px)'; placeMarquee(scene ? scene.focus() : cur); });
+    }
+    bShelf.addEventListener('click', function () { setView('shelf'); });
+    bList.addEventListener('click', function () { setView('list'); });
 
+    // Marquee position follows the damped focus scalar: transform only, no DOM rebuild.
+    function measure() { itemX = []; for (var i = 0; i < mq.items.length; i++) itemX.push(mq.items[i].offsetLeft + mq.items[i].offsetWidth / 2); }
+    function placeMarquee(f) {
+      if (!mq) return;
+      if (!itemX) measure();
+      var i0 = Math.max(0, Math.min(itemX.length - 1, Math.floor(f))), i1 = Math.min(itemX.length - 1, i0 + 1), t = f - i0;
+      var x = itemX[i0] + (itemX[i1] - itemX[i0]) * t;
+      mq.track.style.transform = 'translate3d(' + (mq.root.clientWidth / 2 - x).toFixed(1) + 'px,0,0)';
+    }
+    function setFocus(i) {
+      if (i === cur || !mq) return;
+      if (cur >= 0 && mq.items[cur]) { mq.items[cur].classList.remove('is-focus'); mq.items[cur].removeAttribute('aria-current'); }
+      cur = i; var bk = books[i];
+      mq.items[i].classList.add('is-focus'); mq.items[i].setAttribute('aria-current', 'true');
+      capT.textContent = bk.title; if (bk.lang) capT.lang = bk.lang; else capT.removeAttribute('lang');
+      open.href = '/v/' + encodeURIComponent(bk.id);
+      sec.textContent = bk.section === 'Recent' ? 'Recent' : 'Topic · ' + bk.section;
+      setPainting(st, paintingFor(bk.id, bk.backdrop));
+    }
+    function goTo(i) { window.scrollTo({ top: i * step, behavior: MODE === 'gl' ? 'smooth' : 'auto' }); if (MODE !== 'gl') { setFocus(i); placeMarquee(i); } }
+    function openBook(i) {
+      if (opening) return; opening = true;
+      var bk = books[i];
+      setHandoff({ id: bk.id, from: 'shelf' });
+      var go = function () { location.href = '/v/' + encodeURIComponent(bk.id); };
+      if (scene) { d.classList.add('ps-flying'); scene.flyOut(i, bookStageRect()).then(go, go); } else go();
+    }
+    // Everything the shelf *view* needs beyond the shared data: the 3D (or flat) stage. Built once, the first time the shelf is shown.
+    function startStage() {
+      if (stageStarted || !books.length) return; stageStarted = true;
+      var focus = Math.max(0, cur);
       if (MODE === 'flat') {
         var flat = el('div', 'ps-flat'); st.root.insertBefore(flat, caption);
         books.forEach(function (bk, i) {
@@ -364,20 +596,57 @@
           flat.appendChild(a);
           coverFor(bk).then(function (cv) { var im = el('img'); im.alt = ''; a.style.setProperty('--ps-spine', shade(cv.jacket[0], -0.1)); im.width = 256; im.height = 384; im.src = cv.front.toDataURL('image/jpeg', 0.86); a.appendChild(im); });
         });
-        window.addEventListener('scroll', function () { var i = Math.max(0, Math.min(books.length - 1, Math.round(window.scrollY / step))); setFocus(i); placeMarquee(i); }, { passive: true });
         return;
       }
       loadScene().then(function (S) {
         scene = S.mountShelf({
           canvas: st.canvas, books: books, coverFor: coverFor, start: focus, mobile: isMobile(),
-          handoff: handoff && handoff.from === 'book' && handoff.id === books[focus].id ? bookStageRect() : null,
+          handoff: handoff && handoff.from === 'book' && books[focus] && handoff.id === books[focus].id ? bookStageRect() : null,
           target: function () { return window.scrollY / step; },
-          onFrame: function (f) { placeMarquee(f); var i = Math.round(f); if (i !== cur) setFocus(i); },
+          onFrame: function (f) { if (view !== 'shelf') return; placeMarquee(f); var i = Math.round(f); if (i !== cur) setFocus(i); },
           onPick: function (i) { if (i === cur) openBook(i); else goTo(i); },
         });
-        window.addEventListener('scroll', function () { scene.wake(); }, { passive: true });
-      }).catch(function (e) { d.setAttribute('data-shell-mode', 'flat'); if (window.MDShareReportError) window.MDShareReportError(e); });
-    }).catch(function () { capT.textContent = 'Could not load your library.'; open.hidden = true; });
+        window.addEventListener('scroll', function () { if (view === 'shelf') scene.wake(); }, { passive: true });
+      }).catch(function (e) { stageStarted = true; d.setAttribute('data-shell-mode', 'flat'); if (window.MDShareReportError) window.MDShareReportError(e); });
+    }
+
+    api('/api/doc?action=shelf&covers=1').then(function (data) {
+      books = booksFrom(data);
+      var total = data.totalDocs || books.length;
+      count.textContent = 'Library · ' + total;
+      list.setData(data);
+      if (!books.length) { capT.textContent = 'Nothing published yet.'; open.hidden = true; ready = true; if (view === 'list') list.activate(); return; }
+      var focus = 0;
+      if (handoff && handoff.id) { var hi = indexOf(handoff.id); if (hi >= 0) focus = hi; }
+      mq = marquee(books, function (i) { if (view !== 'shelf') return; if (i === cur) openBook(i); else goTo(i); });
+      strip.appendChild(mq.root);
+      window.addEventListener('keydown', function (e) {
+        if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+        if (view === 'list') {
+          if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) { e.preventDefault(); list.search.focus(); }
+          else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && document.activeElement === document.body) { var rows = list.root.querySelectorAll('.ps-row'); if (rows.length) { e.preventDefault(); rows[e.key === 'ArrowDown' ? 0 : rows.length - 1].focus(); } }
+          return;
+        }
+        if (e.key === 'ArrowRight' || e.key === 'ArrowDown') { e.preventDefault(); goTo(Math.min(books.length - 1, cur + 1)); }
+        else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); goTo(Math.max(0, cur - 1)); }
+        else if (e.key === 'Enter' && document.activeElement === document.body) { e.preventDefault(); openBook(cur); }
+      });
+      open.addEventListener('click', function (e) { e.preventDefault(); openBook(cur); });
+      spacer.style.height = 'calc(100vh + ' + ((books.length - 1) * step) + 'px)';
+      function relayout() { itemX = null; step = isMobile() ? 90 : 120; spacer.style.height = 'calc(100vh + ' + ((books.length - 1) * step) + 'px)'; if (view === 'shelf') placeMarquee(scene ? scene.focus() : cur); }
+      window.addEventListener('resize', relayout);
+      if (MODE === 'flat') window.addEventListener('scroll', function () { if (view !== 'shelf') return; var i = Math.max(0, Math.min(books.length - 1, Math.round(window.scrollY / step))); setFocus(i); placeMarquee(i); }, { passive: true });
+      ready = true;
+      if (view === 'list') {
+        cur = -1; setFocus(focus); // painting + caption ready for when the reader flips to the shelf
+        list.activate();
+        if (handoff && handoff.id) list.show(handoff.id);
+      } else {
+        setFocus(focus); placeMarquee(focus);
+        if (focus) window.scrollTo(0, focus * step);
+        startStage();
+      }
+    }).catch(function () { capT.textContent = 'Could not load your library.'; open.hidden = true; list.root.querySelector('.ps-list-status').textContent = 'Could not load your library.'; });
   }
   // Where the book page's stage will be (same CSS: skins-press-shell.css .ps-book grid), in viewport px.
   function bookStageRect() {
@@ -405,9 +674,9 @@
     d.setAttribute('data-ps-cover', book.cover ? 'art' : 'procedural');
     var st = stage();
     var right = [];
-    if (!owner) right.push(label('SHARED DOCUMENT'));
+    if (!owner) right.push(label('Shared document'));
     var strip = el('div', 'ps-strip');
-    strip.appendChild(label(owner ? 'LIBRARY' : 'MDSHARE'));
+    strip.appendChild(label(owner ? 'Library' : 'mdshare'));
     var mqHost = el('nav', 'ps-marquee'); mqHost.setAttribute('aria-label', 'Library');
     var single = el('div', 'ps-mq-track'), a0 = el('span', 'ps-mq-item is-focus'), t0 = el('span', 'ps-mq-title', book.title);
     if (book.lang) t0.lang = book.lang;
@@ -417,20 +686,20 @@
     var col = el('div', 'ps-col');
     var head = el('div', 'ps-col-head');
     if (owner) {
-      var esc = el('a', 'ps-label ps-esc', isMobile() ? '← TO SHELF' : '← [ESC] TO SHELF'); esc.href = '/shelf';
+      var esc = el('a', 'ps-label ps-esc', isMobile() ? '← Shelf' : '← Esc to shelf'); esc.href = '/shelf';
       esc.addEventListener('click', function (e) { if (!e.metaKey && !e.ctrlKey) { e.preventDefault(); back(); } });
       head.appendChild(esc);
     }
     var by = D.agentLabel ? String(D.agentLabel) : 'mdshare';
-    head.appendChild(el('p', 'ps-kicker', '[ DOCUMENT + ' + by.toUpperCase().slice(0, 24) + ' ]'));
+    head.appendChild(el('p', 'ps-kicker', 'Document · ' + by.slice(0, 24)));
     col.appendChild(head);
     var hdr = document.querySelector('.app-header'), layout = document.querySelector('.doc-layout');
     if (hdr) col.insertBefore(hdr, head);
     if (layout) col.appendChild(layout);
     grid.appendChild(st.root); grid.appendChild(col);
     if (book.lang === 'zh' || (!book.lang && isCjk(book.title))) col.lang = 'zh'; // CJK: no synthetic italic (:lang(zh) rules)
-    d.style.setProperty('--ps-byline', JSON.stringify('+ by ' + by + ' +'));
-    var caption = el('div', 'ps-caption'); caption.appendChild(el('span', 'ps-cap-mark', '[▸]')); var ct = el('span', 'ps-cap-title', book.title); if (book.lang) ct.lang = book.lang; caption.appendChild(ct); st.root.appendChild(caption);
+    d.style.setProperty('--ps-byline', JSON.stringify('by ' + by));
+    var caption = el('div', 'ps-caption'); caption.appendChild(el('span', 'ps-cap-mark', '¶')); var ct = el('span', 'ps-cap-title', book.title); if (book.lang) ct.lang = book.lang; caption.appendChild(ct); st.root.appendChild(caption);
     var flat = el('div', 'ps-flat ps-flat-one'); st.root.insertBefore(flat, caption);
     var root = document.createDocumentFragment();
     root.appendChild(bar(right)); root.appendChild(strip); root.appendChild(grid);
@@ -487,7 +756,7 @@
     }
   }
 
-  window.MDSPress = { PAINTINGS: PAINTINGS, TINTS: TINTS, JACKETS: JACKETS, LICENCE: LICENCE, hash: hash, paintingFor: paintingFor, tintFor: tintFor, drawCover: drawCover, mode: MODE, BASE_TINT: BASE_TINT };
+  window.MDSPress = { PAINTINGS: PAINTINGS, TINTS: TINTS, JACKETS: JACKETS, hash: hash, paintingFor: paintingFor, tintFor: tintFor, drawCover: drawCover, mode: MODE, BASE_TINT: BASE_TINT };
   if (PAGE === 'shelf') initShelf();
   else if (PAGE === 'doc') initBook();
 })();

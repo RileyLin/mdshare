@@ -137,7 +137,7 @@ export async function runPressDefaultResolution(ctx, ok, h) {
       radius: getComputedStyle(document.querySelector('.msg .btn, .msg a') || document.body).borderTopLeftRadius,
       kicker: getComputedStyle(document.querySelector('.msg h1'), '::before').content,
     }));
-    ok(sw.glyph === 'none' && sw.dot === 'none' && sw.radius === '0px' && /MDSHARE/.test(sw.kicker), `404 in the press language: no emoji tile, no dot, square, [ MDSHARE ] kicker (${JSON.stringify(sw)})`);
+    ok(sw.glyph === 'none' && sw.dot === 'none' && sw.radius === '0px' && /¶ mdshare/.test(sw.kicker), `404 in the press language: no emoji tile, no dot, square, ¶ mdshare kicker (${JSON.stringify(sw)})`);
     // a styled document keeps its look; `shell: classic` pins classic
     await h.gotoResilient(page, `${ctx.serverUrl}/v/${styled.id}`, { waitUntil: 'load' }); await h.waitRendered(page);
     s = await st(page);

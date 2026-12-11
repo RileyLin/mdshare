@@ -260,9 +260,10 @@ export function scripts(list) {
     // lazy-imports press-shell/scene.mjs (+ vendored three.js) only when WebGL2 and motion allow.
     pressShell: `/assets/press-shell/shell.js?v=${ASSET_V}`,
   };
-  // pressShell: an inline loader, so the default shell downloads none of the press shell's JS.
+  // pressShell: an inline loader, so the default shell downloads none of the press shell's JS. It also turns the reader's
+  // saved painting set (localStorage.mds_ps_set='oil', Aa → Style → "Press · oils") into <html data-ps-set="oil"> before shell.js runs.
   return list.map((k) => (k === 'pressShell'
-    ? `<script>if(document.documentElement.getAttribute('data-shell')==='press'){var s=document.createElement('script');s.src='${map[k]}';document.body.appendChild(s);}</script>`
+    ? `<script>if(document.documentElement.getAttribute('data-shell')==='press'){try{if(localStorage.getItem('mds_ps_set')==='oil')document.documentElement.setAttribute('data-ps-set','oil')}catch(e){}var s=document.createElement('script');s.src='${map[k]}';document.body.appendChild(s);}</script>`
     : `<script src="${map[k]}"></script>`)).join('\n');
 }
 

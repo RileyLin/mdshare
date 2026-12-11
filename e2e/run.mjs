@@ -18,7 +18,7 @@ import { startFakeSupabase } from './fake-supabase.mjs';
 import { startFakeOpenAI } from './fake-openai.mjs';
 import { startServer } from './server.mjs';
 import { installCdnStubs } from './_cdn-stubs.mjs';
-import { runPressShellFlag, runPressShellShelf, runPressShellBook, runPressShellShared, runPressShellFallbacks } from './press-shell.mjs';
+import { runPressShellFlag, runPressShellShelf, runPressShellBook, runPressShellShared, runPressShellFallbacks, runPressShellList, runPressShellOils } from './press-shell.mjs';
 import { runMotionBlock } from './motion-block.mjs';
 import { runPressDefaultNoThirdParty, runPressDefaultPhoneTitle, runPressDefaultResolution } from './press-default.mjs';
 import { runRemoteMcpBearer, runRemoteMcpOauth, runRemoteMcpDiscovery } from './remote-mcp.mjs';
@@ -9316,6 +9316,8 @@ const RUNNERS = {
   'press-shell-book': (ctx, ok) => runPressShellBook(ctx, ok, PS_HELPERS),
   'press-shell-shared': (ctx, ok) => runPressShellShared(ctx, ok, PS_HELPERS),
   'press-shell-fallbacks': (ctx, ok) => runPressShellFallbacks(ctx, ok, PS_HELPERS),
+  'press-shell-list': (ctx, ok) => runPressShellList(ctx, ok, PS_HELPERS),
+  'press-shell-oils': (ctx, ok) => runPressShellOils(ctx, ok, PS_HELPERS),
   'press-default-no-third-party': (ctx, ok) => runPressDefaultNoThirdParty(ctx, ok, PS_HELPERS),
   'press-default-phone-title': (ctx, ok) => runPressDefaultPhoneTitle(ctx, ok, PS_HELPERS),
   'press-default-resolution': (ctx, ok) => runPressDefaultResolution(ctx, ok, PS_HELPERS),

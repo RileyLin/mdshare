@@ -342,9 +342,9 @@
   // before first paint by the head boot (api/_lib/ui.js shellBootFn) from localStorage.mds_shell,
   // so a change saves the choice and reloads. A document that sets its own `shell:`/`skin:` keeps
   // its look (the boot's first rule); the note says so instead of silently doing nothing.
-  var STYLE_CHOICES = [['press', 'Press'], ['classic', 'Classic'], ['research', 'Research'], ['editorial', 'Editorial'], ['studio', 'Studio'], ['terminal', 'Terminal'], ['notion', 'Notion'], ['digest', 'Digest'], ['origin', 'Origin'], ['linear', 'Linear'], ['raft', 'Raft'], ['press-jacket', 'Jacket']];
+  var STYLE_CHOICES = [['press', 'Press'], ['press-oils', 'Press · oils'], ['classic', 'Classic'], ['research', 'Research'], ['editorial', 'Editorial'], ['studio', 'Studio'], ['terminal', 'Terminal'], ['notion', 'Notion'], ['digest', 'Digest'], ['origin', 'Origin'], ['linear', 'Linear'], ['raft', 'Raft'], ['press-jacket', 'Jacket']];
   function currentStyle() {
-    if (window.MDS_SHELL === 'press') return 'press';
+    if (window.MDS_SHELL === 'press') return store.get('mds_ps_set') === 'oil' ? 'press-oils' : 'press';
     var sk = pref('skin');
     if (sk === 'press') return 'press-jacket';
     return sk && sk !== 'auto' && sk !== 'warm' && sk !== 'custom' ? sk : 'classic';
@@ -366,8 +366,10 @@
       var b = e.target.closest('button[data-v]'); if (!b) return;
       var v = b.getAttribute('data-v');
       if (v === currentStyle()) return;
-      store.set('mds_shell', v === 'press' ? 'press' : 'classic');
-      store.set(PREFS.skin[0], v === 'press' || v === 'classic' ? 'auto' : (v === 'press-jacket' ? 'press' : v));
+      store.set('mds_shell', v === 'press' || v === 'press-oils' ? 'press' : 'classic');
+      // "Press · oils" = the press shell with the earlier European oil paintings + grey-blue paper (shell.js / skins-press-shell.css, data-ps-set)
+      if (v === 'press' || v === 'press-oils') store.set('mds_ps_set', v === 'press-oils' ? 'oil' : 'ink');
+      store.set(PREFS.skin[0], v === 'press' || v === 'press-oils' || v === 'classic' ? 'auto' : (v === 'press-jacket' ? 'press' : v));
       setSeg('style-seg', v);
       location.reload();
     });

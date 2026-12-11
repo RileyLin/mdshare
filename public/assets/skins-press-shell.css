@@ -1,9 +1,10 @@
 /* public/assets/skins-press-shell.css — the press reading SHELL (press-full-2026-12-10, P1, opt-in).
  * Linked only on pages that can host the shell (doc + shelf, api/_lib/ui.js head({shell})); every
  * rule is keyed off html[data-shell="press"], which only the head boot sets, so the default shell
- * is byte-for-byte unaffected. docs/ARCHITECTURE.md: the shell defines TOKENS (the reader and
+ * is byte-for-byte unaffected. press-own-2026-12-11: our own skin on the same bones (warm paper, one
+ * terracotta accent, ink paintings, margin-note pilcrow labels). docs/ARCHITECTURE.md: the shell defines TOKENS (the reader and
  * every block read only those) plus its own frame (.ps-*); it never styles block internals by
- * class except to put shared chrome (buttons, pills, cards) into the bracket-label language. */
+ * class except to put shared chrome (buttons, pills, cards) into the margin-note label language. */
 
 @font-face { font-family: 'Press Display'; font-style: italic; font-weight: 400; font-display: swap; src: url(/fonts/instrumentserif-italic-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 @font-face { font-family: 'Press Mono'; font-style: normal; font-weight: 400; font-display: swap; src: url(/fonts/plexmono-400-latin.woff2) format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2190-2193, U+2212, U+2215, U+25B8, U+FEFF, U+FFFD; }
@@ -11,22 +12,25 @@
 
 /* ---------- Tokens: the shell sets them, the reader and blocks read them ---------- */
 html[data-shell="press"] {
-  --ps-tint: #e2e9f0;
-  --ps-base: #e2e9f0;
-  --ps-ink: #18191b;
-  --ps-hair: rgba(24, 25, 27, .82);
+  --ps-tint: #efe9dd;
+  --ps-base: #f1eadc;
+  --ps-ink: #1d1a16;
+  --ps-hair: rgba(29, 26, 22, .78);
   --ps-display: 'Press Display', 'Instrument Serif', 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', Georgia, serif;
   --ps-bar-h: 44px;
   --ps-strip-h: 128px;
+  /* the one accent: the same terracotta as the AI ink illustrations and the default skin (#a54a22 on paper, #e08a5a on dark; the default skin's paper-theme accent) */
+  --ps-terra: #a54a22;
   --paper: var(--ps-base) !important;
   --paper-2: color-mix(in oklab, var(--ps-tint) 70%, #fff) !important;
   --card: color-mix(in oklab, var(--ps-tint) 45%, #fff) !important;
   --card-2: color-mix(in oklab, var(--ps-tint) 70%, #fff) !important;
-  --ink: #18191b !important; --ink-2: #393b3f !important; --ink-3: #5f6166 !important; --ink-4: #8a8c91 !important;
-  --line: rgba(24, 25, 27, .16) !important; --line-2: rgba(24, 25, 27, .3) !important;
-  --chrome-ink: #18191b !important; --chrome-ink-2: #5f6166 !important; --chrome-line: rgba(24, 25, 27, .2) !important;
-  --accent: #2b3350 !important; --accent-ink: #232a44 !important;
-  --accent-soft: rgba(43, 51, 80, .08) !important; --accent-line: rgba(43, 51, 80, .28) !important; --accent-2: #8a5a3c !important;
+  --ink: #1d1a16 !important; --ink-2: #3b362e !important; --ink-3: #5c5549 !important; --ink-4: #6b6457 !important;
+  --line: rgba(29, 26, 22, .16) !important; --line-2: rgba(29, 26, 22, .3) !important;
+  --chrome-ink: #1d1a16 !important; --chrome-ink-2: #5c5549 !important; --chrome-line: rgba(29, 26, 22, .2) !important;
+  --ok: #356a42 !important; --warn: #8a560e !important; --bad: #9c3329 !important; --info: #34608d !important; /* semantic text colours kept >= 4.5:1 on the warm paper and their soft fills */
+  --accent: #a54a22 !important; --accent-ink: #853818 !important;
+  --accent-soft: rgba(165, 74, 34, .09) !important; --accent-line: rgba(165, 74, 34, .32) !important; --accent-2: #853818 !important;
   --serif: 'Newsreader', 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', Georgia, serif !important;
   --head: 'Newsreader', 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', Georgia, serif !important;
   --sans: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif !important;
@@ -34,29 +38,62 @@ html[data-shell="press"] {
   --radius: 2px !important;
   --ease: cubic-bezier(.2, .7, .1, 1) !important;
   --dur-ui: 180ms; --dur-reveal: 620ms;
-  --shadow-1: none !important; --shadow-2: 0 18px 40px -24px rgba(20, 20, 30, .35) !important;
+  --shadow-1: none !important; --shadow-2: 0 18px 40px -24px rgba(40, 28, 16, .35) !important;
   background: var(--ps-base);
   color-scheme: light;
 }
 html[data-shell="press"][data-theme="dark"] {
-  --ps-base: #16171a; --ps-tint: #1d1f24; --ps-ink: #ebe6dc; --ps-hair: rgba(235, 230, 220, .7);
-  --paper: #16171a !important; --paper-2: #1d1f24 !important; --card: #202227 !important; --card-2: #26282e !important;
-  --ink: #ebe6dc !important; --ink-2: #cfcac0 !important; --ink-3: #a29e96 !important; --ink-4: #7b7872 !important;
-  --line: rgba(235, 230, 220, .16) !important; --line-2: rgba(235, 230, 220, .3) !important;
-  --chrome-ink: #ebe6dc !important; --chrome-ink-2: #a29e96 !important; --chrome-line: rgba(235, 230, 220, .2) !important;
-  --accent: #c9cff0 !important; --accent-ink: #dde1fa !important; --accent-soft: rgba(201, 207, 240, .1) !important; --accent-line: rgba(201, 207, 240, .3) !important;
+  --ps-base: #181512; --ps-tint: #1e1a16; --ps-ink: #eee6d8; --ps-hair: rgba(238, 230, 216, .7); --ps-terra: #e08a5a;
+  --paper: #181512 !important; --paper-2: #1e1a16 !important; --card: #221e19 !important; --card-2: #29241e !important;
+  --ink: #eee6d8 !important; --ink-2: #d2c9ba !important; --ink-3: #b3aa9a !important; --ink-4: #a0978a !important;
+  --line: rgba(238, 230, 216, .16) !important; --line-2: rgba(238, 230, 216, .3) !important;
+  --chrome-ink: #eee6d8 !important; --chrome-ink-2: #b3aa9a !important; --chrome-line: rgba(238, 230, 216, .2) !important;
+  --ok: #86c393 !important; --warn: #e3ae55 !important; --bad: #e6877c !important; --info: #8fb4dc !important;
+  --accent: #e08a5a !important; --accent-ink: #f0a77c !important; --accent-soft: rgba(224, 138, 90, .12) !important; --accent-line: rgba(224, 138, 90, .34) !important; --accent-2: #f0a77c !important;
   color-scheme: dark;
 }
+/* ---------- Alternative palette: "Press · oils" (<html data-ps-set="oil">) ----------
+   The earlier grey-blue, Stripe-like paper + navy accent, kept as an option beside the 20 European oils
+   (Aa → Style → "Press · oils"; localStorage.mds_ps_set='oil', turned into the attribute by the inline loader
+   in api/_lib/ui.js). The default (ink) palette above is untouched by this block. */
+html[data-shell="press"][data-ps-set="oil"] {
+  --ps-tint: #e2e9f0; --ps-base: #e2e9f0; --ps-ink: #18191b; --ps-hair: rgba(24, 25, 27, .82); --ps-cap-accent: #c9cff0;
+  --paper: #e2e9f0 !important;
+  --ink: #18191b !important; --ink-2: #393b3f !important; --ink-3: #5f6166 !important; --ink-4: #62646a !important;
+  --line: rgba(24, 25, 27, .16) !important; --line-2: rgba(24, 25, 27, .3) !important;
+  --chrome-ink: #18191b !important; --chrome-ink-2: #5f6166 !important; --chrome-line: rgba(24, 25, 27, .2) !important;
+  --accent: #2b3350 !important; --accent-ink: #232a44 !important;
+  --accent-soft: rgba(43, 51, 80, .08) !important; --accent-line: rgba(43, 51, 80, .28) !important; --accent-2: #8a5a3c !important;
+  --shadow-2: 0 18px 40px -24px rgba(20, 20, 30, .35) !important;
+}
+html[data-shell="press"][data-ps-set="oil"][data-theme="dark"] {
+  --ps-base: #16171a; --ps-tint: #1d1f24; --ps-ink: #ebe6dc; --ps-hair: rgba(235, 230, 220, .7);
+  --paper: #16171a !important; --paper-2: #1d1f24 !important; --card: #202227 !important; --card-2: #26282e !important;
+  --ink: #ebe6dc !important; --ink-2: #cfcac0 !important; --ink-3: #a29e96 !important; --ink-4: #908d86 !important;
+  --line: rgba(235, 230, 220, .16) !important; --line-2: rgba(235, 230, 220, .3) !important;
+  --chrome-ink: #ebe6dc !important; --chrome-ink-2: #a29e96 !important; --chrome-line: rgba(235, 230, 220, .2) !important;
+  --accent: #c9cff0 !important; --accent-ink: #dde1fa !important; --accent-soft: rgba(201, 207, 240, .1) !important; --accent-line: rgba(201, 207, 240, .3) !important; --accent-2: #dde1fa !important;
+}
+html[data-shell="press"][data-ps-set="oil"] .ps-stage { background: #9aa0a6; }
+html[data-shell="press"][data-ps-set="oil"] .ps-paint-img { filter: saturate(.72) contrast(.78) brightness(1.16); }
+html[data-shell="press"][data-ps-set="oil"] .ps-paint::after { background: linear-gradient(180deg, rgba(226, 233, 240, .42), rgba(226, 233, 240, .16) 55%, rgba(20, 20, 24, .14)); }
+html[data-shell="press"][data-ps-set="oil"][data-theme="dark"] .ps-paint-img { filter: saturate(.72) contrast(.8) brightness(.7); }
+html[data-shell="press"][data-ps-set="oil"][data-theme="dark"] .ps-paint::after { background: linear-gradient(180deg, rgba(22, 23, 26, .4), rgba(22, 23, 26, .2) 55%, rgba(8, 8, 10, .3)); }
 html[data-shell="press"] body { background: transparent; color: var(--ink); }
 html[data-shell="press"][data-shell-page="doc"] body { background: linear-gradient(180deg, var(--ps-base) 0, var(--ps-tint) 70vh, var(--ps-tint) 100%); min-height: 100vh; }
 html[data-shell="press"][data-theme="dark"][data-shell-page="doc"] body { background: var(--ps-base); }
 html[data-shell="press"] :lang(zh), html[data-shell="press"] :lang(zh) *, html[data-shell="press"] .cjk { font-style: normal; }
 
-/* ---------- Bracket labels (one chrome language for the whole shell) ---------- */
+/* ---------- Margin-note labels (one chrome language for the whole shell) ----------
+   Mono, small, sentence case, led by a terracotta pilcrow: `¶ Recent`. The pilcrow is CSS (the text
+   stays clean for screen readers and search); `/ ''` gives it an empty accessible name. */
 html[data-shell="press"] .ps-label, html[data-shell="press"] .ps-kicker {
-  font: 500 11px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink); text-decoration: none; white-space: nowrap;
+  display: inline-flex; align-items: baseline; gap: .5em;
+  font: 500 12px/1.3 var(--mono); letter-spacing: .01em; text-transform: none; color: var(--ink); text-decoration: none; white-space: nowrap;
 }
-html[data-shell="press"] a.ps-label:hover { text-decoration: underline; text-underline-offset: 3px; }
+html[data-shell="press"] .ps-label::before, html[data-shell="press"] .ps-kicker::before { content: '¶'; content: '¶' / ''; color: var(--accent); font-weight: 500; }
+html[data-shell="press"] a.ps-label:hover, html[data-shell="press"] button.ps-label:hover { color: var(--accent-ink); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+html[data-shell="press"] :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 /* ---------- Top bar ---------- */
 html[data-shell="press"] .ps-bar {
@@ -76,22 +113,28 @@ html[data-shell="press"] .ps-mq-title { font: italic 400 58px/1 var(--ps-display
 html[data-shell="press"] .ps-mq-title:lang(zh) { font-family: 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', serif; font-weight: 600; font-style: normal; font-size: 46px; letter-spacing: 0; }
 html[data-shell="press"] .ps-mq-item.is-focus { color: var(--ink); }
 html[data-shell="press"] .ps-mq-item.is-focus .ps-mq-title:not(:lang(zh)) { font-style: normal; font-family: 'Newsreader', var(--ps-display); font-weight: 400; letter-spacing: -.025em; }
-html[data-shell="press"] .ps-mq-sup { font: 400 10px/1 var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-3); margin-top: 6px; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; }
-html[data-shell="press"] .ps-mq-item:focus-visible { outline: 1px solid var(--ink); outline-offset: 4px; }
+html[data-shell="press"] .ps-mq-sup { font: 400 11px/1 var(--mono); letter-spacing: .01em; color: var(--ink-3); margin-top: 6px; max-width: 14ch; overflow: hidden; text-overflow: ellipsis; }
+html[data-shell="press"] .ps-mq-item:hover { color: var(--accent-ink); }
 
 /* ---------- Stage: the painting panel + the WebGL canvas ---------- */
-html[data-shell="press"] .ps-stage { position: relative; overflow: hidden; border-radius: 4px; background: #9aa0a6; isolation: isolate; }
+html[data-shell="press"] .ps-stage { position: relative; overflow: hidden; border-radius: 4px; background: #b9ad98; isolation: isolate; }
 html[data-shell="press"] .ps-paint, html[data-shell="press"] .ps-paint-img { position: absolute; inset: 0; width: 100%; height: 100%; }
-html[data-shell="press"] .ps-paint-img { object-fit: cover; opacity: 0; transition: opacity 700ms var(--ease); filter: saturate(.72) contrast(.78) brightness(1.16); }
+html[data-shell="press"] .ps-paint-img { object-fit: cover; opacity: 0; transition: opacity 700ms var(--ease); filter: saturate(.9) contrast(.88) brightness(1.05); }
 html[data-shell="press"] .ps-paint-img.is-on { opacity: 1; }
-html[data-shell="press"] .ps-paint::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(226, 233, 240, .42), rgba(226, 233, 240, .16) 55%, rgba(20, 20, 24, .14)); }
+html[data-shell="press"] .ps-paint::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(241, 234, 220, .34), rgba(241, 234, 220, .1) 55%, rgba(30, 22, 12, .12)); }
+html[data-shell="press"][data-theme="dark"] .ps-paint-img { filter: saturate(.8) contrast(.9) brightness(.72); }
+html[data-shell="press"][data-theme="dark"] .ps-paint::after { background: linear-gradient(180deg, rgba(24, 21, 18, .38), rgba(24, 21, 18, .2) 55%, rgba(10, 8, 6, .3)); }
 html[data-shell="press"] .ps-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; z-index: 2; touch-action: pan-y; }
 html[data-shell="press"][data-shell-mode="flat"] .ps-canvas { display: none; }
-html[data-shell="press"] .ps-caption { position: absolute; left: 12px; right: 12px; bottom: 10px; z-index: 3; display: flex; gap: 10px; align-items: baseline;
-  font: 500 11px/1.3 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: #fff; text-shadow: 0 1px 8px rgba(0, 0, 0, .45); pointer-events: none; }
+html[data-shell="press"] .ps-caption { position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; gap: 10px; align-items: baseline; padding: 9px 12px;
+  font: 500 12px/1.3 var(--mono); letter-spacing: .01em; color: #fff; background: rgba(22, 19, 15, .84); pointer-events: none; }
+html[data-shell="press"] .ps-cap-mark { color: var(--ps-cap-accent, #f0a77c); }
 html[data-shell="press"] .ps-cap-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 html[data-shell="press"] .ps-caption .ps-open { color: #fff; margin-left: auto; pointer-events: auto; }
-html[data-shell="press"] .ps-credit { position: absolute; right: 12px; top: 10px; z-index: 3; font: 400 9.5px/1.3 var(--mono); letter-spacing: .04em; color: rgba(255, 255, 255, .9); text-decoration: none; background: rgba(20, 20, 24, .32); padding: 2px 6px; max-width: 46%; text-align: right; }
+html[data-shell="press"] .ps-caption .ps-open::before { content: none; }
+html[data-shell="press"] .ps-caption .ps-open:hover { color: var(--ps-cap-accent, #f0a77c); }
+html[data-shell="press"] .ps-credit { position: absolute; right: 10px; top: 10px; z-index: 3; font: 400 11px/1.35 var(--mono); letter-spacing: .01em; color: var(--ink); text-decoration: none; background: color-mix(in oklab, var(--ps-base) 90%, transparent); border: 1px solid var(--line-2); padding: 3px 8px; max-width: 46%; text-align: right; }
+html[data-shell="press"] .ps-credit:hover { color: var(--accent-ink); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
 
 /* ---------- Shelf page ---------- */
 html[data-shell="press"][data-shell-page="shelf"] body > .app-header,
@@ -105,7 +148,7 @@ html[data-shell="press"][data-shell-mode="flat"] .ps-shelf .ps-stage { overflow-
 html[data-shell="press"] .ps-flat { position: relative; z-index: 2; display: flex; gap: 22px; align-items: flex-end; padding: 34px 26px 54px; overflow-x: auto; scroll-snap-type: x mandatory; height: 100%; }
 html[data-shell="press"] .ps-flat-book { flex: none; scroll-snap-align: center; width: clamp(150px, 22vh, 220px); aspect-ratio: 2 / 3; display: block; box-shadow: 0 24px 40px -18px rgba(0, 0, 0, .55), 0 2px 0 rgba(0, 0, 0, .2); border-radius: 1px 3px 3px 1px; outline-offset: 6px; }
 html[data-shell="press"] .ps-flat-book img { width: 100%; height: 100%; display: block; border-radius: inherit; }
-html[data-shell="press"] .ps-flat-book:focus-visible { outline: 2px solid #fff; }
+html[data-shell="press"] .ps-flat-book:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; }
 html[data-shell="press"][data-shell-mode="gl"] .ps-shelf .ps-flat { display: none; }
 html[data-shell="press"].ps-flying .ps-caption, html[data-shell="press"].ps-flying .ps-credit { opacity: 0; transition: opacity 200ms var(--ease); }
 
@@ -122,7 +165,7 @@ html[data-shell="press"].ps-leaving .ps-col { opacity: 0; transition: opacity 24
 @keyframes ps-col-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 html[data-shell="press"][data-shell-page="doc"] .ps-col-head { display: flex; flex-direction: column; gap: 14px; padding: 4px 0 0; }
 html[data-shell="press"] .ps-esc { align-self: flex-start; }
-html[data-shell="press"] .ps-kicker { margin: 0; padding-top: 8px; border-top: 1px solid var(--ps-hair); color: var(--ink); }
+html[data-shell="press"] .ps-kicker { margin: 0; padding-top: 8px; border-top: 1px solid var(--ps-hair); color: var(--ink); white-space: normal; }
 html[data-shell="press"][data-shell-page="doc"] .ps-col .app-header {
   position: relative; z-index: 45; height: auto; min-height: 0; margin: 0 0 6px; padding: 0 0 10px; background: none; border: 0; box-shadow: none; backdrop-filter: none;
   display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
@@ -135,7 +178,7 @@ html[data-shell="press"][data-shell-page="doc"] .doc-layout { display: block; ma
 html[data-shell="press"][data-shell-page="doc"] .doc-layout > .toc { display: none !important; }
 html[data-shell="press"][data-shell-page="doc"] .doc-layout article { max-width: none; margin: 0; padding: 0; }
 html[data-shell="press"][data-shell-page="doc"] .toc-mobile:not([hidden]) { display: block; border-radius: 0; border: 0; border-top: 1px solid var(--line-2); border-bottom: 1px solid var(--line-2); background: none; }
-html[data-shell="press"][data-shell-page="doc"] .toc-mobile summary { font: 500 11px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; padding: 12px 0; }
+html[data-shell="press"][data-shell-page="doc"] .toc-mobile summary { font: 500 12px/1.2 var(--mono); letter-spacing: .01em; padding: 12px 0; }
 html[data-shell="press"][data-shell-page="doc"] .progress { display: none; }
 html[data-shell="press"][data-shell-page="doc"] .to-top { border-radius: 0; }
 html[data-shell="press"][data-shell-page="doc"] .ps-book .ps-flat { position: absolute; inset: 0; display: grid; place-items: center; padding: 0; overflow: visible; pointer-events: none; }
@@ -154,36 +197,30 @@ html[data-shell="press"][data-shell-page="doc"] #content h1:first-of-type::after
 html[data-shell="press"][data-shell-page="doc"] .prose :is(h2, h3, h4) { font-family: var(--head); font-weight: 500; letter-spacing: -.015em; }
 html[data-shell="press"][data-shell-page="doc"] .prose h2 { font-size: 28px; line-height: 1.15; padding-top: 18px; border-top: 1px solid var(--line-2); }
 html[data-shell="press"][data-shell-page="doc"] .prose :is(h1, h2, h3):lang(zh), html[data-shell="press"][data-shell-page="doc"] .prose .cjk :is(h1, h2, h3) { font-family: 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', var(--head); font-weight: 600; letter-spacing: 0; }
-html[data-shell="press"][data-shell-page="doc"] .prose a { color: var(--ink); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+html[data-shell="press"][data-shell-page="doc"] .prose a { color: var(--accent-ink); text-decoration-thickness: 1px; text-decoration-color: color-mix(in oklab, var(--accent) 60%, transparent); text-underline-offset: 3px; }
+html[data-shell="press"][data-shell-page="doc"] .prose a:hover { text-decoration-color: var(--accent); }
 html[data-shell="press"][data-shell-page="doc"] .prose hr { border: 0; border-top: 1px solid var(--ps-hair); }
 html[data-shell="press"][data-shell-page="doc"] .prose :is(table, pre, blockquote, .md-callout, .md-question, .table-wrap) { border-radius: 0; }
-html[data-shell="press"][data-shell-page="doc"] .doc-meta { font: 500 11px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
-html[data-shell="press"][data-shell-page="doc"] .doc-footer { font: 400 11px/1.4 var(--mono); letter-spacing: .06em; text-transform: uppercase; border-top: 1px solid var(--ps-hair); }
+html[data-shell="press"][data-shell-page="doc"] .doc-meta { font: 500 12px/1.4 var(--mono); letter-spacing: .01em; color: var(--ink-3); }
+html[data-shell="press"][data-shell-page="doc"] .doc-footer { font: 400 12px/1.4 var(--mono); letter-spacing: .01em; border-top: 1px solid var(--ps-hair); }
 
 /* ---------- Feedback + chrome UI inside the shell, in bracket-label language ---------- */
 html[data-shell="press"] :is(.btn, .pill, .ic-btn, .qc-pill, .tt-btn, .resume-pill, .restyle-pill, .modes-pill, .seg button, .fb-bar button, .verdict-bar button, .mdock button) {
-  font-family: var(--mono) !important; font-size: 11px; font-weight: 500; letter-spacing: .07em; text-transform: uppercase; border-radius: 0 !important; box-shadow: none !important; white-space: nowrap;
+  font-family: var(--mono) !important; font-size: 12px; font-weight: 500; letter-spacing: .01em; text-transform: none; border-radius: 0 !important; box-shadow: none !important; white-space: nowrap;
 }
-/* Brackets are drawn as two SVG strokes (not ::before/::after text): mdshare.css already uses
-   .btn::before as the 44px touch hit-slop under (pointer: coarse), so the pseudo-elements stay
-   free and a bracket can never become a stray flex item. */
+/* Buttons and pills: square hairline boxes in mono sentence case (no drawn brackets).
+   Hover/active take the terracotta; the primary action is a terracotta outline on a faint terracotta wash. */
 html[data-shell="press"] :is(.btn:not(.icon), .pill) {
-  --ps-brk-l: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='14'%3E%3Cpath d='M5 .5H1v13h4' fill='none' stroke='%2318191b'/%3E%3C/svg%3E");
-  --ps-brk-r: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='14'%3E%3Cpath d='M1 .5h4v13H1' fill='none' stroke='%2318191b'/%3E%3C/svg%3E");
-  background: var(--ps-brk-l) left 6px center / 6px 14px no-repeat, var(--ps-brk-r) right 6px center / 6px 14px no-repeat !important;
-  border-color: transparent !important; color: var(--ink) !important; padding-left: 18px; padding-right: 18px;
+  background: transparent !important; border: 1px solid var(--line-2) !important; color: var(--ink) !important; padding-left: 14px; padding-right: 14px;
 }
-html[data-shell="press"][data-theme="dark"] :is(.btn:not(.icon), .pill) {
-  --ps-brk-l: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='14'%3E%3Cpath d='M5 .5H1v13h4' fill='none' stroke='%23ebe6dc'/%3E%3C/svg%3E");
-  --ps-brk-r: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='6' height='14'%3E%3Cpath d='M1 .5h4v13H1' fill='none' stroke='%23ebe6dc'/%3E%3C/svg%3E");
-}
-html[data-shell="press"] .btn.primary:not(.icon) { background: var(--ps-brk-l) left 6px center / 6px 14px no-repeat, var(--ps-brk-r) right 6px center / 6px 14px no-repeat, linear-gradient(var(--accent-soft), var(--accent-soft)) !important; }
-html[data-shell="press"] .btn:not(.icon):hover, html[data-shell="press"] .pill:hover { text-decoration: underline; text-underline-offset: 3px; }
+html[data-shell="press"] .btn.primary:not(.icon) { background: var(--accent-soft) !important; border-color: var(--accent) !important; color: var(--accent-ink) !important; }
+html[data-shell="press"] :is(.btn:not(.icon), .pill):hover { border-color: var(--accent) !important; color: var(--accent-ink) !important; }
 html[data-shell="press"] .btn.icon { background: transparent; border-color: var(--line-2); color: var(--ink); }
 html[data-shell="press"] .pill .dot { display: none; }
+html[data-shell="press"] .btn.icon:hover { border-color: var(--accent); color: var(--accent-ink); }
 html[data-shell="press"] .popover { border-radius: 0; border: 1px solid var(--ps-hair); box-shadow: 0 18px 40px -24px rgba(0, 0, 0, .35); background: var(--card); }
 html[data-shell="press"] :is(.popover .pop-title, .aa-label, .menu-item) { font-family: var(--mono); letter-spacing: .05em; }
-html[data-shell="press"] .aa-label, html[data-shell="press"] .pop-title { text-transform: uppercase; font-size: 11px; }
+html[data-shell="press"] .aa-label, html[data-shell="press"] .pop-title { font-size: 12px; }
 html[data-shell="press"] :is(.md-question, .fb-bar, .verdict-bar, .rs-card, .reading-card, .ic-answer, .fb-receipt, .fb-item, .toast) { border-radius: 0 !important; box-shadow: none !important; }
 html[data-shell="press"] .md-question { border: 1px solid var(--ps-hair); background: var(--card); }
 html[data-shell="press"] .mq-choice { border-radius: 0 !important; }
@@ -193,13 +230,69 @@ html[data-shell="press"] .toast { font-family: var(--mono); letter-spacing: .04e
 html[data-shell="press"].ps-folded :is(#modes-pill, #restyle-pill) { display: none !important; }
 html[data-shell="press"] :is(.modes-pill, .restyle-pill) { border-radius: 0 !important; background: var(--ps-base) !important; border: 1px solid var(--ps-hair) !important; color: var(--ink) !important; box-shadow: none !important; }
 
+/* ---------- View toggle + list view (press-own-2026-12-11): the shelf's other face ----------
+   Same paper, same labels, same type. `data-ps-view` on <html> picks which face shows; shell.js keeps
+   the reader's place when it flips. */
+html[data-shell="press"] .ps-views { display: inline-flex; gap: 2px; align-items: center; }
+html[data-shell="press"] .ps-vbtn { appearance: none; background: none; border: 0; padding: 8px 6px; cursor: pointer; color: var(--ink-3); border-bottom: 2px solid transparent; }
+html[data-shell="press"] .ps-vbtn::before, html[data-shell="press"] .ps-classic::before, html[data-shell="press"] .ps-fbtn::before, html[data-shell="press"] .ps-fclear::before, html[data-shell="press"] .ps-sec-open::before { content: none; }
+html[data-shell="press"] .ps-vbtn[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+html[data-shell="press"] .ps-vbtn:hover { color: var(--accent-ink); text-decoration: none; }
+html[data-shell="press"] .ps-classic { color: var(--ink-3); }
+html[data-shell="press"][data-ps-view="list"] .ps-shelf .ps-strip,
+html[data-shell="press"][data-ps-view="list"] .ps-shelf .ps-stage,
+html[data-shell="press"][data-ps-view="list"] .ps-scroll { display: none; }
+html[data-shell="press"] .ps-list { display: none; position: relative; z-index: 1; box-sizing: border-box; max-width: 1240px; padding: calc(var(--ps-bar-h) + 30px) 20px 120px 30px; }
+html[data-shell="press"][data-ps-view="list"] .ps-list { display: block; }
+html[data-shell="press"] .ps-sr { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+html[data-shell="press"] .ps-qrow { display: flex; align-items: baseline; gap: 14px; padding: 4px 0 10px; border-bottom: 1px solid var(--ps-hair); }
+html[data-shell="press"] .ps-q { flex: 1; min-width: 0; appearance: none; background: transparent; border: 0; border-radius: 0; padding: 6px 0; font: 400 20px/1.3 var(--head); color: var(--ink); }
+html[data-shell="press"] .ps-q::placeholder { color: var(--ink-3); font-style: italic; opacity: 1; }
+html[data-shell="press"] .ps-q::-webkit-search-cancel-button { filter: none; }
+html[data-shell="press"] .ps-fbtn, html[data-shell="press"] .ps-fclear { appearance: none; background: none; border: 0; padding: 6px 2px; cursor: pointer; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-2); }
+html[data-shell="press"] .ps-fbtn[aria-expanded="true"] { color: var(--ink); text-decoration-color: var(--accent); }
+html[data-shell="press"] .ps-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 16px; align-items: end; padding: 14px 0; border-bottom: 1px solid var(--line); }
+html[data-shell="press"] .ps-filters[hidden] { display: none; }
+html[data-shell="press"] .ps-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+html[data-shell="press"] .ps-field .ps-label { color: var(--ink-3); }
+html[data-shell="press"] .ps-field .ps-label::before { content: none; }
+html[data-shell="press"] .ps-sel, html[data-shell="press"] .ps-date { width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 10px; font: 400 14px/1.3 var(--mono); color: var(--ink); background: var(--card); border: 1px solid var(--line-2); border-radius: 0; }
+html[data-shell="press"] .ps-list-status { margin: 16px 0 0; min-height: 1.4em; font: 400 12px/1.4 var(--mono); letter-spacing: .01em; color: var(--ink-3); }
+html[data-shell="press"] .ps-sec { margin-top: 34px; }
+html[data-shell="press"] .ps-sec-h { display: flex; width: 100%; box-sizing: border-box; margin: 0; padding-top: 10px; border-top: 1px solid var(--ps-hair); white-space: normal; }
+html[data-shell="press"] .ps-sec-n { color: var(--ink-3); font-weight: 400; white-space: pre; }
+html[data-shell="press"] .ps-sec-open { margin-left: auto; color: var(--ink-2); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--line-2); font-weight: 400; }
+html[data-shell="press"] .ps-sec-open:hover { color: var(--accent-ink); text-decoration-color: var(--accent); }
+html[data-shell="press"] .ps-rows { list-style: none; margin: 0; padding: 0; }
+html[data-shell="press"] .ps-row-item { border-bottom: 1px solid var(--line); }
+html[data-shell="press"] .ps-row { display: block; position: relative; padding: 20px 0 18px; color: var(--ink); text-decoration: none; }
+html[data-shell="press"] .ps-row:focus-visible { outline-offset: 2px; }
+html[data-shell="press"] .ps-row-title { display: block; font: 400 clamp(27px, 3.3vw, 46px)/1.1 var(--head); letter-spacing: -.02em; text-wrap: balance; overflow-wrap: anywhere; transition: color var(--dur-ui) var(--ease); }
+html[data-shell="press"] .ps-row-title:lang(zh) { font-family: 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', var(--head); font-weight: 600; letter-spacing: 0; line-height: 1.28; font-size: clamp(24px, 3vw, 38px); }
+html[data-shell="press"][data-theme="dark"] .ps-row-meta { color: var(--ink-2); }
+html[data-shell="press"] .ps-row-meta { display: block; margin-top: 9px; font: 400 12px/1.4 var(--mono); letter-spacing: .01em; color: var(--ink-3); }
+html[data-shell="press"] .ps-row-snip { display: block; margin-top: 7px; max-width: 72ch; font: 400 15px/1.5 var(--sans); color: var(--ink-2); overflow-wrap: anywhere; }
+html[data-shell="press"] .ps-row-snip mark { background: var(--accent-soft); color: inherit; box-shadow: inset 0 -2px var(--accent-line); }
+html[data-shell="press"] .ps-row:hover .ps-row-title, html[data-shell="press"] .ps-row:focus-visible .ps-row-title { color: var(--accent-ink); }
+html[data-shell="press"] .ps-row.is-current::before { content: '¶'; content: '¶' / ''; position: absolute; left: -20px; top: 24px; font: 500 15px/1 var(--mono); color: var(--accent); }
+@media (prefers-reduced-motion: reduce) { html[data-shell="press"] .ps-row-title { transition: none; } }
+html[data-shell="press"][data-motion="off"] .ps-row-title { transition: none; }
+@media (pointer: coarse) { html[data-shell="press"] .ps-vbtn { padding: 13px 8px; } html[data-shell="press"] .ps-classic { padding: 13px 4px; } html[data-shell="press"] .ps-fbtn { padding: 12px 4px; } }
+
 /* ---------- Phones: the book on top (lighter 3D), the text below ---------- */
 @media (max-width: 759px) {
   html[data-shell="press"] { --ps-strip-h: 104px; }
   html[data-shell="press"] .ps-mq-title { font-size: 38px; }
   html[data-shell="press"] .ps-mq-title:lang(zh) { font-size: 30px; }
   html[data-shell="press"] .ps-marquee { height: 54px; }
-  html[data-shell="press"] .ps-bar-right { gap: 10px; }
+  html[data-shell="press"] .ps-bar-right { gap: 8px; }
+  html[data-shell="press"] .ps-count { display: none; }
+  html[data-shell="press"] .ps-cap-title { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  html[data-shell="press"] .ps-list { padding: calc(var(--ps-bar-h) + 18px) 14px 96px 22px; }
+  html[data-shell="press"] .ps-qlabel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  html[data-shell="press"] .ps-q { font-size: 18px; }
+  html[data-shell="press"] .ps-row { padding: 16px 0 14px; }
+  html[data-shell="press"] .ps-row.is-current::before { left: -15px; top: 19px; }
   html[data-shell="press"][data-shell-page="doc"] .ps-book { grid-template-columns: minmax(0, 1fr); }
   html[data-shell="press"][data-shell-page="doc"] .ps-strip { position: relative; top: 0; }
   html[data-shell="press"][data-shell-page="doc"] .ps-book > .ps-stage { position: relative; top: 0; height: 56vh; }
@@ -219,8 +312,6 @@ html[data-shell="press"] :is(.modes-pill, .restyle-pill) { border-radius: 0 !imp
   html[data-shell="press"][data-shell-page="doc"] .ps-mq-title { display: block; font-size: 32px; line-height: 1.08; overflow-wrap: anywhere; }
   html[data-shell="press"][data-shell-page="doc"] .ps-mq-title:lang(zh) { font-size: 26px; line-height: 1.3; line-break: strict; overflow-wrap: anywhere; }
   html[data-shell="press"][data-shell-page="doc"] .ps-mq-title .h1-phrase { white-space: nowrap; }
-  /* The caption over the painting sits on its own solid scrim so it reads on any painting. */
-  html[data-shell="press"] .ps-caption { left: 0; right: 0; bottom: 0; padding: 8px 12px; background: rgba(16, 17, 20, .78); text-shadow: none; }
 }
 
 /* Cross-document view transition (injected by the head boot only when the press shell is on):
@@ -246,8 +337,9 @@ html[data-shell="press"] body > .app-header, html[data-shell="press"] body > hea
 }
 html[data-shell="press"] .wordmark { font: 400 17px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink); }
 html[data-shell="press"] .wordmark i { display: none; }
-html[data-shell="press"] .hdr-nav a { font: 500 11px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); background: none !important; padding: 6px 8px; }
-html[data-shell="press"] .hdr-nav a[aria-current="page"] { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+html[data-shell="press"] .hdr-nav a { font: 500 12px/1.2 var(--mono); letter-spacing: .01em; color: var(--ink-2); background: none !important; padding: 6px 8px; }
+html[data-shell="press"] .hdr-nav a:hover { color: var(--accent-ink); }
+html[data-shell="press"] .hdr-nav a[aria-current="page"] { color: var(--ink); text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 4px; text-decoration-thickness: 1px; }
 /* Square corners on every chrome surface; reader blocks get theirs from the .prose rules above.
    Round marks that ARE circles (switch knobs, swatches, timeline dots) keep their shape. */
 html[data-shell="press"] body :not(#content *, .switch, .switch *, .swatches *, .rs-swatch *, .rs-gen-swatches *, .rs-stage-dots *, .rs-del, .mq-dot) { border-radius: 0 !important; }
@@ -257,11 +349,11 @@ html[data-shell="press"] :is(.page-head h1, .msg h1, .auth-card h1, .set-head h2
 html[data-shell="press"] :is(.page-head h1, .msg h1, .auth-card h1):lang(zh) { font-family: 'Noto Serif SC Display', 'Noto Serif SC', var(--head); font-weight: 600; letter-spacing: 0; }
 /* Emoji glyph tiles (🔒 ⌛ 🔑 ✦) become one bracket mono kicker. */
 html[data-shell="press"] :is(.msg .glyph, .auth-card .lock) { display: none; }
-html[data-shell="press"] :is(.msg, .auth-card) > h1::before, html[data-shell="press"] .auth-card > h1::before { content: '[ MDSHARE ]'; display: block; margin: 0 0 14px; font: 500 11px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
+html[data-shell="press"] :is(.msg, .auth-card) > h1::before, html[data-shell="press"] .auth-card > h1::before { content: '¶ mdshare'; display: block; margin: 0 0 14px; font: 500 12px/1.2 var(--mono); letter-spacing: .01em; color: var(--accent-ink); }
 html[data-shell="press"] :is(.auth-card label, .aa-label, .set-row > .lbl, .pop-title, .section-label) { font-family: var(--mono); }
 html[data-shell="press"] :is(.set-row > .lbl, .aa-label) small { font-family: var(--sans); letter-spacing: 0; text-transform: none; }
 html[data-shell="press"] :is(.input, input[type="text"], input[type="search"], input[type="password"], input[type="email"], input[type="url"], textarea, select) { border: 1px solid var(--line-2); background: var(--card); box-shadow: none; }
-html[data-shell="press"] :is(.input, input, textarea, select):focus-visible { outline: 1px solid var(--ink); outline-offset: 1px; }
+html[data-shell="press"] :is(.input, input, textarea, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 html[data-shell="press"] .aa-size button { font-family: var(--mono); }
 /* Small ghost buttons (RESET, ×): the drawn brackets need room or they overprint the label. */
 html[data-shell="press"] .btn.sm:not(.icon) { padding-left: 16px; padding-right: 16px; min-width: max-content; }
@@ -269,7 +361,7 @@ html[data-shell="press"] .style-note { display: block; margin-top: 4px; font: 40
 /* In the press shell the skin row is the Style picker's job (skins only exist on the classic shell). */
 html[data-shell="press"] :is(.aa-group, .set-row):has(> #skin-seg) { display: none; }
 /* Status tags (24h left, ⭐ Kept, Public) as mono labels on a hairline, not coloured chips. */
-html[data-shell="press"] .tag { font: 500 10px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; background: transparent !important; border: 1px solid var(--line-2) !important; color: var(--ink-2) !important; }
-html[data-shell="press"] .tag.soon { border-color: var(--ink-2) !important; color: var(--ink) !important; }
-html[data-shell="press"] .modes-menu [role="menuitem"] { font: 500 12px/1.3 var(--mono); letter-spacing: .04em; }
+html[data-shell="press"] .tag { font: 500 11px/1 var(--mono); letter-spacing: .01em; background: transparent !important; border: 1px solid var(--line-2) !important; color: var(--ink-2) !important; }
+html[data-shell="press"] .tag.soon { border-color: var(--accent) !important; color: var(--accent-ink) !important; }
+html[data-shell="press"] .modes-menu [role="menuitem"] { font: 500 12px/1.3 var(--mono); letter-spacing: .01em; }
 html[data-shell="press"] .menu-item .ic { white-space: nowrap; }
