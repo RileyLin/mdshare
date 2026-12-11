@@ -74,7 +74,7 @@ const blockFacts = (page, i) => page.evaluate((i) => {
   const stage = b.querySelector('.mds-motion-stage-inner');
   const visible = (el) => { if (!el) return false; const q = el.getBoundingClientRect(); const cs = getComputedStyle(el); return q.width > 0 && q.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none'; };
   return {
-    template: b.getAttribute('data-template'), state: b.getAttribute('data-state'), ttff: b.getAttribute('data-ttff'),
+    template: b.getAttribute('data-template'), state: b.getAttribute('data-state'), ttff: b.getAttribute('data-ttff'), frame: b.getAttribute('data-frame'),
     label: b.getAttribute('aria-label') || '', role: b.getAttribute('role'),
     caption: cap ? cap.textContent.trim() : null, captionVisible: visible(cap),
     box: [Math.round(r.width), Math.round(r.height)],
@@ -85,7 +85,9 @@ const blockFacts = (page, i) => page.evaluate((i) => {
   };
 }, i);
 
-const waitState = (page, i, re, timeout = 20000) => page.waitForFunction(({ i, src }) => { const b = document.querySelectorAll('#content mdshare-motion')[i]; return !!b && new RegExp(src).test(b.getAttribute('data-state') || ''); }, { i, src: re.source }, { timeout }).then(() => true, () => false);
+// MOTION_E2E_FAST=1 (set by motion-mutations.mjs): a broken build fails each wait in 3 s instead of 15-30 s
+const FAST = process.env.MOTION_E2E_FAST ? 3000 : Infinity;
+const waitState = (page, i, re, timeout = 20000) => page.waitForFunction(({ i, src }) => { const b = document.querySelectorAll('#content mdshare-motion')[i]; return !!b && new RegExp(src).test(b.getAttribute('data-state') || ''); }, { i, src: re.source }, { timeout: Math.min(timeout, FAST) }).then(() => true, () => false);
 const toBlock = async (page, i) => { await page.evaluate((i) => document.querySelectorAll('#content mdshare-motion')[i].scrollIntoView({ block: 'center' }), i); };
 
 async function shot(page, i, name) {
@@ -102,8 +104,8 @@ export async function runMotionBlock(ctx, ok, h) {
 
   // ================= lazy: no cost on other pages; fetched only near the viewport =================
   await h.withContext(ctx, async (context) => {
+    const reqs = []; context.on('request', (r) => { if (ISLAND.test(r.url())) reqs.push(r.url()); }); // listening BEFORE the navigation
     const page = await h.openOwner(ctx, context, `/v/${plain.id}`);
-    const reqs = []; page.on('request', (r) => { if (ISLAND.test(r.url())) reqs.push(r.url()); });
     await h.waitRendered(page); await page.waitForTimeout(1500);
     ok(reqs.length === 0, `lazy: a page WITHOUT :::motion never requests the player (requests: ${reqs.length})`);
     ok(await page.evaluate(() => !window.MDShareMotionIsland), 'lazy: window.MDShareMotionIsland is not defined on a page without the block');
@@ -131,9 +133,9 @@ export async function runMotionBlock(ctx, ok, h) {
         const t = TEMPLATES[i];
         ok(await waitState(page, i, /playing/, 20000), `${width}px ${t}: plays when scrolled into view (state playing)`);
         const a = await blockFacts(page, i);
-        await page.waitForTimeout(700);
-        const b = await blockFacts(page, i);
-        ok(a && b && a.stageHtml !== b.stageHtml, `${width}px ${t}: frames actually advance while playing`);
+        let b = a;
+        for (let k = 0; k < 16 && b && a && b.stageHtml === a.stageHtml; k++) { await page.waitForTimeout(250); b = await blockFacts(page, i); } // a loaded CI box can stall a render for a second
+        ok(a && b && a.stageHtml !== b.stageHtml, `${width}px ${t}: frames actually advance while playing (${a && a.state}/${b && b.state}, frame ${a && a.frame}->${b && b.frame})`);
         ok(b.ttff !== null && Number(b.ttff) > 0, `${width}px ${t}: first frame time recorded (data-ttff=${b.ttff} ms)`);
         report.ttff[`${width}:${t}`] = Number(b.ttff);
         ok(b.template === t, `${width}px ${t}: template attribute`);
@@ -237,6 +239,19 @@ export async function runMotionBlock(ctx, ok, h) {
     ok(await waitState(page, 2, /static/, 15000), 'the reader\'s Motion switch off -> the final frame (static)');
   }, { viewport: { width: 390, height: 844 }, reducedMotion: 'no-preference' });
 
+  // ================= the reader flips the Motion switch while a block is playing =================
+  await h.withContext(ctx, async (context) => {
+    const page = await h.openOwner(ctx, context, `/v/${doc.id}?shell=press`);
+    await h.waitRendered(page); await toBlock(page, 1);
+    ok(await waitState(page, 1, /playing/, 15000), 'switch: the block is playing');
+    await page.evaluate(() => { document.documentElement.classList.remove('motion-ok'); document.documentElement.setAttribute('data-motion', 'off'); });
+    ok(await waitState(page, 1, /static/, 5000), 'switch: Motion switched off mid-play -> the block stops and shows its final frame (static)');
+    const f = await blockFacts(page, 1);
+    ok(f.controls.length === 0 && f.hasStatic, 'switch: ...with no controls');
+    await page.evaluate(() => { document.documentElement.classList.add('motion-ok'); document.documentElement.removeAttribute('data-motion'); });
+    ok(await waitState(page, 1, /playing/, 8000), 'switch: Motion switched back on -> it plays again');
+  }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'no-preference' });
+
   // ================= player cannot load -> readable fallback =================
   await h.withContext(ctx, async (context) => {
     await context.route(ISLAND, (r) => r.abort());
@@ -253,12 +268,12 @@ export async function runMotionBlock(ctx, ok, h) {
     await h.waitRendered(page); await toBlock(page, 1);
     ok(await waitState(page, 1, /static/, 15000), 'live: block mounted (static, reduced motion)');
     const bgOf = () => page.evaluate(() => {
-      const f = document.querySelectorAll('#content mdshare-motion')[1].querySelector('.mds-motion-stage-inner > div > div') || document.querySelectorAll('#content mdshare-motion')[1].querySelector('.mds-motion-stage-inner div');
+      // the template's own Frame (inline background = the --paper token it read), not the page around it
+      const stage = document.querySelectorAll('#content mdshare-motion')[1].querySelector('.mds-motion-stage-inner');
+      const frame = [...stage.querySelectorAll('div')].find((d) => d.style.background || d.style.backgroundColor);
       const probe = document.createElement('div'); probe.style.background = 'var(--paper)'; document.body.appendChild(probe);
       const want = getComputedStyle(probe).backgroundColor; probe.remove();
-      let el = f; let have = '';
-      for (let n = f; n && n !== document.body; n = n.parentElement) { const c = getComputedStyle(n).backgroundColor; if (c && c !== 'rgba(0, 0, 0, 0)') { have = c; el = n; break; } }
-      return { want, have, tag: el && el.tagName };
+      return { want, have: frame ? getComputedStyle(frame).backgroundColor : '' };
     });
     const before = await bgOf();
     await page.evaluate(() => { document.documentElement.setAttribute('data-skin', 'terminal'); document.documentElement.setAttribute('data-theme', 'dark'); });

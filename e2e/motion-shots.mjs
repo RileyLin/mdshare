@@ -5,7 +5,7 @@
 // first-frame time, transferred bytes of the island).
 //
 //   node e2e/motion-shots.mjs <file.md> --out <dir> [--widths 390,1280] [--shell press|classic] [--skin warm|...]
-//        [--theme light|dark] [--reduced] [--video] [--throttle]
+//        [--theme light|dark] [--reduced] [--video] [--throttle] [--image file.webp|png]  (served as media:imgMOT0001 for a metaphor block)
 //
 // --throttle: CDP "slow phone" profile (4x CPU slowdown, 1.6 Mbps down / 750 kbps up, 150 ms RTT) for the
 // time-to-first-frame / transferred-size numbers.
@@ -40,6 +40,12 @@ try {
   const sc = login.headers.get('set-cookie') || '';
   const cookie = { name: sc.slice(0, sc.indexOf('=')), value: sc.slice(sc.indexOf('=') + 1, sc.indexOf(';')), url: srv.url };
   const created = await (await fetch(`${srv.url}/api/share`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ markdown }) })).json();
+  if (args.image) {
+    const buf = fs.readFileSync(path.resolve(String(args.image))); const ext = path.extname(String(args.image)).slice(1).toLowerCase();
+    const mime = ext === 'webp' ? 'image/webp' : ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : 'image/png';
+    sb.seed('mdshare_media', { id: 'imgMOT0001', owner_id: 1, doc_id: created.id, storage_path: `u/imgMOT0001.${ext}`, mime, bytes: buf.length, status: 'ready', finalized_at: new Date().toISOString() });
+    sb.storage.put(`u/imgMOT0001.${ext}`, buf, mime);
+  }
   for (const width of widths) {
     const ctxOpts = { viewport: { width, height: width < 600 ? 844 : 900 }, isMobile: width < 600, hasTouch: width < 600, reducedMotion: args.reduced ? 'reduce' : 'no-preference', colorScheme: args.theme === 'dark' ? 'dark' : 'light', ignoreHTTPSErrors: true };
     if (args.video) ctxOpts.recordVideo = { dir: path.join(outDir, `video-${width}-${tag}`), size: { width: Math.min(width, 800), height: Math.round(Math.min(width, 800) * (width < 600 ? 844 / width : 900 / width)) } };

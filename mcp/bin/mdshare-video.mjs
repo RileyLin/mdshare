@@ -38,6 +38,8 @@ export function usage() {
     '',
     'Renders a 10-30 s muted 720p MP4 (+ poster) locally, uploads both through the media API and prints a',
     'ready-to-paste :::video block. Use video ONLY for change over time / a sequence / a flow, max 1-2 per doc.',
+    'NOTE: to animate something INSIDE a document, write `:::motion <template>` instead (same data, played by the reader\'s',
+    'browser, no render/upload; see /motion.md). Use this command only when you need a real MP4 file to share elsewhere.',
     '',
     'templates:',
     '  flow          --from diagram.mmd (a Mermaid flowchart) or --data {mermaid|nodes+edges, title?, captions?}',

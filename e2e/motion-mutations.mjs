@@ -22,7 +22,7 @@ const MUTATIONS = [
   { name: 'does not pause offscreen', file: 'motion-island/src/entry.jsx', find: ' else if (!f.visible && p.isPlaying()) p.pause();', replace: '', rebuild: true, expect: /pauses when scrolled out of view/ },
   { name: 'bad data renders a blank box', file: 'motion-island/src/entry.jsx', find: 'const Fallback = ({ message, body }) => (', replace: 'const Fallback = ({ message, body }) => (<div className="mds-motion-fallback" />) || (', rebuild: true, expect: /bad data shows a readable note/ },
   { name: 'low-contrast text (no readable-colour guard)', file: 'mcp/video/src/lib/tokens.js', find: "  for (const c of cands) { const score", replace: "  if (cands.length) return cands[0];\n  for (const c of cands) { const score", rebuild: true, expect: /every text >= 4\.5:1/ },
-  { name: 'tokens not re-read on skin/theme change', file: 'motion-island/src/entry.jsx', find: "    mo.observe(document.documentElement, opts);\n    if (document.body) mo.observe(document.body, opts);", replace: '', rebuild: true, expect: /re-read the tokens/ },
+  { name: 'tokens not re-read on skin/theme change (no observer, no font-load refresh)', file: 'motion-island/src/entry.jsx', find: "    mo.observe(document.documentElement, opts);\n    if (document.body) mo.observe(document.body, opts);\n    const fonts = document.fonts; if (fonts && fonts.addEventListener) fonts.addEventListener('loadingdone', again);", replace: '', rebuild: true, expect: /re-read the tokens/ },
 ];
 
 const results = [];
@@ -40,7 +40,7 @@ for (const m of MUTATIONS) {
     fs.writeFileSync(p, before.replace(m.find, m.replace));
     if (m.rebuild) { const b = spawnSync(process.execPath, ['build.mjs'], { cwd: path.join(dir, 'motion-island'), encoding: 'utf8' }); if (b.status !== 0) throw new Error(`rebuild failed: ${b.stderr || b.stdout}`); }
     const t0 = Date.now();
-    const r = spawnSync(process.execPath, ['e2e/run.mjs', '--feature', 'motion-block'], { cwd: dir, encoding: 'utf8', timeout: 400000 });
+    const r = spawnSync(process.execPath, ['e2e/run.mjs', '--feature', 'motion-block'], { cwd: dir, encoding: 'utf8', timeout: 400000, env: { ...process.env, MOTION_E2E_FAST: '1' } });
     const out = `${r.stdout}\n${r.stderr}`;
     const failed = out.split('\n').filter((l) => /FAILED ASSERTION|^FAIL /.test(l));
     const caught = /^FAIL motion-block/m.test(out) && m.expect.test(out);

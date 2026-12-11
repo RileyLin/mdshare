@@ -105,12 +105,12 @@ function MotionBlock({ host, template, body, ttff0 }) {
   const state = (s) => { host.current && host.current.setAttribute('data-state', s); };
   const [playing, setPlaying] = useState(false);
   const [ended, setEnded] = useState(false);
-  const flags = useRef({ visible: false, userPaused: false, ended: false });
+  const flags = useRef({ visible: false, userPaused: false, ended: false, ready: false });
 
   const scene = built && built.scene;
   const sync = useCallback(() => {
     const p = playerRef.current; const f = flags.current;
-    if (!p) return;
+    if (!p || !f.ready) return; // the Player must have mounted and painted once before it is told to play
     if (f.visible && !f.userPaused && !f.ended) p.play(); else if (!f.visible && p.isPlaying()) p.pause();
   }, []);
 
@@ -121,11 +121,17 @@ function MotionBlock({ host, template, body, ttff0 }) {
     const onPause = () => { setPlaying(false); if (!flags.current.ended) state('paused'); };
     const onEnded = () => { setPlaying(false); setEnded(true); flags.current.ended = true; state('ended'); };
     // Never trust a missed 'play' event: while frames are advancing the block says so.
-    const onFrame = () => { if (!flags.current.ended && p.isPlaying() && host.current && host.current.getAttribute('data-state') !== 'playing') onPlay(); };
+    const onFrame = (e) => {
+      if (host.current) host.current.setAttribute('data-frame', String(e && e.detail ? e.detail.frame : p.getCurrentFrame()));
+      if (!flags.current.ended && p.isPlaying() && host.current && host.current.getAttribute('data-state') !== 'playing') onPlay();
+    };
     p.addEventListener('play', onPlay); p.addEventListener('pause', onPause); p.addEventListener('ended', onEnded); p.addEventListener('frameupdate', onFrame);
+    // sync() can run (IO callback) before these listeners exist and start the Player: read the truth, never rely on having seen the event
+    setPlaying(p.isPlaying());
     state(p.isPlaying() ? 'playing' : flags.current.ended ? 'ended' : 'paused');
-    sync();
-    return () => { p.removeEventListener('play', onPlay); p.removeEventListener('pause', onPause); p.removeEventListener('ended', onEnded); p.removeEventListener('frameupdate', onFrame); };
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => { raf2 = requestAnimationFrame(() => { flags.current.ready = true; sync(); }); });
+    return () => { cancelAnimationFrame(raf1); cancelAnimationFrame(raf2); flags.current.ready = false; p.removeEventListener('play', onPlay); p.removeEventListener('pause', onPause); p.removeEventListener('ended', onEnded); p.removeEventListener('frameupdate', onFrame); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [animate, !!scene, sync]);
 
@@ -169,7 +175,7 @@ function MotionBlock({ host, template, body, ttff0 }) {
       <>
         {animate ? (
           <div className="mds-motion-stage-inner" onClick={toggle}>
-            <Player ref={playerRef} {...common} controls={false} clickToPlay={false} loop={false} moveToBeginningWhenEnded={false} autoPlay={false} numberOfSharedAudioTags={0} acknowledgeRemotionLicense />
+            <Player ref={playerRef} {...common} controls={false} clickToPlay={false} loop={false} moveToBeginningWhenEnded={false} autoPlay={false} numberOfSharedAudioTags={0} initiallyMuted acknowledgeRemotionLicense />
           </div>
         ) : (
           <div className="mds-motion-stage-inner mds-motion-static"><Thumbnail {...common} frameToDisplay={Math.min(scene.durationInFrames - 1, scene.posterFrame || scene.durationInFrames - 1)} /></div>
