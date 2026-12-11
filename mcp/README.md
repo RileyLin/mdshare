@@ -155,6 +155,20 @@ search|read|create|publish|feedback|ack|resolve|versions|setup|render|lint|init-
 `--token-file <path>`. `render`/`lint`/`init-skill` (see "Local export" above) need none of that
 — they never touch the network at all.
 
+### Pictures and short videos for a doc
+
+- `mdshare-cli video <flow|compare|timeline|architecture|metaphor> (--data spec.json | --from diagram.mmd) [--doc ID]`
+  renders a 10-30 s, 720p explainer clip on your machine with [Remotion](https://remotion.dev), uploads it
+  and prints a ready `:::video` block. Colours and fonts come from the doc's look. Run
+  `mdshare-cli video --setup` once (it installs Remotion into its own folder, not into this package);
+  `mdshare-cli video --help` lists each template's data. Use it only for change over time or a flow,
+  at most 1-2 per doc. Remotion's own licence applies to you: free for individuals and companies of up
+  to 3 people, paid above that (see remotion.dev/license).
+- `mdshare-cli image "<scene>" [--style ink|oil|paper] [--doc ID]` generates one illustration through
+  Amazon Bedrock and uploads it. **It currently needs an AWS machine (EC2) whose IAM role may call
+  `bedrock:InvokeModel`**: it reads that role's temporary credentials and stores no keys. Elsewhere it
+  stops with a clear error. Write any real text on the page, not inside the picture.
+
 ## License
 
 MIT
