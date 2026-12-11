@@ -11,7 +11,7 @@ export const prog = (frame, start, len, easing = ease) => interpolate(frame, [st
 export const Frame = ({ children, view = LANDSCAPE, bare = false }) => {
   const t = useSkin(); const frame = useCurrentFrame(); const { durationInFrames } = useVideoConfig();
   // page view: a hairline progress rule that fades out at the end, so the finished frame is clean (the MP4 keeps its full-length bar)
-  const bar = view.page ? 0.5 * (1 - prog(frame, durationInFrames - 22, 14)) : 0.85;
+  const bar = view.page ? 0.5 * (1 - prog(frame, durationInFrames - 44, 12)) : 0.85;
   return (
     <AbsoluteFill style={{ background: bare ? 'transparent' : t.paper, color: t.ink, fontFamily: t.fontBody, overflow: 'hidden' }}>
       {children}
