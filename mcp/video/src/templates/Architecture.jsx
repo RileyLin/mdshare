@@ -27,8 +27,8 @@ const ArchPage = ({ scene, V }) => {
           return (
             <g key={i} data-edge={`${l.from}>${l.to}`}>
               <path d={l.d} fill="none" stroke={t['line-2']} strokeWidth={V.sw.edge} strokeDasharray={dash} strokeLinecap="round" />
-              <path d={l.d} fill="none" stroke={t.accent} strokeWidth={V.sw.lit} opacity={p} strokeDasharray={dash} strokeLinecap="round" />
-              <Arrow x={l.end[0]} y={l.end[1]} angle={l.angle} color={p > 0.9 ? t.accent : t['line-2']} size={V.sw.arrow} />
+              <path d={l.d} fill="none" stroke={t['ink-2'] || t.ink} strokeWidth={V.sw.edge + 0.25} opacity={p} strokeDasharray={dash} strokeLinecap="round" />
+              <Arrow x={l.end[0]} y={l.end[1]} angle={l.angle} color={p > 0.9 ? (t['ink-2'] || t.ink) : t['line-2']} size={V.sw.arrow} />
             </g>
           );
         })}

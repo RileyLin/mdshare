@@ -51,7 +51,8 @@ export const PageNode = ({ n, v, lit = 1, glow = 0, scale = 1, fontSize, lineH, 
     <g data-node={n.id} transform={`translate(${cx} ${cy}) scale(${scale}) translate(${-cx} ${-cy})`} opacity={dim}>
       {glow > 0 && shape('none', t.accent, 5, glow * 0.14)}
       {shape(t.card || t.paper, t['line-2'] || t.line, v.sw.node)}
-      {shape(t['accent-soft'] || t.card, t.accent, v.sw.lit, lit * 0.8)}
+      {shape(t['accent-soft'] || t.card, t['ink-2'] || t.ink, v.sw.lit, lit * 0.85)}
+      {glow > 0 && shape('none', t.accent, v.sw.lit, glow * 0.9)}
       <text textAnchor="middle" fontFamily={t.fontBody} fontSize={fontSize} fontWeight={500} fill={t.ink}>
         {n.lines.map((l, i) => <tspan key={i} x={cx} y={baselineOf(top + i * lineH, fontSize)}>{l}</tspan>)}
       </text>

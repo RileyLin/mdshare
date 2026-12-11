@@ -27,7 +27,7 @@ export function pageView(containerWidth) {
     capSize, capW: W - 2 * pad - 28, capLines: 8, capBottom: pad - 4, capMin: 0, capPadX: 14, capPadY: 8,
     chipSize: 11, chipTop: pad + 2, bar: 2, labelMin: 12, small: 12.5,
     // line weights: hairline nodes, thin edges, a slightly firmer lit state; arrow + token scaled to match
-    sw: { node: 1.25, edge: 1.25, lit: 1.75, rule: 1, arrow: 7, token: 5 },
+    sw: { node: 1.25, edge: 1.25, lit: 1.5, rule: 1, arrow: 7, token: 5 },
     r: 10, // max corner radius (the page's --radius caps it lower when it is smaller)
   };
 }

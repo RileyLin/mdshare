@@ -33,8 +33,8 @@ const FlowPage = ({ scene, V }) => {
           return (
             <g key={k} data-edge={`${e.from}>${e.to}`}>
               <path d={e.d} fill="none" stroke={t['line-2']} strokeWidth={V.sw.edge} strokeDasharray={e.dotted ? '4 5' : undefined} strokeLinecap="round" />
-              <path d={e.d} fill="none" stroke={t.accent} strokeWidth={V.sw.lit} pathLength={1} strokeDasharray="1" strokeDashoffset={1 - p} strokeLinecap="round" opacity={p > 0 ? 1 : 0} />
-              <Arrow x={e.end[0]} y={e.end[1]} angle={e.angle} color={p >= 0.98 ? t.accent : t['line-2']} size={V.sw.arrow} />
+              <path d={e.d} fill="none" stroke={t['ink-2'] || t.ink} strokeWidth={V.sw.edge + 0.25} pathLength={1} strokeDasharray="1" strokeDashoffset={1 - p} strokeLinecap="round" opacity={p > 0 ? 1 : 0} />
+              <Arrow x={e.end[0]} y={e.end[1]} angle={e.angle} color={p >= 0.98 ? (t['ink-2'] || t.ink) : t['line-2']} size={V.sw.arrow} />
               {e.pill && <PillLabel pill={e.pill} text={e.label} v={V} opacity={0.98} />}
             </g>
           );
