@@ -58,7 +58,7 @@ const TimelinePage = ({ scene, V, cur }) => {
         <rect x={e.cardX} y={e.cardY} width={e.cardW} height={e.cardH} rx={rr} fill={emph ? (t['accent-soft'] || t.card) : (t.card || t.paper)} stroke={stroke} strokeWidth={sw} />
         <text x={tx} y={e.cardY + (h ? 12 : 10) + 12} textAnchor={anchor} fontFamily={t.fontBody} fontSize={p.dateSize} fontWeight={600} fill={t.accentText} style={{ fontVariantNumeric: 'tabular-nums', letterSpacing: 0 }}>{e.when}</text>
         {e.pageLines.map((l, k) => <text key={k} x={tx} y={e.cardY + (h ? 12 : 10) + 16 + (h ? 6 : 4) + (k + 0.5) * p.titleSize * 1.3 + p.titleSize * 0.35} textAnchor={anchor} fontFamily={t.fontBody} fontSize={p.titleSize} fontWeight={600} fill={t.ink}>{l}</text>)}
-        {(e.detailLines || []).map((l, k) => <text key={'d' + k} x={tx} y={e.cardY + (h ? 12 : 10) + 16 + (h ? 6 : 4) + e.pageLines.length * p.titleSize * 1.3 + 4 + (k + 0.5) * p.dateSize * 1.35 + p.dateSize * 0.35} textAnchor={anchor} fontFamily={t.fontBody} fontSize={p.dateSize} fontWeight={500} fill={t.muted}>{l}</text>)}
+        {(e.detailLines || []).map((l, k) => <text key={'d' + k} x={tx} y={e.cardY + (h ? 12 : 10) + 16 + (h ? 6 : 4) + e.pageLines.length * p.titleSize * 1.3 + 4 + (k + 0.5) * p.dateSize * 1.35 + p.dateSize * 0.35} textAnchor={anchor} fontFamily={t.fontBody} fontSize={p.dateSize} fontWeight={500} fill={t['ink-2'] || t.ink}>{l}</text>)}
       </g>
     );
   };
