@@ -5,7 +5,7 @@
 // first-frame time, transferred bytes of the island).
 //
 //   node e2e/motion-shots.mjs <file.md> --out <dir> [--widths 390,1280] [--shell press|classic] [--skin warm|...]
-//        [--theme light|dark] [--reduced] [--video] [--throttle] [--image file.webp|png]  (served as media:imgMOT0001 for a metaphor block)
+//        [--theme light|dark] [--psset ink|oil] [--reduced] [--video] [--throttle] [--image file.webp|png]  (served as media:imgMOT0001 for a metaphor block)
 //
 // --throttle: CDP "slow phone" profile (4x CPU slowdown, 1.6 Mbps down / 750 kbps up, 150 ms RTT) for the
 // time-to-first-frame / transferred-size numbers.
@@ -29,7 +29,7 @@ if (args.skin && !/^---[ \t]*\r?\n/.test(markdown)) markdown = `---\nskin: ${arg
 const outDir = path.resolve(String(args.out || path.join(process.env.TMPDIR || '/tmp', 'mdshare-motion-shots')));
 fs.mkdirSync(outDir, { recursive: true });
 const widths = String(args.widths || '390,1280').split(',').map((w) => parseInt(w, 10));
-const tag = [args.shell || 'press', args.skin || '', args.theme || 'light', args.reduced ? 'reduced' : ''].filter(Boolean).join('-');
+const tag = [args.shell || 'press', args.psset === 'oil' ? 'oils' : '', args.skin || '', args.theme || 'light', args.reduced ? 'reduced' : ''].filter(Boolean).join('-');
 
 const sb = await startFakeSupabase({});
 const srv = await startServer({ root: path.resolve(path.join(E2E_DIR, '..')), supabaseUrl: sb.url });
@@ -52,7 +52,7 @@ try {
     const context = await browser.newContext(ctxOpts);
     await context.route(/^https:\/\//, (r) => (/^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(r.request().url()) ? r.fulfill({ status: 200, body: '' }) : r.abort()));
     await context.addCookies([cookie]);
-    await context.addInitScript(({ shell, theme }) => { try { if (shell) localStorage.setItem('mds_shell', shell); if (theme) localStorage.setItem('mdshare-theme', theme); } catch (e) { /* ignore */ } }, { shell: args.shell || 'press', theme: args.theme || 'light' });
+    await context.addInitScript(({ shell, theme, ps }) => { try { if (shell) localStorage.setItem('mds_shell', shell); if (theme) localStorage.setItem('mdshare-theme', theme); if (ps) localStorage.setItem('mds_ps_set', ps); } catch (e) { /* ignore */ } }, { shell: args.shell || 'press', theme: args.theme || 'light', ps: args.psset || '' });
     const page = await context.newPage();
     const jsErrors = [];
     page.on('pageerror', (e) => jsErrors.push(`pageerror: ${e.message}`));

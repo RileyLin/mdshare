@@ -24,7 +24,7 @@ const FlowPage = ({ scene, V }) => {
   if (scene.outroCaption.length) caps.push({ lines: scene.outroCaption, start: scene.outroFrom + 6 });
   return (
     <Frame view={V}>
-      <Title lines={scene.titleLines} view={V} />
+      <Title lines={scene.titleLines} view={V} width={scene.titleW} />
       {cur >= 0 && <StepChip n={Math.min(cur + 1, steps.length)} total={steps.length} view={V} />}
       <svg width={scene.width} height={scene.height} style={{ position: 'absolute', left: 0, top: 0 }}>
         {layout.edges.map((e, k) => {
@@ -79,7 +79,7 @@ const FlowWide = ({ scene, V }) => {
   if (scene.outroCaption.length) caps.push({ lines: scene.outroCaption, start: scene.outroFrom + 6 });
   return (
     <Frame view={V}>
-      <Title lines={scene.titleLines} view={V} />
+      <Title lines={scene.titleLines} view={V} width={scene.titleW} />
       {cur >= 0 && <StepChip n={Math.min(cur + 1, steps.length)} total={steps.length} view={V} />}
       <svg width={scene.width} height={scene.height} style={{ position: 'absolute', left: 0, top: 0 }}>
         {layout.edges.map((e, k) => {

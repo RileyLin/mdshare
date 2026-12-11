@@ -20,12 +20,12 @@ export const Frame = ({ children, view = LANDSCAPE, bare = false }) => {
   );
 };
 
-export const Title = ({ lines, color, shadow, view = LANDSCAPE }) => {
+export const Title = ({ lines, color, shadow, view = LANDSCAPE, width }) => {
   const t = useSkin(); const frame = useCurrentFrame();
   if (!lines || !lines.length) return null;
   const p = prog(frame, 0, 16);
   return (
-    <div style={{ position: 'absolute', left: view.pad, right: view.page ? view.pad + 56 : view.pad, top: view.titleTop, opacity: p, transform: `translateY(${(1 - p) * 10}px)`, fontFamily: t.fontHead, fontSize: view.titleSize, fontWeight: 600, lineHeight: view.page ? 1.25 : 1.2, letterSpacing: '-0.01em', color: color || undefined, textShadow: shadow || undefined }}>
+    <div style={{ position: 'absolute', left: view.pad, ...(view.page ? { width: width || view.titleW } : { right: view.pad }), top: view.titleTop, opacity: p, transform: `translateY(${(1 - p) * 10}px)`, fontFamily: t.fontHead, fontSize: view.titleSize, fontWeight: 600, lineHeight: view.page ? 1.25 : 1.2, letterSpacing: '-0.01em', color: color || undefined, textShadow: shadow || undefined }}>
       {lines.map((l, i) => <div key={i}>{l}</div>)}
     </div>
   );

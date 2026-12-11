@@ -54,7 +54,7 @@ const CompareRows = ({ scene, V }) => {
   const { rows, labelSize, noteSize, lh, barH, barX, barMaxW, valSize } = scene.p; const rr = Math.min(4, t.radiusPx);
   return (
     <Frame view={V}>
-      <Title lines={scene.titleLines} view={V} />
+      <Title lines={scene.titleLines} view={V} width={scene.titleW} />
       <svg width={scene.width} height={scene.height} style={{ position: 'absolute', left: 0, top: 0 }}>
         {scene.items.map((it, i) => {
           const g = prog(frame, it.start, it.grow); const r = rows[i]; const w = Math.max(it.value > 0 ? 3 : 0, (it.value / scene.max) * barMaxW * g);
@@ -81,7 +81,7 @@ const ComparePage = ({ scene, V }) => {
   const n = scene.items.length; const rr = Math.min(5, t.radiusPx);
   return (
     <Frame view={V}>
-      <Title lines={scene.titleLines} view={V} />
+      <Title lines={scene.titleLines} view={V} width={scene.titleW} />
       <svg width={scene.width} height={scene.height} style={{ position: 'absolute', left: 0, top: 0 }}>
         <line x1={x0 - 6} x2={x0 + slot * n + 6} y1={base} y2={base} stroke={t['line-2']} strokeWidth={V.sw.rule} />
         {scene.items.map((it, i) => {

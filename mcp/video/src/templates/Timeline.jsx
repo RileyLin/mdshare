@@ -63,7 +63,7 @@ const TimelinePage = ({ scene, V, cur }) => {
   };
   return (
     <Frame view={V}>
-      <Title lines={scene.titleLines} view={V} />
+      <Title lines={scene.titleLines} view={V} width={scene.titleW} />
       {cur >= 0 && <StepChip n={cur + 1} total={events.length} view={V} />}
       <svg width={scene.width} height={scene.height} style={{ position: 'absolute', left: 0, top: 0 }}>
         {h ? (

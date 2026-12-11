@@ -233,9 +233,10 @@ export function buildCompareScene(spec, v = LANDSCAPE) {
   const lastEnd = intro + (items.length - 1) * per + grow + (delta ? 30 : 0);
   const total = Math.max(300, lastEnd + 120);
   const title = optStr(spec.title, 120);
-  const tl = titleLines(title, v.page ? { ...v, titleW: v.width - 2 * v.pad } : v);
+  const fullW = v.page ? v.width - 2 * v.pad : 0;
+  const tl = titleLines(title, v.page ? { ...v, titleW: fullW } : v);
   const caption = spec.caption ? captionLines(optStr(spec.caption, 200), v) : [];
-  if (v.page) return finish({ ...comparePage({ items, max, fmt, delta, title, tl, caption }, v), template: 'compare', title, titleLines: tl, items, max, fmt, delta, caption, source: optStr(spec.source, 120), captionFrom: intro, durationInFrames: total, posterFrame: total - 12 });
+  if (v.page) return finish({ ...comparePage({ items, max, fmt, delta, title, tl, caption }, v), titleW: fullW, template: 'compare', title, titleLines: tl, items, max, fmt, delta, caption, source: optStr(spec.source, 120), captionFrom: intro, durationInFrames: total, posterFrame: total - 12 });
   return finish({ template: 'compare', title, titleLines: tl, items, max, fmt, delta, caption, source: optStr(spec.source, 120), captionFrom: intro, durationInFrames: total, posterFrame: total - 12 });
 }
 
@@ -317,7 +318,7 @@ export function buildMetaphorScene(spec, ctx = {}, v = LANDSCAPE) {
   const cv = v.page ? { ...v, capSize: v.capSize + 2, capW: v.width - 2 * v.pad } : v; // the page draws metaphor captions 2 px larger, on the picture
   const page = v.page ? { width: v.width, height: Math.round(v.wide ? v.width * 0.5625 : v.width * 0.86), view: v } : {};
   return finish({
-    ...page, template: 'metaphor', title: t, titleLines: titleLines(t, v.page ? { ...v, titleW: v.width - 2 * v.pad } : v), imageSha256: ctx.imageSha256 || '', imageSize: ctx.imageSize || null,
+    ...page, ...(v.page ? { titleW: v.width - 2 * v.pad } : {}), template: 'metaphor', title: t, titleLines: titleLines(t, v.page ? { ...v, titleW: v.width - 2 * v.pad } : v), imageSha256: ctx.imageSha256 || '', imageSize: ctx.imageSize || null,
     kenBurns: { scaleFrom: 1.02, scaleTo: 1.16, panX: dir * 22, panY: (seed % 3 - 1) * 10 },
     captions: caps.map((c, i) => ({ lines: captionLines(c, cv), start: intro + i * per, end: i === caps.length - 1 ? total : intro + (i + 1) * per })),
     durationInFrames: total, posterFrame: Math.min(total - 1, intro + 40),

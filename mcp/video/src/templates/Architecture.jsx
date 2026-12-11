@@ -18,7 +18,7 @@ const ArchPage = ({ scene, V }) => {
   const arrived = (id) => steps.reduce((best, s) => (s.to === id && frame >= s.start + travelF ? Math.max(best, s.start + travelF) : best), -1);
   return (
     <Frame view={V}>
-      <Title lines={scene.titleLines} view={V} />
+      <Title lines={scene.titleLines} view={V} width={scene.titleW} />
       {cur >= 0 && <StepChip n={cur + 1} total={steps.length} view={V} />}
       <svg width={scene.width} height={scene.height} style={{ position: 'absolute', left: 0, top: 0 }}>
         {lines.map((l, i) => {
@@ -61,7 +61,7 @@ const ArchWide = ({ scene, V }) => {
   const arrived = (id) => steps.reduce((best, s) => (s.to === id && frame >= s.start + travelF ? Math.max(best, s.start + travelF) : best), -1);
   return (
     <Frame view={V}>
-      <Title lines={scene.titleLines} view={V} />
+      <Title lines={scene.titleLines} view={V} width={scene.titleW} />
       {cur >= 0 && <StepChip n={cur + 1} total={steps.length} view={V} />}
       <svg width={scene.width} height={scene.height} style={{ position: 'absolute', left: 0, top: 0 }}>
         {lines.map((l, i) => {
