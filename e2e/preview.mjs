@@ -6,7 +6,7 @@
 //   node e2e/preview.mjs <file.md> [--out <dir>] [--widths 390,1280] [--skin warm|studio|editorial|terminal]
 //
 //   { ok, checks: <publish checks>, widths: [{ width, jsErrors, overflowPx, mermaid: {total,
-//     drawn, failed, checked}, tables: [{cols, view}], unknownBlocks, screenshot }] }
+//     drawn, failed, checked}, motion: {total, drawn, failed}, tables: [{cols, view}], unknownBlocks, screenshot }] }
 //
 // ok is false when the publish checks warn, a script errors, the page scrolls sideways, or a
 // mermaid diagram fails to draw. Mermaid is vendored (public/vendor), so diagrams are really
@@ -74,6 +74,13 @@ try {
     if (hasMermaid) {
       await page.waitForFunction(() => Array.prototype.every.call(document.querySelectorAll('#content .mermaid'), (n) => n.querySelector('svg') || n.classList.contains('mermaid-failed')), null, { timeout: 12000 }).catch(() => {});
     }
+    // :::motion blocks hydrate lazily when scrolled near: walk to each one so the screenshot shows the drawn block (reduced motion = the final frame), not the placeholder.
+    const motionTotal = await page.evaluate(() => document.querySelectorAll('#content mdshare-motion').length);
+    for (let i = 0; i < motionTotal; i++) {
+      await page.evaluate((i) => document.querySelectorAll('#content mdshare-motion')[i].scrollIntoView({ block: 'center' }), i);
+      await page.waitForFunction((i) => { const s = document.querySelectorAll('#content mdshare-motion')[i].getAttribute('data-state'); return s && s !== 'loading'; }, i, { timeout: 15000 }).catch(() => {});
+    }
+    if (motionTotal) { await page.evaluate(() => window.scrollTo(0, 0)); await page.waitForTimeout(300); }
     await page.waitForTimeout(250);
     const facts = await page.evaluate(() => {
       const ms = Array.prototype.slice.call(document.querySelectorAll('#content .mermaid'));
@@ -84,6 +91,7 @@ try {
         mermaid: { total: ms.length, drawn: ms.filter((n) => n.querySelector('svg') && !isError(n)).length, failed: ms.filter(isError).length },
         tables: Array.prototype.map.call(document.querySelectorAll('#content [data-cols]'), (b) => ({ cols: Number(b.getAttribute('data-cols')), view: b.getAttribute('data-view') || 'table' })),
         unknownBlocks: document.querySelectorAll('#content .md-unknown').length,
+        motion: (() => { const ms = [...document.querySelectorAll('#content mdshare-motion')]; const st = (n) => n.getAttribute('data-state'); return { total: ms.length, drawn: ms.filter((n) => /static|playing|paused|ended/.test(st(n))).length, failed: ms.filter((n) => st(n) === 'error').length }; })(),
         text: (document.getElementById('content') || {}).textContent ? document.getElementById('content').textContent.length : 0,
       };
     });
@@ -94,7 +102,7 @@ try {
     const shotTop = `${base}-top.png`;
     await page.screenshot({ path: shotTop, fullPage: false });
     const w = { width, jsErrors, ...facts, screenshot: shot, screenshotTop: shotTop };
-    if (jsErrors.length || facts.overflowPx > 0 || facts.mermaid.failed > 0 || !facts.mermaid.checked || facts.text === 0) report.ok = false;
+    if (jsErrors.length || facts.overflowPx > 0 || facts.mermaid.failed > 0 || !facts.mermaid.checked || facts.motion.failed > 0 || facts.text === 0) report.ok = false;
     report.widths.push(w);
     await context.close();
   }
