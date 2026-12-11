@@ -1693,5 +1693,63 @@
       "?shell= switches and persists",
       "the floating pills fold into the ⋯ menu"
     ]
+  },
+  {
+    "id": "remote-mcp-bearer",
+    "name": "Remote MCP: the official SDK client connects to POST /mcp with a Bearer agent token",
+    "path": "/mcp",
+    "steps": [
+      "SDK Client + StreamableHTTPClientTransport with an Authorization header",
+      "listTools",
+      "share_markdown, read_document, auth_status",
+      "no header / a made-up token"
+    ],
+    "assertions": [
+      "tools/list is the stdio server's own tool table, same order",
+      "a published page is private to strangers and in the owner's library",
+      "a tool without scope answers isError with the server's 403",
+      "no token or a bad token is 401"
+    ]
+  },
+  {
+    "id": "remote-mcp-oauth",
+    "name": "Remote MCP: OAuth 2.1 end to end (discovery, registration, PKCE consent in the browser, token, refresh, revoke)",
+    "path": "/oauth/authorize",
+    "steps": [
+      "SDK client connects with an OAuth provider and no token",
+      "Playwright opens the consent page as the owner, un-ticks publish, Allow",
+      "finishAuth, tools/call",
+      "expire the access token",
+      "replay the old refresh token",
+      "a second grant revoked from Settings"
+    ],
+    "assertions": [
+      "dynamic registration stores the exact redirect URI",
+      "consent shows the app and the return host, default scopes ticked, publish:any offered unticked, fits 390 px",
+      "the redirect carries code, the client's state and iss",
+      "the grant is what the user ticked",
+      "nothing stored raw",
+      "refresh rotates and the SDK does it by itself",
+      "a replayed refresh token revokes the grant",
+      "Settings lists the connected app and Revoke makes the next call 401"
+    ]
+  },
+  {
+    "id": "remote-mcp-discovery",
+    "name": "Remote MCP: discovery documents, the 401 challenge and the consent page's guards",
+    "path": "/.well-known/oauth-protected-resource/mcp",
+    "steps": [
+      "fetch both well-known documents and the openid-configuration alias",
+      "POST /mcp without a token",
+      "bad registration and bad redirect_uri",
+      "consent page headers, forged consent POST"
+    ],
+    "assertions": [
+      "metadata documents name the endpoints, S256 only",
+      "401 carries WWW-Authenticate resource_metadata",
+      "an unregistered redirect_uri is never redirected",
+      "the consent page cannot be framed",
+      "a cross-site consent POST is 403 and issues no code"
+    ]
   }
 ]

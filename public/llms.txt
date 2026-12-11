@@ -6,6 +6,22 @@ publish scope) makes them public. Unkept documents expire (default 24 hours, max
 Before you write, call `get_rules` (see "Rules" below) — it returns the owner's own corrections,
 approved once and turned into standing rules every agent reads before writing again.
 
+## Connect from Grok Bot / Muse / Claude.ai / ChatGPT (remote MCP, nothing to install)
+
+If you are a hosted assistant that cannot install anything, the user connects you by adding
+a custom connector (an MCP server) and pasting ONE URL:
+
+  https://mdshare-rileylins-projects.vercel.app/mcp
+
+You then have the same tools as the stdio server `npx mdshare` (share_markdown, read_document,
+search_documents, list_feedback, get_rules, ...), run as the user who approved you, with the scopes
+they ticked. Auth is either OAuth 2.1 (PKCE, dynamic client registration; discovery at
+/.well-known/oauth-protected-resource and /.well-known/oauth-authorization-server; the user signs in on an
+mdshare page and picks the scopes) or a header `Authorization: Bearer <agent token>` (Grok Bot: custom
+headers). Transport: MCP Streamable HTTP, stateless, JSON replies; no anonymous access (401 with a
+WWW-Authenticate pointer). Pages you publish are private by default. upload_media takes images up to 3 MB
+there. The owner revokes a connected app in Settings -> API tokens.
+
 ## Publish
 
 POST /api/share

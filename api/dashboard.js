@@ -230,7 +230,7 @@ const SETTINGS = (owner) => `<main class="page" id="settings">
     </section>
     <section class="set-card" id="tokens">
       <h2>API tokens <span class="tag" id="tokens-count">0</span></h2>
-      <p>Bearer tokens let agents and scripts publish and read through the API. New tokens are read-only over your whole library unless you add scopes.</p>
+      <p>Bearer tokens let agents and scripts publish and read through the API. New tokens are read-only over your whole library unless you add scopes. Apps you connected from Claude.ai, ChatGPT or similar (a pasted <code>/mcp</code> link) are listed here too, tagged <i>connected app</i>; Revoke disconnects them.</p>
       <div class="token-form">
         <div class="row">
           <input class="input" id="new-token-name" type="text" placeholder="Token name, e.g. &quot;Kit&quot;" maxlength="100" style="flex:1;min-width:180px">

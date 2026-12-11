@@ -36,7 +36,7 @@
 // directly grants the broader capability) — see api/pin.js for the gate that checks this scope
 // before, not instead of, the own-row check.
 import { randomBytes, createHash } from 'crypto';
-import { findTokenByHash, touchToken, insertOwned, selectOwned, patchOwned } from './tenant.js';
+import { findTokenByHash, touchToken, insertOwned, selectOwned, selectOwnedOptional, patchOwned } from './tenant.js';
 
 const TABLE = 'mdshare_agent_tokens';
 
@@ -192,7 +192,7 @@ export async function resolveAgentToken(req) {
     touchToken(row.id);
     // row.scopes is `null` for a legacy (pre-migration-006 or scopes-omitted-at-creation) token,
     // or an array for a scoped one — passed through verbatim; see isLegacyToken()/hasScope() above.
-    return { present: true, valid: true, id: row.id, name: row.name, scopes: row.scopes ?? null, ownerId: row.ownerId };
+    return { present: true, valid: true, id: row.id, name: row.name, scopes: row.scopes ?? null, ownerId: row.ownerId, oauth: !!row.oauthClientId };
   } catch {
     return { present: true, valid: false, reason: 'lookup_error' };
   }
@@ -239,16 +239,97 @@ export async function tokenNameById(me, id) {
 }
 
 export async function listTokens(me) {
-  const rows = await selectOwned(TABLE, me, 'select=id,name,created_at,expires_at,revoked_at,last_used_at,scopes&order=created_at.desc');
+  // oauth_client_id / refresh_expires_at: migration 033 (a fallback query keeps Settings working before it runs).
+  const base = 'select=id,name,created_at,expires_at,revoked_at,last_used_at,scopes';
+  const rows = await selectOwnedOptional(TABLE, me, `${base},oauth_client_id,refresh_expires_at&order=created_at.desc`, `${base}&order=created_at.desc`);
   const now = new Date();
-  // token_hash is never selected above, so there is nothing sensitive to strip — this map only
-  // adds a derived, human-readable status (and normalizes scopes to null for a legacy row, same
-  // shape resolveAgentToken() returns).
-  return rows.map((r) => ({
-    ...r,
-    scopes: r.scopes ?? null,
-    status: r.revoked_at ? 'revoked' : r.expires_at && new Date(r.expires_at) < now ? 'expired' : 'active',
-  }));
+  // token_hash, refresh_hash and prev_refresh_hash are never selected above, so there is nothing
+  // sensitive to strip — this map only adds a derived, human-readable status (and normalizes scopes
+  // to null for a legacy row, same shape resolveAgentToken() returns). An OAuth grant's access token
+  // lasts an hour, but the grant lives as long as its refresh token: that is the expiry shown.
+  return rows.map(({ oauth_client_id: oauthClientId, refresh_expires_at: refreshExpiresAt, ...r }) => {
+    const oauth = !!oauthClientId;
+    const expiresAt = oauth ? refreshExpiresAt : r.expires_at;
+    return {
+      ...r,
+      expires_at: expiresAt ?? null,
+      oauth,
+      scopes: r.scopes ?? null,
+      status: r.revoked_at ? 'revoked' : expiresAt && new Date(expiresAt) < now ? 'expired' : 'active',
+    };
+  });
+}
+
+// --- OAuth grants (remote MCP, migration 033). A grant is an ordinary agent-token row whose access
+// token is short-lived and whose refresh token is rotated; api/_lib/oauth.js is the only caller. `owner`
+// is the principal of the user who approved the consent screen (the cookie principal at authorize time,
+// rowOwner(codeRow) at redemption). Every secret is stored as its SHA-256 only. ---
+export const OAUTH_ACCESS_TTL_SECONDS = 3600;
+export const OAUTH_REFRESH_TTL_DAYS = 30;
+// The scopes a normal agent token gets (api/auth.js SIGNUP_SCOPES); the consent screen starts from these.
+export const OAUTH_DEFAULT_SCOPES = ['documents:read', 'documents:write', 'documents:publish'];
+// A refresh token is "mdr_<family>.<secret>": the family names the grant (stored in the clear on its row), the secret is
+// stored only as its SHA-256 and replaced on every use. A token whose family is known but whose secret is not the
+// current one is a replay, however many rotations old, and ends the grant.
+export function newRefreshToken(family = randomBytes(16).toString('base64url')) {
+  const secret = randomBytes(32).toString('base64url');
+  return { family, secret, token: `mdr_${family}.${secret}`, hash: sha256Hex(secret) };
+}
+const REFRESH_TOKEN = /^mdr_([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/;
+export function parseRefreshToken(token) {
+  const m = typeof token === 'string' ? REFRESH_TOKEN.exec(token) : null;
+  return m ? { family: m[1], hash: sha256Hex(m[2]) } : null;
+}
+export const newTokenId = () => 'tok_' + nanoid(16);
+
+function oauthTimes() {
+  const now = Date.now();
+  return {
+    expiresAt: new Date(now + OAUTH_ACCESS_TTL_SECONDS * 1000).toISOString(),
+    refreshExpiresAt: new Date(now + OAUTH_REFRESH_TTL_DAYS * 86400000).toISOString(),
+  };
+}
+
+export async function createOAuthGrant(owner, { id, clientId, clientName, scopes }) {
+  if (!Array.isArray(scopes) || scopes.some((s) => !ALLOWED_SCOPES.includes(s))) throw new Error('createOAuthGrant: scopes must be a subset of ALLOWED_SCOPES');
+  const accessToken = generateRawToken();
+  const refresh = newRefreshToken();
+  const { expiresAt, refreshExpiresAt } = oauthTimes();
+  const name = `OAuth: ${String(clientName || 'app').replace(/\s+/g, ' ').trim() || 'app'}`.slice(0, 100);
+  await insertOwned(TABLE, owner, {
+    id, name, token_hash: sha256Hex(accessToken), expires_at: expiresAt, scopes,
+    oauth_client_id: clientId, refresh_family: refresh.family, refresh_hash: refresh.hash, refresh_expires_at: refreshExpiresAt,
+  });
+  return { accessToken, refreshToken: refresh.token, expiresIn: OAUTH_ACCESS_TTL_SECONDS, scopes };
+}
+
+// Swap in a new access + refresh token for grant `row` (from findGrantByRefresh), only if its refresh
+// token is still the one that was presented and the grant is not revoked: one atomic conditional
+// update, so two concurrent refreshes cannot both win. null when it lost.
+export async function rotateOAuthGrant(owner, row, family) {
+  const accessToken = generateRawToken();
+  const refresh = newRefreshToken(family);
+  const { expiresAt, refreshExpiresAt } = oauthTimes();
+  const result = await patchOwned(TABLE, owner, `id=eq.${encodeURIComponent(row.id)}&refresh_hash=eq.${encodeURIComponent(row.refresh_hash)}&revoked_at=is.null`, {
+    token_hash: sha256Hex(accessToken), expires_at: expiresAt,
+    refresh_hash: refresh.hash, refresh_expires_at: refreshExpiresAt,
+  });
+  if (!result.ok || result.rows.length !== 1) return null;
+  return { accessToken, refreshToken: refresh.token, expiresIn: OAUTH_ACCESS_TTL_SECONDS };
+}
+
+// How many connected apps this user has right now (not revoked, refresh token not lapsed): the consent screen
+// caps it, so one free account cannot register-and-approve an unbounded number of clients.
+export async function countLiveOAuthGrants(me) {
+  const rows = await selectOwned(TABLE, me, `select=id&oauth_client_id=not.is.null&revoked_at=is.null&refresh_expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=200`);
+  return rows.length;
+}
+
+// Revoke a grant by id for its own user (replay of a code or of a refresh token; /oauth/revoke).
+export async function revokeGrant(owner, id) {
+  if (!isValidTokenId(id)) return false;
+  const result = await patchOwned(TABLE, owner, `id=eq.${encodeURIComponent(id)}&revoked_at=is.null&oauth_client_id=not.is.null`, { revoked_at: new Date().toISOString() });
+  return result.ok && result.rows.length > 0;
 }
 
 export async function revokeToken(me, id) {

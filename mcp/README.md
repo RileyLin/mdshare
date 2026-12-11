@@ -8,6 +8,13 @@ Markdown as a beautifully rendered page, read back reader feedback, and restyle 
 looks — all from an MCP client (Claude Code, Codex, Cursor, OpenClaw, ...) or the bundled
 `mdshare-cli`.
 
+## Hosted assistants (nothing to install)
+
+Grok Bot, Meta Muse, Claude.ai and ChatGPT cannot run `npx`. They connect to the same tools through
+mdshare's remote MCP server: add a custom connector and paste
+`https://mdshare-rileylins-projects.vercel.app/mcp` (OAuth sign-in, or an
+`Authorization: Bearer <your-token>` header). This package and that endpoint share one tool table.
+
 ## Local export (offline, no account, no token)
 
 `mdshare render` turns one Markdown file into one self-contained HTML file that looks exactly

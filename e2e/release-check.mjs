@@ -90,6 +90,29 @@ for (const [p, status, marker] of [['/dashboard', 401, 'Welcome back'], ['/setti
   check(`gate ${p} -> ${status}`, r.status === status && r.text.includes(marker), `status ${r.status}`);
 }
 
+// Remote MCP (2026-12-10): the discovery documents and the endpoint itself must answer on the live site
+// (a missing rewrite, or a function that cannot load its tool table, is a 404/500 here), with no writes.
+{
+  const prm = await get('/.well-known/oauth-protected-resource/mcp').catch((e) => ({ status: 0, text: e.message }));
+  let j = {}; try { j = JSON.parse(prm.text); } catch { /* reported below */ }
+  check('remote MCP: protected-resource metadata', prm.status === 200 && /\/mcp$/.test(j.resource || '') && Array.isArray(j.authorization_servers) && j.authorization_servers.length === 1, `status ${prm.status}`);
+  const as = await get('/.well-known/oauth-authorization-server').catch((e) => ({ status: 0, text: e.message }));
+  let a = {}; try { a = JSON.parse(as.text); } catch { /* reported below */ }
+  check('remote MCP: authorization-server metadata (S256 only, registration, token)', as.status === 200 && JSON.stringify(a.code_challenge_methods_supported) === '["S256"]' && /\/oauth\/token$/.test(a.token_endpoint || '') && /\/oauth\/register$/.test(a.registration_endpoint || ''), `status ${as.status}`);
+  const anon = await get('/mcp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }).catch((e) => ({ status: 0, text: e.message, headers: new Headers() }));
+  check('remote MCP: POST /mcp without a token is 401 with the discovery pointer', anon.status === 401 && /resource_metadata="[^"]*oauth-protected-resource/.test(anon.headers.get('www-authenticate') || ''), `status ${anon.status}`);
+  const bad = await get('/oauth/authorize?client_id=mdcl_zzzzzzzzzzzzzzzzzzzz&redirect_uri=https%3A%2F%2Fevil.example%2Fcb&response_type=code').catch((e) => ({ status: 0, text: e.message, headers: new Headers() }));
+  check('remote MCP: an unknown client at /oauth/authorize is an error page, never a redirect', bad.status === 400 && !bad.headers.get('location'), `status ${bad.status}`);
+  if (CANARY) {
+    const call = (method, params) => fetch(`${BASE}/mcp`, { method: 'POST', headers: { Authorization: 'Bearer ' + CANARY, 'Content-Type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, ...(params ? { params } : {}) }) }).then(async (r) => ({ status: r.status, json: await r.json().catch(() => ({})) }));
+    const list = await call('tools/list').catch((e) => ({ status: 0, json: { error: e.message } }));
+    check('remote MCP: tools/list with the canary token', list.status === 200 && Array.isArray(list.json.result && list.json.result.tools) && list.json.result.tools.length >= 19, `status ${list.status}`);
+    const who = await call('tools/call', { name: 'auth_status', arguments: {} }).catch((e) => ({ status: 0, json: { error: e.message } }));
+    const text = who.json.result && who.json.result.content && who.json.result.content[0] && who.json.result.content[0].text;
+    check('remote MCP: a tool runs in process (auth_status answers as the canary token)', who.status === 200 && !who.json.result.isError && /"ok": true/.test(text || ''), `status ${who.status}`);
+  }
+}
+
 // Agent-facing failures explain themselves (2026-11-26): search needs a credential, and a token
 // sent as x-api-key is told to use Authorization: Bearer in the refusal.
 {

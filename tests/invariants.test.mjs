@@ -213,7 +213,7 @@ const tenantMutations = [
   ['tenant-scoped', 'the library queries PostgREST directly', 'api/pastes.js', (s) => s.replace("  const me = sessionOwner(req, res);\n", "  const me = sessionOwner(req, res);\n  const raw = await fetch(`${process.env.SUPABASE_URL}/rest/v1/mdshare_pastes?select=id`); void raw;\n")],
   ['tenant-scoped', 'selectOwned drops the owner filter', 'api/_lib/tenant.js', (s) => s.replace("const res = await request(table, `${ownerFilter(me)}${query ? `&${query}` : ''}`);", "const res = await request(table, query || '');")],
   ['tenant-scoped', 'readOwned becomes an unscoped by-id read', 'api/_lib/tenant.js', (s) => s.replace("return byId(table, `${ownerFilter(me)}&`, id, select);", "return byId(table, '', id, select);")],
-  ['tenant-scoped', 'a new unscoped export joins UNSCOPED', 'api/_lib/tenant.js', (s) => s.replace("'recentEventsAllUsers', 'ownerlessTables'];", "'recentEventsAllUsers', 'ownerlessTables', 'allPastes'];\nexport async function allPastes() { return rowsOf(await request('mdshare_pastes', 'select=id')); }")],
+  ['tenant-scoped', 'a new unscoped export joins UNSCOPED', 'api/_lib/tenant.js', (s) => s.replace("'findGrantByRefresh', 'findOAuthCode'];", "'findGrantByRefresh', 'findOAuthCode', 'allPastes'];\nexport async function allPastes() { return rowsOf(await request('mdshare_pastes', 'select=id')); }")],
   ['tenant-scoped', 'a new export queries without the owner filter', 'api/_lib/tenant.js', (s) => s + "\nexport async function everyFeedback() {\n  return rowsOf(await request('mdshare_feedback', 'select=*'));\n}\n"],
   ['tenant-scoped', 'ownerFilter stops encoding / scoping', 'api/_lib/tenant.js', (s) => s.replace('return `owner_id=eq.${encodeURIComponent(uidOf(me))}`;', 'return `owner_id=not.is.null`;')],
   ['tenant-scoped', 'the anonymous-create principal becomes readable', 'api/_lib/tenant.js', (s) => s.replace(" && me.via !== 'anonymous-create'", '')],
@@ -513,7 +513,7 @@ const p3Mutations = [
   ['disabled-user-gated', "a disabled user's create is filed under user #1", 'api/_lib/tenant.js', (s) => s.replace("  if (sessionRejected(req)) throw new Refused(403, 'This account is disabled.');\n", '')],
   ['tenant-scoped', 'a new accounts function reads a user table', 'api/_lib/tenant.js', (s) => s + "\nexport async function everyonesPastes() {\n  return rowsOf(await request('mdshare_pastes', 'select=id'));\n}\n"],
   ['tenant-scoped', 'the users table is queried outside the Accounts section', 'api/_lib/tenant.js', (s) => s.replace('export async function pingDb() {\n', "export async function pingDb() {\n  await request(USERS, 'select=id');\n")],
-  ['tenant-scoped', 'ACCOUNTS grows without the invariant', 'api/_lib/tenant.js', (s) => s.replace("'setUserDisabled', 'userStats'];", "'setUserDisabled', 'userStats', 'listUsers'];")],
+  ['tenant-scoped', 'ACCOUNTS grows without the invariant', 'api/_lib/tenant.js', (s) => s.replace("'listOAuthClientIds'];", "'listOAuthClientIds', 'listUsers'];")],
 ];
 for (const [id, label, file, fn] of p3Mutations) {
   test(`invariant "${id}" fails when ${label}`, () => {
@@ -910,3 +910,46 @@ test('invariant "video-deps-isolated" fails when Remotion/React reach the CLI or
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
 });
+
+// Remote MCP + OAuth (2026-12-10): each new invariant fires on a break-it-on-purpose edit.
+const remoteMcpMutations = [
+  ['oauth-secrets-hashed', 'the access token is stored raw', 'api/_lib/agent-tokens.js', (s) => s.replace('token_hash: sha256Hex(accessToken), expires_at: expiresAt, scopes,', 'token_hash: accessToken, expires_at: expiresAt, scopes,')],
+  ['oauth-secrets-hashed', 'the refresh token is stored raw on rotation', 'api/_lib/agent-tokens.js', (s) => s.replace('refresh_hash: refresh.hash, refresh_expires_at: refreshExpiresAt,\n  });\n  if (!result.ok', 'refresh_hash: refresh.secret, refresh_expires_at: refreshExpiresAt,\n  });\n  if (!result.ok')],
+  ['oauth-secrets-hashed', 'the authorization code is stored raw', 'api/_lib/oauth.js', (s) => s.replace('code_hash: sha256Hex(code),', 'code_hash: code,')],
+  ['oauth-secrets-hashed', 'a migration adds a raw refresh token column', 'migrations/033_oauth.sql', (s) => `${s}\nALTER TABLE mdshare_agent_tokens ADD COLUMN IF NOT EXISTS refresh_token text;\n`],
+  ['oauth-redirect-exact', 'the redirect_uri is matched by prefix', 'api/_lib/oauth.js', (s) => s.replace('client.redirect_uris.some((u) => equalStrings(u, redirectUri))', 'client.redirect_uris.some((u) => redirectUri.startsWith(u))')],
+  ['oauth-redirect-exact', 'a redirect goes to the raw query value', 'api/_lib/oauth.js', (s) => s.replace("return redirectTo(req, res, c.redirectUri, { error: 'access_denied'", "return redirectTo(req, res, req.query.redirect_uri, { error: 'access_denied'")],
+  ['oauth-redirect-exact', 'registration accepts plain http to a real host', 'api/_lib/oauth.js', (s) => s.replace("return u.protocol === 'http:' && LOOPBACK.has(u.hostname);", "return u.protocol === 'http:';")],
+  ['oauth-redirect-exact', 'a second Location header is set outside redirectTo', 'api/_lib/oauth.js', (s) => s.replace("function pageHeaders(res) {", "function pageHeaders(res) {\n  res.setHeader('Location', '/');")],
+  ['oauth-consent-csrf', 'the consent POST skips the Origin check', 'api/_lib/oauth.js', (s) => s.replace("  if (!sameOrigin(req)) return refuse(403, 'This form must be submitted from the mdshare consent page itself.');\n", '')],
+  ['oauth-consent-csrf', 'the ticket is no longer bound to the signed-in user', 'api/_lib/oauth.js', (s) => s.replace('!t || t.uid !== me.uid || ', '!t || ')],
+  ['oauth-consent-csrf', 'the consent page can be framed', 'api/_lib/oauth.js', (s) => s.replace("  res.setHeader('X-Frame-Options', 'DENY');\n", '')],
+  ['oauth-consent-csrf', 'the granted scopes come from the app\'s request, not the ticked boxes', 'api/_lib/oauth.js', (s) => s.replace("const posted = [].concat(p.scope ?? []).filter((s) => typeof s === 'string');", "const posted = c.requested.length ? c.requested : [].concat(p.scope ?? []).filter((s) => typeof s === 'string');")],
+  ['oauth-pkce-s256', 'the plain method is accepted', 'api/_lib/oauth.js', (s) => s.replace("if (one(p.code_challenge_method) !== 'S256') return fail(", "if (one(p.code_challenge_method) !== 'S256' && one(p.code_challenge_method) !== 'plain') return fail(")],
+  ['oauth-pkce-s256', 'the verifier is compared without hashing', 'api/_lib/oauth.js', (s) => s.replace('equalStrings(b64urlSha256(verifier), row.code_challenge)', 'equalStrings(verifier, row.code_challenge)')],
+  ['oauth-pkce-s256', 'the metadata advertises plain', 'api/_lib/oauth.js', (s) => s.replace("code_challenge_methods_supported: ['S256']", "code_challenge_methods_supported: ['S256', 'plain']")],
+  ['oauth-pkce-s256', 'a code is redeemable more than once', 'api/_lib/oauth.js', (s) => s.replace('&used_at=is.null`', '`')],
+  ['mcp-bearer-only', '/mcp falls back to the cookie session', 'api/_lib/mcp-remote.js', (s) => s.replace("import { resolveAgentToken, parseBearer } from './agent-tokens.js';", "import { resolveAgentToken, parseBearer } from './agent-tokens.js';\nimport { sessionOwner } from './tenant.js';\nvoid sessionOwner;")],
+  ['mcp-bearer-only', 'the in-process request forwards the cookie', 'api/_lib/mcp-remote.js', (s) => s.replace("const headers = { authorization: `Bearer ${token}`, ...clientAddressHeaders(origReq) };", "const headers = { authorization: `Bearer ${token}`, ...clientAddressHeaders(origReq), cookie: origReq.headers.cookie };")],
+  ['mcp-bearer-only', 'the in-process request gets every header of the caller (spread)', 'api/_lib/mcp-remote.js', (s) => s.replace("const headers = { authorization: `Bearer ${token}`, ...clientAddressHeaders(origReq) };", "const headers = { ...origReq.headers, authorization: `Bearer ${token}`, ...clientAddressHeaders(origReq) };")],
+  ['mcp-bearer-only', 'the forwarded header allow-list grows', 'api/_lib/mcp-remote.js', (s) => s.replace("const FORWARDED = ['user-agent', 'host'];", "const FORWARDED = ['user-agent', 'host', 'origin'];")],
+  ['mcp-bearer-only', 'a missing token is served anonymously', 'api/_lib/mcp-remote.js', (s) => s.replace("  if (!raw) return send(res, 401,", "  if (!raw) return send(res, 200,")],
+  ['mcp-bearer-only', 'the Origin check is gone', 'api/_lib/mcp-remote.js', (s) => s.replace("  if (!originAllowed(req)) return send(res, 403, rpcError(null, -32000, 'Origin not allowed'));\n", '')],
+  ['oauth-no-session-minting', 'an OAuth app may mint an entry link', 'api/auth.js', (s) => s.replace("if (agentAuth.present && agentAuth.oauth) return res.status(403).json({ error: 'An app connected with OAuth cannot create an entry link' });\n", '')],
+  ['mcp-one-tool-table', 'the remote endpoint defines its own tool schema', 'api/_lib/mcp-remote.js', (s) => `${s}\nexport const OWN = [{ name: 'x', inputSchema: { type: 'object' } }];\n`],
+  ['mcp-one-tool-table', 'a route is missing from vercel.json', 'vercel.json', (s) => s.replace('"destination": "/api/auth?mcp=1"', '"destination": "/api/auth?mcp=2"')],
+  ['mcp-one-tool-table', 'tools-core reads the environment', 'mcp/src/tools-core.js', (s) => s.replace('const MAX_RESULT_CHARS = 20000;', 'const MAX_RESULT_CHARS = Number(process.env.X) || 20000;')],
+];
+for (const [id, label, file, fn] of remoteMcpMutations) {
+  test(`invariant "${id}" fails when ${label}`, () => {
+    const dir = copyRepo();
+    try {
+      const before = readFileSync(join(dir, file), 'utf8');
+      edit(dir, file, fn);
+      assert.notEqual(readFileSync(join(dir, file), 'utf8'), before, 'the mutation applied');
+      const r = run(dir);
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, new RegExp(`✗ ${id.replace(/[-]/g, '\\-')} `), r.out);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+}

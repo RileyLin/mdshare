@@ -69,9 +69,10 @@ function uniqueConstraintViolation(table, newRows, existingRows) {
   }
   return null;
 }
-const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media'];
+const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media', 'mdshare_oauth_codes'];
 // mdshare_users (013) is the accounts table itself: no owner_id, ids from an identity.
-const KNOWN_TABLES = [...OWNER_TABLES, 'mdshare_users'];
+// mdshare_oauth_clients (033) is a registry with no owner_id, like mdshare_users.
+const KNOWN_TABLES = [...OWNER_TABLES, 'mdshare_users', 'mdshare_oauth_clients'];
 // User #1, the owner, as migrations 013 + 014 leave it (quotas NULL = unlimited, G2).
 const OWNER_USER = () => ({ id: 1, created_at: '2026-11-27T07:58:07.865Z', label: 'owner', entry_hash: null, disabled: false, quota_docs_per_day: null, quota_bytes: null, sessions_valid_after: null });
 
@@ -82,7 +83,10 @@ const TABLE_DEFAULTS = {
   mdshare_pastes: () => ({ owner_id: 1, is_public: false, pinned: false, created_at: new Date().toISOString(), created_by_token: null, title: null, parent_id: null, root_id: null, version_no: null, origin: null, lang: null, translation_of: null, collection: null, doc_kind: null, style_meta: null }),
   mdshare_diagrams: () => ({ owner_id: 1, is_public: false, pinned: false, created_at: new Date().toISOString(), created_by_token: null, markdown: null }),
   mdshare_archify: () => ({ owner_id: 1, is_public: false, pinned: false, created_at: new Date().toISOString(), created_by_token: null, ir: null, markdown: null }),
-  mdshare_agent_tokens: () => ({ owner_id: 1, created_at: new Date().toISOString(), revoked_at: null, last_used_at: null, scopes: null, expires_at: null }),
+  mdshare_agent_tokens: () => ({ owner_id: 1, created_at: new Date().toISOString(), revoked_at: null, last_used_at: null, scopes: null, expires_at: null, oauth_client_id: null, refresh_family: null, refresh_hash: null, refresh_expires_at: null }),
+  // remote MCP (migration 033)
+  mdshare_oauth_clients: () => ({ created_at: new Date().toISOString(), last_used_at: null }),
+  mdshare_oauth_codes: () => ({ owner_id: 1, created_at: new Date().toISOString(), used_at: null, token_id: null, replayed_at: null, resource: null }),
   mdshare_events: () => ({ owner_id: 1, created_at: new Date().toISOString(), detail: null, commit: null }),
   mdshare_reads: () => ({ owner_id: 1, first_opened_at: new Date().toISOString(), last_opened_at: new Date().toISOString(), open_count: 0, max_scroll: 0, active_seconds: 0, archived_at: null }),
   mdshare_feedback: () => ({ owner_id: 1, created_at: new Date().toISOString(), status: 'open', resolved_in: null, resolved_at: null, quote: null, note: null, context: null }),

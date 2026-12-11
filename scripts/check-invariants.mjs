@@ -637,20 +637,20 @@ const checks = [
       }
       // 2. Inside tenant.js: every exported function that queries is owner-scoped, an insert, or on the fixed UNSCOPED list.
       const src = read(T);
-      const UNSCOPED = ['readForView', 'findTokenByHash', 'touchToken', 'pingDb', 'recentEventsAllUsers', 'ownerlessTables'];
+      const UNSCOPED = ['readForView', 'findTokenByHash', 'touchToken', 'pingDb', 'recentEventsAllUsers', 'ownerlessTables', 'findGrantByRefresh', 'findOAuthCode'];
       const listed = ((/export const UNSCOPED = \[([^\]]*)\];/.exec(src) || [])[1] || '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) || [];
       if (listed.join() !== UNSCOPED.join()) errs.push(`${T}: UNSCOPED must be exactly [${UNSCOPED.join(', ')}] (got [${listed.join(', ')}]). A new unscoped read is a cross-user leak until proven otherwise: scope it with ownerFilter(me) instead.`);
       if ((src.match(/\bfetch\(/g) || []).length !== 1 || !/function request\(table, query, init = \{\}\) \{\n\s*if \(!USER_TABLES\.includes\(table\) && !ACCOUNT_PATHS\.includes\(table\)\) throw/.test(src)) errs.push(`${T}: exactly one fetch(), inside request(table, query, init), which throws for a table outside USER_TABLES and ACCOUNT_PATHS.`);
       // Accounts (P3): the users table and the stats rpc, only in the Accounts section, which touches nothing else.
-      if (!/const USERS = 'mdshare_users';\nconst STATS_RPC = 'rpc\/mdshare_user_stats';\nconst SIGNUP_RPC = 'rpc\/mdshare_signup_user';\nconst QUOTA_RPC = 'rpc\/mdshare_reserve_doc';\nconst SKIN_QUOTA_RPC = 'rpc\/mdshare_reserve_skin_generate';\nconst STRUCTURE_QUOTA_RPC = 'rpc\/mdshare_reserve_structure_generate';\n(?:[^\n]*\n){7}const STYLE_PATCH_RPC = 'rpc\/mdshare_patch_style_meta';\nconst SKIN_SAVE_RPC = 'rpc\/mdshare_reserve_skin_save';\n(?:[^\n]*\n){3}const INLINE_CARD_QUOTA_RPC = 'rpc\/mdshare_reserve_inline_card_generate';\n(?:[^\n]*\n){0,10}const MEDIA_FINALIZE_RPC = 'rpc\/mdshare_finalize_media';\nconst ACCOUNT_PATHS = \[USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC, STYLE_PATCH_RPC, SKIN_SAVE_RPC, INLINE_CARD_QUOTA_RPC, MEDIA_FINALIZE_RPC\];/.test(src)) errs.push(`${T}: keep the USERS/STATS_RPC/SIGNUP_RPC/QUOTA_RPC/SKIN_QUOTA_RPC/STRUCTURE_QUOTA_RPC/STYLE_PATCH_RPC/SKIN_SAVE_RPC/INLINE_CARD_QUOTA_RPC/MEDIA_FINALIZE_RPC consts and an ACCOUNT_PATHS listing all ten.`);
-      const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'reserveInlineCardGenerate', 'finalizeMedia', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats'];
+      if (!/const USERS = 'mdshare_users';\nconst STATS_RPC = 'rpc\/mdshare_user_stats';\nconst SIGNUP_RPC = 'rpc\/mdshare_signup_user';\nconst QUOTA_RPC = 'rpc\/mdshare_reserve_doc';\nconst SKIN_QUOTA_RPC = 'rpc\/mdshare_reserve_skin_generate';\nconst STRUCTURE_QUOTA_RPC = 'rpc\/mdshare_reserve_structure_generate';\n(?:[^\n]*\n){7}const STYLE_PATCH_RPC = 'rpc\/mdshare_patch_style_meta';\nconst SKIN_SAVE_RPC = 'rpc\/mdshare_reserve_skin_save';\n(?:[^\n]*\n){3}const INLINE_CARD_QUOTA_RPC = 'rpc\/mdshare_reserve_inline_card_generate';\n(?:[^\n]*\n){0,10}const MEDIA_FINALIZE_RPC = 'rpc\/mdshare_finalize_media';\n(?:[^\n]*\n){0,6}const OAUTH_CLIENTS = 'mdshare_oauth_clients';\nconst ACCOUNT_PATHS = \[USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC, STYLE_PATCH_RPC, SKIN_SAVE_RPC, INLINE_CARD_QUOTA_RPC, MEDIA_FINALIZE_RPC, OAUTH_CLIENTS\];/.test(src)) errs.push(`${T}: keep the USERS/STATS_RPC/SIGNUP_RPC/QUOTA_RPC/SKIN_QUOTA_RPC/STRUCTURE_QUOTA_RPC/STYLE_PATCH_RPC/SKIN_SAVE_RPC/INLINE_CARD_QUOTA_RPC/MEDIA_FINALIZE_RPC consts and an ACCOUNT_PATHS listing all eleven (OAUTH_CLIENTS is the remote-MCP client registry).`);
+      const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'reserveInlineCardGenerate', 'finalizeMedia', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats', 'userProfile', 'registerOAuthClient', 'findOAuthClient', 'approveOAuthClient', 'purgeStaleOAuthClients', 'listOAuthClientIds'];
       const accList = ((/export const ACCOUNTS = \[([^\]]*)\];/.exec(src) || [])[1] || '').match(/'[^']+'/g)?.map((x) => x.slice(1, -1)) || [];
       if (accList.join() !== ACCOUNTS.join()) errs.push(`${T}: ACCOUNTS must be exactly [${ACCOUNTS.join(', ')}] (got [${accList.join(', ')}]).`);
       const accAt = src.indexOf('\n// ---------- Accounts (');
       const accounts = accAt < 0 ? '' : src.slice(accAt);
       if (accAt < 0) errs.push(`${T}: keep the users-table code in a final "// ---------- Accounts (...) ----------" section.`);
-      for (const m of accounts.matchAll(/\brequest\((\w+)/g)) if (!['USERS', 'STATS_RPC', 'SIGNUP_RPC', 'QUOTA_RPC', 'SKIN_QUOTA_RPC', 'STRUCTURE_QUOTA_RPC', 'STYLE_PATCH_RPC', 'SKIN_SAVE_RPC', 'INLINE_CARD_QUOTA_RPC', 'MEDIA_FINALIZE_RPC'].includes(m[1])) errs.push(`${T}: the Accounts section queries only USERS / STATS_RPC / SIGNUP_RPC / QUOTA_RPC / SKIN_QUOTA_RPC / STRUCTURE_QUOTA_RPC / STYLE_PATCH_RPC / SKIN_SAVE_RPC / INLINE_CARD_QUOTA_RPC / MEDIA_FINALIZE_RPC (found request(${m[1]}, ...)); user tables go through the scoped helpers above.`);
-      for (const m of src.slice(0, accAt < 0 ? src.length : accAt).matchAll(/\brequest\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC|INLINE_CARD_QUOTA_RPC|MEDIA_FINALIZE_RPC)\b/g)) errs.push(`${T}: request(${m[1]}, ...) outside the Accounts section; add an ACCOUNTS function instead.`);
+      for (const m of accounts.matchAll(/\brequest\((\w+)/g)) if (!['USERS', 'STATS_RPC', 'SIGNUP_RPC', 'QUOTA_RPC', 'SKIN_QUOTA_RPC', 'STRUCTURE_QUOTA_RPC', 'STYLE_PATCH_RPC', 'SKIN_SAVE_RPC', 'INLINE_CARD_QUOTA_RPC', 'MEDIA_FINALIZE_RPC', 'OAUTH_CLIENTS'].includes(m[1])) errs.push(`${T}: the Accounts section queries only USERS / STATS_RPC / SIGNUP_RPC / QUOTA_RPC / SKIN_QUOTA_RPC / STRUCTURE_QUOTA_RPC / STYLE_PATCH_RPC / SKIN_SAVE_RPC / INLINE_CARD_QUOTA_RPC / MEDIA_FINALIZE_RPC (found request(${m[1]}, ...)); user tables go through the scoped helpers above.`);
+      for (const m of src.slice(0, accAt < 0 ? src.length : accAt).matchAll(/\brequest\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC|INLINE_CARD_QUOTA_RPC|MEDIA_FINALIZE_RPC|OAUTH_CLIENTS)\b/g)) errs.push(`${T}: request(${m[1]}, ...) outside the Accounts section; add an ACCOUNTS function instead.`);
       for (const m of accounts.matchAll(/\nexport (?:async )?function (\w+)\(/g)) if (!ACCOUNTS.includes(m[1]) && m[1] !== 'isAdmin' && m[1] !== 'maxUsers') errs.push(`${T}: ${m[1]}() is exported from the Accounts section but not listed in ACCOUNTS.`);
       if (/export (async )?function request\b/.test(src)) errs.push(`${T}: request() stays private; export scoped helpers instead.`);
       if (!/function ownerFilter\(me\) \{\n\s*return `owner_id=eq\.\$\{encodeURIComponent\(uidOf\(me\)\)\}`;\n\}/.test(src)) errs.push(`${T}: ownerFilter(me) returns \`owner_id=eq.\${encodeURIComponent(uidOf(me))}\`.`);
@@ -716,8 +716,8 @@ const checks = [
         if (!/if \(!PRINCIPALS\.has\(owner\) \|\| !isUid\(owner\.uid\)\) throw/.test(insM)) errs.push(`${T}: insertManyOwned() accepts only a principal minted by tenant.js (PRINCIPALS) as the owner.`);
         if (!/body: JSON\.stringify\(rows\.map\(\(row\) => \(\{ \.\.\.cleanStored\(table, row\), owner_id: uid \}\)\)\)/.test(insM)) errs.push(`${T}: insertManyOwned() writes \`{ ...cleanStored(table, row), owner_id: uid }\` per row (the principal's uid last, so nothing in a row overrides it).`);
       }
-      if ((src.match(/method: 'POST'/g) || []).length !== 2) errs.push(`${T}: insertOwned() and insertManyOwned() are the only two POSTs (inserts) in this file; the Accounts section POSTs only with request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC|INLINE_CARD_QUOTA_RPC|MEDIA_FINALIZE_RPC, ..., jsonInit('POST', ...)).`);
-      src.split('\n').forEach((l, i) => { if (/jsonInit\('POST'/.test(l) && !/request\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC|INLINE_CARD_QUOTA_RPC|MEDIA_FINALIZE_RPC), /.test(l)) errs.push(`${T}:${i + 1}: jsonInit('POST', ...) only for request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC|INLINE_CARD_QUOTA_RPC|MEDIA_FINALIZE_RPC, ...) ("${l.trim()}").`); });
+      if ((src.match(/method: 'POST'/g) || []).length !== 2) errs.push(`${T}: insertOwned() and insertManyOwned() are the only two POSTs (inserts) in this file; the Accounts section POSTs only with request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC|INLINE_CARD_QUOTA_RPC|MEDIA_FINALIZE_RPC|OAUTH_CLIENTS, ..., jsonInit('POST', ...)).`);
+      src.split('\n').forEach((l, i) => { if (/jsonInit\('POST'/.test(l) && !/request\((USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC|INLINE_CARD_QUOTA_RPC|MEDIA_FINALIZE_RPC|OAUTH_CLIENTS), /.test(l)) errs.push(`${T}:${i + 1}: jsonInit('POST', ...) only for request(USERS|STATS_RPC|SIGNUP_RPC|QUOTA_RPC|SKIN_QUOTA_RPC|STRUCTURE_QUOTA_RPC|STYLE_PATCH_RPC|SKIN_SAVE_RPC|INLINE_CARD_QUOTA_RPC|MEDIA_FINALIZE_RPC, ...) ("${l.trim()}").`); });
       if (!/function assertNoOwner|const assertNoOwner = /.test(src) || !/assertNoOwner\(patch, 'patchOwned'\);/.test(src)) errs.push(`${T}: patchOwned() refuses a patch that sets owner_id (assertNoOwner(patch, 'patchOwned')).`);
       // Creates: the owner is creatorOf(req, res, agentAuth) (the token's user, the cookie's, or the site owner for anonymous).
       for (const f of CREATE_ROUTES) {
@@ -1527,6 +1527,144 @@ const checks = [
           for (const f of m[1].matchAll(/\b(?:text|title|small):\s*(['"`])(.*?)\1/g)) if (!['sans', 'serif', 'head', 'mono'].includes(f[2])) errs.push(`api/_lib/contract.js: DIAGRAM_RECIPES font "${f[2]}" must be a font token (sans | serif | head | mono), not a font name.`);
         }
       }
+      return errs;
+    },
+  },
+  {
+    id: 'oauth-secrets-hashed',
+    why: 'Remote MCP (2026-12-10): an OAuth access token, refresh token or authorization code is a credential. A leaked database must not hand out sessions, so only SHA-256 digests are stored: migrations may not define a raw-secret column, and every token_hash / refresh_hash / prev_refresh_hash / code_hash value written by the OAuth code is sha256Hex(...) or a previously hashed value.',
+    run() {
+      const errs = [];
+      for (const f of walk('migrations', (n) => n.endsWith('.sql'))) {
+        lines(f).forEach((l, i) => {
+          if (/^\s*--/.test(l)) return;
+          if (/\b(access_token|refresh_token|client_secret|authorization_code|auth_code|code|secret|token)\s+(text|varchar|bytea)\b/i.test(l) && /oauth|refresh/i.test(read(f))) errs.push(`${f}:${i + 1}: a raw-secret column (${l.trim()}); store only the SHA-256 digest in a *_hash column.`);
+        });
+      }
+      for (const f of ['api/_lib/oauth.js', 'api/_lib/agent-tokens.js']) {
+        if (!exists(f)) { errs.push(`${f} is missing.`); continue; }
+        lines(f).forEach((l, i) => {
+          if (isCommentLine(l)) return;
+          const m = /\b(token_hash|refresh_hash|code_hash)\s*:\s*(.+?)(?:,|\s*\}|$)/.exec(l);
+          if (m && !/^(sha256Hex\(|hash\b|row\.|newHash|refresh\.hash)/.test(m[2].trim())) errs.push(`${f}:${i + 1}: ${m[1]} must be written as sha256Hex(<secret>), never the secret itself ("${l.trim()}").`);
+          if (/\b(access_token|refresh_token|authorization_code)\s*:/.test(l) && /insertOwned|patchOwned|request\(/.test(l)) errs.push(`${f}:${i + 1}: a raw OAuth secret is passed to the database layer ("${l.trim()}").`);
+        });
+      }
+      return errs;
+    },
+  },
+  {
+    id: 'oauth-redirect-exact',
+    why: 'Remote MCP (2026-12-10): the authorization endpoint redirects the browser, so a redirect target that is not an exact, registered URI is an open redirect (and a code leak). Every redirect goes through redirectTo(), which only receives the registered URI returned by checkAuthRequest(), and registration refuses everything but https / loopback http.',
+    run() {
+      const errs = [];
+      const F = 'api/_lib/oauth.js';
+      if (!exists(F)) return [`${F} is missing.`];
+      const src = read(F);
+      const code = src.split('\n').filter((l) => !isCommentLine(l)).join('\n');
+      if ((code.match(/setHeader\('Location'/g) || []).length !== 1 || !/function redirectTo\(req, res, redirectUri, params\) \{[\s\S]*?setHeader\('Location'/.test(code)) errs.push(`${F}: exactly one Location header, set inside redirectTo(req, res, redirectUri, params).`);
+      for (const m of code.matchAll(/redirectTo\(req, res, ([^,]+),/g)) if (!/^c\.redirectUri$/.test(m[1].trim()) && !/^redirectUri$/.test(m[1].trim())) errs.push(`${F}: redirectTo() may only be given the validated c.redirectUri, got ${m[1].trim()}.`);
+      if (!/client\.redirect_uris\.some\(\(u\) => equalStrings\(u, redirectUri\)\)/.test(code)) errs.push(`${F}: checkAuthRequest() must compare redirect_uri to the client's registered URIs with exact string equality (equalStrings).`);
+      if (!/function validRedirectUri\(value\)/.test(code) || !/u\.protocol === 'https:'/.test(code) || !/LOOPBACK\.has\(u\.hostname\)/.test(code)) errs.push(`${F}: validRedirectUri() accepts only https URLs and http on a loopback host.`);
+      const a = code.indexOf('async function checkAuthRequest');
+      const fatal = code.indexOf("return { fatal", a);
+      const later = code.indexOf("const fail = (error, description)", a);
+      if (a < 0 || fatal < 0 || later < 0 || fatal > later) errs.push(`${F}: checkAuthRequest() validates the client and redirect_uri (a fatal, never redirected, error) BEFORE any error that is redirected.`);
+      return errs;
+    },
+  },
+  {
+    id: 'oauth-consent-csrf',
+    why: 'Remote MCP (2026-12-10): approving an app is a state-changing request made with the user\'s cookie, so it must not be forgeable from another site. The consent POST checks the Origin (sameOrigin), the signed ticket bound to this user (verifyTicket) and only then writes the authorization code; the consent page may not be framed.',
+    run() {
+      const errs = [];
+      const F = 'api/_lib/oauth.js';
+      if (!exists(F)) return [`${F} is missing.`];
+      const src = read(F);
+      const m = /async function authorizePost\(req, res\) \{\n([\s\S]*?)\n\}/.exec(src);
+      if (!m) return [`${F}: authorizePost() is missing.`];
+      const body = m[1];
+      const at = (re) => body.search(re);
+      const o = at(/sameOrigin\(req\)/), t = at(/verifyTicket\(TICKET_LABEL/), u = at(/t\.uid !== me\.uid/), w = at(/insertOwned\('mdshare_oauth_codes'/);
+      if (o < 0 || t < 0 || u < 0 || w < 0 || !(o < t && t < w && u < w)) errs.push(`${F}: authorizePost() must check sameOrigin(req), verifyTicket(TICKET_LABEL, ...) and t.uid !== me.uid BEFORE insertOwned('mdshare_oauth_codes', ...).`);
+      if (!/exp: Math\.floor\(Date\.now\(\) \/ 1000\) \+ TICKET_TTL_SECONDS/.test(src) || !/t\.exp < Math\.floor\(Date\.now\(\) \/ 1000\)/.test(body)) errs.push(`${F}: the consent ticket expires (TICKET_TTL_SECONDS) and authorizePost() refuses an expired one.`);
+      if (!/frame-ancestors 'none'/.test(src) || !/X-Frame-Options', 'DENY'/.test(src)) errs.push(`${F}: the consent page must not be frameable (CSP frame-ancestors 'none' and X-Frame-Options DENY).`);
+      if (!/const posted = \[\]\.concat\(p\.scope \?\? \[\]\)/.test(body) || /\bc\.requested\b/.test(body.slice(body.indexOf('const posted')))) errs.push(`${F}: the granted scopes are the boxes the user ticked (p.scope), never what the app requested (c.requested).`);
+      return errs;
+    },
+  },
+  {
+    id: 'oauth-pkce-s256',
+    why: 'Remote MCP (2026-12-10): authorization codes are bearer credentials in a URL. PKCE with S256 is mandatory (the MCP spec requires it; `plain` offers no protection when the challenge is observed): the authorization endpoint refuses a missing challenge or any method but S256, the token endpoint verifies the verifier with a constant-time compare, and the metadata advertises S256 only.',
+    run() {
+      const errs = [];
+      const F = 'api/_lib/oauth.js';
+      if (!exists(F)) return [`${F} is missing.`];
+      const code = read(F).split('\n').filter((l) => !isCommentLine(l)).join('\n');
+      if (!/code_challenge_methods_supported: \['S256'\]/.test(code)) errs.push(`${F}: metadata must advertise code_challenge_methods_supported: ['S256'] and nothing else.`);
+      if (!/one\(p\.code_challenge_method\) !== 'S256'/.test(code) || !/\^\[A-Za-z0-9_-\]\{43\}\$/.test(code)) errs.push(`${F}: the authorization endpoint must require code_challenge_method S256 and a 43-character challenge.`);
+      if (!/equalStrings\(b64urlSha256\(verifier\), row\.code_challenge\)/.test(code)) errs.push(`${F}: the token endpoint must compare base64url(SHA-256(code_verifier)) to the stored challenge with equalStrings (constant time).`);
+      if (/['"]plain['"]/.test(code)) errs.push(`${F}: the 'plain' PKCE method must not appear.`);
+      if (!/used_at=is\.null/.test(code)) errs.push(`${F}: redeeming a code must be one conditional update (used_at=is.null) so a second redemption cannot succeed.`);
+      return errs;
+    },
+  },
+  {
+    id: 'mcp-bearer-only',
+    why: 'Remote MCP (2026-12-10): POST /mcp is a public endpoint that acts as the caller. It authenticates by Authorization: Bearer only (an agent token or an OAuth access token), never by cookie (a visited web page could ride a browser session), never anonymously; the in-process handlers it calls get the bearer token and no cookie; and an Origin allow-list guards browsers.',
+    run() {
+      const errs = [];
+      const F = 'api/_lib/mcp-remote.js';
+      if (!exists(F)) return [`${F} is missing.`];
+      const code = read(F).split('\n').filter((l) => !isCommentLine(l)).join('\n');
+      if (/\b(sessionOwner|ownerOf|sessionUid|checkAuthAndRefresh|isAuthenticated)\b/.test(code)) errs.push(`${F}: /mcp must not use cookie sessions (sessionOwner/ownerOf/sessionUid/checkAuthAndRefresh/isAuthenticated); it is bearer-only.`);
+      if (/\bcookie\b/i.test(code.replace(/cookies: \{\}/g, ''))) errs.push(`${F}: never forward or read a cookie in the MCP endpoint.`);
+      const h = /export default async function handleMcp\(req, res\) \{\n([\s\S]*)\n\}/.exec(code);
+      if (!h) errs.push(`${F}: handleMcp(req, res) is missing.`);
+      else {
+        const b = h[1];
+        const o = b.search(/originAllowed\(req\)/), p = b.search(/parseBearer\(req\)/), r = b.search(/resolveAgentToken\(req\)/), d = b.search(/dispatch\(req, body/);
+        if (o < 0 || p < 0 || r < 0 || d < 0 || !(o < p && p < r && r < d)) errs.push(`${F}: handleMcp() checks originAllowed(req), parseBearer(req) and resolveAgentToken(req) before dispatch().`);
+        if (!/send\(res, 401, [\s\S]*?'WWW-Authenticate': challenge\(req\)/.test(b) || !/!auth\.valid\) return send\(res, 401/.test(b)) errs.push(`${F}: a missing or invalid token is a 401 with WWW-Authenticate: challenge(req) (resource_metadata), never anonymous access.`);
+      }
+      if (!/\.\.\.clientAddressHeaders\(origReq\)/.test(code) || !/authorization: `Bearer \$\{token\}`/.test(code)) errs.push(`${F}: the in-process request carries the caller's bearer token and address (clientAddressHeaders) and nothing else of theirs.`);
+      if (/\.\.\.\s*origReq(\.headers)?\b|Object\.assign\([^)]*origReq|\borigReq\.headers\s*[,)}]|headers:\s*origReq/.test(code)) errs.push(`${F}: never spread or pass the caller's headers (origReq.headers) to an in-process handler; copy only the names in FORWARDED.`);
+      if (!/const FORWARDED = \['user-agent', 'host'\];/.test(code) || !/for \(const h of FORWARDED\) if \(origReq\.headers\?\.\[h\]\) headers\[h\] = origReq\.headers\[h\];/.test(code)) errs.push(`${F}: shimRequest() copies only the FORWARDED allow-list (user-agent, host) from the caller's headers.`);
+      return errs;
+    },
+  },
+  {
+    id: 'oauth-no-session-minting',
+    why: 'Remote MCP (2026-12-10): a token with documents:write can ask api/auth.js for an entry link, which is a full browser session (every scope, including creating more tokens). An app connected through OAuth must never be able to do that, or the consent screen\'s scope choice means nothing.',
+    run() {
+      const errs = [];
+      const src = read('api/auth.js');
+      const m = /async function rotateEntryLink\(req, res\) \{\n([\s\S]*?)\n\}/.exec(src);
+      if (!m) return ['api/auth.js: rotateEntryLink() is missing.'];
+      const a = m[1].search(/agentAuth\.present && agentAuth\.oauth\) return res\.status\(403\)/), b = m[1].search(/const me = ownerOf\(req, res, agentAuth\)/);
+      if (a < 0 || b < 0 || a > b) errs.push('api/auth.js: rotateEntryLink() refuses an OAuth-connected token (agentAuth.oauth -> 403) before it resolves the owner.');
+      if (!/oauth: !!row\.oauthClientId/.test(read('api/_lib/agent-tokens.js'))) errs.push('api/_lib/agent-tokens.js: resolveAgentToken() reports oauth: !!row.oauthClientId.');
+      return errs;
+    },
+  },
+  {
+    id: 'mcp-one-tool-table',
+    why: 'Remote MCP (2026-12-10): the stdio server (`npx mdshare`) and the hosted endpoint must expose the same tools. The table and its implementation live once, in mcp/src/tools-core.js; tools.ts and api/_lib/mcp-remote.js only wrap it, and /mcp is routed through api/auth.js by rewrites (no thirteenth function).',
+    run() {
+      const errs = [];
+      const core = 'mcp/src/tools-core.js';
+      if (!exists(core)) return [`${core} is missing: the one definition of the MCP tools.`];
+      if (!/export const TOOLS = \[/.test(read(core)) || !/export async function callTool\(toolName, args, ctx\)/.test(read(core))) errs.push(`${core}: must export TOOLS and callTool(toolName, args, ctx).`);
+      if (/\bprocess\.env\b|from ["']fs["']/.test(read(core).split('\n').filter((l) => !isCommentLine(l)).join('\n'))) errs.push(`${core}: no process.env or fs here; the transports build the context (tools.ts from the environment, mcp-remote.js per request).`);
+      for (const f of ['mcp/src/tools.ts', 'api/_lib/mcp-remote.js']) {
+        if (!exists(f)) { errs.push(`${f} is missing.`); continue; }
+        const t = read(f);
+        if (!/tools-core\.js/.test(t)) errs.push(`${f}: import the tool table from tools-core.js.`);
+        if (/inputSchema/.test(t)) errs.push(`${f}: defines a tool schema; tools are defined only in ${core}.`);
+      }
+      const v = JSON.parse(read('vercel.json'));
+      const want = { '/mcp': '/api/auth?mcp=1', '/oauth/register': '/api/auth?oauth=register', '/oauth/authorize': '/api/auth?oauth=authorize', '/oauth/token': '/api/auth?oauth=token', '/oauth/revoke': '/api/auth?oauth=revoke', '/.well-known/oauth-protected-resource': '/api/auth?oauth=prm', '/.well-known/oauth-protected-resource/mcp': '/api/auth?oauth=prm', '/.well-known/oauth-authorization-server': '/api/auth?oauth=as' };
+      for (const [src, dest] of Object.entries(want)) if (!(v.rewrites || []).some((r) => r.source === src && r.destination === dest)) errs.push(`vercel.json: rewrite ${src} -> ${dest} is missing (remote MCP routes through api/auth.js, not a new function).`);
       return errs;
     },
   },

@@ -28,6 +28,28 @@ export function computeToken(password) {
   return createHmac('sha256', HMAC_KEY).update(password).digest('hex');
 }
 
+// Signed, expiring tickets for flows that must survive a round trip through the browser untouched (the
+// OAuth consent form, api/_lib/oauth.js). "<base64url(payload)>.<base64url(hmac)>", HMAC-SHA256 under
+// HMAC_KEY with a per-purpose label, so a ticket for one purpose can never be replayed for another or
+// for a session. The caller puts its own expiry and user id in the payload and checks both.
+export function signTicket(label, payload) {
+  const body = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const sig = createHmac('sha256', HMAC_KEY).update(`mdshare-ticket:${label}:${body}`).digest('base64url');
+  return `${body}.${sig}`;
+}
+export function verifyTicket(label, ticket) {
+  if (typeof ticket !== 'string' || ticket.length > 4096) return null;
+  const dot = ticket.indexOf('.');
+  if (dot <= 0) return null;
+  const body = ticket.slice(0, dot);
+  const sig = ticket.slice(dot + 1);
+  const expected = createHmac('sha256', HMAC_KEY).update(`mdshare-ticket:${label}:${body}`).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+  try { return JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); } catch { return null; }
+}
+
 export function safeHexEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   if (!/^[0-9a-f]+$/i.test(a) || a.length !== b.length) return false;

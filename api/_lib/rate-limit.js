@@ -42,3 +42,10 @@ export function clientIp(req) {
   const ip = lastHop(h['x-vercel-forwarded-for']) || lastHop(h['x-real-ip']) || lastHop(h['x-forwarded-for']) || req?.socket?.remoteAddress || 'unknown';
   return String(ip).slice(0, 64);
 }
+
+// An in-process request shim (api/_lib/mcp-remote.js runs the API handlers inside the /mcp request) must
+// carry the real caller's address, or every per-IP limit would see one server. Returns the one header
+// clientIp() trusts first, filled from the original request through clientIp() itself.
+export function clientAddressHeaders(req) {
+  return { 'x-vercel-forwarded-for': clientIp(req) };
+}

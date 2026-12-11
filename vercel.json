@@ -72,6 +72,42 @@
     {
       "source": "/enter",
       "destination": "/enter.html"
+    },
+    {
+      "source": "/mcp",
+      "destination": "/api/auth?mcp=1"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource",
+      "destination": "/api/auth?oauth=prm"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/mcp",
+      "destination": "/api/auth?oauth=prm"
+    },
+    {
+      "source": "/.well-known/oauth-authorization-server",
+      "destination": "/api/auth?oauth=as"
+    },
+    {
+      "source": "/.well-known/openid-configuration",
+      "destination": "/api/auth?oauth=as"
+    },
+    {
+      "source": "/oauth/register",
+      "destination": "/api/auth?oauth=register"
+    },
+    {
+      "source": "/oauth/authorize",
+      "destination": "/api/auth?oauth=authorize"
+    },
+    {
+      "source": "/oauth/token",
+      "destination": "/api/auth?oauth=token"
+    },
+    {
+      "source": "/oauth/revoke",
+      "destination": "/api/auth?oauth=revoke"
     }
   ]
 }

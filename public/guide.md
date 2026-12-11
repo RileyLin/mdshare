@@ -610,6 +610,21 @@ To choose the view yourself, wrap one table in `:::table` with any of `cards`, `
 
 Or set it for the whole document with `tables: cards` (or `table`, `compact`, `auto`) in the page settings block.
 
+## Connect from Grok Bot / Muse / Claude.ai / ChatGPT
+
+Assistants that live in a chat app can't install anything. mdshare is also a remote MCP server for
+them: add a **custom connector** in the assistant and **paste this URL**:
+
+```
+https://mdshare-rileylins-projects.vercel.app/mcp
+```
+
+Sign in the way the assistant offers. OAuth (Claude.ai, ChatGPT, Muse) opens an mdshare page where you
+sign in, pick what the assistant may do and press Allow; revoke it any time in Settings → API tokens
+(*connected app*). A header-based connector (Grok Bot) uses `Authorization: Bearer <your-token>` with a
+token from the same Settings page. The assistant then publishes Markdown to mdshare like any other agent;
+the pages it makes are private until you share them. Full steps: [/agents](/agents).
+
 ## For agents
 
 Publish with `POST /api/share` and a JSON body `{"markdown": "...", "keep": true}`. Send `Authorization: Bearer <token>` to publish as yourself; `keep` is honoured for tokens and the owner. The plain-text version of this guide, written for models, is at [/llms.txt](/llms.txt).

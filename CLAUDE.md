@@ -3,7 +3,7 @@
 Vercel app: Node ESM functions in `api/` (one function per file) + Supabase Postgres via PostgREST `fetch`. Static files in `public/`. Prod: `mdshare-rileylins-projects.vercel.app`, from GitHub `main`.
 
 ## North star
-Every feature and all messaging points at `../NORTH-STAR.md`: a rulebook built from the user's corrections, approved by them, usable everywhere, proven to help. Before building ask: which loop link (capture→group→propose after 3→owner approves→deliver+measure) does it strengthen? If none, it waits. Does it keep the user in control (visible, approved, revocable)? Does it work across tools, not one vendor? Can we measure it helped?
+Features and messaging point at `../NORTH-STAR.md`: a rulebook built from the user's corrections, approved by them, usable everywhere, proven to help. Before building ask: which loop link (capture→group→propose after 3→owner approves→deliver+measure) does it strengthen? If none, it waits. Is the user in control (visible, approved, revocable), is it cross-tool, can we measure it?
 
 ## Definition of done — run before saying "done"
 ```
@@ -27,21 +27,21 @@ Migrations: additive only (checked); may apply via the Supabase management API (
 - `api/_lib/tenant.js` — `ownerOf`; every user-table query scoped by `owner_id` (013); quotas; kill-switch gates. `api/_lib/session.js` — cookies (v3 has uid).
 - `api/_lib/access.js` — `isVisible` (a private row is its owner's only), privacy/sandbox headers, gates.
 - `api/_lib/agent-tokens.js`, `api/_lib/catalog.js` — bearer tokens, scopes, agent catalog.
-- `api/auth.js` — password login (user #1), sign-up, entry links (`/enter` = `public/enter.html`), kill switch, tokens.
+- `api/auth.js` — password login (user #1), sign-up, entry links (`/enter`), kill switch, tokens; serves `/mcp` + `/oauth/*` by rewrite (`api/_lib/mcp-remote.js`, `oauth.js`; tools: `mcp/src/tools-core.js`, shared with stdio).
 - `api/health.js` + `api/_lib/events.js` — liveness, client errors, `withErrors()`.
 - `api/pin.js` — keep/unkeep and the only `is_public` toggle.
 - `api/doc.js` + `api/_lib/activity.js` — reading loop: receipts, feedback, versions, zh/en switch (`versionInfo`); `action=search`/`stats`.
 - `api/_lib/collections.js` — collections + `patchMeta` (lang/translation_of/collection only); `/c[/:slug]` → `api/_lib/collection-page.js` (`render.js?kind=collection`).
 - `api/_lib/raw.js` — raw-Markdown path (`/raw/:id`, `/v/:id` + Bearer), agent 401 hints. `api/_lib/lint.js` — `POST /api/share` checks. `/d/:id` → `api/_lib/diagram-page.js` (`render.js?kind=diagram`).
-- `node e2e/preview.mjs <file.md>` — render a document as a reader will (390 + 1280 px).
+- `node e2e/preview.mjs <file.md>` — render as a reader will (390 + 1280 px).
 - `api/_lib/ui.js` — page chrome (head, header, sign-in, 404s). `classic.js`: `?classic=1`.
 - `public/assets/render.js` — the Markdown renderer: marked → DOMPurify → enhancement. `app.js` page behaviour, `library.js` Library/Settings, `mdshare.css` design system; libs in `public/vendor/`.
 - Rendering rule: stored Markdown is never rewritten; formatting happens at view time, only on clear patterns (e2e: must-not-trigger, text-equivalence). Run `node e2e/compare-docs.mjs --dir <private docs>` before changing a rule.
-- `e2e/features.json` — feature map: each feature, how to reach it, what proves it works. Add an entry per new or changed feature. `node e2e/shots.mjs` captures every page in both themes.
-- `docs/history/` — past plans. `docs/ARCHITECTURE.md` — shell/reader split.
+- `e2e/features.json` — feature map: each feature, how to reach it, what proves it works. Add an entry per new or changed feature. `node e2e/shots.mjs`: every page, both themes.
+- `docs/history/` past plans; `docs/ARCHITECTURE.md` shell/reader split.
 
 ## Enforced by checks — read the error message, don't re-explain here
-`npm run check` (`scripts/check-invariants.mjs`) fails on: >12 API functions; broken/dup rewrites; destructive migration SQL; anon/authenticated grants; creation routes taking visibility from the request; content routes missing `isVisible`/`setPrivacyHeaders`; unencoded PostgREST filter ids; `allow-same-origin` in an iframe sandbox; timers without `.unref()`; credential-like strings; stray root Markdown; CLAUDE.md over 90 lines/7000 chars; `api/doc.js` actions without auth (GETs rate-limited); activity writes outside `activityWrite`; versions without `canUseParent`; translations without `canLinkTranslation`; collection pages for non-users; the loop script on non-owner pages; a create response without `checks`; search text in a PostgREST filter; Markdown served outside `sendRawMarkdown`; agent 401s without `authHint`; user-table queries outside `tenant.js`; `owner_id` set outside `insertOwned`; search without `p_owner`; sign-up without rate limit/seat cap; entry secrets stored/logged/outside the fragment; user #1 limited/disabled; admin actions for others; disabled users past gates; unsandboxed raw content or unsanitised SVG; creates without IP limit/size cap; client IPs outside `clientIp()`. `tests/invariants.test.mjs` proves each fires.
+`npm run check` (`scripts/check-invariants.mjs`) fails on (summary): >12 API functions; broken/dup rewrites; destructive migration SQL; anon/authenticated grants; creation routes taking visibility from the request; content routes missing `isVisible`/`setPrivacyHeaders`; `allow-same-origin` in an iframe sandbox; credential-like strings; CLAUDE.md over 90 lines/7000 chars; `api/doc.js` actions without auth (GETs rate-limited); activity writes outside `activityWrite`; versions without `canUseParent`; translations without `canLinkTranslation`; a create response without `checks`; search text in a PostgREST filter; Markdown served outside `sendRawMarkdown`; agent 401s without `authHint`; user-table queries outside `tenant.js`; `owner_id` set outside `insertOwned`; search without `p_owner`; sign-up without rate limit/seat cap; entry secrets stored/logged/outside the fragment; user #1 limited/disabled; disabled users past gates; unsandboxed raw content or unsanitised SVG; creates without IP limit/size cap; client IPs outside `clientIp()`; OAuth/MCP: exact redirects, consent CSRF, PKCE S256, hashed secrets, bearer-only `/mcp`, one tool table. `tests/invariants.test.mjs` proves each fires.
 
 ## When you correct a mistake
 Don't add a paragraph here. In order of preference:

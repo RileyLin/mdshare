@@ -505,11 +505,13 @@ test('L6/M5: get_document_style encodes a hostile id as one query parameter valu
   assert.equal(u.searchParams.get('action'), 'style');
 });
 
-test("L6/M9: mcp/src/tools.ts never hardcodes a local .includes()-style allow-list of known axis values (Riley's no-local-copy rule)", async () => {
+test("L6/M9: mcp/src/tools.ts and tools-core.js never hardcode a local .includes()-style allow-list of known axis values (Riley's no-local-copy rule)", async () => {
   const { readFileSync } = await import('node:fs');
   const { fileURLToPath } = await import('node:url');
   const { join, dirname } = await import('node:path');
-  const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'mcp', 'src', 'tools.ts'), 'utf8');
+  // The tool implementations moved to tools-core.js (shared with the remote endpoint): scan both files.
+  const dir = join(dirname(fileURLToPath(import.meta.url)), '..', 'mcp', 'src');
+  const src = readFileSync(join(dir, 'tools.ts'), 'utf8') + '\n' + readFileSync(join(dir, 'tools-core.js'), 'utf8');
   // Known axis values from the server's own contract -- a crude but effective shape match: an
   // array literal of 2+ quoted strings immediately followed by `.includes(`, the EXACT pattern
   // the M9 mutant introduced (`["auto", "plain", "cover"].includes(...)`), as opposed to naming

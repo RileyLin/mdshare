@@ -42,6 +42,18 @@
     status.textContent = 'Checking your private link.';
     error.textContent = '';
     if (!/^[A-Za-z0-9_-]{43}$/.test(secret)) { fail(''); return; }
+    // This browser may already be signed in as someone else (an entry link someone else sent you would silently swap
+    // you into THEIR account): ask first.
+    fetch('/api/auth', { credentials: 'same-origin' }).then(function (r) { return r.json().catch(function () { return {}; }); }, function () { return {}; }).then(function (me) {
+      if (me && me.ok === true && !window.confirm('This browser is already signed in to mdshare. Switch to the account behind this entry link?\n\nOnly continue if you asked for this link yourself.')) {
+        title.textContent = 'Nothing changed';
+        status.textContent = 'You are still signed in as before.';
+        return;
+      }
+      post(secret);
+    });
+  }
+  function post(secret) {
     fetch('/api/auth?action=enter', {
       method: 'POST',
       credentials: 'same-origin',

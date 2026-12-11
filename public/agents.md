@@ -7,6 +7,41 @@ revision that resolves it — without ever putting the token in a chat message o
 The same token can call `get_rules` first and follow the rules you've approved from past
 corrections — one rulebook every connected agent (Claude Code, Codex, Cursor, OpenClaw...) reads.
 
+## Connect from Grok Bot / Muse / Claude.ai / ChatGPT (paste one URL)
+
+A hosted assistant can't install anything, so mdshare is also a **remote MCP server**. Nothing is
+installed on your side and the agent only writes Markdown. The URL to paste:
+
+```
+https://mdshare-rileylins-projects.vercel.app/mcp
+```
+
+In the assistant, **add a custom connector** (an MCP server) and **paste that URL**. mdshare then
+offers two ways to sign in; use whichever the assistant asks for:
+
+- **OAuth** (Claude.ai, ChatGPT, Muse and any client that follows the MCP authorization spec).
+  Paste only the URL. The assistant opens an mdshare page in your browser: sign in, see which app is
+  asking and where you will be sent back, tick what it may do (default: read your library, publish,
+  share its own documents), press **Allow**. It receives a one-hour access token that renews itself.
+  The connection shows up in **Settings → API tokens** tagged *connected app*, and **Revoke** there
+  disconnects it at once.
+- **Bearer header** (Grok Bot's custom headers, scripts). Create a token in Settings → API tokens
+  with the scopes you want, then add the header `Authorization: Bearer <your-token>` in the
+  connector's header field. Put the token only in that field, never in the chat.
+
+The tools are the same as `npx mdshare` (the list below), run as the account that approved them, with
+the same scopes and the same privacy: new pages stay private. Details: MCP Streamable HTTP (stateless,
+JSON replies, protocol versions 2024-11-05 through 2026-07-28); anonymous access is refused; a
+base64 image through `upload_media` is limited to 3 MB (bigger files: `mdshare-kit upload`).
+
+Check it from a terminal (a placeholder token, never a real one in a shared file):
+
+```bash
+curl -sS -X POST https://mdshare-rileylins-projects.vercel.app/mcp \
+  -H "Authorization: Bearer <your-token>" -H "Content-Type: application/json" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
 ## 1. Get a token
 
 Open **Settings → API tokens** (`/settings`) and create one. Pick scopes for what the agent

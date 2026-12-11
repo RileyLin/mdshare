@@ -26,7 +26,7 @@
 import { sessionUid, sessionIssuedAt, rejectSession, sessionRejected, safeHexEqual } from './session.js';
 import { sanitizeSvg, SvgRejected } from './svg-sanitize.js';
 
-export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media'];
+export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media', 'mdshare_oauth_codes'];
 export const CONTENT_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify'];
 // media-2026-12-09: mdshare_media needs an unscoped-by-id lookup (readForView, for GET
 // /api/media/:id -- visibility comes from the LINKED DOCUMENT, checked by api/_lib/media.js, not
@@ -41,7 +41,7 @@ export const SITE_OWNER_UID = 1;
 // Not scoped to one user, on purpose: a document's own page (then isVisible), the credential
 // lookup, the token last-used touch, the health ping, the monitor's event counts and its
 // "every row has an owner" check.
-export const UNSCOPED = ['readForView', 'findTokenByHash', 'touchToken', 'pingDb', 'recentEventsAllUsers', 'ownerlessTables'];
+export const UNSCOPED = ['readForView', 'findTokenByHash', 'touchToken', 'pingDb', 'recentEventsAllUsers', 'ownerlessTables', 'findGrantByRefresh', 'findOAuthCode'];
 // Tables where every row must have an owner (COMPAT-CHECK G1). mdshare_events is not one: an event
 // with no signed-in user (an anonymous browser error, a crash before auth) is ownerless by design.
 export const OWNED_TABLES = USER_TABLES.filter((t) => t !== 'mdshare_events');
@@ -73,8 +73,11 @@ const INLINE_CARD_QUOTA_RPC = 'rpc/mdshare_reserve_inline_card_generate';
 // race 017/021/024/030 already fixed the same way (ADVERSARIAL.md "oversized uploads and quota
 // bypass"). Owned exclusively by api/_lib/media.js.
 const MEDIA_FINALIZE_RPC = 'rpc/mdshare_finalize_media';
-const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC, STYLE_PATCH_RPC, SKIN_SAVE_RPC, INLINE_CARD_QUOTA_RPC, MEDIA_FINALIZE_RPC];
-export const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'reserveInlineCardGenerate', 'finalizeMedia', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats'];
+// Remote MCP (migration 033, 2026-12-10): the registry of dynamically registered OAuth clients. A registry,
+// not user data (no owner_id; public clients only, nothing secret in it), so it is an account path.
+const OAUTH_CLIENTS = 'mdshare_oauth_clients';
+const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC, STYLE_PATCH_RPC, SKIN_SAVE_RPC, INLINE_CARD_QUOTA_RPC, MEDIA_FINALIZE_RPC, OAUTH_CLIENTS];
+export const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'reserveInlineCardGenerate', 'finalizeMedia', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats', 'userProfile', 'registerOAuthClient', 'findOAuthClient', 'approveOAuthClient', 'purgeStaleOAuthClients', 'listOAuthClientIds'];
 
 // A request refused for a reason the caller should see (a quota, a disabled account, owner-only):
 // withErrors() (api/_lib/events.js) answers it with `status` and `message`, never a 500.
@@ -479,14 +482,47 @@ async function enforceQuota(owner, row, { daily }) {
 // ---------- Unscoped by nature (UNSCOPED) ----------
 // Credential lookup: the hash is the secret. { row: {..., ownerId} } | { row: null } | { error }.
 export async function findTokenByHash(hash) {
-  const res = await request('mdshare_agent_tokens', `token_hash=eq.${encodeURIComponent(hash)}&select=id,name,expires_at,revoked_at,scopes,owner_id`);
-  if (!res.ok) return { error: 'lookup_failed' };
+  const q = `token_hash=eq.${encodeURIComponent(hash)}&select=id,name,expires_at,revoked_at,scopes,owner_id`;
+  let res = await request('mdshare_agent_tokens', `${q},oauth_client_id`);
+  // Migration 033 not applied yet (ship-order safety, same lesson as OPTIONAL_COLUMNS): an ordinary token still resolves.
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    if (!isUnknownColumnError(res.status, body)) return { error: 'lookup_failed' };
+    res = await request('mdshare_agent_tokens', q);
+    if (!res.ok) return { error: 'lookup_failed' };
+  }
   const rows = await rowsOf(res);
   if (!rows.length) return { row: null };
-  const { owner_id: ownerId, ...rest } = rows[0];
+  const { owner_id: ownerId, oauth_client_id: oauthClientId, ...rest } = rows[0];
   // The kill switch: a token of a disabled user resolves, but as unusable (api/_lib/agent-tokens.js -> 401).
   const ownerDisabled = isUid(ownerId) && ownerId !== SITE_OWNER_UID && !(await userActive(ownerId));
-  return { row: { ...rest, ownerId: isUid(ownerId) ? ownerId : null, ownerDisabled } };
+  return { row: { ...rest, ownerId: isUid(ownerId) ? ownerId : null, ownerDisabled, oauthClientId: oauthClientId || null } };
+}
+
+// OAuth refresh (migration 033): the grant whose refresh-token family is `family` (the public part of
+// "mdr_<family>.<secret>"). UNSCOPED by nature, like the access-token lookup: the family id is unguessable
+// and only ever travels inside the refresh token. The caller compares the secret's hash to row.refresh_hash:
+// anything else is a replay of an older token of this grant. The row is the marked database row, so
+// rowOwner(row) names its user. A disabled user's grant is not found. { row } | { row: null } | { error }.
+export async function findGrantByRefresh(family) {
+  if (typeof family !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(family)) return { row: null };
+  const res = await request('mdshare_agent_tokens', `refresh_family=eq.${encodeURIComponent(family)}&select=id,name,scopes,owner_id,oauth_client_id,revoked_at,refresh_hash,refresh_expires_at`);
+  if (!res.ok) return { error: 'lookup_failed' };
+  const row = (await rowsOf(res))[0];
+  if (!row || !isUid(row.owner_id)) return { row: null };
+  if (row.owner_id !== SITE_OWNER_UID && !(await userActive(row.owner_id))) return { row: null };
+  return { row };
+}
+
+// OAuth authorization code (migration 033) by the SHA-256 of the code. UNSCOPED by nature (the hash is
+// the credential); the caller redeems it only through patchOwned() with rowOwner(row), so redemption is
+// owner-scoped and atomic. { row } | { row: null } | { error }.
+export async function findOAuthCode(hash) {
+  if (typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash)) return { row: null };
+  const res = await request('mdshare_oauth_codes', `code_hash=eq.${encodeURIComponent(hash)}&select=code_hash,owner_id,client_id,redirect_uri,code_challenge,scopes,resource,expires_at,used_at,token_id,replayed_at`);
+  if (!res.ok) return { error: 'lookup_failed' };
+  const row = (await rowsOf(res))[0];
+  return { row: row && isUid(row.owner_id) ? row : null };
 }
 
 // Best-effort last-used stamp for a token that was just validated. Never throws.
@@ -814,4 +850,60 @@ export async function userStats(me) {
   const r = await request(STATS_RPC, '', jsonInit('POST', {})).catch(() => null);
   if (!r || !r.ok) return { dbError: true };
   return { rows: await rowsOf(r) };
+}
+
+// ---- OAuth client registry (migration 033; OAUTH_CLIENTS) ----
+const CLIENT_ID = /^mdcl_[A-Za-z0-9_-]{16,32}$/;
+export const isValidClientId = (id) => typeof id === 'string' && CLIENT_ID.test(id);
+
+// Who an account is, for a screen that asks "is this you?" (the OAuth consent page): { label, created_at } | null.
+export async function userProfile(uid) {
+  if (!isUid(uid)) return null;
+  const r = await request(USERS, `id=eq.${encodeURIComponent(uid)}&select=label,created_at`).catch(() => null);
+  if (!r || !r.ok) return null;
+  const row = (await rowsOf(r))[0];
+  return row ? { label: typeof row.label === 'string' ? row.label : '', created_at: row.created_at } : null;
+}
+
+// One unauthenticated registration (RFC 7591). The caller (api/_lib/oauth.js) has validated and capped
+// every field; this only inserts the explicit field list.
+export async function registerOAuthClient({ clientId, name, redirectUris }) {
+  if (!isValidClientId(clientId)) throw new Error('registerOAuthClient: bad client id');
+  const r = await request(OAUTH_CLIENTS, '', jsonInit('POST', { client_id: clientId, client_name: name, redirect_uris: redirectUris }));
+  if (!r.ok) throw new Error(`registering an OAuth client failed: ${r.status}`);
+}
+
+// { client_id, client_name, redirect_uris } | null (unknown id, or a database error: fail closed).
+export async function findOAuthClient(clientId) {
+  if (!isValidClientId(clientId)) return null;
+  const r = await request(OAUTH_CLIENTS, `client_id=eq.${encodeURIComponent(clientId)}&select=client_id,client_name,redirect_uris`).catch(() => null);
+  if (!r || !r.ok) return null;
+  const rows = await rowsOf(r);
+  return rows.length === 1 && Array.isArray(rows[0].redirect_uris) ? rows[0] : null;
+}
+
+// A user approved this client: it no longer counts as unused (never purged).
+export async function approveOAuthClient(clientId) {
+  if (!isValidClientId(clientId)) return;
+  await request(OAUTH_CLIENTS, `client_id=eq.${encodeURIComponent(clientId)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ last_used_at: new Date().toISOString() }) }).catch(() => {});
+}
+
+// Registrations nobody ever approved and older than `unusedBefore`, and registrations no grant has used since
+// `usedBefore` (every grant lapses after 30 days without a refresh): unauthenticated registration must not
+// be able to fill the table. Best effort; returns how many went.
+export async function purgeStaleOAuthClients(unusedBefore, usedBefore) {
+  for (const t of [unusedBefore, usedBefore]) if (typeof t !== 'string' || Number.isNaN(Date.parse(t))) throw new Error('purgeStaleOAuthClients: ISO times are required');
+  let n = 0;
+  for (const q of [`last_used_at=is.null&created_at=lt.${encodeURIComponent(unusedBefore)}`, `last_used_at=lt.${encodeURIComponent(usedBefore)}`]) {
+    const r = await request(OAUTH_CLIENTS, `${q}&select=client_id`, { method: 'DELETE', headers: { Prefer: 'return=representation' } }).catch(() => null);
+    if (r && r.ok) n += (await rowsOf(r)).length;
+  }
+  return n;
+}
+
+// Up to `limit` registered ids (the registration cap check); ids only, no other column.
+export async function listOAuthClientIds(limit) {
+  const n = Math.min(Math.max(1, Math.floor(limit) || 1), 5000);
+  const r = await request(OAUTH_CLIENTS, `select=client_id&limit=${n}`).catch(() => null);
+  return r && r.ok ? (await rowsOf(r)).map((x) => x.client_id) : null;
 }

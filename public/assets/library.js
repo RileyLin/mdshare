@@ -365,8 +365,10 @@
   function tokenRow(t) {
     var scopes = !Array.isArray(t.scopes) ? '<span class="tag">legacy: create + own-read</span>'
       : (!t.scopes.length ? '<span class="tag">no scopes: own-read only</span>' : t.scopes.map(function (s) { return '<span class="tag scope">' + esc(s) + '</span>'; }).join(''));
-    return '<div class="token-row"><div class="main"><div class="name">' + esc(t.name) + '<span class="tag ' + esc(t.status) + '">' + esc(t.status) + '</span></div>' +
-      '<div class="meta"><span>created ' + ago(t.created_at) + '</span><span>' + (t.expires_at ? 'expires ' + new Date(t.expires_at).toLocaleDateString() : 'never expires') + '</span><span>' + (t.last_used_at ? 'last used ' + ago(t.last_used_at) : 'never used') + '</span></div>' +
+    // A connected app (remote MCP, OAuth): its access token lasts an hour and renews on its own, so the date shown is when the connection lapses.
+    var oauth = t.oauth ? '<span class="tag oauth" title="Connected through OAuth (Claude.ai, ChatGPT, ...). Revoke to disconnect the app.">connected app</span>' : '';
+    return '<div class="token-row"><div class="main"><div class="name">' + esc(t.name) + oauth + '<span class="tag ' + esc(t.status) + '">' + esc(t.status) + '</span></div>' +
+      '<div class="meta"><span>created ' + ago(t.created_at) + '</span><span>' + (t.expires_at ? (t.oauth ? 'connection lapses ' : 'expires ') + new Date(t.expires_at).toLocaleDateString() : 'never expires') + '</span><span>' + (t.last_used_at ? 'last used ' + ago(t.last_used_at) : 'never used') + '</span></div>' +
       '<div class="scopes">' + scopes + '</div></div>' +
       (t.status === 'active' ? '<button class="btn sm danger" type="button" data-revoke="' + esc(t.id) + '">Revoke</button>' : '') + '</div>';
   }

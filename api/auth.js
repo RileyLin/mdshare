@@ -124,6 +124,9 @@ async function rotateEntryLink(req, res) {
   res.setHeader('Cache-Control', 'no-store');
   const agentAuth = await resolveAgentToken(req);
   if (agentAuth.present && !agentAuth.valid) return res.status(401).json({ error: 'Invalid or expired token' });
+  // An OAuth-connected app (remote MCP) never mints a browser session: a documents:write token could otherwise
+  // trade itself for a cookie and with it every scope, including creating tokens (invariant "oauth-no-session-minting").
+  if (agentAuth.present && agentAuth.oauth) return res.status(403).json({ error: 'An app connected with OAuth cannot create an entry link' });
   const me = ownerOf(req, res, agentAuth);
   if (!me) return res.status(401).json({ error: 'Unauthorized' });
   // A new link is a full browser session: a read-only token must not be able to mint one.
@@ -159,6 +162,11 @@ const POST_ACTIONS = { signup, enter, 'entry-link': rotateEntryLink, 'disable-us
 // enforces that every one of these three routes requires the owner's cookie.
 
 async function handler(req, res) {
+  // Remote MCP (2026-12-10): vercel.json rewrites /mcp and the OAuth routes (/oauth/*, /.well-known/oauth-*)
+  // into this function, so the 12-function cap holds. The code lives in api/_lib (loaded only when asked).
+  if (req.query && req.query.mcp !== undefined) return (await import('./_lib/mcp-remote.js')).default(req, res);
+  if (req.query && req.query.oauth !== undefined) return (await import('./_lib/oauth.js')).default(req, res, String(req.query.oauth));
+
   if (req.method === 'GET') {
     if (req.query && req.query.action === 'tokens') {
       const me = sessionOwner(req, res);

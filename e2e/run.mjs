@@ -20,6 +20,7 @@ import { startServer } from './server.mjs';
 import { installCdnStubs } from './_cdn-stubs.mjs';
 import { runPressShellFlag, runPressShellShelf, runPressShellBook, runPressShellShared, runPressShellFallbacks } from './press-shell.mjs';
 import { runPressDefaultNoThirdParty, runPressDefaultPhoneTitle, runPressDefaultResolution } from './press-default.mjs';
+import { runRemoteMcpBearer, runRemoteMcpOauth, runRemoteMcpDiscovery } from './remote-mcp.mjs';
 import { makeDocs, checkInPage, monkey } from './fuzz.mjs';
 import { FIXTURES as RM_FIXTURES, fixtureConceptRows } from './_reading-modes-fixtures.mjs';
 
@@ -9317,6 +9318,9 @@ const RUNNERS = {
   'press-default-no-third-party': (ctx, ok) => runPressDefaultNoThirdParty(ctx, ok, PS_HELPERS),
   'press-default-phone-title': (ctx, ok) => runPressDefaultPhoneTitle(ctx, ok, PS_HELPERS),
   'press-default-resolution': (ctx, ok) => runPressDefaultResolution(ctx, ok, PS_HELPERS),
+  'remote-mcp-bearer': (ctx, ok) => runRemoteMcpBearer(ctx, ok, PS_HELPERS),
+  'remote-mcp-oauth': (ctx, ok) => runRemoteMcpOauth(ctx, ok, PS_HELPERS),
+  'remote-mcp-discovery': (ctx, ok) => runRemoteMcpDiscovery(ctx, ok, PS_HELPERS),
   'home-page': runHomePage,
   'create-paste-ui': runCreatePasteUi,
   'anon-private-gate': runAnonPrivateGate,
