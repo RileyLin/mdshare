@@ -50,6 +50,13 @@ export function verifyTicket(label, ticket) {
   try { return JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); } catch { return null; }
 }
 
+// A one-way, keyed digest of `value` for a stored identifier we never want to keep raw (a reporter's IP,
+// api/_lib/abuse.js). Same key as the session cookies, a per-purpose `label` so one purpose's digests
+// can never be matched against another's; 32 hex chars. Not reversible without HMAC_KEY.
+export function keyedHash(label, value) {
+  return createHmac('sha256', HMAC_KEY).update(`mdshare-hash:${label}:${String(value)}`).digest('hex').slice(0, 32);
+}
+
 export function safeHexEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
   if (!/^[0-9a-f]+$/i.test(a) || a.length !== b.length) return false;

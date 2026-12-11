@@ -10,6 +10,9 @@
 //   entry-link    Bearer (documents:write) or the user's cookie -> 200 {entry_url}; the old link stops,
 //                 and browsers signed in before now are signed out (the asking browser is re-issued).
 //   disable-user  {user_id, disabled} -> the kill switch. User #1's session only; never user #1.
+//   takedown      {report_id} -> unpublish the reported document (one click from the Inbox "Reports" section)
+//                 and close its open reports. User #1's session only (api/_lib/abuse.js).
+//   dismiss-report {report_id} -> close the reports on that document without unpublishing. User #1's session only.
 // The entry secret exists only in the link (a URL fragment never reaches a server log) and in the
 // one response that creates it; the database keeps entryHash(secret) (invariant "entry-secret-hashed").
 //
@@ -27,6 +30,7 @@ import { parseJsonBody } from './_lib/body.js';
 import { withErrors } from './_lib/events.js';
 import { rateLimiter, clientIp } from './_lib/rate-limit.js';
 import { siteOrigin, guideUrl } from './_lib/content.js';
+import { takedownReport, dismissReport } from './_lib/abuse.js';
 
 // The session cookie code lives in api/_lib/session.js since the multi-user change (2026-11-27);
 // these re-exports keep every older import of it from this file working.
@@ -153,7 +157,18 @@ async function disableUser(req, res, body) {
   return res.status(200).json({ ok: true, ...r });
 }
 
-const POST_ACTIONS = { signup, enter, 'entry-link': rotateEntryLink, 'disable-user': disableUser };
+// Abuse reports (api/_lib/abuse.js): the owner's one-click Unpublish and Dismiss from the Inbox. Owner's session only.
+async function abuseAction(req, res, body, act) {
+  const me = sessionOwner(req, res);
+  if (!isAdmin(me)) return res.status(me ? 403 : 401).json({ error: 'Owner only' });
+  if (typeof body.report_id !== 'string' || !body.report_id) return res.status(400).json({ error: 'report_id is required' });
+  const r = await act(me, body.report_id);
+  return res.status(r.status).json(r.body);
+}
+const takedown = (req, res, body) => abuseAction(req, res, body, takedownReport);
+const dismissReports = (req, res, body) => abuseAction(req, res, body, dismissReport);
+
+const POST_ACTIONS = { signup, enter, 'entry-link': rotateEntryLink, 'disable-user': disableUser, takedown, 'dismiss-report': dismissReports };
 
 // --- Owner-only per-agent bearer token management (additive, parallel to the password/cookie
 // flow above). Dispatched by method + an explicit `action` field so the existing bare

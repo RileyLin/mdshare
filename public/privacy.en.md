@@ -54,6 +54,11 @@ which ones. Export and deletion aren't self-serve yet; see the end of this page.
   - If you're an invited user: also no email and no password. Just a label, and a one-way hash
     of your entry-link secret — the secret itself is never stored, so a database copy can't be
     used to sign in as you.
+- **Abuse reports about public pages.** If you use a public page's "Report" link: the page, the
+  reason you picked, your optional note, the time, and a scrambled (keyed-hash) version of your
+  network address, never the address itself — enough to count how many different people reported a
+  page and to stop one person filing the same report again and again. No account or email is
+  involved. Only the site owner can read reports. See the [Terms](/terms).
 - **Usage counters and error logs.** Daily counts (documents created, AI generations used) to
   keep use fair, and, if the app errors out in your browser, a first-party record of the error
   message, file, line and page — never your document's content, cookies, or the page's query
@@ -128,4 +133,4 @@ tied to your account by hand.
 
 ## Last updated
 
-December 7, 2026 (corrected: CSP/images, the explain signal record, previous-answer reuse, and short-document context -- adversarial review F11).
+December 11, 2026 (added: abuse reports). Earlier, December 7, 2026 (corrected: CSP/images, the explain signal record, previous-answer reuse, and short-document context -- adversarial review F11).

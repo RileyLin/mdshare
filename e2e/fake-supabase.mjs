@@ -52,6 +52,8 @@ const PK_UNIQUE_TABLES = ['mdshare_doc_structure'];
 const UNIQUE_CONSTRAINTS = {
   // migration 034: one pending-or-ready image job per (owner, cache_key).
   mdshare_image_jobs: [{ name: 'mdshare_image_jobs_cache_uniq', cols: ['owner_id', 'cache_key'], partial: (r) => r.status === 'pending' || r.status === 'ready' }],
+  // migration 036 (review): one OPEN abuse report per (reporter hash, document).
+  mdshare_abuse_reports: [{ name: 'mdshare_abuse_reports_one_open_uniq', cols: ['ip_hash', 'doc_kind', 'doc_id'], partial: (r) => r.status === 'open' }],
   mdshare_rules: [{ name: 'mdshare_rules_owner_qkey_uniq', cols: ['owner_id', 'source_question_key'], partial: (r) => r.source_question_key != null }],
 };
 function uniqueConstraintViolation(table, newRows, existingRows) {
@@ -71,7 +73,7 @@ function uniqueConstraintViolation(table, newRows, existingRows) {
   }
   return null;
 }
-const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media', 'mdshare_oauth_codes', 'mdshare_image_jobs'];
+const OWNER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media', 'mdshare_oauth_codes', 'mdshare_image_jobs', 'mdshare_abuse_reports'];
 // mdshare_users (013) is the accounts table itself: no owner_id, ids from an identity.
 // mdshare_oauth_clients (033) is a registry with no owner_id, like mdshare_users.
 const KNOWN_TABLES = [...OWNER_TABLES, 'mdshare_users', 'mdshare_oauth_clients'];
@@ -107,6 +109,8 @@ const TABLE_DEFAULTS = {
   mdshare_media: () => ({ owner_id: 1, doc_id: null, width: null, height: null, duration_ms: null, sha256: null, status: 'pending', created_at: new Date().toISOString(), finalized_at: null }),
   // server-image-2026-12-11 (migration 034): mirrors the real table's defaults.
   mdshare_image_jobs: () => ({ owner_id: 1, status: 'pending', alt: null, doc_id: null, attempt: 1, run_id: null, cost_usd: 0, media_id: null, error_code: null, error_message: null, seconds: null, claim_at: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() }),
+  // abuse reports (migration 036)
+  mdshare_abuse_reports: () => ({ owner_id: 1, author_id: null, note: null, status: 'open', created_at: new Date().toISOString(), handled_at: null }),
   mdshare_users: () => ({ created_at: new Date().toISOString(), label: null, entry_hash: null, disabled: false, quota_docs_per_day: 200, quota_bytes: 524288, sessions_valid_after: null }),
 };
 

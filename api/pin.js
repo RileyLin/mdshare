@@ -35,7 +35,9 @@ async function setPinned(me, id, type, pinned) {
 }
 
 // The visibility write: one of `me`'s rows by id. { ok: true, row } | { ok: false, status, error }.
-async function patchVisibility(table, me, id, patch) {
+// Exported for the abuse takedown (api/_lib/abuse.js unpublishDoc): an owner's click or the 3-reports
+// threshold unpublishes through this very function, never a second is_public write.
+export async function patchVisibility(table, me, id, patch) {
   const r = await patchOwned(table, me, `id=eq.${encodeURIComponent(id)}`, patch);
   if (!r.ok) return { ok: false, status: r.status, error: r.error };
   if (!r.rows.length) return { ok: false, status: 404, error: 'Not found' };
