@@ -20,6 +20,7 @@ process.env.MDSHARE_HMAC_SECRET = 'test-hmac-secret';
 process.env.SUPABASE_SERVICE_KEY = 'test-service-key';
 
 const db = await useFakeDb();
+const ME = await asUser(1); // the paid-call path needs a principal for the spend ledger (launch P4)
 test.after(() => db.close());
 
 const { default: authHandler } = await import('../api/auth.js');
@@ -260,7 +261,7 @@ test('callOpenAI: offline (no OPENAI_API_KEY) never calls fetch', async () => {
   delete process.env.OPENAI_API_KEY;
   let called = false;
   await withOpenAI(() => { called = true; return Promise.reject(new Error('should not be called')); }, async () => {
-    await assert.rejects(() => structure.callOpenAI({ body: 'x', headingList: '' }), (e) => e.kind === 'offline');
+    await assert.rejects(() => structure.callOpenAI({ me: ME, body: 'x', headingList: '' }), (e) => e.kind === 'offline');
   });
   assert.equal(called, false);
   process.env.OPENAI_API_KEY = key;
@@ -268,7 +269,7 @@ test('callOpenAI: offline (no OPENAI_API_KEY) never calls fetch', async () => {
 
 test('callOpenAI: gpt-4o-mini succeeds, no fallback call is made', async () => {
   const calls = [];
-  const { raw, model } = await withOpenAI((url, opts) => { calls.push(JSON.parse(opts.body)); return fakeReply({}); }, () => structure.callOpenAI({ body: 'doc text', headingList: '0. H' }));
+  const { raw, model } = await withOpenAI((url, opts) => { calls.push(JSON.parse(opts.body)); return fakeReply({}); }, () => structure.callOpenAI({ me: ME, body: 'doc text', headingList: '0. H' }));
   assert.equal(model, 'gpt-4o-mini');
   assert.equal(calls.length, 1);
   assert.equal(calls[0].model, 'gpt-4o-mini');
@@ -283,7 +284,7 @@ test('callOpenAI: a model-level failure on gpt-4o-mini falls back to gpt-4o', as
     models.push(body.model);
     if (body.model === 'gpt-4o-mini') return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
     return Promise.resolve(fakeReply({}));
-  }, () => structure.callOpenAI({ body: 'x', headingList: '' }));
+  }, () => structure.callOpenAI({ me: ME, body: 'x', headingList: '' }));
   assert.deepEqual(models, ['gpt-4o-mini', 'gpt-4o']);
   assert.equal(model, 'gpt-4o');
 });
@@ -291,20 +292,20 @@ test('callOpenAI: a model-level failure on gpt-4o-mini falls back to gpt-4o', as
 test('callOpenAI: a timeout is not retried with the fallback model', async () => {
   let calls = 0;
   await withOpenAI((url, opts) => { calls++; return new Promise((_, reject) => { opts.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))); }); }, async () => {
-    await assert.rejects(() => structure.callOpenAI({ body: 'x', headingList: '' }), (e) => e.kind === 'timeout');
+    await assert.rejects(() => structure.callOpenAI({ me: ME, body: 'x', headingList: '' }), (e) => e.kind === 'timeout');
   });
   assert.equal(calls, 1);
 }, { timeout: 25000 });
 
 test('callOpenAI: malformed JSON content is a "model" error, not a crash', async () => {
   await withOpenAI(() => Promise.resolve({ ok: true, json: async () => ({ choices: [{ message: { content: 'not json' } }] }) }), async () => {
-    await assert.rejects(() => structure.callOpenAI({ body: 'x', headingList: '' }), (e) => e.kind === 'model');
+    await assert.rejects(() => structure.callOpenAI({ me: ME, body: 'x', headingList: '' }), (e) => e.kind === 'model');
   });
 });
 
 test('callOpenAI: the request includes the one-sentence prompt and the heading list when given', async () => {
   const calls = [];
-  await withOpenAI((url, opts) => { calls.push(JSON.parse(opts.body)); return fakeReply({}); }, () => structure.callOpenAI({ body: 'doc', headingList: '0. 硬件', prompt: '出5道面试题' }));
+  await withOpenAI((url, opts) => { calls.push(JSON.parse(opts.body)); return fakeReply({}); }, () => structure.callOpenAI({ me: ME, body: 'doc', headingList: '0. 硬件', prompt: '出5道面试题' }));
   assert.match(calls[0].messages[1].content, /出5道面试题/);
   assert.match(calls[0].messages[1].content, /硬件/);
 });

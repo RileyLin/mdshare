@@ -13,8 +13,9 @@
 // comes back. Best-effort throughout: a missing key, timeout, or malformed reply means "no
 // semantic results" (search falls back to substring-only) or "not embedded yet" (publish/backfill)
 // -- never a thrown error, never a failed or delayed publish or search.
-import { insertOwned, deleteOwnedWhere, selectOwned, uidOf } from './tenant.js';
+import { insertOwned, deleteOwnedWhere, selectOwned, uidOf, Refused } from './tenant.js';
 import { plainText, snippetFor } from './search.js';
+import { openaiConfigured, openaiRequest } from './spend.js';
 
 export const EMBED_MODEL = 'text-embedding-3-small';
 export const EMBED_DIM = 1536;
@@ -37,26 +38,16 @@ export function buildEmbedText(markdown, titleHint) {
 
 // ---------- OpenAI embeddings call (fetch-based; unit tests stub global.fetch, same convention as
 // api/_lib/topics.js's callTagger) ----------
-async function embedOnce(text) {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new EmbedError('offline', 'OpenAI is not configured on this server.');
-  const url = `${process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1'}/embeddings`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  timer.unref?.();
+async function embedOnce(me, feature, text) {
+  if (!openaiConfigured()) throw new EmbedError('offline', 'OpenAI is not configured on this server.');
   let res;
   try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model: EMBED_MODEL, input: String(text || '').slice(0, 8000) }),
-      signal: controller.signal,
-    });
+    // Every paid call goes through the spend ledger (api/_lib/spend.js): per-user daily cap, global daily budget.
+    res = await openaiRequest(me, feature, { path: 'embeddings', timeoutMs: TIMEOUT_MS, payload: { model: EMBED_MODEL, input: String(text || '').slice(0, 8000) } });
   } catch (e) {
+    if (e instanceof Refused) throw e;
     if (e.name === 'AbortError') throw new EmbedError('timeout', 'The embedding model timed out.');
     throw new EmbedError('offline', 'Could not reach the embedding model.');
-  } finally {
-    clearTimeout(timer);
   }
   if (!res.ok) throw new EmbedError('model', `Embedding model error (${res.status}).`);
   const body = await res.json().catch(() => null);
@@ -80,10 +71,10 @@ async function storeEmbedding(me, docId, vector, model) {
 // The publish-time hook (api/share.js), mirroring tagOnPublishBestEffort() exactly: never throws,
 // resolves to {embedded:false} for any failure (no key, model outage, timeout, malformed reply).
 export async function embedOnPublishBestEffort(me, docId, { title, markdown }) {
-  if (!process.env.OPENAI_API_KEY) return { embedded: false, reason: 'not configured' };
+  if (!openaiConfigured()) return { embedded: false, reason: 'not configured' };
   try {
     const text = buildEmbedText(markdown, title);
-    const { vector, model } = await embedOnce(text);
+    const { vector, model } = await embedOnce(me, 'embed_doc', text);
     await storeEmbedding(me, docId, vector, model);
     return { embedded: true, model };
   } catch (e) {
@@ -95,7 +86,7 @@ export async function embedOnPublishBestEffort(me, docId, { title, markdown }) {
 // so the script's dry-run can report what WOULD be written without actually storing anything.
 export async function embedDocumentForBackfill(me, docId, { title, markdown }, { dryRun } = {}) {
   const text = buildEmbedText(markdown, title);
-  const { vector, model } = await embedOnce(text);
+  const { vector, model } = await embedOnce(me, 'embed_doc', text);
   if (dryRun) return { docId, model, dim: vector.length };
   await storeEmbedding(me, docId, vector, model);
   return { docId, model, dim: vector.length, written: true };
@@ -148,11 +139,11 @@ const toResult = (r, q) => ({
 // (not worth the call; substring search already covers it or returns nothing meaningful either
 // way).
 export async function augmentWithSemantic(me, { q, limit, offset }, searchResult) {
-  if (offset !== 0 || !process.env.OPENAI_API_KEY) return searchResult;
+  if (offset !== 0 || !openaiConfigured()) return searchResult;
   const room = limit - (searchResult.results?.length || 0);
   if (room <= 0 || String(q || '').trim().length < 2) return searchResult;
   try {
-    const { vector } = await embedOnce(String(q).trim());
+    const { vector } = await embedOnce(me, 'embed_search', String(q).trim());
     const excludeIds = (searchResult.results || []).map((r) => r.id);
     const r = await semanticSearchRpc(me, vectorLiteral(vector), { limit: room, excludeIds });
     if (r.dbError || !r.rows?.length) return searchResult;

@@ -21,6 +21,7 @@ process.env.MDSHARE_HMAC_SECRET = 'test-hmac-secret';
 process.env.SUPABASE_SERVICE_KEY = 'test-service-key';
 
 const db = await useFakeDb();
+const ME = await asUser(1); // the paid-call path needs a principal for the spend ledger (launch P4)
 test.after(() => db.close());
 
 const { default: authHandler } = await import('../api/auth.js');
@@ -120,7 +121,7 @@ test('callOpenAI: offline (no OPENAI_API_KEY) never calls fetch', async () => {
   delete process.env.OPENAI_API_KEY;
   let called = false;
   await withOpenAI(() => { called = true; return Promise.reject(new Error('should not be called')); }, async () => {
-    await assert.rejects(() => inlineCards.callOpenAI({ quote: 'x', kind: 'example' }), (e) => e.kind === 'offline');
+    await assert.rejects(() => inlineCards.callOpenAI({ me: ME, quote: 'x', kind: 'example' }), (e) => e.kind === 'offline');
   });
   assert.equal(called, false);
   process.env.OPENAI_API_KEY = key;
@@ -128,7 +129,7 @@ test('callOpenAI: offline (no OPENAI_API_KEY) never calls fetch', async () => {
 
 test('callOpenAI: gpt-4o-mini succeeds, no fallback call is made, prompt carries the quote/section/kind', async () => {
   const calls = [];
-  const { raw, model } = await withOpenAI((url, opts) => { calls.push(JSON.parse(opts.body)); return fakeReply('这是一个例子。'); }, () => inlineCards.callOpenAI({ docTitle: 'T', heading: 'H', section: 'S', quote: 'Q', kind: 'example' }));
+  const { raw, model } = await withOpenAI((url, opts) => { calls.push(JSON.parse(opts.body)); return fakeReply('这是一个例子。'); }, () => inlineCards.callOpenAI({ me: ME, docTitle: 'T', heading: 'H', section: 'S', quote: 'Q', kind: 'example' }));
   assert.equal(model, 'gpt-4o-mini');
   assert.equal(calls.length, 1);
   assert.equal(raw, '这是一个例子。');
@@ -143,14 +144,14 @@ test('callOpenAI: a model-level failure on gpt-4o-mini falls back to gpt-4o; a t
     models.push(body.model);
     if (body.model === 'gpt-4o-mini') return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
     return fakeReply('answer');
-  }, () => inlineCards.callOpenAI({ quote: 'x', kind: 'example' }));
+  }, () => inlineCards.callOpenAI({ me: ME, quote: 'x', kind: 'example' }));
   assert.deepEqual(models, ['gpt-4o-mini', 'gpt-4o']);
   assert.equal(model, 'gpt-4o');
 }, { timeout: 25000 });
 
 test('callOpenAI: no tools/functions are ever sent to the model', async () => {
   const calls = [];
-  await withOpenAI((url, opts) => { calls.push(JSON.parse(opts.body)); return fakeReply('x'); }, () => inlineCards.callOpenAI({ quote: 'x', kind: 'example' }));
+  await withOpenAI((url, opts) => { calls.push(JSON.parse(opts.body)); return fakeReply('x'); }, () => inlineCards.callOpenAI({ me: ME, quote: 'x', kind: 'example' }));
   assert.equal(calls[0].tools, undefined);
   assert.equal(calls[0].functions, undefined);
 });

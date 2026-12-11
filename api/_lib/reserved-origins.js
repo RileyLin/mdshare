@@ -23,3 +23,12 @@ export const RESERVED_CORRECTIONS_ORIGIN_PREFIX = 'agent:corrections:';
 export function isReservedCorrectionsOrigin(origin) {
   return typeof origin === 'string' && origin.startsWith(RESERVED_CORRECTIONS_ORIGIN_PREFIX);
 }
+
+// The owner's spend-cap alert (api/_lib/spend.js, launch P4): one private Inbox document the server
+// writes the one time a day the global AI budget runs out. Reserved like the two above, so no token
+// or cookie create can plant a look-alike alert.
+export const SPEND_ALERT_ORIGIN = 'agent:spend:system';
+export const RESERVED_SPEND_ORIGIN_PREFIX = 'agent:spend:';
+export function isReservedSpendOrigin(origin) {
+  return typeof origin === 'string' && origin.startsWith(RESERVED_SPEND_ORIGIN_PREFIX);
+}

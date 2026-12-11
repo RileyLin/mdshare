@@ -342,6 +342,10 @@ export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks:
   tables.mdshare_users.push(OWNER_USER());
   // Migration 016; reached only through rpc/mdshare_reserve_doc, never as a REST table.
   tables.mdshare_quota_usage = [];
+  // Migration 035 (spend ledger); reached only through rpc/mdshare_reserve_spend and rpc/mdshare_spend_report.
+  tables.mdshare_spend_feature_day = [];
+  tables.mdshare_spend_user_day = [];
+  tables.mdshare_spend_trip = [];
 
   // H1 (adversarial review, 2026-12-02): `unknownColumns` lets a test simulate a column whose
   // migration hasn't actually run yet (`{ mdshare_pastes: ['style_meta'] }`) and prove the
@@ -559,6 +563,65 @@ export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks:
     });
   }
 
+  function reserveSpendRpc(a, day) {
+    const bad = !Number.isInteger(a.p_owner) || a.p_owner < 1 || typeof a.p_feature !== 'string' || !/^[a-z][a-z0-9_]{0,39}$/.test(a.p_feature)
+      || !Number.isInteger(a.p_est_micro) || a.p_est_micro < 0 || a.p_est_micro > 100000000 || !Number.isInteger(a.p_user_max) || a.p_user_max <= 0 || !Number.isInteger(a.p_cap_micro) || a.p_cap_micro <= 0;
+    if (bad) return { code: 3, first_trip: false };
+    const feat = (feature) => {
+      let f = tables.mdshare_spend_feature_day.find((r) => r.day === day && r.feature === feature);
+      if (!f) { f = { day, feature, calls: 0, est_micro: 0, denied_user: 0, denied_global: 0 }; tables.mdshare_spend_feature_day.push(f); }
+      return f;
+    };
+    const user = () => {
+      let u = tables.mdshare_spend_user_day.find((r) => r.owner_id === a.p_owner && r.day === day && r.feature === a.p_feature);
+      if (!u) { u = { owner_id: a.p_owner, day, feature: a.p_feature, calls: 0, est_micro: 0 }; tables.mdshare_spend_user_day.push(u); }
+      return u;
+    };
+    let total = tables.mdshare_spend_feature_day.filter((r) => r.day === day).reduce((n, r) => n + r.est_micro, 0);
+    const tripped = tables.mdshare_spend_trip.some((r) => r.day === day);
+    let first = false;
+    const trip = () => { tables.mdshare_spend_trip.push({ day, tripped_at: new Date(Date.now()).toISOString(), total_micro: total, cap_micro: a.p_cap_micro }); first = true; };
+    if (a.p_owner !== 1) {
+      if (tripped || total + a.p_est_micro > a.p_cap_micro) {
+        if (!tripped) trip();
+        feat(a.p_feature).denied_global += 1;
+        return { code: 2, first_trip: first, total_micro: total, cap_micro: a.p_cap_micro };
+      }
+      const u = user();
+      if (u.calls >= a.p_user_max) {
+        feat(a.p_feature).denied_user += 1;
+        return { code: 1, first_trip: false, max: a.p_user_max, total_micro: total, cap_micro: a.p_cap_micro };
+      }
+      u.calls += 1; u.est_micro += a.p_est_micro;
+    } else {
+      const u = user(); u.calls += 1; u.est_micro += a.p_est_micro;
+    }
+    const f = feat(a.p_feature); f.calls += 1; f.est_micro += a.p_est_micro;
+    total += a.p_est_micro;
+    if (total >= a.p_cap_micro && !tripped) trip();
+    return { code: 0, first_trip: first, total_micro: total, cap_micro: a.p_cap_micro };
+  }
+  function spendReportRpc(day) {
+    const feats = tables.mdshare_spend_feature_day.filter((r) => r.day === day);
+    const byUser = new Map();
+    for (const u of tables.mdshare_spend_user_day.filter((r) => r.day === day)) {
+      const cur = byUser.get(u.owner_id) || { user_id: u.owner_id, calls: 0, est_micro: 0 };
+      cur.calls += u.calls; cur.est_micro += u.est_micro; byUser.set(u.owner_id, cur);
+    }
+    const perDay = new Map();
+    const from = new Date(Date.parse(`${day}T00:00:00Z`) - 6 * 86400000).toISOString().slice(0, 10);
+    for (const r of tables.mdshare_spend_feature_day.filter((x) => x.day >= from && x.day <= day)) perDay.set(r.day, (perDay.get(r.day) || 0) + r.est_micro);
+    const trip = tables.mdshare_spend_trip.find((r) => r.day === day);
+    return {
+      day,
+      total_micro: feats.reduce((n, r) => n + r.est_micro, 0),
+      tripped_at: trip ? trip.tripped_at : null,
+      features: [...feats].sort((x, y) => y.est_micro - x.est_micro || x.feature.localeCompare(y.feature)).map((f) => ({ feature: f.feature, calls: f.calls, est_micro: f.est_micro, denied_user: f.denied_user, denied_global: f.denied_global })),
+      top_users: [...byUser.values()].sort((x, y) => y.est_micro - x.est_micro || x.user_id - y.user_id).slice(0, 10),
+      recent_days: [...perDay.entries()].sort((x, y) => (x[0] < y[0] ? 1 : -1)).map(([d, est_micro]) => ({ day: d, est_micro })),
+    };
+  }
+
   async function handleRpc(name, req, res) {
     if (name === 'mdshare_signup_user' || name === 'mdshare_reserve_doc') {
       let args;
@@ -585,6 +648,24 @@ export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks:
           else if (q.n < args.p_max) { q.n += 1; out = q.n; }
         }
       }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(out));
+      return;
+    }
+    // migrations/035_spend_ledger.sql mdshare_reserve_spend(p_owner, p_feature, p_est_micro, p_user_max,
+    // p_cap_micro) and mdshare_spend_report(p_day): the same logic as the SQL (one global lock = no
+    // await between the reads and the writes, so concurrent fake calls cannot interleave), over the
+    // UTC day of Date.now() so a test can move the clock with mock.timers.
+    if (name === 'mdshare_reserve_spend' || name === 'mdshare_spend_report') {
+      let args;
+      try { args = JSON.parse((await readBody(req)) || '{}'); } catch { throw new UnsupportedQueryError('rpc body was not valid JSON'); }
+      if ((missingTables || []).includes('mdshare_spend_feature_day')) {
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ code: 'PGRST202', details: null, hint: null, message: `Could not find the function public.${name} in the schema cache` }));
+        return;
+      }
+      const today = () => new Date(Date.now()).toISOString().slice(0, 10);
+      const out = name === 'mdshare_spend_report' ? spendReportRpc(args.p_day || today()) : reserveSpendRpc(args, today());
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(out));
       return;
@@ -1018,6 +1099,9 @@ export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks:
       for (const t of KNOWN_TABLES) tables[t] = [];
       tables.mdshare_users.push(OWNER_USER());
       tables.mdshare_quota_usage = [];
+      tables.mdshare_spend_feature_day = [];
+      tables.mdshare_spend_user_day = [];
+      tables.mdshare_spend_trip = [];
       storageObjects.clear();
       storageTokens.clear();
     },

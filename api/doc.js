@@ -51,7 +51,7 @@
 //                          {id, collection: <slug>|null} for the document's whole version family
 //   POST ?action=translation  same auth. {id, translation_of: <id>|null, lang?: zh|en}; a token links
 //                          only documents it created, target and group too (canLinkTranslation)
-//   GET  ?action=stats     the owner (user #1) only: cookie, or a user-#1 token with activity:read.
+//   GET  ?action=stats     the owner (user #1) only: cookie, or a user-#1 token with activity:read. Includes `spend`: today's paid-AI spend by feature and user.
 //                          Per user: label, created_at, disabled, documents this/last week and total,
 //                          documents the user opened, last active; seats. Counts only, no titles.
 //   GET  ?action=inbox     owner | activity:read. "What did my agents deliver, what needs me, what
@@ -127,7 +127,8 @@
 // documents; every action runs with `me` (tenant.js ownerOf: the token's user or the cookie's), and
 // every query below is scoped to it, so another user's id answers exactly like a missing one.
 import { isValidId, setPrivacyHeaders } from './_lib/access.js';
-import { ownerOf, readOwned, userStats, maxUsers, selectOwned } from './_lib/tenant.js';
+import { ownerOf, readOwned, userStats, spendReport, maxUsers, selectOwned } from './_lib/tenant.js';
+import { spendSummary } from './_lib/spend.js';
 import { resolveAgentToken, hasScope } from './_lib/agent-tokens.js';
 import { parseJsonBody } from './_lib/body.js';
 import { withErrors } from './_lib/events.js';
@@ -280,6 +281,7 @@ const ACTIONS = {
     auth: 'admin|activity:read', httpMethod: 'GET', rate: readLimiter('stats lookups'),
     async run({ me }) {
       const r = await userStats(me);
+      const spend = await spendReport(me);
       if (r.dbError) return [503, { error: 'Temporarily unavailable' }];
       const users = r.rows.map((u) => ({
         user_id: u.user_id, label: u.label ?? null, created_at: u.created_at, disabled: u.disabled === true,
@@ -296,6 +298,8 @@ const ACTIONS = {
           opening_their_pages_this_week: others.filter((u) => u.opened_this_week > 0).length,
         },
         users,
+        // Launch P4: today's paid-AI spend (UTC day), by feature and by user, against the daily budget. null when the ledger can't be read.
+        spend: spend.dbError ? null : spendSummary(spend.report),
       }];
     },
   },
@@ -699,7 +703,10 @@ const ACTIONS = {
         return [200, { ok: true, card }];
       } catch (e) {
         if (e && e.kind) return [e.kind === 'timeout' ? 504 : e.kind === 'offline' ? 503 : 502, { error: e.message, kind: e.kind }];
-        if (e && e.status) return [e.status, { error: e.message, ...(e.retryAfter ? { retry_after: e.retryAfter } : {}) }];
+        if (e && e.status) {
+          if (e.retryAfter) res.setHeader('Retry-After', String(e.retryAfter)); // a spend cap or quota says when to come back
+          return [e.status, { error: e.message, ...(e.retryAfter ? { retry_after: e.retryAfter } : {}) }];
+        }
         throw e;
       }
     },
@@ -767,7 +774,10 @@ const ACTIONS = {
         return r.error ? [400, { error: r.error }] : [200, { ok: true, card: r.card }];
       } catch (e) {
         if (e && e.kind) return [e.kind === 'timeout' ? 504 : e.kind === 'offline' ? 503 : 502, { error: e.message, kind: e.kind }];
-        if (e && e.status) return [e.status, { error: e.message, ...(e.retryAfter ? { retry_after: e.retryAfter } : {}) }];
+        if (e && e.status) {
+          if (e.retryAfter) res.setHeader('Retry-After', String(e.retryAfter)); // a spend cap or quota says when to come back
+          return [e.status, { error: e.message, ...(e.retryAfter ? { retry_after: e.retryAfter } : {}) }];
+        }
         throw e;
       }
     },

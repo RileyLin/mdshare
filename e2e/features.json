@@ -1845,5 +1845,26 @@
       "the section renders on /guide and /agents with its rows at both widths, with no horizontal overflow",
       "block names in the table stay inline code (no live block)"
     ]
+  },
+  {
+    "id": "spend-caps",
+    "name": "Launch P4 2026-12-11: every paid AI call is reserved in a spend ledger (per-user daily caps, one global daily budget, user #1 exempt)",
+    "path": "POST /api/doc?action=explain|skingenerate|structuregenerate, POST /api/share (tagging + embedding), GET /api/doc?action=search|stats",
+    "steps": [
+      "as a signed-up user, call each paid action until its per-user daily cap, then once more",
+      "lower MDSHARE_DAILY_SPEND_CAP_USD and call paid actions as two users until the budget is reached",
+      "as user #1, call the same actions past both limits",
+      "move the clock past UTC midnight",
+      "as user #1, GET /api/doc?action=stats"
+    ],
+    "assertions": [
+      "call N+1 is a 429 whose message says when it resets (00:00 UTC, in X h Y min) and carries Retry-After; the provider is never called for it",
+      "once the day's estimated spend reaches the budget every paid feature is a 429 for everyone but user #1 (publishing, reading and search keep working; tagging, embedding and semantic search skip quietly)",
+      "exactly one spend_cap_reached event and one private Inbox document are written per UTC day",
+      "10 parallel calls never push the total past the budget; user #1 is never refused but is counted",
+      "stats.spend lists today's estimated dollars per feature (calls, refusals), the top users, the budget and the reset time; a non-owner gets nothing",
+      "a database or migration problem refuses paid calls (503) instead of letting them through unrecorded"
+    ],
+    "proof": "tests/spend-caps.test.mjs (unit, fake database), tests/invariants.test.mjs (paid-calls-through-ledger, 19 mutations), e2e/run.mjs (restyle + inline answers record ledger entries)"
   }
 ]

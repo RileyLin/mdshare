@@ -15,7 +15,7 @@ import { withErrors } from './_lib/events.js';
 import { lintMarkdown } from './_lib/lint.js';
 import { addMotionChecks } from './_lib/motion-check.js';
 import { canUseParent, canLinkTranslation, versionFields, translationFields, parseLang, detectLang } from './_lib/activity.js';
-import { isReservedOrigin, isReservedCorrectionsOrigin } from './_lib/reserved-origins.js';
+import { isReservedOrigin, isReservedCorrectionsOrigin, isReservedSpendOrigin } from './_lib/reserved-origins.js';
 import { sanitizeStyleMeta } from './_lib/style.js';
 import { parseCollection, SLUG_HINT } from './_lib/collections.js';
 import { creatorOf, ownerOf, sessionOwner, insertOwned, patchOwned, deleteOwned } from './_lib/tenant.js';
@@ -102,7 +102,7 @@ async function supabaseSet(me, id, content, ttlSeconds, createdByToken, keep, li
 function cleanOrigin(v) {
   if (typeof v !== 'string') return null;
   const s = v.trim().slice(0, 200);
-  if (isReservedOrigin(s) || isReservedCorrectionsOrigin(s)) return null;
+  if (isReservedOrigin(s) || isReservedCorrectionsOrigin(s) || isReservedSpendOrigin(s)) return null;
   return /^[\w:.@/#+-]{1,200}$/.test(s) ? s : null;
 }
 

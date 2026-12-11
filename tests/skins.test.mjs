@@ -24,6 +24,7 @@ process.env.MDSHARE_HMAC_SECRET = 'test-hmac-secret';
 process.env.SUPABASE_SERVICE_KEY = 'test-service-key';
 
 const db = await useFakeDb(); // installs global.fetch -> the fake Supabase HTTP server
+const ME = await asUser(1); // the paid-call path needs a principal for the spend ledger (launch P4)
 test.after(() => db.close());
 
 const { default: authHandler } = await import('../api/auth.js');
@@ -205,7 +206,7 @@ test('callOpenAI: offline (no OPENAI_API_KEY) never calls fetch', async () => {
   delete process.env.OPENAI_API_KEY;
   let called = false;
   await withOpenAI(() => { called = true; return Promise.reject(new Error('should not be called')); }, async () => {
-    await assert.rejects(() => skins.callOpenAI({ prompt: 'x' }), (e) => e.kind === 'offline');
+    await assert.rejects(() => skins.callOpenAI({ me: ME, prompt: 'x' }), (e) => e.kind === 'offline');
   });
   assert.equal(called, false);
   process.env.OPENAI_API_KEY = key;
@@ -213,7 +214,7 @@ test('callOpenAI: offline (no OPENAI_API_KEY) never calls fetch', async () => {
 
 test('callOpenAI: gpt-5.5 succeeds, no fallback call is made', async () => {
   const calls = [];
-  const { raw, model } = await withOpenAI((url, opts) => { calls.push(JSON.parse(opts.body)); return fakeReply({ name: 'A' }); }, () => skins.callOpenAI({ prompt: 'warm and cozy' }));
+  const { raw, model } = await withOpenAI((url, opts) => { calls.push(JSON.parse(opts.body)); return fakeReply({ name: 'A' }); }, () => skins.callOpenAI({ me: ME, prompt: 'warm and cozy' }));
   assert.equal(model, 'gpt-5.5');
   assert.equal(calls.length, 1);
   assert.equal(calls[0].model, 'gpt-5.5');
@@ -231,7 +232,7 @@ test('callOpenAI: every request sets max_completion_tokens, for gpt-5.5 and the 
     calls.push(body);
     if (body.model === 'gpt-5.5') return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
     return Promise.resolve(fakeReply({ name: 'C' }));
-  }, () => skins.callOpenAI({ prompt: 'capped spend' }));
+  }, () => skins.callOpenAI({ me: ME, prompt: 'capped spend' }));
   assert.equal(calls.length, 2, 'both the gpt-5.5 attempt and the gpt-4o fallback are captured');
   for (const body of calls) {
     assert.ok(Number.isInteger(body.max_completion_tokens) && body.max_completion_tokens > 0 && body.max_completion_tokens <= 1000, `max_completion_tokens is a small positive cap on the ${body.model} request (got ${body.max_completion_tokens})`);
@@ -243,7 +244,7 @@ test('callOpenAI: every request sets max_completion_tokens, for gpt-5.5 and the 
 // the (potentially large) generation had already been paid for.
 test('callOpenAI: the request schema caps name/why length itself, not just the post-hoc clamp', async () => {
   const calls = [];
-  await withOpenAI((url, opts) => { calls.push(JSON.parse(opts.body)); return fakeReply({ name: 'D' }); }, () => skins.callOpenAI({ prompt: 'bounded schema' }));
+  await withOpenAI((url, opts) => { calls.push(JSON.parse(opts.body)); return fakeReply({ name: 'D' }); }, () => skins.callOpenAI({ me: ME, prompt: 'bounded schema' }));
   const schema = calls[0].response_format.json_schema.schema;
   assert.equal(schema.properties.name.maxLength, 40, 'name maxLength matches validateTokens()\'s own 40-char clamp');
   assert.equal(schema.properties.why.maxLength, 120, 'why maxLength matches validateTokens()\'s own 120-char clamp');
@@ -256,7 +257,7 @@ test('callOpenAI: a model-level failure on gpt-5.5 falls back to gpt-4o', async 
     models.push(body.model);
     if (body.model === 'gpt-5.5') return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
     return Promise.resolve(fakeReply({ name: 'B', base: 'terminal' }));
-  }, () => skins.callOpenAI({ prompt: 'retro terminal' }));
+  }, () => skins.callOpenAI({ me: ME, prompt: 'retro terminal' }));
   assert.deepEqual(models, ['gpt-5.5', 'gpt-4o']);
   assert.equal(model, 'gpt-4o');
   assert.equal(raw.name, 'B');
@@ -266,7 +267,7 @@ test('callOpenAI: a timeout is not retried with the fallback model (the budget i
   let calls = 0;
   const start = Date.now();
   await withOpenAI((url, opts) => { calls++; return new Promise((_, reject) => { opts.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))); }); }, async () => {
-    await assert.rejects(() => skins.callOpenAI({ prompt: 'slow' }), (e) => e.kind === 'timeout');
+    await assert.rejects(() => skins.callOpenAI({ me: ME, prompt: 'slow' }), (e) => e.kind === 'timeout');
   });
   assert.equal(calls, 1, 'no fallback attempt after a timeout');
   assert.ok(Date.now() - start < 21000, 'the test does not wait the full real 20s twice');
@@ -274,7 +275,7 @@ test('callOpenAI: a timeout is not retried with the fallback model (the budget i
 
 test('callOpenAI: malformed JSON content is a "model" error, not a crash', async () => {
   await withOpenAI(() => Promise.resolve({ ok: true, json: async () => ({ choices: [{ message: { content: 'not json' } }] }) }), async () => {
-    await assert.rejects(() => skins.callOpenAI({ prompt: 'x' }), (e) => e.kind === 'model');
+    await assert.rejects(() => skins.callOpenAI({ me: ME, prompt: 'x' }), (e) => e.kind === 'model');
   });
 });
 

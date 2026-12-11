@@ -23,6 +23,7 @@ delete process.env.OPENAI_API_KEY;
 delete process.env.OPENAI_BASE_URL;
 
 const db = await useFakeDb();
+const ME = await asUser(1); // the paid-call path needs a principal for the spend ledger (launch P4)
 test.after(() => db.close());
 
 const topics = await import('../api/_lib/topics.js');
@@ -102,7 +103,7 @@ test('callTagger: gpt-4o-mini succeeds on the first call', async () => {
     return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify({ topics: [{ slug: 'ai-learning', label: 'AI 学习' }] }) } }] }) };
   };
   try {
-    const { raw, model } = await topics.callTagger([{ slug: 'ai-learning', label: 'AI 学习' }], { title: 't', headings: [], bodyPrefix: 'b' });
+    const { raw, model } = await topics.callTagger([{ slug: 'ai-learning', label: 'AI 学习' }], { title: 't', headings: [], bodyPrefix: 'b' }, ME);
     assert.equal(model, 'gpt-4o-mini');
     assert.deepEqual(raw.topics[0].slug, 'ai-learning');
     assert.equal(calls.length, 1);
@@ -122,7 +123,7 @@ test('callTagger: a model-kind failure (404/400/5xx) on gpt-4o-mini falls back t
     return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify({ topics: [{ slug: 'other', label: '其他' }] }) } }] }) };
   };
   try {
-    const { model } = await topics.callTagger([], { title: 't', headings: [], bodyPrefix: 'b' });
+    const { model } = await topics.callTagger([], { title: 't', headings: [], bodyPrefix: 'b' }, ME);
     assert.equal(model, 'gpt-4o');
     assert.equal(n, 2);
   } finally { global.fetch = realFetch; delete process.env.OPENAI_API_KEY; }
@@ -133,7 +134,7 @@ test('callTagger: no OPENAI_API_KEY throws a clean "offline" error, never a netw
   let called = false;
   global.fetch = async () => { called = true; throw new Error('should not be called'); };
   try {
-    await assert.rejects(() => topics.callTagger([], { title: 't', headings: [], bodyPrefix: 'b' }), /not configured/);
+    await assert.rejects(() => topics.callTagger([], { title: 't', headings: [], bodyPrefix: 'b' }, ME), /not configured/);
     assert.equal(called, false);
   } finally { global.fetch = realFetch; }
 });
@@ -143,7 +144,7 @@ test('callTagger: malformed JSON content is a "model" error, not a crash', async
   process.env.OPENAI_API_KEY = 'test-key';
   global.fetch = async (url, opts) => (!String(url).includes('api.openai.com') ? realFetch(url, opts) : { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'not json {' } }] }) });
   try {
-    await assert.rejects(() => topics.callTagger([], { title: 't', headings: [], bodyPrefix: 'b' }));
+    await assert.rejects(() => topics.callTagger([], { title: 't', headings: [], bodyPrefix: 'b' }, ME));
   } finally { global.fetch = realFetch; delete process.env.OPENAI_API_KEY; }
 });
 
@@ -214,7 +215,7 @@ test('callTagger: the system prompt sent to the model asks for exactly one prima
     return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify({ topics: [{ slug: 'other', label: '其他' }] }) } }] }) };
   };
   try {
-    await topics.callTagger(topics.SEED_TOPICS, { title: 't', headings: [], bodyPrefix: 'b' });
+    await topics.callTagger(topics.SEED_TOPICS, { title: 't', headings: [], bodyPrefix: 'b' }, ME);
     assert.match(seenSystem, /EXACTLY ONE primary topic/);
     assert.match(seenSystem, /second topic only when/i);
     assert.match(seenSystem, /aws-work/);

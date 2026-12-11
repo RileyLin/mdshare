@@ -1018,3 +1018,48 @@ for (const [label, file, fn] of imageMutations) {
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 }
+
+// ---- paid-calls-through-ledger (launch P4, 2026-12-11): every outbound paid call is reserved first.
+test('invariant "paid-calls-through-ledger": the real repo passes', () => {
+  const r = run(ROOT);
+  assert.doesNotMatch(r.out, /✗ paid-calls-through-ledger/, r.out);
+});
+const ledgerMutations = [
+  ['openaiRequest fetches BEFORE it reserves', 'api/_lib/spend.js', (s) => s.replace(/ {2}await reserveSpend\(me, feature, estimateMicro\([^\n]*\n/, '').replace('    clearTimeout(timer);\n  }\n}', '    clearTimeout(timer);\n  }\n  await reserveSpend(me, feature, 1);\n}'), /BEFORE it calls fetch/],
+  ['a second fetch() appears in spend.js', 'api/_lib/spend.js', (s) => `${s}\nexport const leak = () => fetch('/x');\n`, /exactly one fetch/],
+  ['a module calls OpenAI itself (host)', 'api/_lib/topics.js', (s) => `${s}\nconst sneaky = () => globalThis.fetch('https://api.openai.com/v1/chat/completions');\n`, /names the OpenAI host\/key/],
+  ['a module reads the OpenAI base url', 'api/_lib/skins.js', (s) => `${s}\nconst base = process.env.OPENAI_BASE_URL;\nvoid base;\n`, /names the OpenAI host\/key/],
+  ['a module reads the OpenAI key', 'api/_lib/embeddings.js', (s) => `${s}\nconst k = process.env.OPENAI_API_KEY;\nvoid k;\n`, /names the OpenAI host\/key/],
+  ['a module fetches a literal external URL', 'api/_lib/structure.js', (s) => `${s}\nexport const peek = () => fetch('https://api.example-ai.com/v1/complete');\n`, /literal external URL/],
+  ['a call site names a feature the ledger does not know', 'api/_lib/inline-cards.js', (s) => s.replace("openaiRequest(args.me, 'inline_answer',", "openaiRequest(args.me, 'inline_answers',"), /not in FEATURES/],
+  ['the global budget can be switched off (0 means no cap)', 'api/_lib/spend.js', (s) => s.replace('positiveNumber(process.env.MDSHARE_DAILY_SPEND_CAP_USD) ?? DEFAULT_DAILY_SPEND_CAP_USD', 'Number(process.env.MDSHARE_DAILY_SPEND_CAP_USD) || Infinity'), /never "no cap"/],
+  ['the default budget is not $5', 'api/_lib/spend.js', (s) => s.replace('DEFAULT_DAILY_SPEND_CAP_USD = 5;', 'DEFAULT_DAILY_SPEND_CAP_USD = 500;'), /default 5/],
+  ['the app decides who is exempt', 'api/_lib/spend.js', (s) => s.replace('const out = await ledgerReserve(', 'if (uidOf(me) === 1) return { code: 0 };\n  const out = await ledgerReserve('), /exemption lives only in the SQL/],
+  ['a feature has no per-user cap', 'api/_lib/spend.js', (s) => s.replace("restyle: { label: 'restyle', userDaily: 20 },", "restyle: { label: 'restyle', userDaily: 0 },"), /positive userDaily/],
+  ['a global refusal is no longer a 429', 'api/_lib/spend.js', (s) => s.replace("if (out.code === 2) {\n    throw new Refused(429,", "if (out.code === 2) {\n    throw new Refused(200,"), /both a 429/],
+  ['the image path ships without reserving spend', 'api/_lib/image-gen.js', (s) => s, /image generation is a paid provider call/, { create: 'export async function generateImage() { return fetch("x"); }\n' }],
+  ['the image path stops reserving spend before it calls Monid', 'api/_lib/image-gen.js', (s) => s.replace("await reserveSpend(me, 'image', Math.ceil(model.estimateUsd * 1e6));", ''), /image generation is a paid provider call/],
+  ['the SQL drops the global lock', 'migrations/035_spend_ledger.sql', (s) => s.replace("PERFORM pg_advisory_xact_lock(hashtext('mdshare_reserve_spend')::bigint);", ''), /ONE global advisory lock/],
+  ['the SQL exempts someone other than user #1', 'migrations/035_spend_ledger.sql', (s) => s.replace('IF p_owner <> 1 THEN', 'IF p_owner <> 2 THEN'), /exempts exactly user #1/],
+  ['the SQL lets a call overshoot the budget', 'migrations/035_spend_ledger.sql', (s) => s.replace('v_tripped OR v_total + p_est_micro > p_cap_micro', 'v_tripped OR v_total > p_cap_micro'), /refuses a call that would pass/],
+  ['the SQL stops counting per-user calls atomically', 'migrations/035_spend_ledger.sql', (s) => s.replace('WHERE u.calls < p_user_max', 'WHERE true'), /only while under p_user_max/],
+  ['the SQL trips the day only when exceeded, never when reached', 'migrations/035_spend_ledger.sql', (s) => s.replace('v_total >= p_cap_micro AND NOT v_tripped', 'v_total > p_cap_micro AND NOT v_tripped'), /not only when it is exceeded/],
+  ['the SQL alerts on every refusal, not once a day', 'migrations/035_spend_ledger.sql', (s) => s.replace(/ON CONFLICT \(day\) DO NOTHING;\n\s*GET DIAGNOSTICS v_rows = ROW_COUNT;/, 'ON CONFLICT (day) DO NOTHING;\n              v_rows := 1;'), /once per day/],
+];
+for (const [label, file, fn, re, opts] of ledgerMutations) {
+  test(`invariant "paid-calls-through-ledger" fires when ${label}`, () => {
+    const dir = copyRepo();
+    try {
+      if (opts && opts.create) writeFileSync(join(dir, file), opts.create);
+      else {
+        const before = readFileSync(join(dir, file), 'utf8');
+        edit(dir, file, fn);
+        assert.notEqual(readFileSync(join(dir, file), 'utf8'), before, 'the mutation applied');
+      }
+      const r = run(dir);
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, /✗ paid-calls-through-ledger /, r.out);
+      assert.match(r.out, re, r.out);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+}

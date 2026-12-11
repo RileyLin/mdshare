@@ -76,12 +76,16 @@ const MEDIA_FINALIZE_RPC = 'rpc/mdshare_finalize_media';
 // Remote MCP (migration 033, 2026-12-10): the registry of dynamically registered OAuth clients. A registry,
 // not user data (no owner_id; public clients only, nothing secret in it), so it is an account path.
 const OAUTH_CLIENTS = 'mdshare_oauth_clients';
+// Spend ledger (migration 035, launch P4): the one atomic gate every paid provider call passes
+// (api/_lib/spend.js) and the owner's read of it. No owner_id filter: the rpc takes p_owner in its body.
+const SPEND_RESERVE_RPC = 'rpc/mdshare_reserve_spend';
+const SPEND_REPORT_RPC = 'rpc/mdshare_spend_report';
 // Server-side images (migration 034, server-image-2026-12-11): the atomic "reuse the identical job, else
 // count this owner's month and day, else create the job" reservation, the same one-RPC-under-a-per-owner-
 // advisory-lock shape as every other cap above. Owned exclusively by api/_lib/image-gen.js.
 const IMAGE_START_RPC = 'rpc/mdshare_start_image_job';
-const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC, STYLE_PATCH_RPC, SKIN_SAVE_RPC, INLINE_CARD_QUOTA_RPC, MEDIA_FINALIZE_RPC, OAUTH_CLIENTS, IMAGE_START_RPC];
-export const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'reserveInlineCardGenerate', 'finalizeMedia', 'startImageJob', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats', 'userProfile', 'registerOAuthClient', 'findOAuthClient', 'approveOAuthClient', 'purgeStaleOAuthClients', 'listOAuthClientIds'];
+const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC, STYLE_PATCH_RPC, SKIN_SAVE_RPC, INLINE_CARD_QUOTA_RPC, MEDIA_FINALIZE_RPC, OAUTH_CLIENTS, IMAGE_START_RPC, SPEND_RESERVE_RPC, SPEND_REPORT_RPC];
+export const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'reserveInlineCardGenerate', 'finalizeMedia', 'startImageJob', 'reserveSpend', 'spendReport', 'writeOwnerAlertDoc', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats', 'userProfile', 'registerOAuthClient', 'findOAuthClient', 'approveOAuthClient', 'purgeStaleOAuthClients', 'listOAuthClientIds'];
 
 // A request refused for a reason the caller should see (a quota, a disabled account, owner-only):
 // withErrors() (api/_lib/events.js) answers it with `status` and `message`, never a 500.
@@ -898,6 +902,41 @@ export async function userStats(me) {
   const r = await request(STATS_RPC, '', jsonInit('POST', {})).catch(() => null);
   if (!r || !r.ok) return { dbError: true };
   return { rows: await rowsOf(r) };
+}
+
+// The atomic spend reservation (migration 035's mdshare_reserve_spend): the ONE gate every paid
+// provider call passes before it leaves the server (api/_lib/spend.js, enforced by the invariant
+// "paid-calls-through-ledger"). One call, under one global advisory lock, does the per-user daily
+// count (never for user #1), the global daily budget and the ledger write. Returns
+// { code: 0 reserved | 1 user cap | 2 global budget used up, firstTrip, totalMicro, capMicro, max }.
+// A database error or a malformed answer refuses (503): a paid call never goes out unrecorded.
+export async function reserveSpend(uid, feature, estMicro, userMax, capMicro) {
+  if (!isUid(uid)) throw new Error('reserveSpend: uid required');
+  if (typeof feature !== 'string' || !/^[a-z][a-z0-9_]{0,39}$/.test(feature)) throw new Error('reserveSpend: feature must be a lowercase identifier');
+  if (![estMicro, userMax, capMicro].every(Number.isSafeInteger) || estMicro < 0 || userMax < 1 || capMicro < 1) throw new Error('reserveSpend: estMicro, userMax and capMicro must be whole numbers (micro-dollars, calls)');
+  const r = await request(SPEND_RESERVE_RPC, '', jsonInit('POST', { p_owner: uid, p_feature: feature, p_est_micro: estMicro, p_user_max: userMax, p_cap_micro: capMicro })).catch(() => null);
+  if (!r || !r.ok) throw new Refused(503, 'Temporarily unavailable');
+  const out = await r.json().catch(() => undefined);
+  if (!out || typeof out !== 'object' || ![0, 1, 2].includes(out.code)) throw new Refused(503, 'Temporarily unavailable');
+  return { code: out.code, firstTrip: out.first_trip === true, totalMicro: Number(out.total_micro) || 0, capMicro: Number(out.cap_micro) || capMicro, max: Number(out.max) || userMax };
+}
+
+// Today's spend for the owner (user #1's session or a user-#1 token api/doc.js allowed): totals per
+// feature, the ten biggest users, the trip row and the last week's totals, in micro-dollars.
+// { report } | { dbError: true }. No content, no titles.
+export async function spendReport(me) {
+  if (!readable(me) || me.uid !== SITE_OWNER_UID) throw new Refused(403, 'Owner only');
+  const r = await request(SPEND_REPORT_RPC, '', jsonInit('POST', { p_day: null })).catch(() => null);
+  if (!r || !r.ok) return { dbError: true };
+  const report = await r.json().catch(() => null);
+  return report && typeof report === 'object' && !Array.isArray(report) ? { report } : { dbError: true };
+}
+
+// The spend-cap alert in the owner's Inbox: one private document filed under user #1, written by
+// the server (never from a request) the one time a day the global budget trips. `row` carries only
+// the document's own columns; the owner is fixed here. Best-effort for the caller (spend.js).
+export async function writeOwnerAlertDoc(row) {
+  return insertOwned('mdshare_pastes', principal(SITE_OWNER_UID, 'system'), row);
 }
 
 // ---- OAuth client registry (migration 033; OAUTH_CLIENTS) ----

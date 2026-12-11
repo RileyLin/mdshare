@@ -16,6 +16,7 @@
 import { randomBytes } from 'crypto';
 import { insertOwned, insertManyOwned, selectOwned, patchOwned, deleteOwned, deleteOwnedWhere, isValidId, Refused } from './tenant.js';
 import { plainText } from './search.js';
+import { openaiConfigured, openaiRequest } from './spend.js';
 
 const nanoid = (size) => randomBytes(size).toString('base64url').slice(0, size);
 
@@ -296,27 +297,20 @@ class TagError extends Error {
   constructor(kind, message) { super(message); this.kind = kind; }
 }
 
-async function callOnce(model, vocab, signal) {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new TagError('offline', 'OpenAI is not configured on this server.');
-  const url = `${process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1'}/chat/completions`;
+async function callOnce(model, vocab, signal, me) {
+  if (!openaiConfigured()) throw new TagError('offline', 'OpenAI is not configured on this server.');
   const userMsg = `Title: ${signal.title}\nHeadings:\n${signal.headings.map((h) => `- ${h}`).join('\n') || '(none)'}\nBody (first ${BODY_PREFIX_CHARS} characters):\n${signal.bodyPrefix}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  timer.unref?.();
   let res;
   try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({ model, max_completion_tokens: MAX_COMPLETION_TOKENS, messages: [{ role: 'system', content: systemPrompt(vocab) }, { role: 'user', content: userMsg }], response_format: SCHEMA }),
-      signal: controller.signal,
+    // Every paid call goes through the spend ledger (api/_lib/spend.js): per-user daily cap, global daily budget.
+    res = await openaiRequest(me, 'topic_tag', {
+      path: 'chat/completions', timeoutMs: TIMEOUT_MS,
+      payload: { model, max_completion_tokens: MAX_COMPLETION_TOKENS, messages: [{ role: 'system', content: systemPrompt(vocab) }, { role: 'user', content: userMsg }], response_format: SCHEMA },
     });
   } catch (e) {
+    if (e instanceof Refused) throw e;
     if (e.name === 'AbortError') throw new TagError('timeout', 'The tagging model timed out.');
     throw new TagError('offline', 'Could not reach the tagging model.');
-  } finally {
-    clearTimeout(timer);
   }
   if (!res.ok) {
     const isModelIssue = res.status === 404 || res.status === 400 || res.status >= 500;
@@ -334,11 +328,11 @@ async function callOnce(model, vocab, signal) {
 
 // gpt-4o-mini first, one fallback to gpt-4o only for a 'model'-kind failure (never after a
 // timeout — the time budget is already spent). Returns the RAW parsed JSON; the caller validates it.
-export async function callTagger(vocab, signal) {
+export async function callTagger(vocab, signal, me) {
   let lastErr;
   for (let i = 0; i < MODELS.length; i++) {
     try {
-      const raw = await callOnce(MODELS[i], vocab, signal);
+      const raw = await callOnce(MODELS[i], vocab, signal, me);
       return { raw, model: MODELS[i] };
     } catch (e) {
       lastErr = e;
@@ -391,11 +385,11 @@ async function writeDocTopics(me, docId, entries, source) {
 // a true fire-and-forget would need the platform's waitUntil(); v0 instead accepts a bounded
 // latency add-on (<=12s worst case, typically under 2s) rather than risk the tag never happening.
 export async function tagOnPublishBestEffort(me, docId, { title, markdown }) {
-  if (!process.env.OPENAI_API_KEY) return { tagged: false, reason: 'not configured' };
+  if (!openaiConfigured()) return { tagged: false, reason: 'not configured' };
   try {
     const vocab = await ensureVocab(me);
     const signal = extractSignal(markdown, title);
-    const { raw, model } = await callTagger(vocab, signal);
+    const { raw, model } = await callTagger(vocab, signal, me);
     const entries = validateTagResponse(raw);
     const rows = await writeDocTopics(me, docId, entries, 'llm');
     return { tagged: rows.length > 0, topics: entries, model };
@@ -409,7 +403,7 @@ export async function tagOnPublishBestEffort(me, docId, { title, markdown }) {
 export async function tagDocumentForBackfill(me, docId, { title, markdown }, { dryRun } = {}) {
   const vocab = await ensureVocab(me);
   const signal = extractSignal(markdown, title);
-  const { raw, model } = await callTagger(vocab, signal);
+  const { raw, model } = await callTagger(vocab, signal, me);
   const entries = validateTagResponse(raw);
   if (dryRun) return { docId, entries, model };
   const rows = await writeDocTopics(me, docId, entries, 'llm');

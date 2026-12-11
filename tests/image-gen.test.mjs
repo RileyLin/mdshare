@@ -712,3 +712,58 @@ test('the wait counts from the first line of the request; the owner\'s wallet re
     assert.equal(slow.calls.filter((c) => c.path === '/v1/wallet/balance').length, 1, 'one balance call for five status reads');
   } finally { process.env.MDSHARE_MONID_BASE = monid.url; await slow.close(); }
 });
+
+// ---------- launch P4: the spend ledger gates every provider run ----------
+const spendRow = () => db.sb.tables.mdshare_spend_feature_day.find((r) => r.day === today() && r.feature === 'image');
+const scene = (n) => `${SCENE} Variation number ${n} with a small red kite.`;
+
+test('spend ledger: each Monid run is reserved first (a fallback is a second reservation); a cache hit reserves nothing; user #1 is counted', async () => {
+  monid.setBehavior('gpt-image-2', 'run-failed');
+  const r = await gen(await userToken(2), { prompt: SCENE });
+  assert.equal(r.statusCode, 200, JSON.stringify(r.body));
+  assert.equal(monid.runCalls().length, 2);
+  assert.equal(spendRow().calls, 2, 'default run + Qwen fallback');
+  assert.equal(spendRow().est_micro, 4100 + 30000);
+  const again = await gen(await userToken(2), { prompt: SCENE });
+  assert.equal(again.body.cached, true);
+  assert.equal(spendRow().calls, 2, 'a cache hit calls no provider, so reserves nothing');
+  monid.setBehavior('gpt-image-2', 'ok');
+  const o = await gen(await userToken(1), { prompt: scene(1) });
+  assert.equal(o.statusCode, 200, JSON.stringify(o.body));
+  assert.equal(spendRow().calls, 3, 'user #1 is recorded');
+});
+
+test('spend ledger: the per-user daily image cap refuses before any Monid run, answers 429 with Retry-After, does not use the monthly quota, and spares others and user #1', async () => {
+  process.env.MDSHARE_SPEND_USER_CAP_IMAGE = '2';
+  try {
+    const t2 = await userToken(2);
+    assert.equal((await gen(t2, { prompt: scene(1) })).statusCode, 200);
+    assert.equal((await gen(t2, { prompt: scene(2) })).statusCode, 200);
+    const runs = monid.runCalls().length;
+    const refused = await gen(t2, { prompt: scene(3) });
+    assert.equal(refused.statusCode, 429, JSON.stringify(refused.body));
+    assert.equal(refused.body.code, 'image_spend_paused');
+    assert.match(refused.body.error, /Daily limit reached for AI images: at most 2 per day\. It resets at 00:00 UTC/);
+    assert.ok(Number(refused.headers['Retry-After'] || refused.headers['retry-after']) > 0);
+    assert.equal(monid.runCalls().length, runs, 'the provider was not called');
+    assert.equal(jobs().filter((j) => j.owner_id === 2 && j.status !== 'failed').length, 2, 'the refused job does not count against the monthly quota');
+    assert.equal((await gen(await userToken(3), { prompt: scene(4) })).statusCode, 200, 'another user is unaffected');
+    for (let i = 5; i < 8; i++) assert.equal((await gen(await userToken(1), { prompt: scene(i) })).statusCode, 200, 'user #1 is never refused');
+  } finally { delete process.env.MDSHARE_SPEND_USER_CAP_IMAGE; }
+});
+
+test('spend ledger: once the global daily budget is reached images are paused for everyone but user #1 (no Monid run)', async () => {
+  process.env.MDSHARE_DAILY_SPEND_CAP_USD = '0.01';
+  try {
+    const t2 = await userToken(2);
+    assert.equal((await gen(t2, { prompt: scene(1) })).statusCode, 200, '$0.0041 fits in $0.01');
+    assert.equal((await gen(t2, { prompt: scene(2) })).statusCode, 200, '$0.0082 still fits');
+    const runs = monid.runCalls().length;
+    const refused = await gen(await userToken(3), { prompt: scene(3) });
+    assert.equal(refused.statusCode, 429, JSON.stringify(refused.body));
+    assert.match(refused.body.error, /AI features are paused for today/);
+    assert.equal(monid.runCalls().length, runs, 'the provider was not called');
+    assert.ok(spendRow().est_micro <= 10000, 'the ledger never passes the budget');
+    assert.equal((await gen(await userToken(1), { prompt: scene(4) })).statusCode, 200, 'user #1 keeps working');
+  } finally { delete process.env.MDSHARE_DAILY_SPEND_CAP_USD; }
+});

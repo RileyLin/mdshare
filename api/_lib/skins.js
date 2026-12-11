@@ -12,6 +12,7 @@
 // on its own (invariant "skins-validator-only").
 import { randomBytes } from 'crypto';
 import { selectOwned, deleteOwned, uidOf, reserveSkinGenerate, reserveSkinSave, SITE_OWNER_UID, Refused } from './tenant.js';
+import { openaiConfigured, openaiRequest } from './spend.js';
 
 const nanoid = (size) => randomBytes(size).toString('base64url').slice(0, size);
 
@@ -324,32 +325,25 @@ class GenerateError extends Error {
   constructor(kind, message) { super(message); this.kind = kind; }
 }
 
-async function callOnce({ prompt, base, variation }, { model, reasoning_effort }) {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new GenerateError('offline', 'OpenAI is not configured on this server.');
-  const url = `${process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1'}/chat/completions`;
+async function callOnce({ me, prompt, base, variation }, { model, reasoning_effort }) {
+  if (!openaiConfigured()) throw new GenerateError('offline', 'OpenAI is not configured on this server.');
   const userMsg = `Vibe: ${prompt}` + (base ? ` (currently viewing the "${base}" layout)` : '') + (variation ? ` — give me a different take (variation ${variation}), not what you'd pick first.` : '');
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  timer.unref?.();
   let res;
   try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
+    // Every paid call goes through the spend ledger (api/_lib/spend.js): per-user daily cap, global daily budget.
+    res = await openaiRequest(me, 'restyle', {
+      path: 'chat/completions', timeoutMs: TIMEOUT_MS,
+      payload: {
         model, ...(reasoning_effort ? { reasoning_effort } : {}),
         max_completion_tokens: MAX_COMPLETION_TOKENS,
         messages: [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: userMsg }],
         response_format: SCHEMA,
-      }),
-      signal: controller.signal,
+      },
     });
   } catch (e) {
+    if (e instanceof Refused) throw e;
     if (e.name === 'AbortError') throw new GenerateError('timeout', 'The design model timed out.');
     throw new GenerateError('offline', 'Could not reach the design model.');
-  } finally {
-    clearTimeout(timer);
   }
   if (!res.ok) {
     const isModelIssue = res.status === 404 || res.status === 400 || res.status >= 500;
@@ -367,11 +361,11 @@ async function callOnce({ prompt, base, variation }, { model, reasoning_effort }
 
 // Tries gpt-5.5 first; one fallback to gpt-4o only for a 'model' failure (not a timeout — the
 // time budget is already spent). Returns the RAW parsed JSON — the caller must validate it.
-export async function callOpenAI({ prompt, base, variation }) {
+export async function callOpenAI({ me, prompt, base, variation }) {
   let lastErr;
   for (let i = 0; i < MODELS.length; i++) {
     try {
-      const raw = await callOnce({ prompt, base, variation }, MODELS[i]);
+      const raw = await callOnce({ me, prompt, base, variation }, MODELS[i]);
       return { raw, model: MODELS[i].model };
     } catch (e) {
       lastErr = e;
@@ -425,7 +419,7 @@ export async function generateSkin(me, { prompt, base, variation }) {
   const reservation = await reserveGeneration(me);
   let result;
   try {
-    result = await callOpenAI({ prompt, base, variation });
+    result = await callOpenAI({ me, prompt, base, variation });
   } finally {
     // The attempt (success or failure) is what costs money/time; count it either way.
     await reservation.commit().catch(() => {});

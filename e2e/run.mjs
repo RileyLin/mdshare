@@ -8940,6 +8940,61 @@ async function runReceipts(ctx, ok) {
   }, { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 }
 
+// ===== Spend caps (launch P4, 2026-12-11): every paid AI call is reserved in a ledger first. Through the real
+// server and the fake model: the owner's call is recorded and shows in stats.spend; a signed-up user hits
+// the per-user daily cap and then the global daily budget (429 that says when it resets, the model is never
+// called for it); the owner is never refused; one alert event + one private Inbox document for the day. =====
+async function runSpendCaps(ctx, ok) {
+  const signup = async (label, ip) => (await fetch(`${ctx.serverUrl}/api/auth?action=signup`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip }, body: JSON.stringify({ label }) })).json();
+  const explain = (auth, id, ip) => fetch(`${ctx.serverUrl}/api/doc?action=explain`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip, ...auth }, body: JSON.stringify({ id, quote: 'LOOPMARK', kind: 'rephrase' }) });
+  const { signUserSession } = await import('../api/_lib/session.js');
+  const cookieFor = (uid) => ({ cookie: `mdshare_auth=${encodeURIComponent(signUserSession(uid, Math.floor(Date.now() / 1000) + 3600))}` });
+  const bearer = (t) => ({ Authorization: ['Bea', 'rer'].join('') + ' ' + t });
+  const { json: ownerDoc } = await createAs(ctx, { markdown: fixture('loop-doc.md') }, { cookie: ctx.ownerCookie, forwardedFor: '10.20.96.1' });
+
+  const r1 = await explain({ cookie: ctx.ownerCookie }, ownerDoc.id, '10.20.96.2');
+  ok(r1.status === 200, `the owner's inline answer works and is recorded (status ${r1.status})`);
+  const st = await ownerApi(ctx, 'GET', '/api/doc?action=stats');
+  const spend = st.json && st.json.spend;
+  ok(st.status === 200 && spend && spend.cap_usd === 5 && spend.by_feature.some((f) => f.feature === 'inline_answer' && f.calls === 1 && f.est_usd > 0), "the owner's stats show today's estimated spend per feature against the $5 budget");
+  ok(spend && spend.top_users[0].user_id === 1 && spend.resets_in_seconds > 0 && spend.cap_reached === false, 'stats name the biggest users and when the day resets');
+
+  const b = await signup('e2e spend B', '10.20.96.10');
+  const c = await signup('e2e spend C', '10.20.96.11');
+  const bDoc = await (await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers: { ...bearer(b.token), 'Content-Type': 'application/json', 'x-forwarded-for': '10.20.96.12' }, body: JSON.stringify({ markdown: fixture('loop-doc.md') }) })).json();
+  const cDoc = await (await fetch(`${ctx.serverUrl}/api/share`, { method: 'POST', headers: { ...bearer(c.token), 'Content-Type': 'application/json', 'x-forwarded-for': '10.20.96.13' }, body: JSON.stringify({ markdown: fixture('loop-doc.md') }) })).json();
+
+  process.env.MDSHARE_SPEND_USER_CAP_INLINE_ANSWER = '1';
+  try {
+    const b1 = await explain(cookieFor(b.user_id), bDoc.id, '10.20.96.14');
+    ok(b1.status === 200, `a signed-up user's first inline answer works (status ${b1.status})`);
+    const modelCallsAfterB1 = ctx.openai.calls.length;
+    const b2 = await explain(cookieFor(b.user_id), bDoc.id, '10.20.96.15');
+    const b2j = await b2.json().catch(() => ({}));
+    ok(b2.status === 429 && /Daily limit reached for inline answers.*resets at 00:00 UTC \(in \d+/.test(b2j.error) && Number(b2.headers.get('retry-after')) > 0, `the same user's second one is a 429 that says when it resets ("${(b2j.error || '').slice(0, 90)}")`);
+    // Now shrink the day's budget to what is already spent (+ less than one call): the next user is cut off.
+    const spentMicro = ctx.sb.tables.mdshare_spend_feature_day.reduce((n, r) => n + r.est_micro, 0);
+    process.env.MDSHARE_DAILY_SPEND_CAP_USD = String((spentMicro + 50) / 1e6);
+    const c1 = await explain(cookieFor(c.user_id), cDoc.id, '10.20.96.16');
+    const c1j = await c1.json().catch(() => ({}));
+    ok(c1.status === 429 && /AI features are paused for today.*00:00 UTC/.test(c1j.error), `another user is cut off once the day's budget is used up ("${(c1j.error || '').slice(0, 90)}")`);
+    ok(ctx.openai.calls.length === modelCallsAfterB1, 'a refused call never reaches the model');
+    const o2 = await explain({ cookie: ctx.ownerCookie }, ownerDoc.id, '10.20.96.17');
+    ok(o2.status === 200, `the owner is never refused, even after the cutoff (status ${o2.status})`);
+    ok(ctx.sb.tables.mdshare_events.filter((e) => e.kind === 'spend_cap_reached').length === 1, 'exactly one spend_cap_reached event was written');
+    const alerts = ctx.sb.tables.mdshare_pastes.filter((p) => p.origin === 'agent:spend:system');
+    ok(alerts.length === 1 && alerts[0].owner_id === 1 && alerts[0].is_public === false, "exactly one private Inbox alert, filed under the owner");
+    const inbox = await ownerApi(ctx, 'GET', '/api/doc?action=inbox');
+    ok(inbox.status === 200 && JSON.stringify(inbox.json).includes('Daily AI budget reached'), 'the alert is in the owner\'s Inbox');
+    const st2 = await ownerApi(ctx, 'GET', '/api/doc?action=stats');
+    const inl = st2.json.spend.by_feature.find((f) => f.feature === 'inline_answer');
+    ok(st2.json.spend.cap_reached === true && inl.refused_user_cap === 1 && inl.refused_global_cap === 1, 'stats now say the budget is reached and count both refusals');
+  } finally {
+    delete process.env.MDSHARE_SPEND_USER_CAP_INLINE_ANSWER;
+    delete process.env.MDSHARE_DAILY_SPEND_CAP_USD;
+  }
+}
+
 // ===== Inline answer cards ("select a passage, get an answer right there", migration 030,
 // 2026-12-07) — the built-in page model answers in seconds; fake-openai.mjs's own
 // "mdshare inline answer card" branch gives a deterministic answer per quote/kind so these
@@ -9442,6 +9497,7 @@ const RUNNERS = {
   'live-feedback': runLiveFeedback,
   'receipts': runReceipts,
   'inline-cards': runInlineCards,
+  'spend-caps': runSpendCaps,
   'blocks-showcase': runBlocksShowcase,
   'media-blocks': runMediaBlocks,
   'motion-block': (ctx, ok) => runMotionBlock(ctx, ok, PS_HELPERS),
@@ -9483,7 +9539,7 @@ async function main() {
   const browser = await chromium.launch({
     executablePath: process.env.PLAYWRIGHT_CHROMIUM_PATH || undefined,
     headless: true,
-    args: ['--no-sandbox'],
+    args: ['--no-sandbox', '--disable-dev-shm-usage'], // the container's 64 MB /dev/shm crashes pages mid-run
   });
 
   const results = [];

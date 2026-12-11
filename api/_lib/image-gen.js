@@ -28,7 +28,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { IMAGE_STYLES, DEFAULT_STYLE, ASPECT_SIZES, DEFAULT_ASPECT, buildImagePrompt, requestsTextInImage } from '../../mcp/lib/image-styles.mjs';
 import { parseJsonBody } from './body.js';
-import { ownerOf, readOwned, selectOwned, patchOwned, startImageJob, imageSpendSince, isValidId, uidOf, SITE_OWNER_UID } from './tenant.js';
+import { ownerOf, readOwned, selectOwned, patchOwned, startImageJob, imageSpendSince, isValidId, uidOf, SITE_OWNER_UID, Refused } from './tenant.js';
+import { reserveSpend } from './spend.js';
 import { hasScope, isLegacyToken } from './agent-tokens.js';
 import { rateLimiter, clientIp } from './rate-limit.js';
 import { storeGeneratedImage, mediaHeadroom } from './media.js';
@@ -281,6 +282,15 @@ async function failJob(me, job, code, message) {
 async function beginAttempt(me, job, n) {
   const model = MODEL_BY_ATTEMPT[n];
   let started;
+  // Launch P4: every provider run (a fallback is a second one) is reserved in the spend ledger BEFORE it is sent:
+  // the per-user daily count and the one global daily budget (api/_lib/spend.js, migration 035). A refusal fails
+  // the job (not counted against the monthly quota) and nothing is called; a ledger outage does the same (fail closed).
+  try {
+    await reserveSpend(me, 'image', Math.ceil(model.estimateUsd * 1e6));
+  } catch (e) {
+    if (!(e instanceof Refused)) throw e;
+    return failJob(me, job, 'spend_paused', `${e.status}:${e.retryAfter || 0}:${e.message}`);
+  }
   try {
     started = await startRun(model, { ...job, prompt: job.prompt });
   } catch (e) {
@@ -427,6 +437,15 @@ async function sendJob(req, res, me, job, { cached = false, status202 = 202, alt
   if (job.status === 'failed' || job.status === 'lost') {
     const code = job.error_code || 'provider_error';
     const quota = await quotaFor(me);
+    if (code === 'spend_paused') { // "status:retryAfter:message" written by beginAttempt when the spend ledger refused
+      const [st, ra, ...msg] = String(job.error_message || '').split(':');
+      const refused = st === '429';
+      if (refused && Number(ra) > 0) res.setHeader('Retry-After', String(Number(ra)));
+      return res.status(refused ? 429 : 503).json({
+        status: job.status, job_id: job.id, code: 'image_spend_paused', quota,
+        error: `${refused ? msg.join(':') : 'Image generation is paused: the spend ledger is unavailable.'} Nothing was generated or counted against your monthly images.`,
+      });
+    }
     return res.status(JOB_ERROR_STATUS[code] || 502).json({
       status: job.status, job_id: job.id, code: code === 'provider_unavailable' ? 'image_provider_unavailable' : code === 'blocked' ? 'image_blocked' : 'image_failed',
       error: JOB_ERROR_TEXT[code] || (job.status === 'lost' ? LOST_TEXT : 'Image generation failed. Nothing was charged to your quota; try again, or use a diagram (share_diagram / ```mermaid) instead.'), quota,

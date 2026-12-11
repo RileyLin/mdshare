@@ -18,6 +18,7 @@
 // path to trigger it — they only ever see whatever api/render.js embeds from getStructure().
 import { randomBytes, createHash } from 'crypto';
 import { insertOwned, selectOwned, patchOwned, uidOf, rowOwner, reserveStructureGenerate, Refused } from './tenant.js';
+import { openaiConfigured, openaiRequest } from './spend.js';
 
 const nanoid = (size) => randomBytes(size).toString('base64url').slice(0, size);
 
@@ -253,34 +254,27 @@ class GenerateError extends Error {
   constructor(kind, message) { super(message); this.kind = kind; }
 }
 
-async function callOnce({ body, headingList, prompt, existingConcepts }, { model }) {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new GenerateError('offline', 'OpenAI is not configured on this server.');
-  const url = `${process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1'}/chat/completions`;
+async function callOnce({ me, body, headingList, prompt, existingConcepts }, { model }) {
+  if (!openaiConfigured()) throw new GenerateError('offline', 'OpenAI is not configured on this server.');
   let userMsg = `Headings (index. text):\n${headingList || '(no section headings)'}\n\nDocument text:\n${body}`;
   if (prompt) userMsg += `\n\nThe reader asked, in one sentence, for the quiz to be shaped like this: "${prompt}". Follow it for the quiz questions (count/style/difficulty), but still ground every answer in the document.`;
   if (existingConcepts) userMsg += `\n\nFor continuity, the concepts extracted last time were: ${existingConcepts}. Keep them thematically similar unless the document text above has clearly changed.`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  timer.unref?.();
   let res;
   try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
+    // Every paid call goes through the spend ledger (api/_lib/spend.js): per-user daily cap, global daily budget.
+    res = await openaiRequest(me, 'reading_modes', {
+      path: 'chat/completions', timeoutMs: TIMEOUT_MS,
+      payload: {
         model,
         max_completion_tokens: MAX_COMPLETION_TOKENS,
         messages: [{ role: 'system', content: SYSTEM_PROMPT }, { role: 'user', content: userMsg }],
         response_format: SCHEMA,
-      }),
-      signal: controller.signal,
+      },
     });
   } catch (e) {
+    if (e instanceof Refused) throw e;
     if (e.name === 'AbortError') throw new GenerateError('timeout', 'The extraction model timed out.');
     throw new GenerateError('offline', 'Could not reach the extraction model.');
-  } finally {
-    clearTimeout(timer);
   }
   if (!res.ok) {
     const isModelIssue = res.status === 404 || res.status === 400 || res.status >= 500;
@@ -402,7 +396,7 @@ export async function generateStructure(me, docRow, { prompt } = {}) {
   const reservation = await reserveGeneration(me);
   let result;
   try {
-    result = await callOpenAI({ body: plainBody(docRow.content), headingList, prompt, existingConcepts });
+    result = await callOpenAI({ me, body: plainBody(docRow.content), headingList, prompt, existingConcepts });
   } finally {
     await reservation.commit().catch(() => {});
   }

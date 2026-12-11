@@ -22,6 +22,7 @@
 // script in anyone's browser.
 import { randomBytes, createHash } from 'crypto';
 import { insertOwned, selectOwned, patchOwned, deleteOwned, uidOf, rowOwner, readOwned, reserveInlineCardGenerate, isValidId, Refused } from './tenant.js';
+import { openaiConfigured, openaiRequest } from './spend.js';
 import { createFeedback, validateFeedback, resolveFeedback } from './activity.js';
 import { listRulesForAgent } from './rules.js';
 
@@ -289,29 +290,22 @@ const TIMEOUT_MS = 20000;
 const MAX_COMPLETION_TOKENS = 400;
 
 async function callOnce(args, { model }) {
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) throw new GenerateError('offline', 'OpenAI is not configured on this server.');
-  const url = `${process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1'}/chat/completions`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-  timer.unref?.();
+  if (!openaiConfigured()) throw new GenerateError('offline', 'OpenAI is not configured on this server.');
   let res;
   try {
-    res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
+    // Every paid call goes through the spend ledger (api/_lib/spend.js): per-user daily cap, global daily budget.
+    res = await openaiRequest(args.me, 'inline_answer', {
+      path: 'chat/completions', timeoutMs: TIMEOUT_MS,
+      payload: {
         model,
         max_completion_tokens: MAX_COMPLETION_TOKENS,
         messages: [{ role: 'system', content: systemPrompt() }, { role: 'user', content: userPrompt(args) }],
-      }),
-      signal: controller.signal,
+      },
     });
   } catch (e) {
+    if (e instanceof Refused) throw e;
     if (e.name === 'AbortError') throw new GenerateError('timeout', 'The explain model timed out.');
     throw new GenerateError('offline', 'Could not reach the explain model.');
-  } finally {
-    clearTimeout(timer);
   }
   if (!res.ok) {
     const isModelIssue = res.status === 404 || res.status === 400 || res.status >= 500;
@@ -449,7 +443,7 @@ export async function generateExplanation(me, docRow, { quote, heading, kind, qu
   const rulesText = rules.map((r) => `- ${r.text}`).join('\n');
   let result;
   try {
-    result = await callOpenAI({ docTitle, heading: realHeading, section, quote: anchorQuote, kind, question, rulesText });
+    result = await callOpenAI({ me, docTitle, heading: realHeading, section, quote: anchorQuote, kind, question, rulesText });
   } finally {
     await reservation.commit().catch(() => {});
   }
@@ -625,7 +619,7 @@ export async function regenerateCard(me, id, docRow) {
   let result;
   try {
     result = await callOpenAI({
-      docTitle, heading: existing.anchor_heading, section, quote: existing.anchor_quote, kind: existing.kind, question: existing.question,
+      me, docTitle, heading: existing.anchor_heading, section, quote: existing.anchor_quote, kind: existing.kind, question: existing.question,
       rulesText, previousAnswer: existing.answer || '',
     });
   } finally {
