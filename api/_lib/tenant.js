@@ -26,7 +26,7 @@
 import { sessionUid, sessionIssuedAt, rejectSession, sessionRejected, safeHexEqual } from './session.js';
 import { sanitizeSvg, SvgRejected } from './svg-sanitize.js';
 
-export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media', 'mdshare_oauth_codes'];
+export const USER_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify', 'mdshare_agent_tokens', 'mdshare_events', 'mdshare_reads', 'mdshare_feedback', 'mdshare_skins', 'mdshare_skin_generates', 'mdshare_topics', 'mdshare_doc_topics', 'mdshare_doc_embeddings', 'mdshare_doc_structure', 'mdshare_structure_generates', 'mdshare_quiz_results', 'mdshare_rules', 'mdshare_inline_cards', 'mdshare_inline_card_generates', 'mdshare_media', 'mdshare_oauth_codes', 'mdshare_abuse_reports'];
 export const CONTENT_TABLES = ['mdshare_pastes', 'mdshare_diagrams', 'mdshare_archify'];
 // media-2026-12-09: mdshare_media needs an unscoped-by-id lookup (readForView, for GET
 // /api/media/:id -- visibility comes from the LINKED DOCUMENT, checked by api/_lib/media.js, not
@@ -591,6 +591,72 @@ export function withTimeout(promise, ms, fallback) {
       () => { clearTimeout(timer); resolve(fallback); },
     );
   });
+}
+
+// ---------- Abuse reports (migration 036) ----------
+// A public page's "Report" form files a row owned by the SITE OWNER (user #1), who alone receives and
+// reads them. The reporter is anonymous, so the insert goes in through the insert-only anonymous
+// principal (it can write, never read); every read and update below is scoped to user #1 like any
+// other user table. Only api/_lib/abuse.js calls these, and only these four functions name the table
+// (invariant "abuse-reports-safe"). A report stores a keyed hash of the reporter's address, never the
+// address (api/_lib/abuse.js ipKey/keyedHash).
+const ABUSE = 'mdshare_abuse_reports';
+const ABUSE_INBOX = principal(SITE_OWNER_UID, 'abuse-inbox'); // never exported: the system's own view of user #1's reports
+const ABUSE_STATUSES = ['taken_down', 'auto_unpublished', 'dismissed'];
+const ABUSE_COLUMNS = 'id,doc_kind,doc_id,author_id,reason,note,status,created_at,handled_at';
+
+// File one report. `row`: { id, doc_kind, doc_id, author_id, reason, note, ip_hash } (owner_id is never part of it).
+export async function addAbuseReport(row) {
+  const [made] = await insertOwned(ABUSE, ANON_CREATE, row, { returning: true });
+  return made || null;
+}
+
+// Reports for one document since `sinceIso`: id, ip_hash, status, created_at only (the threshold count).
+export async function abuseReportsForDoc(kind, docId, sinceIso) {
+  const me = ABUSE_INBOX;
+  if (!isValidId(docId)) return [];
+  const res = await request(ABUSE, `${ownerFilter(me)}&doc_kind=eq.${encodeURIComponent(kind)}&doc_id=eq.${encodeURIComponent(docId)}&created_at=gte.${encodeURIComponent(sinceIso)}&select=id,ip_hash,status,created_at&order=created_at.desc&limit=200`);
+  if (!res.ok) throw new Error(`Supabase select ${ABUSE} failed: ${res.status}`);
+  return rowsOf(res);
+}
+
+// Reports one reporter (a keyed ip hash) filed since `sinceIso`: the per-IP daily cap and the same-document check.
+export async function abuseReportsFromIp(ipHash, sinceIso) {
+  const me = ABUSE_INBOX;
+  const res = await request(ABUSE, `${ownerFilter(me)}&ip_hash=eq.${encodeURIComponent(ipHash)}&created_at=gte.${encodeURIComponent(sinceIso)}&select=id,doc_kind,doc_id&limit=200`);
+  if (!res.ok) throw new Error(`Supabase select ${ABUSE} failed: ${res.status}`);
+  return rowsOf(res);
+}
+
+// The owner's Inbox: open reports and the recent auto-unpublished ones, newest first. The owner's own session only.
+export async function openAbuseReports(me, { limit = 100 } = {}) {
+  if (!isAdmin(me)) throw new Refused(403, 'Owner only');
+  const n = Math.min(Math.max(1, Math.floor(limit) || 1), 200);
+  const res = await request(ABUSE, `${ownerFilter(me)}&status=in.(open,auto_unpublished)&select=${ABUSE_COLUMNS}&order=created_at.desc&limit=${n}`);
+  if (!res.ok) throw new Error(`Supabase select ${ABUSE} failed: ${res.status}`);
+  return rowsOf(res);
+}
+
+// One report by id, for the owner's takedown click. The owner's own session only; null when missing.
+export async function abuseReportById(me, id) {
+  if (!isAdmin(me)) throw new Refused(403, 'Owner only');
+  if (!isValidId(id)) return null;
+  const res = await request(ABUSE, `${ownerFilter(me)}&id=eq.${encodeURIComponent(id)}&select=${ABUSE_COLUMNS}`);
+  if (!res.ok) throw new Error(`Supabase select ${ABUSE} failed: ${res.status}`);
+  return (await rowsOf(res))[0] || null;
+}
+
+// Close every OPEN report on one document: `actor` is the owner's session (takedown, dismiss) or the string
+// 'auto' (the 3-distinct-IP threshold, status auto_unpublished only). Returns how many rows changed.
+export async function settleAbuseReports(actor, kind, docId, status) {
+  if (!ABUSE_STATUSES.includes(status)) throw new Error(`settleAbuseReports: unknown status ${status}`);
+  if (actor === 'auto' ? status !== 'auto_unpublished' : (!isAdmin(actor) || status === 'auto_unpublished')) throw new Refused(403, 'Owner only');
+  if (!isValidId(docId)) return 0;
+  // A dismissal also closes rows the threshold already auto-unpublished ("got it"); every other close takes only open ones.
+  const from = status === 'dismissed' ? 'in.(open,auto_unpublished)' : 'eq.open';
+  const r = await patchOwned(ABUSE, ABUSE_INBOX, `doc_kind=eq.${encodeURIComponent(kind)}&doc_id=eq.${encodeURIComponent(docId)}&status=${from}`, { status, handled_at: new Date().toISOString() });
+  if (!r.ok) throw new Error(`settling abuse reports failed: ${r.error}`);
+  return r.rows.length;
 }
 
 // ---------- Accounts (mdshare_users and the stats rpc; ACCOUNTS) ----------

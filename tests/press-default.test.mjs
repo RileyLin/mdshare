@@ -76,7 +76,7 @@ test('MDSHARE_DEFAULT_SHELL reverts server-rendered pages without a code change'
 // /enter is excluded on purpose: it may read nothing but its fragment (invariant entry-secret-hashed).
 test('static public/*.html pages carry an identical copy of the boot + the press CSS', () => {
   const want = `<script>(${shellBootFn.toString()})();</script>`;
-  for (const f of ['index', 'guide', 'agents', 'privacy']) {
+  for (const f of ['index', 'guide', 'agents', 'privacy', 'terms']) {
     const s = fs.readFileSync(path.join(ROOT, 'public', `${f}.html`), 'utf8');
     assert.ok(s.includes(want), `${f}.html: its press-shell block is stale; re-copy shellBootFn from api/_lib/ui.js between the press-shell:begin/end markers`);
     assert.ok(s.includes(`<meta name="mds-shell" content="page" data-default="${DEFAULT_SHELL}">`), `${f}.html: data-default must equal DEFAULT_SHELL (${DEFAULT_SHELL})`);

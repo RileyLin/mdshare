@@ -4128,6 +4128,163 @@ async function runPrivacyPage(ctx, ok) {
   }
 }
 
+// ===== Abuse reports + terms (launch-2026-12-11 P2) =====
+// A reader of a public page reports it (no account), the owner unpublishes from the Inbox, three distinct
+// reporters unpublish a page automatically, and /terms reads at both sizes. Screenshots: e2e/proof/abuse-report-*.png.
+async function runAbuseReport(ctx, ok) {
+  const far = '2999-01-01T00:00:00Z';
+  ctx.sb.seed('mdshare_users', { id: 2, label: 'Bea' });
+  const mkDoc = (id, extra = {}) => ctx.sb.seed('mdshare_pastes', { id, owner_id: 2, title: id, content: `# A page by Bea\n\nThis is ${id}. Buy my pills at example.test.`, is_public: true, pinned: true, expires_at: far, ...extra });
+  const shot = (page, name, opts = {}) => page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-${name}.png`), ...opts });
+  const reports = () => ctx.sb.tables.mdshare_abuse_reports;
+  const publicState = (id) => ctx.sb.tables.mdshare_pastes.find((r) => r.id === id).is_public;
+  let n = 0;
+  const combos = [];
+  for (const width of [390, 1280]) for (const theme of ['light', 'dark']) combos.push({ width, theme, id: `abuseDoc${width}${theme[0]}`, ip: `203.0.113.${++n}` });
+
+  // 1. Reader: footer link -> form -> submit, in all four combinations.
+  for (const c of combos) {
+    mkDoc(c.id);
+    await withContext(ctx, async (context) => {
+      if (c.theme === 'dark') await context.addInitScript(() => { if (location.protocol.startsWith('http')) localStorage.setItem('mdshare-theme', 'dark'); });
+      const page = await openAnon(ctx, context, `/v/${c.id}`);
+      await waitRendered(page);
+      const tag = `${c.width}px ${c.theme}`;
+      ok(await page.isVisible('#report-link'), `${tag}: a reader of a public page sees the Report link in the footer`);
+      ok(await page.isVisible('.doc-footer a[href="/terms"]'), `${tag}: the footer also links Terms`);
+      const geo = await page.evaluate(() => { const a = document.getElementById('report-link').getBoundingClientRect(); return { w: a.width, h: a.height, overflow: document.documentElement.scrollWidth - innerWidth }; });
+      ok(geo.overflow <= 0, `${tag}: no horizontal overflow with the footer links (${geo.overflow}px)`);
+      await page.locator('.doc-footer').scrollIntoViewIfNeeded();
+      await shot(page, `footer-${c.width}-${c.theme}`);
+      await page.click('#report-link');
+      await page.waitForSelector('#report-form', { timeout: 5000 });
+      ok(new URL(page.url()).pathname === '/report', `${tag}: the link opens the report form (${page.url()})`);
+      const form = await page.evaluate(() => ({ radios: document.querySelectorAll('input[name="reason"]').length, ext: [...document.querySelectorAll('script[src]')].filter((s) => /^https?:/.test(s.getAttribute('src'))).length, overflow: document.documentElement.scrollWidth - innerWidth, hasLogin: !!document.getElementById('pwd') }));
+      ok(form.radios === 5 && form.ext === 0 && !form.hasLogin, `${tag}: five reasons, no sign-in, no third-party script (${JSON.stringify(form)})`);
+      ok(form.overflow <= 0, `${tag}: no horizontal overflow on the form (${form.overflow}px)`);
+      const contrast = await themeContrast(page);
+      ok(contrast.worst.r >= 4.5, `${tag}: the form passes WCAG AA (worst ${contrast.worst.pair} ${contrast.worst.r}:1)`);
+      await shot(page, `form-${c.width}-${c.theme}`);
+      await page.check('input[name="reason"][value="spam"]');
+      await page.fill('#report-note', 'Selling pills');
+      await Promise.all([page.waitForSelector('#report-thanks', { timeout: 5000 }), page.click('#report-submit')]);
+      ok(/Thanks, we got your report/.test(await page.textContent('main')), `${tag}: the submit answers with a thank-you`);
+      await shot(page, `thanks-${c.width}-${c.theme}`);
+    }, { viewport: { width: c.width, height: c.width <= 430 ? 844 : 900 }, colorScheme: c.theme, extraHTTPHeaders: { 'x-vercel-forwarded-for': c.ip }, ...(c.width <= 430 ? { isMobile: true, hasTouch: true } : {}), reducedMotion: 'reduce' });
+  }
+  ok(reports().length === 4 && reports().every((r) => r.status === 'open' && r.author_id === 2 && r.ip_hash.length === 32), 'four reports stored, open, hashed, filed against the author');
+  ok(!JSON.stringify(ctx.sb.tables).includes('203.0.113.'), 'no raw address is stored anywhere');
+  ok(combos.every((c) => publicState(c.id) === true), 'one report each does not unpublish anything');
+
+  // 2. Not shown: to the owner of the page, on a private page, or when the owner previews as a reader.
+  mkDoc('abusePriv01', { is_public: false });
+  ctx.sb.seed('mdshare_pastes', { id: 'abuseOwn001', owner_id: 1, title: 'mine', content: '# Mine\n\ntext', is_public: true, pinned: true, expires_at: far });
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, '/v/abuseOwn001');
+    await waitRendered(page);
+    ok((await page.locator('#report-link').count()) === 0, 'the owner of a public page does not see Report');
+    await gotoResilient(page, `${ctx.serverUrl}/v/abuseOwn001?as=reader`, { waitUntil: 'load' });
+    await waitRendered(page);
+    ok((await page.locator('#report-link').count()) === 0, 'not even when previewing as a reader');
+    const priv = await openAnon(ctx, context, '/report?type=paste&id=abusePriv01');
+    ok(/can.t be reported/.test(await priv.textContent('main')), 'the report form refuses a private page');
+  });
+  const ownForm = await fetch(`${ctx.serverUrl}/report?type=paste&id=abuseOwn001`, { headers: { cookie: ctx.ownerCookie } });
+  ok(ownForm.status === 404, "the owner can't open the form for their own page");
+
+  // 3. Owner Inbox: the reports are there, one click unpublishes.
+  for (const c of [{ width: 390, theme: 'light' }, { width: 1280, theme: 'dark' }, { width: 1280, theme: 'light' }, { width: 390, theme: 'dark' }]) {
+    await withContext(ctx, async (context) => {
+      if (c.theme === 'dark') await context.addInitScript(() => { if (location.protocol.startsWith('http')) localStorage.setItem('mdshare-theme', 'dark'); });
+      const page = await openOwner(ctx, context, '/inbox');
+      await page.waitForSelector('#abuse-reports .abuse-item', { timeout: 5000 });
+      const tag = `${c.width}px ${c.theme}`;
+      const info = await page.evaluate(() => ({ items: document.querySelectorAll('#abuse-reports .abuse-item').length, acts: [...document.querySelectorAll('#abuse-reports .abuse-item:first-of-type [data-act]')].map((b) => b.dataset.act), overflow: document.documentElement.scrollWidth - innerWidth }));
+      ok(info.items === 4 && ['takedown', 'dismiss', 'disable'].every((a) => info.acts.includes(a)), `${tag}: the Inbox lists each reported page with Unpublish, Dismiss and Disable (${JSON.stringify(info)})`);
+      ok(info.overflow <= 0, `${tag}: no horizontal overflow in the Inbox (${info.overflow}px)`);
+      await page.locator('#abuse-reports').scrollIntoViewIfNeeded();
+      await shot(page, `inbox-${c.width}-${c.theme}`);
+    }, { viewport: { width: c.width, height: c.width <= 430 ? 844 : 900 }, colorScheme: c.theme, ...(c.width <= 430 ? { isMobile: true, hasTouch: true } : {}), reducedMotion: 'reduce' });
+  }
+  const target = combos[3];
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, '/inbox');
+    await page.waitForSelector('#abuse-reports .abuse-item', { timeout: 5000 });
+    const item = page.locator(`#abuse-reports .abuse-item:has(a[href="/v/${target.id}"])`);
+    await item.locator('[data-act="takedown"]').click();
+    await page.waitForFunction((id) => /Unpublished/.test(document.querySelector(`#abuse-reports .abuse-item:has(a[href="/v/${id}"]) .abuse-status`)?.textContent || ''), target.id, { timeout: 5000 });
+    ok(publicState(target.id) === false, 'one click on Unpublish makes the page private');
+    ok(reports().find((r) => r.doc_id === target.id).status === 'taken_down', 'its reports are closed as taken_down');
+    ok(combos.slice(0, 3).every((c) => publicState(c.id) === true), "the other reported pages are untouched");
+    const gone = await fetch(`${ctx.serverUrl}/v/${target.id}`);
+    ok(gone.status === 401, 'an anonymous reader now gets the same answer as for any private page');
+    // The disable link is the existing kill switch.
+    const disable = page.locator(`#abuse-reports .abuse-item:has(a[href="/v/${combos[0].id}"]) [data-act="disable"]`);
+    await disable.click();
+    await page.waitForFunction(() => /Account disabled/.test(document.querySelector('#abuse-reports')?.textContent || ''), null, { timeout: 5000 });
+    const gate = await fetch(`${ctx.serverUrl}/v/${combos[1].id}`);
+    ok(gate.status === 401, "disabling the author's account hides all of their pages at once (the existing kill switch)");
+    await shot(page, 'inbox-after-takedown');
+  }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+
+  // 4. Automatic: three distinct reporters unpublish one page (a different author, so the disabled one above doesn't interfere).
+  ctx.sb.seed('mdshare_users', { id: 3, label: 'Cy' });
+  for (const id of ['autoTarget1', 'autoBystand']) ctx.sb.seed('mdshare_pastes', { id, owner_id: 3, title: id, content: `# ${id}\n\ntext`, is_public: true, pinned: true, expires_at: far });
+  const post = (id, ip, reason = 'phishing') => fetch(`${ctx.serverUrl}/report`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'x-vercel-forwarded-for': ip }, body: new URLSearchParams({ id, type: 'paste', reason }).toString() });
+  for (const ip of ['198.51.100.21', '198.51.100.22']) ok((await post('autoTarget1', ip)).status === 200, `report from ${ip} accepted`);
+  ok(publicState('autoTarget1') === true, 'two distinct reporters: still public');
+  ok((await post('autoTarget1', '198.51.100.21')).status === 200 && publicState('autoTarget1') === true, 'the same address again is not a third reporter');
+  ok((await post('autoTarget1', '198.51.100.23', 'harassment')).status === 200, 'the third distinct reporter is accepted');
+  ok(publicState('autoTarget1') === false, 'the third distinct reporter unpublishes it automatically');
+  ok(publicState('autoBystand') === true, "the same author's other page stays public");
+  ok(ctx.sb.tables.mdshare_events.some((e) => e.kind === 'abuse_report' && e.detail && e.detail.auto === true), 'the owner gets an abuse_report event for the automatic unpublish');
+  await withContext(ctx, async (context) => {
+    const page = await openOwner(ctx, context, '/inbox');
+    await page.waitForSelector('#abuse-reports .abuse-item.auto', { timeout: 5000 });
+    ok(/auto-unpublished/.test(await page.textContent('#abuse-reports .abuse-item.auto')), 'the Inbox shows the automatic unpublish');
+    await shot(page, 'inbox-auto');
+  }, { viewport: { width: 1280, height: 900 }, reducedMotion: 'reduce' });
+
+  // 5. Rate limit by address: the sixth report from one address in an hour is refused.
+  const spamIp = '198.51.100.99';
+  const spamDocs = ['rl1', 'rl2', 'rl3', 'rl4', 'rl5', 'rl6'].map((id) => { ctx.sb.seed('mdshare_pastes', { id: `rateLimit${id}`, owner_id: 3, title: id, content: `# ${id}\n\ntext`, is_public: true, pinned: true, expires_at: far }); return `rateLimit${id}`; });
+  const statuses = [];
+  for (const id of spamDocs) statuses.push((await post(id, spamIp, 'spam')).status);
+  ok(statuses.slice(0, 5).every((s) => s === 200) && statuses[5] === 429, `one address: five reports an hour, the sixth is a 429 (${statuses.join(',')})`);
+}
+
+async function runTermsPage(ctx, ok) {
+  const home = await (await fetch(`${ctx.serverUrl}/`)).text();
+  ok(/href="\/privacy">Privacy<\/a><a href="\/terms">Terms<\/a>/.test(home), 'the home footer links Terms right next to Privacy');
+  const settings = await (await fetch(`${ctx.serverUrl}/settings`, { headers: { cookie: ctx.ownerCookie } })).text();
+  ok(settings.includes('href="/terms"'), 'Settings links to /terms');
+  const en = await (await fetch(`${ctx.serverUrl}/terms.en.md`)).text();
+  const zh = await (await fetch(`${ctx.serverUrl}/terms.zh.md`)).text();
+  ok(/not allowed|isn.t allowed/.test(en) && /disable accounts/.test(en) && /No warranty/.test(en), '/terms.en.md covers what is not allowed, account disabling and no warranty');
+  ok(zh.includes('\u6761\u6b3e') || zh.startsWith('# \u6761\u6b3e'), '/terms.zh.md is the Chinese source');
+  for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+    for (const theme of ['light', 'dark']) {
+      await withContext(ctx, async (context) => {
+        if (theme === 'dark') await context.addInitScript(() => { if (location.protocol.startsWith('http')) localStorage.setItem('mdshare-theme', 'dark'); });
+        const page = await openAnon(ctx, context, '/terms');
+        await page.waitForSelector('#content h1', { timeout: 5000 });
+        const tag = `${viewport.width}px ${theme}`;
+        const r = await page.evaluate(() => ({ h1: document.querySelector('#content h1').textContent, lang: document.documentElement.lang, overflow: document.documentElement.scrollWidth - innerWidth, h2: [...document.querySelectorAll('#content h2')].map((h) => h.textContent) }));
+        ok(r.h1 === 'Terms' && r.lang === 'en' && r.h2.length >= 6, `${tag}: /terms renders English through mdshare itself (${JSON.stringify(r.h2)})`);
+        ok(r.overflow <= 0, `${tag}: no horizontal overflow (${r.overflow}px)`);
+        const c1 = await themeContrast(page);
+        ok(c1.worst.r >= 4.5 && c1.body >= 4.5, `${tag}: every text colour passes WCAG AA (worst ${c1.worst.pair} ${c1.worst.r}:1)`);
+        await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-en-${viewport.width}-${theme}.png`) });
+        await page.click('#terms-lang-switch [data-lang="zh"]');
+        await page.waitForFunction(() => document.querySelector('#content h1')?.textContent === '\u6761\u6b3e', null, { timeout: 5000 });
+        const z = await page.evaluate(() => ({ lang: document.documentElement.lang, overflow: document.documentElement.scrollWidth - innerWidth, path: location.pathname }));
+        ok(z.lang === 'zh' && z.path === '/terms' && z.overflow <= 0, `${tag}: switching to \u4e2d\u6587 swaps the content in place (${JSON.stringify(z)})`);
+        await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, `-zh-${viewport.width}-${theme}.png`) });
+      }, { viewport, reducedMotion: 'reduce', isMobile: viewport.width < 600, hasTouch: viewport.width < 600 });
+    }
+  }
+}
+
 async function runShells(ctx, ok) {
   const d = await seedDiagram(ctx.serverUrl, { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#222"/></svg>', title: 'Shell diagram' });
   await withContext(ctx, async (context) => {
@@ -9361,6 +9518,8 @@ const RUNNERS = {
   'agents-page': runAgentsPage,
   'guide-llms': runGuideAndLlms,
   'privacy-page': runPrivacyPage,
+  'abuse-report': runAbuseReport,
+  'terms-page': runTermsPage,
   'shells-and-errors': runShells,
   'cross-user': runCrossUser,
   'signup-flow': runSignupFlow,

@@ -70,6 +70,14 @@
       "destination": "/privacy.html"
     },
     {
+      "source": "/terms",
+      "destination": "/terms.html"
+    },
+    {
+      "source": "/report",
+      "destination": "/api/render?kind=report"
+    },
+    {
       "source": "/enter",
       "destination": "/enter.html"
     },

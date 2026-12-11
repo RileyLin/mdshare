@@ -5,7 +5,8 @@
 // from /api/doc?action=inbox|done (see /assets/inbox.js), /api/pastes, /api/pin, /api/auth (see
 // /assets/library.js); this handler only renders the shell.
 import { checkAuthAndRefresh } from './auth.js';
-import { sessionOwner, SITE_OWNER_UID } from './_lib/tenant.js';
+import { sessionOwner, isAdmin, SITE_OWNER_UID } from './_lib/tenant.js';
+import { inboxSectionHtml, inboxReports } from './_lib/abuse.js';
 import { head, header, libraryNav, toast, scripts, loginPage, CSP_PAGE, ASSET_V, esc, jsonForScript } from './_lib/ui.js';
 import { withErrors } from './_lib/events.js';
 import { ALLOWED_SCOPES, SCOPE_UI } from './_lib/agent-tokens.js';
@@ -261,7 +262,7 @@ const SETTINGS = (owner) => `<main class="page" id="settings">
     <section class="set-card">
       <h2>Session</h2>
       <div class="set-row"><span class="lbl">Signed in${owner ? ' as the owner' : ''}<small>Signing out only affects this browser.</small></span><button class="btn" type="button" id="btn-signout">Sign out</button></div>
-      <p class="usage"><a href="/privacy">Privacy — what we store, where, and who can see it</a></p>
+      <p class="usage"><a href="/privacy">Privacy — what we store, where, and who can see it</a> · <a href="/terms">Terms — what is and isn't allowed</a></p>
     </section>
   </div>
 </main>`;
@@ -276,7 +277,10 @@ async function handler(req, res) {
   const view = req.query && req.query.view;
   const me = sessionOwner(req, res);
   if (view === 'inbox') {
-    return res.status(200).send(shell({ current: 'inbox', title: 'Inbox', body: INBOX, scriptList: ['app', 'inbox'], extraHead: `<link rel="stylesheet" href="/assets/inbox.css?v=${ASSET_V}">` }));
+    // The site owner also gets the abuse reports (api/_lib/abuse.js); nobody else's Inbox has the section.
+    const reports = isAdmin(me) ? await inboxReports(me) : null;
+    const body = reports ? INBOX.replace('<div class="inbox-digest"', `${inboxSectionHtml(reports)}\n  <div class="inbox-digest"`) : INBOX;
+    return res.status(200).send(shell({ current: 'inbox', title: 'Inbox', body, scriptList: reports ? ['app', 'inbox', 'abuseInbox'] : ['app', 'inbox'], extraHead: `<link rel="stylesheet" href="/assets/inbox.css?v=${ASSET_V}">` }));
   }
   if (view === 'shelf') {
     return res.status(200).send(shell({ current: 'shelf', title: 'Bookshelf', body: SHELF, pressShell: true, scriptList: ['app', 'shelf', 'pressShell'], extraHead: `<link rel="stylesheet" href="/assets/shelf.css?v=${ASSET_V}">` }));

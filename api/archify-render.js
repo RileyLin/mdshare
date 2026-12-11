@@ -14,6 +14,7 @@ import { isVisible, viewerOwns, isKept, setPrivacyHeaders, notVisibleHtml } from
 import { readForView } from './_lib/tenant.js';
 import { head, header, ownerControls, readerControls, toast, dataBlock, scripts, CSP_PAGE, unavailablePage, messagePage, esc } from './_lib/ui.js';
 import { withErrors } from './_lib/events.js';
+import { docFooterLinks } from './_lib/abuse.js';
 
 function chrome({ id, row, owner }) {
   const title = row.title || 'Diagram';
@@ -24,12 +25,13 @@ function chrome({ id, row, owner }) {
   return { title, crumbs, right, data };
 }
 
-function wrapperPage({ id, row, owner }) {
+function wrapperPage({ id, row, owner, viewerOwner }) {
   const c = chrome({ id, row, owner });
   return `${head({ title: `${c.title} — mdshare` })}
 <body class="frame-shell">
 ${header({ crumbs: c.crumbs, right: c.right })}
 <iframe id="diagram-frame" src="/api/archify-html?id=${encodeURIComponent(id)}" sandbox="allow-scripts" referrerpolicy="no-referrer" loading="lazy" title="${esc(c.title)}"></iframe>
+<footer class="frame-foot">${docFooterLinks({ kind: 'archify', id, isPublic: row.is_public === true, owner: viewerOwner })}</footer>
 ${toast()}
 ${dataBlock(c.data)}
 ${scripts(['app'])}
@@ -70,7 +72,7 @@ async function handler(req, res) {
     return res.status(200).send(missingHtmlPage({ id, row }));
   }
 
-  return res.status(200).send(wrapperPage({ id, row, owner: authed && req.query.as !== 'reader' }));
+  return res.status(200).send(wrapperPage({ id, row, owner: authed && req.query.as !== 'reader', viewerOwner: authed }));
 }
 
 export default withErrors('archify-render', handler);

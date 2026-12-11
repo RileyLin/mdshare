@@ -1705,6 +1705,42 @@ const checks = [
       return errs;
     },
   },
+  {
+    id: 'abuse-reports-safe',
+    why: 'Launch P2 (2026-12-11): anyone can file a report on a public page, and three distinct reporters unpublish it, so the path must stay narrow. Only tenant.js and api/_lib/abuse.js name the table; unpublishing goes through pin.js patchVisibility (the Share toggle\'s own write), never a second is_public write; the intake rate-limits by client address and stores a keyed hash, never the address; the form page runs no script; the Report link is only for a public page and a non-owner; and only the owner\'s session reads or acts on reports.',
+    run() {
+      const errs = [];
+      const F = 'api/_lib/abuse.js', T = 'api/_lib/tenant.js';
+      if (!exists(F)) return [`${F} is missing.`];
+      const code = (f) => read(f).split('\n').filter((l) => !isCommentLine(l)).join('\n');
+      for (const f of apiFiles()) if (f !== T && f !== F && /mdshare_abuse_reports/.test(code(f))) errs.push(`${f}: the abuse table is named only in ${T} (four abuse functions) and ${F}.`);
+      const a = code(F);
+      if (/mdshare_abuse_reports/.test(a)) errs.push(`${F}: go through the tenant.js abuse functions (addAbuseReport, abuseReportsForDoc, abuseReportsFromIp, openAbuseReports, abuseReportById, settleAbuseReports), not the table.`);
+      if (!/import \{ patchVisibility \} from '\.\.\/pin\.js';/.test(a) || !/return patchVisibility\(table, rowOwner\(row\), id, \{ is_public: false \}\);/.test(a)) errs.push(`${F}: unpublishDoc() must end with \`return patchVisibility(table, rowOwner(row), id, { is_public: false });\` (api/pin.js, scoped to that one document's own owner).`);
+      if (/\b(patchOwned|insertOwned|deleteOwned|insertManyOwned|fetch)\(/.test(a)) errs.push(`${F}: no direct writes or fetches; use the named tenant.js functions and patchVisibility.`);
+      a.split('\n').forEach((l, i) => { if (/\bis_public\b/.test(l) && !/is_public (?:===|!==) true|isPublic === true|patchVisibility\(table, rowOwner\(row\), id, \{ is_public: false \}\)|select|readForView/.test(l) && !/'is_public,expires_at'/.test(l)) errs.push(`${F}:${i + 1}: is_public is only ever read here or set to false through patchVisibility ("${l.trim()}").`); });
+      if (!/rateLimiter\(/.test(a) || !/REPORT_LIMIT\.check\(clientIp\(req\)\)/.test(a)) errs.push(`${F}: the report intake must call REPORT_LIMIT.check(clientIp(req)).`);
+      if (!/keyedHash\('abuse-ip', ipKey\(clientIp\(req\)\)\)/.test(a)) errs.push(`${F}: the reporter is stored only as keyedHash('abuse-ip', ipKey(clientIp(req))), never the address.`);
+      if (/ip_hash:(?!\s*ipHash\b)/.test(a) || /\bip:\s/.test(a)) errs.push(`${F}: a report row carries ip_hash: ipHash only; no raw address field.`);
+      const form = (/function formPage\([^)]*\) \{\n([\s\S]*?)\n\}/.exec(a) || [])[1] || '';
+      if (!form || /<script|<iframe|https?:\/\//i.test(form)) errs.push(`${F}: the report form page loads no script, frame or third-party URL.`);
+      const links = (/export function docFooterLinks\([^)]*\) \{\n([\s\S]*?)\n\}/.exec(a) || [])[1] || '';
+      if (!/isPublic === true && !owner/.test(links)) errs.push(`${F}: docFooterLinks() shows Report only when \`isPublic === true && !owner\`.`);
+      if (!/if \(crossSite\(req\)\) return done\(403/.test(a)) errs.push(`${F}: fileReport() refuses a browser post from another site first (crossSite(req) -> 403), or a page elsewhere could turn its visitors into distinct reporters.`);
+      if (!/reportable\(req, res, kind, body\.id\)/.test(a) || !/row\.is_public !== true \|\| viewerOwns\(row, req, res\)/.test(a)) errs.push(`${F}: a report is accepted only for a public, visible document the reporter does not own (reportable()).`);
+      const t = read(T);
+      for (const fn of ['openAbuseReports', 'abuseReportById']) if (!new RegExp(`export async function ${fn}\\(me[^)]*\\) \\{\\n\\s*if \\(!isAdmin\\(me\\)\\) throw new Refused\\(403`).test(t)) errs.push(`${T}: ${fn}() starts with \`if (!isAdmin(me)) throw new Refused(403, ...)\` (only user #1's session reads reports).`);
+      if (!/export async function settleAbuseReports\(actor, kind, docId, status\) \{[\s\S]*?actor === 'auto' \? status !== 'auto_unpublished' : \(!isAdmin\(actor\)/.test(t)) errs.push(`${T}: settleAbuseReports() accepts only the owner's session or the 'auto' threshold, and 'auto' may only set auto_unpublished.`);
+      if (/addAbuseReport[\s\S]{0,200}insertOwned\(ABUSE, (?!ANON_CREATE)/.test(t)) errs.push(`${T}: addAbuseReport() inserts through the insert-only anonymous principal (ANON_CREATE), which can write and never read.`);
+      const au = read('api/auth.js');
+      const act = (/async function abuseAction\(req, res, body, act\) \{\n([\s\S]*?)\n\}/.exec(au) || [])[1] || '';
+      if (!/^\s*const me = sessionOwner\(req, res\);\n\s*if \(!isAdmin\(me\)\) return res\.status\(me \? 403 : 401\)/.test(act)) errs.push("api/auth.js: abuseAction() starts with `const me = sessionOwner(req, res); if (!isAdmin(me)) return res.status(me ? 403 : 401)...` (the owner's session, not a token).");
+      for (const f of apiFiles()) lines(f).forEach((l, i) => { if (!isCommentLine(l) && !/^import /.test(l) && /\b(takedownReport|dismissReport)\b/.test(l) && f !== 'api/auth.js' && f !== F) errs.push(`${f}:${i + 1}: takedownReport/dismissReport only from api/auth.js abuseAction().`); });
+      const render = code('api/render.js');
+      if (!/req\.query\.kind === 'report'\) return reportRoute\(req, res\)/.test(render)) errs.push('api/render.js: /report is served by reportRoute (no thirteenth function).');
+      return errs;
+    },
+  },
 ];
 
 let failed = 0;

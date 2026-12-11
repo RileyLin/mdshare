@@ -1259,6 +1259,43 @@
     ]
   },
   {
+    "id": "abuse-report",
+    "name": "Report a public page, owner takedown, auto-unpublish (/report, /inbox)",
+    "path": "/v/:id -> /report -> /inbox",
+    "steps": [
+      "open a public page as a reader (390 + 1280, light + dark) and click Report in the footer",
+      "pick a reason, add a note, send",
+      "as the owner open /inbox: reports listed, click Unpublish, then Disable author's account",
+      "three distinct addresses report one page",
+      "one address files six reports"
+    ],
+    "assertions": [
+      "Report is in the footer of a public page for a reader, never for its owner (also not under ?as=reader), and the form refuses private and own pages",
+      "the form needs no sign-in, loads no third-party script, has five reasons, no overflow, WCAG AA in light and dark",
+      "a report is stored with a keyed hash of the address, never the address",
+      "the owner Inbox lists each reported page with Unpublish, Dismiss and Disable author; Unpublish makes the page private at once; Disable uses the existing kill switch",
+      "three distinct reporters unpublish only that page, write an abuse_report event, and the Inbox shows it",
+      "the sixth report from one address in an hour is a 429"
+    ]
+  },
+  {
+    "id": "terms-page",
+    "name": "Terms page (/terms, English + 中文)",
+    "path": "/terms, /terms.en.md, /terms.zh.md",
+    "steps": [
+      "open /terms",
+      "switch to 中文",
+      "switch theme to dark",
+      "check home footer + Settings links"
+    ],
+    "assertions": [
+      "a static page like /privacy (no new api function), English and Chinese toggled client-side",
+      "the home footer links Terms next to Privacy; Settings links /terms",
+      "no horizontal overflow at 390px or 1280px, light or dark",
+      "every text colour passes WCAG AA"
+    ]
+  },
+  {
     "id": "rules-flow",
     "name": "Corrections become rules (step 5): propose -> question card -> answer -> submit -> active in the Rules view",
     "path": "/v/:id (proposals doc) -> /settings",

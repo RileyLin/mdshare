@@ -2,7 +2,7 @@
 // card, and message pages. Visual styles live in /assets/mdshare.css; behaviour in /assets/app.js.
 // Underscore directory: not a Vercel function.
 
-export const ASSET_V = '20261210pd1dg1rm';
+export const ASSET_V = '20261211abuse1';
 
 export function esc(s) {
   return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -239,6 +239,8 @@ export function scripts(list) {
     // for the owner).
     qcards: `/assets/question-cards.js?v=${ASSET_V}`,
     inbox: `/assets/inbox.js?v=${ASSET_V}`,
+    // The owner's Inbox "Reports" buttons (Unpublish / Dismiss / Disable author), first-party, owner pages only.
+    abuseInbox: `/assets/abuse-inbox.js?v=${ASSET_V}`,
     modes: `/assets/reading-modes.js?v=${ASSET_V}`,
     // Inline answer cards (migration 030, 2026-12-07): renders every viewer's embedded `cards`
     // data (owner: active + 旧卡片; reader: public-only active), and -- owner pages only, gated the

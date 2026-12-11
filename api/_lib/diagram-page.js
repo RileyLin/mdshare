@@ -7,8 +7,9 @@
 import { isVisible, viewerOwns, isKept, setPrivacyHeaders, notVisibleHtml } from './access.js';
 import { readForView } from './tenant.js';
 import { head, header, ownerControls, readerControls, toast, dataBlock, scripts, CSP_PAGE, unavailablePage, esc } from './ui.js';
+import { docFooterLinks } from './abuse.js';
 
-function diagramPage({ id, row, owner }) {
+function diagramPage({ id, row, owner, viewerOwner }) {
   const title = row.title || 'Diagram';
   const crumbs = owner ? `<a href="/dashboard">Library</a><span class="sep">›</span><b id="crumb-title">${esc(title)}</b>` : `<b id="crumb-title">${esc(title)}</b>`;
   const right = owner ? ownerControls({ kind: 'diagram', id, downloadable: false }) : readerControls();
@@ -25,7 +26,7 @@ ${header({ crumbs, right })}
   <div class="svg-frame" id="svg-frame" role="img" aria-label="${esc(title)}"></div>
 </main>
 ${row.markdown ? '<section class="notes"><div class="prose" id="content"></div></section>' : ''}
-<div class="notes"><footer class="doc-footer"><span>Published with <a href="/">mdshare</a></span><a href="/guide">Formatting guide</a></footer></div>
+<div class="notes"><footer class="doc-footer"><span>Published with <a href="/">mdshare</a></span><span class="doc-footer-links"><a href="/guide">Formatting guide</a>${docFooterLinks({ kind: 'diagram', id, isPublic: row.is_public === true, owner: viewerOwner })}</span></footer></div>
 ${toast()}
 ${dataBlock(data)}
 ${scripts(['marked', 'purify', 'hljs', 'contract', 'qblocks', 'render', 'app'])}
@@ -51,6 +52,6 @@ export async function renderDiagram(req, res) {
   }
 
   res.setHeader('Content-Security-Policy', CSP_PAGE);
-  return res.status(200).send(diagramPage({ id, row, owner: authed && req.query.as !== 'reader' }));
+  return res.status(200).send(diagramPage({ id, row, owner: authed && req.query.as !== 'reader', viewerOwner: authed }));
 }
 

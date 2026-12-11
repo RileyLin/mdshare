@@ -983,3 +983,33 @@ test('invariant "motion-island-safe" fires: a page-wide loader, a second loadMot
     } finally { rmSync(dir, { recursive: true, force: true }); }
   }
 });
+// ---- abuse-reports-safe (launch-2026-12-11 P2)
+const abuseMutations = [
+  ['another file names the abuse table', 'api/pin.js', (s) => `${s}\nexport const LEAK = 'mdshare_abuse_reports';\n`],
+  ['abuse.js writes with patchOwned itself', 'api/_lib/abuse.js', (s) => `${s}\nexport const sneak = (me) => patchOwned('mdshare_pastes', me, 'id=eq.x', { is_public: true });\n`],
+  ['unpublishing is no longer exactly the Share toggle write', 'api/_lib/abuse.js', (s) => s.replace('{ is_public: false });', '{ is_public: false, pinned: false });')],
+  ['the intake stops rate-limiting', 'api/_lib/abuse.js', (s) => s.replace('REPORT_LIMIT.check(clientIp(req))', '({ allowed: true })')],
+  ['a report stores the raw address', 'api/_lib/abuse.js', (s) => s.replace('ip_hash: ipHash }', 'ip_hash: ipHash, ip: clientIp(req) }')],
+  ['the form page loads a script', 'api/_lib/abuse.js', (s) => s.replace('<form class="report-card"', '<script src="https://cdn.example/x.js"></script><form class="report-card"')],
+  ['the Report link is shown to the owner too', 'api/_lib/abuse.js', (s) => s.replace('isPublic === true && !owner', 'isPublic === true')],
+  ['a report is accepted for the reporter\'s own page', 'api/_lib/abuse.js', (s) => s.replace('row.is_public !== true || viewerOwns(row, req, res)', 'row.is_public !== true')],
+  ['anyone can read the reports', 'api/_lib/tenant.js', (s) => s.replace("export async function openAbuseReports(me, { limit = 100 } = {}) {\n  if (!isAdmin(me)) throw new Refused(403, 'Owner only');", 'export async function openAbuseReports(me, { limit = 100 } = {}) {')],
+  ['anyone can close reports', 'api/_lib/tenant.js', (s) => s.replace("(!isAdmin(actor) || status === 'auto_unpublished')", '(status === \'auto_unpublished\')')],
+  ['the takedown route skips the owner check', 'api/auth.js', (s) => s.replace("  if (!isAdmin(me)) return res.status(me ? 403 : 401).json({ error: 'Owner only' });\n  if (typeof body.report_id", "  if (typeof body.report_id")],
+  ['the takedown is called from another route', 'api/dashboard.js', (s) => `${s.replace("import { inboxSectionHtml, inboxReports }", "import { inboxSectionHtml, inboxReports, takedownReport }")}\nexport const sneak = (me) => takedownReport(me, 'x');\n`],
+  ['the intake accepts a post from another site', 'api/_lib/abuse.js', (s) => s.replace('if (crossSite(req)) return', 'if (false) return')],
+  ['/report gets its own function', 'api/render.js', (s) => s.replace("if (req.query.kind === 'report') return reportRoute(req, res);", '')],
+];
+for (const [label, file, fn] of abuseMutations) {
+  test(`invariant "abuse-reports-safe" fails when ${label}`, () => {
+    const dir = copyRepo();
+    try {
+      const before = readFileSync(join(dir, file), 'utf8');
+      edit(dir, file, fn);
+      assert.notEqual(readFileSync(join(dir, file), 'utf8'), before, 'the mutation applied');
+      const r = run(dir);
+      assert.equal(r.code, 1, r.out);
+      assert.match(r.out, /✗ abuse-reports-safe /, r.out);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+}

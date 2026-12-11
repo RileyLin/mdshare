@@ -1,6 +1,7 @@
 // GET /api/render?id=xxx (/v/:id) — the document reader. GET /api/render?kind=diagram&id=xxx (/d/:id)
 // is the diagram page (api/_lib/diagram-page.js), and ?kind=collection (/c, /c/:slug) the owner-only
 // collection pages (api/_lib/collection-page.js), merged here to stay under the 12-function cap.
+// ?kind=report (/report) is the abuse-report form and its POST (api/_lib/abuse.js), merged here for the same reason.
 // Private unless the signed-in user owns it or the row has is_public: true. Anyone else (anonymous or
 // another user) gets a same-URL sign-in page for a private id, never the title or content, and the
 // reader view of a public one: owner controls and private versions/translations need ownership. The page embeds the
@@ -14,6 +15,7 @@ import { head, header, docShellHint, ownerControls, readerControls, toast, dataB
 import { classicDocHtml } from './_lib/classic.js';
 import { renderDiagram } from './_lib/diagram-page.js';
 import { renderCollection } from './_lib/collection-page.js';
+import { reportRoute, docFooterLinks } from './_lib/abuse.js';
 import { versionInfo, parseOrigin } from './_lib/activity.js';
 import { structureForPage } from './_lib/structure.js';
 import { cardsForFamily } from './_lib/inline-cards.js';
@@ -88,7 +90,7 @@ function langSwitchHtml({ owner, version }) {
   return `<nav class="lang-switch" id="lang-switch" aria-label="${version.lang === 'zh' ? '语言' : 'Language'}">${items}</nav>`;
 }
 
-function docPage({ id, title, markdown, owner, row, version, structure, docStyle, agentLabel, agentTokenOrigin, cards }) {
+function docPage({ id, title, markdown, owner, viewerOwner, row, version, structure, docStyle, agentLabel, agentTokenOrigin, cards }) {
   const crumbs = owner
     ? `<a href="/dashboard">Library</a><span class="sep">›</span><b id="crumb-title">${esc(title)}</b>`
     : `<b id="crumb-title">${esc(title)}</b>`;
@@ -154,7 +156,7 @@ ${header({ crumbs, right })}
     <details class="toc-mobile" id="toc-mobile" hidden><summary>Contents</summary><nav></nav></details>
     <div class="doc-meta" id="doc-meta"></div>
     <div class="prose" id="content"><noscript><pre style="white-space:pre-wrap">${esc(markdown)}</pre></noscript></div>
-    <footer class="doc-footer"><span>Published with <a href="/">mdshare</a></span><a href="/guide">Formatting guide</a></footer>
+    <footer class="doc-footer"><span>Published with <a href="/">mdshare</a></span><span class="doc-footer-links"><a href="/guide">Formatting guide</a>${docFooterLinks({ kind: 'paste', id, isPublic: row.is_public === true, owner: viewerOwner })}</span></footer>
   </article>
 </div>
 ${owner ? `<div class="editor" id="editor"><div class="editor-pane"><div class="pane-label">Markdown</div><textarea id="md-editor" spellcheck="false" aria-label="Markdown source"></textarea></div><div class="editor-pane"><div class="pane-label">Preview</div><div class="preview"><div class="prose" id="preview-content"></div></div></div></div>` : ''}
@@ -169,6 +171,7 @@ ${scripts(['pressShell'])}
 async function handler(req, res) {
   if (req.query.kind === 'diagram') return renderDiagram(req, res);
   if (req.query.kind === 'collection') return renderCollection(req, res);
+  if (req.query.kind === 'report') return reportRoute(req, res);
   const { id } = req.query;
   if (!id) return res.status(400).send('Missing id');
   if (wantsMarkdown(req, res)) return sendRawMarkdown(req, res, { contentType: 'text/markdown; charset=utf-8' });
@@ -221,7 +224,7 @@ async function handler(req, res) {
   // kept as ONE destructured slot (not two) so this Promise.all block's own text stays identical
   // to what tests/style-render.test.mjs's L1 mutation proof matches literally; unpacked into the
   // two page-data fields docPage() actually needs right where it's used, one line down.
-  return res.status(200).send(docPage({ id, title, markdown, owner, row, version, structure, docStyle, agentLabel: agentLabel ? agentLabel.label : null, agentTokenOrigin: agentLabel ? agentLabel.tokenOrigin : false, cards }));
+  return res.status(200).send(docPage({ id, title, markdown, owner, viewerOwner: authed, row, version, structure, docStyle, agentLabel: agentLabel ? agentLabel.label : null, agentTokenOrigin: agentLabel ? agentLabel.tokenOrigin : false, cards }));
 }
 
 export default withErrors('render', handler);
