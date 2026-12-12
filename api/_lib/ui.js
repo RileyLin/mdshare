@@ -288,7 +288,9 @@ export function header({ crumbs = '', right = '', nav = '' }) {
 
 export function libraryNav(current) {
   const item = (href, label, key) => `<a href="${href}"${current === key ? ' aria-current="page"' : ''}>${label}</a>`;
-  return `<nav class="hdr-nav hide-sm" aria-label="Main">${item('/shelf', 'Shelf', 'shelf')}${item('/inbox', 'Inbox', 'inbox')}${item('/dashboard', 'Library', 'library')}${item('/c', 'Collections', 'collections')}${item('/settings', 'Settings', 'settings')}</nav>`;
+  const links = `${item('/shelf', 'Shelf', 'shelf')}${item('/inbox', 'Inbox', 'inbox')}${item('/dashboard', 'Library', 'library')}${item('/c', 'Collections', 'collections')}${item('/settings', 'Settings', 'settings')}`;
+  // P5 B6: the row is hidden under 720px, so a phone gets the same five links behind a Menu button (no JS).
+  return `<nav class="hdr-nav hide-sm" aria-label="Main">${links}</nav><details class="hdr-menu"><summary aria-label="Open the main menu">Menu</summary><nav class="hdr-menu-list" aria-label="Main (menu)">${links}</nav></details>`;
 }
 
 // "Aa" reading settings — used by every reading surface (owner and reader). Settings → Reading

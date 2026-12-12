@@ -1,5 +1,5 @@
 // P5 fresh-user bug batch A (2026-12-11): text/server-side proofs. The browser-side geometry proofs
-// (editor contrast, no sideways scroll, button ellipsis, pill vs H1) are the `p5-fixes-a` e2e feature.
+// (phone menu, editor contrast, no sideways scroll, button ellipsis, pill vs H1) are the `p5-fixes-a` e2e feature.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -14,7 +14,7 @@ process.env.MDSHARE_HMAC_SECRET ||= 'test-hmac-secret';
 process.env.SUPABASE_SERVICE_KEY ||= 'test-service-key';
 
 const { stripFrontmatter, plainText } = await import('../api/_lib/search.js');
-const { privateGatePage, hiddenGatePage, ENTRY_LINK_HINT } = await import('../api/_lib/ui.js');
+const { libraryNav, privateGatePage, hiddenGatePage, ENTRY_LINK_HINT } = await import('../api/_lib/ui.js');
 const { lintMarkdown } = await import('../api/_lib/lint.js');
 
 test('B12: stripFrontmatter drops a leading key: value block only, and plainText never shows it', () => {
@@ -30,6 +30,19 @@ test('B12: stripFrontmatter drops a leading key: value block only, and plainText
 test('B12: the owner library preview (api/pastes.js) is built from the frontmatter-free text', () => {
   const src = read('api/pastes.js');
   assert.equal((src.match(/stripFrontmatter\(/g) || []).length, 2, 'both paste and diagram previews strip frontmatter');
+});
+
+test('B6: libraryNav keeps the desktop row and adds a no-JS phone menu with the same five links', () => {
+  const html = libraryNav('library');
+  assert.match(html, /<nav class="hdr-nav hide-sm"/);
+  assert.match(html, /<details class="hdr-menu"><summary[^>]*>Menu<\/summary>/);
+  for (const href of ['/shelf', '/inbox', '/dashboard', '/c', '/settings']) {
+    assert.equal((html.match(new RegExp(`href="${href}"`, 'g')) || []).length, 2, `${href} is in the row and in the menu`);
+  }
+  assert.match(read('public/assets/mdshare.css'), /\.hdr-menu \{ display: none;/);
+  const css = read('public/assets/mdshare.css');
+  const phone = css.slice(css.indexOf('/* ---------- Responsive header'));
+  assert.ok(/@media \(max-width: 720px\) \{[^@]*?\.hdr-menu \{ display: block; \}/.test(phone), 'the menu button shows at phone width');
 });
 
 test('B13: the private and expired pages tell an entry-link user what to do', () => {

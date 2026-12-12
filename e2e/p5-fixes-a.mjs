@@ -1,4 +1,4 @@
-// e2e/p5-fixes-a.mjs — P5 fresh-user journey bug batch A (B5 B7 B10 B11 B12 B13 B14 B16).
+// e2e/p5-fixes-a.mjs — P5 fresh-user journey bug batch A (B5 B6 B7 B10 B11 B12 B13 B14 B16).
 // Runner for the `p5-fixes-a` entry in features.json; run.mjs passes its helpers in `h`.
 
 const LONG_LABEL = 'mdshare skill (qa-journey-2026-12-11)';
@@ -50,11 +50,20 @@ export async function runP5FixesA(ctx, ok, h) {
         ok(r >= 7, `B7 ${theme} ${w}: the home editor text has ${r.toFixed(2)}:1 contrast on its panel (>= 7)`);
       });
     }
-    // ---------- B12 + B5: library at 390 and 1280 ----------
+    // ---------- B6 + B12 + B5: library at 390 and 1280 ----------
     for (const [w, hgt] of [[390, 844], [1280, 800]]) {
       await inContext(ctx, h, { w, hgt, theme }, async (context) => {
         const page = await ownerOpen(context, '/dashboard');
         await page.waitForSelector('.preview', { state: 'attached', timeout: 6000 });
+        const menu = await page.evaluate(() => { const s = document.querySelector('.hdr-menu summary'); return { shown: !!s && s.getBoundingClientRect().width > 0, row: [...document.querySelectorAll('.hdr-nav a')].filter((a) => a.getBoundingClientRect().width > 0).length }; });
+        if (w === 390) {
+          ok(menu.shown && menu.row === 0, `B6 ${theme} 390: the phone shows a Menu button and not the hidden nav row (${JSON.stringify(menu)})`);
+          await page.click('.hdr-menu summary');
+          const links = await page.evaluate(() => [...document.querySelectorAll('.hdr-menu-list a')].filter((a) => a.getBoundingClientRect().height > 0).map((a) => a.getAttribute('href')));
+          ok(['/shelf', '/inbox', '/dashboard', '/c', '/settings'].every((x) => links.includes(x)), `B6 ${theme} 390: Shelf, Inbox, Library, Collections and Settings are reachable from the menu (${links})`);
+        } else {
+          ok(!menu.shown && menu.row === 5, `B6 ${theme} 1280: the desktop keeps its five-link row and no Menu button (${JSON.stringify(menu)})`);
+        }
         const previews = await page.evaluate(() => [...document.querySelectorAll('.preview')].map((e) => e.textContent));
         ok(previews.length > 0 && previews.every((t) => !/^\s*-{1,}\s*ask:/.test(t) && !/ask: decide/.test(t)), `B12 ${theme} ${w}: no row preview starts with frontmatter (${previews[0]})`);
         const ov = await sw(page);

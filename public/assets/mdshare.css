@@ -118,6 +118,14 @@ button { font: inherit; color: inherit; }
 .hdr-nav a { padding: 6px 11px; border-radius: 8px; font-size: 13.5px; text-decoration: none; color: var(--ink-3); transition: background var(--dur-ui) var(--ease), color var(--dur-ui) var(--ease); }
 .hdr-nav a:hover { color: var(--ink); background: var(--paper-2); }
 .hdr-nav a[aria-current="page"] { color: var(--ink); font-weight: 500; background: var(--paper-2); }
+/* P5 B6: phone menu for the library links (the .hdr-nav row is hidden under 720px). */
+.hdr-menu { display: none; position: relative; }
+.hdr-menu summary { list-style: none; cursor: pointer; padding: 6px 11px; border-radius: 8px; font-size: 13.5px; color: var(--ink-2); border: 1px solid var(--line-2); }
+.hdr-menu summary::-webkit-details-marker { display: none; }
+.hdr-menu[open] summary { color: var(--ink); background: var(--paper-2); }
+.hdr-menu-list { position: absolute; left: 0; top: calc(100% + 8px); z-index: 60; min-width: 190px; display: flex; flex-direction: column; padding: 6px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--card); box-shadow: var(--shadow-2); }
+.hdr-menu-list a { padding: 11px 12px; border-radius: 8px; font-size: 15px; text-decoration: none; color: var(--ink-2); }
+.hdr-menu-list a[aria-current="page"] { color: var(--ink); font-weight: 500; background: var(--paper-2); }
 
 /* ---------- Buttons, pills, toggles ---------- */
 .btn {
@@ -1257,6 +1265,7 @@ body.editing .doc-layout, body.editing .doc-footer-wrap { display: none; }
 @media (max-width: 720px) {
   .crumb { display: none; }
   .hide-sm { display: none !important; }
+  .hdr-menu { display: block; }
   .app-header { gap: 8px; }
   .pill .long { display: none; }
 }

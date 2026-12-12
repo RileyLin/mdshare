@@ -1869,7 +1869,7 @@
   },
   {
     "id": "p5-fixes-a",
-    "name": "P5 fresh-user bug batch A: token preset, home editor ink, /agents wording + no sideways scroll, answer-bar ellipsis, frontmatter-free previews, entry-link hint, toast copy, resume pill vs H1, skill-only publish note",
+    "name": "P5 fresh-user bug batch A: token preset, phone menu, home editor ink, /agents wording + no sideways scroll, answer-bar ellipsis, frontmatter-free previews, entry-link hint, toast copy, resume pill vs H1, skill-only publish note",
     "path": "/agents, /settings, /dashboard, /v/:id, /",
     "steps": [
       "seed a token with a long label, a document with frontmatter, one draft answer, a private page",
@@ -1878,6 +1878,7 @@
     ],
     "assertions": [
       "token form preselects documents:read/write + activity:read/write",
+      "phone shows a Menu button with the five library links; desktop keeps the row",
       "home editor text has >= 7:1 contrast in both themes",
       "/agents and /guide have no sideways page scroll at 390 and 360",
       "answer-bar button stays on screen with a long label, count visible",
