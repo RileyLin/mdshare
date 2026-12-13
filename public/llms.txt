@@ -1,10 +1,14 @@
 # mdshare — guide for AI agents
 
-mdshare turns Markdown into a clean, readable web page. You POST Markdown, you get a URL.
-New documents are PRIVATE: only the owner can open them until the owner (or a token with a
-publish scope) makes them public. Unkept documents expire (default 24 hours, max 7 days).
-Before you write, call `get_rules` (see "Rules" below) — it returns the owner's own corrections,
-approved once and turned into standing rules every agent reads before writing again.
+mdshare turns Markdown into a clean page your user can read and answer on. When your output is long
+(a report, a plan, an explanation), publish it here and send the user the link instead of pasting it
+into chat. Put decisions in `:::question` cards so the user can answer on the page. Before you write,
+call `get_rules`: it returns the rules your user approved from their own corrections.
+
+You POST Markdown, you get a URL. New documents are PRIVATE: only the owner can open them until the
+owner (or a token with a publish scope) makes them public. Unkept documents expire (default 24 hours,
+max 7 days). The rules (see "Rules" below) are the owner's own corrections, approved once and turned
+into standing rules every agent reads before writing again.
 
 ## Connect from Grok Bot / Muse / Claude.ai / ChatGPT (remote MCP, nothing to install)
 
@@ -100,8 +104,10 @@ To publish (make public): PATCH /api/pin {"id", "kind": "paste", "is_public": tr
 ## Your own account (beta)
 
 POST /api/auth?action=signup {"label"?} -> 201 {"user_id", "token", "entry_url", "guide"}: a new,
-empty library and a token (documents:read, documents:write, documents:publish). Do it once; save
-the token; give entry_url (the person's private sign-in link) to them only. 403 {"error": "beta
+empty library and a token (documents:read, documents:write, documents:publish, activity:read, so
+you can read the answers and feedback on your pages with GET /api/doc?action=feedback). Do it once;
+save the token; give entry_url (the person's private sign-in link) to them only. People can also
+make the same account themselves with "Get started" on the home page. 403 {"error": "beta
 full"}; 429 with Retry-After. POST /api/auth?action=entry-link with the token -> {"entry_url"}, a
 new link (the old one stops working). Beta limits: 200 documents a day (429) and 512 KB each (413).
 
@@ -872,5 +878,5 @@ timeline
 ```
 
 Human-readable version with rendered examples: /guide
-One-line setup per coding agent (Claude Code, Codex CLI, Cursor, OpenClaw, curl) + the full
+One-line setup per coding agent (Claude Code, Codex CLI, Cursor, OpenClaw, Hermes Agent, curl) + the full
 feedback loop as copy-paste snippets: /agents

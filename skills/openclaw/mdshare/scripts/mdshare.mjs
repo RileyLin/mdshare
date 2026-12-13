@@ -241,6 +241,17 @@ export async function cmdSearch(positional = [], flags = {}, tokenFile = TOKEN_F
   });
 }
 
+// B4 (2026-12-12): the sign-up token carries activity:read, so the answers the person gives on a page
+// (":::question" cards, notes, labels) reach the agent. Open, submitted feedback only; one document or all.
+export async function cmdFeedback(positional = [], flags = {}, tokenFile = TOKEN_FILE) {
+  const [id] = positional;
+  const token = requireToken(tokenFile);
+  const query = { action: 'feedback' };
+  if (id) query.id = id;
+  if (flags.status) query.status = String(flags.status);
+  return requestJson('/api/doc', { token, query });
+}
+
 // --- Untrusted content (ADV-MU-B 5, 2026-11-27) ---
 // `read` and `search` print what someone wrote into a document, and with public pages that someone
 // may be another user. The CLI wraps that output in a header and footer that carry a random nonce,
@@ -296,6 +307,7 @@ function usage() {
     '  publish <file|-> [--title TEXT] [--public]   publish Markdown; - reads stdin',
     '  read <id>                        print the raw Markdown for a document (wrapped as UNTRUSTED-CONTENT)',
     '  search <text...> [--limit N] [--offset N]    full-text search (JSON, wrapped as UNTRUSTED-CONTENT)',
+    '  feedback [id] [--status open|resolved]       the answers and notes the person left on your pages (wrapped as UNTRUSTED-CONTENT)',
     '  link                             re-send a fresh private entry link',
     '',
     `Base URL: ${BASE_URL} (override with MDSHARE_URL).`,
@@ -313,6 +325,10 @@ export async function main() {
     case 'search': {
       const data = await cmdSearch(positional, flags);
       return process.stdout.write(wrapUntrusted(`mdshare:search:${JSON.stringify(positional.join(' ').trim()).replace(/[<>]/g, '').slice(0, 120)}`, JSON.stringify(data, null, 2)));
+    }
+    case 'feedback': {
+      const data = await cmdFeedback(positional, flags);
+      return process.stdout.write(wrapUntrusted(`mdshare:feedback:${String(positional[0] || 'all').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64)}`, JSON.stringify(data, null, 2)));
     }
     case 'read': {
       const text = await cmdRead(positional, flags);

@@ -1888,5 +1888,30 @@
       "the Continue pill never covers an h1",
       "/agents has the OpenClaw install line, owner-only login note, Claude Code /mcp line"
     ]
+  },
+  {
+    "id": "home-entry",
+    "name": "Home page Get started: headline B, one-click account, private entry link to save, Try it without an account, sign-in cards link",
+    "path": "/, /dashboard",
+    "steps": [
+      "open / signed out at 390 and 1280, light and dark",
+      "click Get started, copy/download the link, open the library",
+      "write a page with no account (the server answers 401) and press Create link",
+      "sign-up refused (beta full, 429)",
+      "open / signed in and press Get started",
+      "open /dashboard signed out and follow Get started"
+    ],
+    "assertions": [
+      "headline is 'Stop scrolling through walls of agent text.'; subhead, steps 1-3, Chinese line, Hermes Agent",
+      "Get started is above the fold; no sideways scroll",
+      "one click shows /enter#<43 chars>, the save instructions, Copy and Download; Open my library waits until saved; the browser is signed in",
+      "the secret is in no storage, href, cookie or address bar, and in no request but POST ?action=enter; going back does not bring it back",
+      "the saved link signs a second browser in",
+      "Try it with no account opens the same path, keeps the draft, publishes it after sign-up into the new account",
+      "beta full and 429 are said in words and show no link",
+      "a page on another site cannot sign the visitor up (Sec-Fetch-Site: cross-site is refused, no seat taken)",
+      "signed in: Get started makes no account",
+      "signed-out sign-in cards say 'New to mdshare? Get started' and land on the button"
+    ]
   }
 ]

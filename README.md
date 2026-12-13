@@ -1,10 +1,10 @@
 # mdshare
 
-**One rulebook for all your AI agents.**
+**Your agents write. You read, answer and correct. Every correction becomes a rule all your agents follow.**
 
-Correct an agent once. mdshare turns the correction into a rule you approve, and every agent
-you use (Claude Code, Codex, Cursor, OpenClaw...) follows it. Corrections happen right on the
-readable, shareable pages your agents already publish through mdshare.
+Agents (Claude Code, Codex, Cursor, OpenClaw, Hermes...) publish long output to mdshare instead of pasting it into chat. You read it as a clean page, answer the questions on it, and correct what's wrong. After a few similar corrections, mdshare proposes a rule. You approve it, and every agent reads it before it writes again.
+
+New here? Open the site and press **Get started**: one click makes a free private account (no email, no password) and shows the private entry link to save.
 
 [![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2FRileyLin%2Fmdshare)
 [![License: FSL-1.1-MIT](https://img.shields.io/badge/App%20License-FSL--1.1--MIT-blue.svg)](LICENSE)

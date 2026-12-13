@@ -3,7 +3,9 @@
 // Token management (?action=tokens, create_token, DELETE revoke_token) and whoami, below.
 // Multi-user beta P3 (2026-11-27), POST ?action=…:
 //   signup        {label?} -> 201 {user_id, token, entry_url, guide}. No password, no email: a new user,
-//                 one agent token (documents:read+write+publish) and a private entry link. 5 per IP an
+//                 one agent token (documents:read+write+publish + activity:read, so the agent can read the
+//                 answers on its pages) and a private entry link. Called by the home page's "Get started"
+//                 button and by the OpenClaw skill. 5 per IP an
 //                 hour (429 + Retry-After); MDSHARE_MAX_USERS seats besides user #1 (403 "beta full").
 //   enter         {secret} -> sets the v3 session cookie for the link's user. Called only by
 //                 /enter (public/enter.html), which reads the secret from the URL fragment.
@@ -68,7 +70,9 @@ authRateLimitCleanup.unref?.();
 // --- Sign-up and entry links (multi-user beta P3) ---
 // The sign-up token can publish what it creates (documents:publish: pin.js lets it toggle only rows
 // it created, which is what the skill's `publish --public` does), never documents:publish:any.
-export const SIGNUP_SCOPES = ['documents:read', 'documents:write', 'documents:publish'];
+// activity:read (Riley, 2026-12-12) lets that agent read the feedback and answers on ITS user's pages (owner-scoped
+// in api/_lib/activity.js), so an answer given on the page reaches the agent. Not activity:write, style, rules.
+export const SIGNUP_SCOPES = ['documents:read', 'documents:write', 'documents:publish', 'activity:read'];
 export const SIGNUP_LIMIT = rateLimiter({ limit: 5, windowMs: 60 * 60 * 1000 });
 const ENTER_LIMIT = rateLimiter({ limit: 20, windowMs: 15 * 60 * 1000 });
 const newEntrySecret = () => randomBytes(32).toString('base64url');
@@ -93,6 +97,10 @@ function tooMany(res, rate, what) {
 
 async function signup(req, res, body) {
   res.setHeader('Cache-Control', 'no-store');
+  // Sign-up is now one click on the home page. A page on another site must not be able to make a visitor's
+  // browser sign up (it would burn their 5 an hour and a seat). Browsers label such a request; scripts and
+  // agents send no such header and are limited by the IP limit and the seat cap below.
+  if (String(req.headers?.['sec-fetch-site'] || '').toLowerCase() === 'cross-site') return res.status(403).json({ error: 'Sign up from mdshare itself, or from your agent.' });
   const rate = SIGNUP_LIMIT.check(clientIp(req));
   if (!rate.allowed) return tooMany(res, rate, `sign-ups (at most ${SIGNUP_LIMIT.limit} an hour)`);
   const label = cleanLabel(body.label);
@@ -103,9 +111,11 @@ async function signup(req, res, body) {
   const me = await createUser({ label, entryHash: entryHash(secret), max: cap });
   if (!me) return res.status(403).json({ error: 'beta full' });
   const name = (label ? `mdshare skill (${label})` : 'mdshare skill').slice(0, 100);
-  const created = await createToken(me, { name, expiresInDays: 365, scopes: SIGNUP_SCOPES });
+  // The home page's button signs a person in with the entry link and has no use for an agent token, so it asks for none
+  // ({no_token: true}): no credential is minted that nobody holds. An agent (the skill, curl) gets its token as before.
+  const created = body.no_token === true ? null : await createToken(me, { name, expiresInDays: 365, scopes: SIGNUP_SCOPES });
   // token and entry_url: returned exactly once, here; never logged or stored in plain text.
-  return res.status(201).json({ user_id: me.uid, token: created.token, entry_url: entryUrl(req, secret), guide: guideUrl(req) });
+  return res.status(201).json({ user_id: me.uid, token: created ? created.token : null, entry_url: entryUrl(req, secret), guide: guideUrl(req) });
 }
 
 async function enter(req, res, body) {

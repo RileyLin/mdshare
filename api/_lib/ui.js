@@ -401,7 +401,7 @@ export function loginPage({ title = 'Sign in', heading = 'Sign in', sub = 'Sign 
 }
 
 // P5 B13: entry-link users have no password, so every owner sign-in card says where they go instead.
-export const ENTRY_LINK_HINT = 'Not the owner? Open your private entry link in this browser first, then reload this page.';
+export const ENTRY_LINK_HINT = 'Not the owner? Open your private entry link in this browser first, then reload this page. New to mdshare? <a href="/#get-started">Get started</a>: free, no email, no password.';
 
 export function privateGatePage({ hint } = {}) {
   return loginPage({

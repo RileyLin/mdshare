@@ -83,5 +83,5 @@ location:
 ## Files in this skill
 
 - `SKILL.md` — instructions the agent reads before using this skill.
-- `scripts/mdshare.mjs` — the script the agent runs (`signup`, `publish`, `read`, `search`,
+- `scripts/mdshare.mjs` — the script the agent runs (`signup`, `publish`, `read`, `search`, `feedback`,
   `link`). Zero npm dependencies; uses Node's built-in `fetch`.

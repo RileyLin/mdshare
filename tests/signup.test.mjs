@@ -44,7 +44,7 @@ const OWNER = await userCookie(1);
 function reset() { db.sb.reset(); db.calls.length = 0; delete process.env.MDSHARE_MAX_USERS; }
 
 // ---------- Sign-up ----------
-test('sign-up: 201 {user_id, token, entry_url, guide}; the token has read+write+publish and works', async () => {
+test('sign-up: 201 {user_id, token, entry_url, guide}; the token has read+write+publish+activity:read and works', async () => {
   reset();
   const r = await signup({ label: '  Ana\u0007 ' });
   assert.equal(r.statusCode, 201, JSON.stringify(r.body));
@@ -57,7 +57,7 @@ test('sign-up: 201 {user_id, token, entry_url, guide}; the token has read+write+
   const user = db.sb.tables.mdshare_users.find((u) => u.id === 2);
   assert.equal(user.label, 'Ana', 'label trimmed, control characters removed');
   assert.deepEqual([user.disabled, user.quota_docs_per_day, user.quota_bytes], [false, 200, 524288], 'the beta defaults');
-  assert.deepEqual(SIGNUP_SCOPES, ['documents:read', 'documents:write', 'documents:publish']);
+  assert.deepEqual(SIGNUP_SCOPES, ['documents:read', 'documents:write', 'documents:publish', 'activity:read']);
   const who = await call(auth, { query: { action: 'whoami' }, headers: { authorization: bearer(r.body.token) } });
   assert.deepEqual([who.body.user_id, who.body.scopes], [2, SIGNUP_SCOPES]);
   // Publish, read back, make public (the skill's --public) with that token.

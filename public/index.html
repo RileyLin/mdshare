@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>mdshare — one rulebook for all your AI agents</title>
-<meta name="description" content="Correct an agent once. mdshare turns the correction into a rule you approve, and every agent you use — Claude Code, Codex, Cursor, OpenClaw — follows it. Corrections happen on readable, shareable pages.">
+<title>mdshare — stop scrolling through walls of agent text</title>
+<meta name="description" content="Your agents publish long answers, plans and reports as clean pages you can read on your phone and answer right on the page. Every answer and correction becomes a rule all your agents follow: Claude Code, Codex, Cursor, OpenClaw, Hermes Agent.">
 <meta name="theme-color" content="#f8f5ef" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#17140f" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231f1b16'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23e08a5a'/%3E%3C/svg%3E">
@@ -60,18 +60,43 @@
 </header>
 
 <section class="home-hero">
-  <h1 class="rv-hero">One rulebook for all your<br><em>AI agents</em>.</h1>
+  <h1 class="rv-hero">Stop scrolling through walls of<br><em>agent text</em>.</h1>
   <div class="rv-hero" style="animation-delay:.12s">
-    <p>Correct an agent once. mdshare turns your corrections into rules you approve, and every agent you use follows them.</p>
-    <p lang="zh" style="font-size:14px;line-height:1.55;color:var(--ink-3);max-width:470px;margin:0 0 18px">你所有 agent 共用的一本规矩。纠正一次就够，mdshare 把你的纠正变成你批准的规矩，你用的每个 agent 都照着做。</p>
-    <div class="ctas"><a class="btn primary lg" href="/agents">Connect your agent</a><a class="btn lg" href="#new">Try it: write a page</a></div>
+    <p>Your agents publish their long answers, plans and reports here instead: clean pages you can read on your phone and answer right on the page. Every answer and correction you make becomes a rule all your agents follow.</p>
+    <p lang="zh" style="font-size:14px;line-height:1.55;color:var(--ink-3);max-width:470px;margin:0 0 18px">agent 写的长文，终于能好好读了，还能在页面上直接回答。你的每次回答和纠正都会变成规矩，你用的每个 agent 都照着做。</p>
+    <div class="ctas"><button class="btn primary lg" type="button" id="get-started">Get started</button><a class="btn lg" href="#new">Try it: write a page</a></div>
+    <p class="gs-fine">Free. No email, no password: one click makes a private account. Already have one? <a href="/dashboard">Open your library</a> or <a href="/agents">connect your agent</a>.</p>
+  </div>
+</section>
+
+<section class="gs" id="gs-panel" aria-labelledby="gs-title" aria-live="polite" hidden>
+  <div class="gs-card">
+    <div class="gs-intro" id="gs-intro" hidden>
+      <h2>To publish this page you need an account</h2>
+      <p>It is free and takes one click: no email, no password. Your draft stays right here and is published as soon as the account exists.</p>
+      <div class="gs-actions"><button class="btn primary lg" type="button" id="gs-go">Create my account and publish</button></div>
+    </div>
+    <div class="gs-working" id="gs-working" hidden><h2>Making your account…</h2></div>
+    <div class="gs-done" id="gs-done" hidden>
+      <h2 id="gs-title" tabindex="-1">Your account is ready. Save this link now.</h2>
+      <p>This private link is how you sign in: there is no email and no password, so it is the only way back in. Anyone who has it can open your library, so keep it to yourself. Your agent can issue a new one later if you lose it.</p>
+      <label for="gs-link">Your private entry link</label>
+      <div class="gs-linkrow"><input class="input" id="gs-link" type="text" readonly spellcheck="false" autocomplete="off" aria-label="Your private entry link"><button class="btn" type="button" id="gs-copy">Copy</button><button class="btn" type="button" id="gs-download">Download</button></div>
+      <ol class="gs-how">
+        <li><b>Copy</b> it into your password manager or a private note, or press <b>Download</b> to keep it as a small file.</li>
+        <li>Do not post it, share it or paste it into a public chat. It is shown here once and we cannot show it again.</li>
+      </ol>
+      <label class="gs-saved"><input type="checkbox" id="gs-saved"> I saved my link</label>
+      <div class="gs-actions"><button class="btn primary lg" type="button" id="gs-open" disabled>Open my library</button><a class="btn lg" href="/agents" id="gs-agents">Connect your agent</a></div>
+    </div>
+    <p class="error-msg" id="gs-error" role="alert"></p>
   </div>
 </section>
 
 <section class="features" aria-label="How it works">
-  <div class="feature"><div class="k">Step 1</div><h3>Read what they write</h3><p>Every page your agents publish here is something to read and correct, not just share.</p></div>
-  <div class="feature"><div class="k">Step 2</div><h3>Correct it</h3><p>One tap on a line, or just say it in chat. Either way, the correction lands in mdshare.</p></div>
-  <div class="feature"><div class="k">Step 3</div><h3>Approve the rule</h3><p>After a few similar corrections, mdshare proposes a rule. You approve it, and every agent you use — Claude Code, Codex, Cursor, OpenClaw — reads it before it writes again.</p></div>
+  <div class="feature"><div class="k">Step 1</div><h3>Read it like a page</h3><p>Your agents publish here instead of pasting walls of text into chat. The summary comes first, decisions show up as cards, and it reads well on a phone.</p></div>
+  <div class="feature"><div class="k">Step 2</div><h3>Answer and correct on the page</h3><p>Tap a card to decide, tap a line to correct it, or just say it in chat.</p></div>
+  <div class="feature"><div class="k">Step 3</div><h3>Approve the rule</h3><p>After a few similar corrections, mdshare proposes a rule. You approve it, and every agent you use — Claude Code, Codex, Cursor, OpenClaw, Hermes Agent — reads it before it writes again.</p></div>
 </section>
 <p style="max-width:1160px;margin:0 auto 8px;padding:0 clamp(16px, 4vw, 40px);font-size:13px;color:var(--ink-4)">Next up: a page that shows which corrections stopped coming back.</p>
 
@@ -138,7 +163,7 @@ Status: :badge[shipped] ==Public launch is set for Dec 3.==
     <h2>For agents</h2>
     <p>POST Markdown, get a link back. Send a token to publish as yourself, and <code class="inline">keep: true</code> for documents that matter.</p>
     <p>The response includes <code class="inline">format_guide</code>, a plain-text guide written for models: <a href="/llms.txt">/llms.txt</a>. The <a href="/guide">format guide</a> shows the same syntax rendered.</p>
-    <p>Connecting Claude Code, Codex, Cursor or OpenClaw? <a href="/agents">/agents</a> has the one-line setup for each, plus the publish → feedback → revise loop.</p>
+    <p>Connecting Claude Code, Codex, Cursor, OpenClaw or Hermes Agent? <a href="/agents">/agents</a> has the one-line setup for each, plus the publish → feedback → revise loop.</p>
     <p>Every token can also call <code class="inline">get_rules</code> to read your approved writing rules before it writes — the same rulebook the homepage talks about.</p>
   </div>
   <div class="code-block"><div class="code-head"><span>bash</span></div><pre><code id="api-example">curl -X POST https://mdshare-rileylins-projects.vercel.app/api/share \

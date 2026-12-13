@@ -770,7 +770,7 @@ const checks = [
       const errs = [];
       const src = read('api/auth.js');
       if (!/export const SIGNUP_LIMIT = rateLimiter\(\{ limit: 5, windowMs: 60 \* 60 \* 1000 \}\);/.test(src)) errs.push('api/auth.js: keep `export const SIGNUP_LIMIT = rateLimiter({ limit: 5, windowMs: 60 * 60 * 1000 });` (5 sign-ups per IP an hour).');
-      if (!/export const SIGNUP_SCOPES = \['documents:read', 'documents:write', 'documents:publish'\];/.test(src)) errs.push("api/auth.js: SIGNUP_SCOPES is exactly ['documents:read', 'documents:write', 'documents:publish'] (documents:publish covers the skill's --public on its own documents; never documents:publish:any).");
+      if (!/export const SIGNUP_SCOPES = \['documents:read', 'documents:write', 'documents:publish', 'activity:read'\];/.test(src)) errs.push("api/auth.js: SIGNUP_SCOPES is exactly ['documents:read', 'documents:write', 'documents:publish', 'activity:read'] (documents:publish covers the skill's --public on its own documents; activity:read lets the agent read the answers on its user's pages; never documents:publish:any, activity:write or a rules/style scope: sign-up is one click on the public home page).");
       if (!/function tooMany\(res, rate, what\) \{\n\s*res\.setHeader\('Retry-After', String\(rate\.retryAfter\)\);\n\s*return res\.status\(429\)/.test(src)) errs.push("api/auth.js: tooMany() answers 429 with Retry-After.");
       const fn = (/async function signup\(req, res, body\) \{\n([\s\S]*?)\n\}/.exec(src) || [])[1];
       if (!fn) errs.push('api/auth.js: keep `async function signup(req, res, body)`.');
@@ -779,12 +779,14 @@ const checks = [
         const rate = at(/const rate = SIGNUP_LIMIT\.check\(clientIp\(req\)\);\n\s*if \(!rate\.allowed\) return tooMany\(res, rate, /);
         const cap = at(/const cap = maxUsers\(\);\n/);
         const create = at(/const me = await createUser\(\{ label, entryHash: entryHash\(secret\), max: cap \}\);\n\s*if \(!me\) return res\.status\(403\)\.json\(\{ error: 'beta full' \}\);/);
+        const xsite = at(/String\(req\.headers\?\.\['sec-fetch-site'\] \|\| ''\)\.toLowerCase\(\) === 'cross-site'\) return res\.status\(403\)/);
+        if (xsite < 0 || (rate >= 0 && xsite > rate)) errs.push("api/auth.js signup(): refuse a request a browser labels `Sec-Fetch-Site: cross-site` with a 403 BEFORE the rate limit counts it (one-click sign-up on the home page: another site must not burn a visitor's 5 an hour or take a seat).");
         if (rate < 0) errs.push('api/auth.js signup(): start with `const rate = SIGNUP_LIMIT.check(clientIp(req)); if (!rate.allowed) return tooMany(res, rate, ...)`.');
         if (cap < 0) errs.push('api/auth.js signup(): read the seat cap with `const cap = maxUsers();`.');
         if (create < 0) errs.push("api/auth.js signup(): create with `const me = await createUser({ label, entryHash: entryHash(secret), max: cap }); if (!me) return res.status(403).json({ error: 'beta full' });` (the seat check and the insert are one atomic SQL call).");
         if (create < rate || create < cap) errs.push('api/auth.js signup(): createUser() only after the rate limit and maxUsers().');
         if (!/await createToken\(me, \{[^}\n]*scopes: SIGNUP_SCOPES \}\)/.test(fn)) errs.push('api/auth.js signup(): the new token gets scopes: SIGNUP_SCOPES.');
-        if (!/res\.status\(201\)\.json\(\{ user_id: me\.uid, token: created\.token, entry_url: entryUrl\(req, secret\), guide: guideUrl\(req\) \}\)/.test(fn)) errs.push('api/auth.js signup(): answer 201 { user_id: me.uid, token: created.token, entry_url: entryUrl(req, secret), guide: guideUrl(req) } (PLAN.md API contract).');
+        if (!/res\.status\(201\)\.json\(\{ user_id: me\.uid, token: created \? created\.token : null, entry_url: entryUrl\(req, secret\), guide: guideUrl\(req\) \}\)/.test(fn)) errs.push('api/auth.js signup(): answer 201 { user_id: me.uid, token: created ? created.token : null, entry_url: entryUrl(req, secret), guide: guideUrl(req) } (PLAN.md API contract).');
       }
       const t = read('api/_lib/tenant.js');
       if (!/export const DEFAULT_MAX_USERS = 50;/.test(t) || !/export function maxUsers\(\) \{\n\s*const n = Number\.parseInt\(process\.env\.MDSHARE_MAX_USERS \?\? '', 10\);/.test(t)) errs.push('api/_lib/tenant.js: maxUsers() reads MDSHARE_MAX_USERS, default DEFAULT_MAX_USERS = 50.');

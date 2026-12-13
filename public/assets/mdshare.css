@@ -1226,10 +1226,30 @@ body.editing .doc-layout, body.editing .doc-footer-wrap { display: none; }
 
 /* ---------- Home ---------- */
 .home-hero { max-width: 1160px; margin: 0 auto; padding: clamp(40px, 8vh, 88px) clamp(16px, 4vw, 40px) 28px; display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, .95fr); gap: 40px; align-items: end; }
-.home-hero h1 { font: 400 clamp(44px, 6.4vw, 76px)/1.02 var(--serif); letter-spacing: -.025em; margin: 0; color: var(--ink); }
+.home-hero h1 { font: 400 clamp(44px, 5.4vw, 68px)/1.04 var(--serif); letter-spacing: -.025em; margin: 0; color: var(--ink); }
 .home-hero h1 em { color: var(--accent); font-style: italic; }
 .home-hero p { font-size: 17px; line-height: 1.6; color: var(--ink-2); margin: 0 0 18px; max-width: 470px; }
 .home-hero .ctas { display: flex; gap: 10px; flex-wrap: wrap; }
+.home-hero .gs-fine { margin: 14px 0 0; font-size: 13px; line-height: 1.55; color: var(--ink-3); max-width: 470px; }
+.home-hero .gs-fine a { color: var(--accent-ink); }
+/* Get started panel (home): one click makes an account, then shows the private entry link to save. */
+.gs { max-width: 1160px; margin: 8px auto 0; padding: 0 clamp(16px, 4vw, 40px); }
+.gs[hidden], .gs [hidden] { display: none; }
+.gs-card { max-width: 640px; padding: 24px 26px 22px; border-radius: 18px; border: 1px solid var(--line); background: var(--card); box-shadow: var(--shadow-2); animation: rise var(--dur-reveal) var(--ease) both; }
+.gs-card h2 { font: 400 26px/1.2 var(--serif); margin: 0 0 8px; color: var(--ink); }
+.gs-card p { margin: 0 0 14px; color: var(--ink-3); font-size: 14.5px; line-height: 1.6; }
+.gs-card label:not(.gs-saved) { display: block; font: 600 11px var(--sans); letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 8px; }
+.gs-linkrow { display: flex; gap: 8px; align-items: stretch; }
+.gs-linkrow .input { flex: 1 1 auto; min-width: 0; height: 42px; font: 13px var(--mono); }
+.gs-linkrow .btn { flex: none; height: 42px; }
+.gs-how { margin: 14px 0 12px; padding-left: 20px; color: var(--ink-2); font-size: 14px; line-height: 1.6; }
+.gs-how li { margin: 0 0 4px; }
+.gs-saved { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font: 500 14px var(--sans); color: var(--ink); cursor: pointer; }
+.gs-saved input { width: 18px; height: 18px; accent-color: var(--accent); }
+.gs-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.gs-card .error-msg { min-height: 0; margin: 12px 0 0; font-size: 13px; color: var(--bad); }
+.gs-card .error-msg:empty { display: none; }
+@media (max-width: 520px) { .gs-linkrow { flex-wrap: wrap; } .gs-linkrow .input { flex-basis: 100%; } .gs-linkrow .btn { flex: 1 1 0; } .gs-actions .btn { flex: 1 1 100%; } }
 @media (max-width: 860px) { .home-hero { grid-template-columns: 1fr; gap: 18px; } }
 .studio { max-width: 1160px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 40px); }
 .studio-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-radius: 20px; border: 1px solid var(--line); background: var(--card); box-shadow: var(--shadow-2); overflow: hidden; height: min(68vh, 640px); }

@@ -5,7 +5,7 @@ Mint a scoped token (Settings → API tokens), give it to your agent as an env v
 publish Markdown, send you the link, read back the paragraph feedback you leave, and publish a
 revision that resolves it — without ever putting the token in a chat message or a committed file.
 The same token can call `get_rules` first and follow the rules you've approved from past
-corrections — one rulebook every connected agent (Claude Code, Codex, Cursor, OpenClaw...) reads.
+corrections — one rulebook every connected agent (Claude Code, Codex, Cursor, OpenClaw, Hermes Agent...) reads.
 
 ## Connect from Grok Bot / Muse / Claude.ai / ChatGPT (paste one URL)
 
@@ -50,6 +50,8 @@ curl -sS -X POST https://mdshare-rileylins-projects.vercel.app/mcp \
 ```
 
 ## 1. Get a token
+
+**No account yet?** Press **Get started** on the home page (one click, no email, no password): it makes the account, shows your private entry link to save, and signs this browser in. Then follow the steps below.
 
 Open **Settings → API tokens** (`/settings`) and create one. Pick scopes for what the agent
 should actually do — a token with nothing checked is read-only-of-its-own-rows and can still
@@ -147,6 +149,31 @@ openclaw mcp doctor mdshare --probe
 
 The owner's own agent can instead use the drop-in skill at `skills/mdshare/SKILL.md` in this repo — it tells the agent when
 to publish and how to handle feedback, on top of whichever connection method you pick here. Don't install the sign-up skill on an agent that already has the owner's token.
+
+### Hermes Agent
+
+Hermes reads MCP servers from `~/.hermes/config.yaml` (`mcp_servers`). Either connect to the hosted URL (nothing to install, `${VAR}` is filled from your environment so the token stays out of the file):
+
+```yaml
+mcp_servers:
+  mdshare:
+    url: "https://mdshare-rileylins-projects.vercel.app/mcp"
+    headers:
+      Authorization: "Bearer ${MDSHARE_AGENT_TOKEN}"
+```
+
+or run the local server the same way as the other agents (`npx -y mdshare`):
+
+```yaml
+mcp_servers:
+  mdshare:
+    command: "npx"
+    args: ["-y", "mdshare"]
+    env:
+      MDSHARE_AGENT_TOKEN: "${MDSHARE_AGENT_TOKEN}"
+```
+
+Export `MDSHARE_AGENT_TOKEN` (a token from Settings → API tokens) in the environment Hermes starts from, then restart Hermes. Both forms are the same MCP tools as the rest of this page; the hosted `/mcp` endpoint and `npx -y mdshare` were tested with a standard MCP client, and the config shape follows Hermes' own MCP docs (hermesagent.com/docs/user-guide/features/mcp).
 
 ### Plain CLI / curl (no MCP client required)
 
