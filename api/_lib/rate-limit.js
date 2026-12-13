@@ -49,3 +49,23 @@ export function clientIp(req) {
 export function clientAddressHeaders(req) {
   return { 'x-vercel-forwarded-for': clientIp(req) };
 }
+
+// The network a per-IP sign-up limit counts: an IPv4 address as is, an IPv4-mapped IPv6 address as its IPv4, any other
+// IPv6 address as its /64 (one subscriber or one host usually owns a whole /64, so counting the full address would let
+// one machine rotate through 2^64 "different" clients). Input is clientIp()'s output; anything unreadable is returned as is.
+export function ipBucket(ip) {
+  const s = String(ip || 'unknown').toLowerCase().replace(/%.*$/, '');
+  const mapped = /^(?:::ffff:|0:0:0:0:0:ffff:)(\d{1,3}(?:\.\d{1,3}){3})$/.exec(s);
+  if (mapped) return mapped[1];
+  if (!s.includes(':')) return s;
+  let head = s;
+  let tail = '';
+  const gap = s.indexOf('::');
+  if (gap >= 0) { head = s.slice(0, gap); tail = s.slice(gap + 2); }
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  if (gap < 0 && h.length !== 8) return s;
+  const groups = gap >= 0 ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h;
+  if (groups.length !== 8 || !groups.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return s;
+  return groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}

@@ -1,6 +1,6 @@
 /* Home page: live preview + "Create link" (POST /api/share) + "Get started" (one-click account).
    Get started = the existing sign-up (POST /api/auth?action=signup: no email, no password, 5 an hour per
-   network, seat cap) -> shows the private entry link once so the person can save it -> trades the secret for
+   network and a global hourly ceiling, both counted in SQL; seat cap) -> shows the private entry link once so the person can save it -> trades the secret for
    this browser's session (POST /api/auth?action=enter), exactly what /enter does. The secret is held in one
    closure variable and one read-only input: never in storage, the address bar, an href, a log or a request
    other than those two POSTs. It is wiped when the person leaves. */
@@ -32,6 +32,7 @@
   function wipe() { gs.secretUrl = ''; var l = $('gs-link'); if (l) l.value = ''; }
   window.addEventListener('pagehide', wipe);
   function asMessage(r, d) {
+    if (r.status === 429 && d && d.limit === 'global_hourly') return 'A lot of people are signing up right now. Please try again in ' + Math.max(1, Math.ceil(((d && d.retry_after) || 60) / 60)) + ' minute(s).';
     if (r.status === 429) return 'Too many sign-ups from this network just now. Try again in ' + Math.max(1, Math.ceil(((d && d.retry_after) || 60) / 60)) + ' minute(s).';
     if (r.status === 403 && d && d.error === 'beta full') return 'The beta is full right now, so no new accounts can be made. Please try again later.';
     return (d && d.error) || ('Something went wrong (HTTP ' + r.status + '). Try again.');

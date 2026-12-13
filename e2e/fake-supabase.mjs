@@ -26,6 +26,8 @@
 //            (identity starting at 2; user #1 is seeded on every reset), POST rpc/mdshare_user_stats
 //   POST   /rest/v1/rpc/mdshare_signup_user {p_label, p_entry_hash, p_max}  (migration 016: count users
 //            with id > 1 and insert in one step -> the new id, or null when full)
+//   POST   /rest/v1/rpc/mdshare_signup_gate {p_ip_hash, p_ip_max, p_global_max}  (migration 037: sliding-hour per-network
+//            and global sign-up counts -> {code 0|1|2, retry_after, first_trip})
 //   POST   /rest/v1/rpc/mdshare_reserve_doc {p_owner, p_max}  (migration 016: mdshare_quota_usage
 //            (owner_id, day) n + 1 while n < p_max -> n, or null when full)
 //   POST   /rest/v1/rpc/mdshare_reserve_skin_generate {p_owner, p_max, p_id}  (migration 017,
@@ -346,6 +348,9 @@ export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks:
   tables.mdshare_spend_feature_day = [];
   tables.mdshare_spend_user_day = [];
   tables.mdshare_spend_trip = [];
+  // Migration 037 (sign-up gate); reached only through rpc/mdshare_signup_gate. `at` is epoch milliseconds (Date.now(), so a test can move the clock).
+  tables.mdshare_signup_hits = [];
+  tables.mdshare_signup_alerts = [];
 
   // H1 (adversarial review, 2026-12-02): `unknownColumns` lets a test simulate a column whose
   // migration hasn't actually run yet (`{ mdshare_pastes: ['style_meta'] }`) and prove the
@@ -651,6 +656,28 @@ export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks:
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify(out));
       return;
+    }
+    // migrations/037_signup_gate.sql mdshare_signup_gate(p_ip_hash, p_ip_max, p_global_max): the same logic as the SQL
+    // (no await between the reads and the writes = the advisory lock), a sliding hour over Date.now().
+    if (name === 'mdshare_signup_gate') {
+      let args;
+      try { args = JSON.parse((await readBody(req)) || '{}'); } catch { throw new UnsupportedQueryError('rpc body was not valid JSON'); }
+      const now = Date.now();
+      const since = now - 3600 * 1000;
+      const reply = (o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+      if (typeof args.p_ip_hash !== 'string' || !/^[0-9a-f]{64}$/.test(args.p_ip_hash) || !(args.p_ip_max > 0) || !(args.p_global_max > 0)) return reply({ code: 3, first_trip: false });
+      const retry = (hits, over) => Math.max(1, Math.ceil((hits.sort((a, b) => a.at - b.at)[over].at + 3600 * 1000 - now) / 1000));
+      const mine = tables.mdshare_signup_hits.filter((h) => h.ip_hash === args.p_ip_hash && h.at > since);
+      if (mine.length >= args.p_ip_max) return reply({ code: 1, first_trip: false, retry_after: retry(mine, mine.length - args.p_ip_max) });
+      const all = tables.mdshare_signup_hits.filter((h) => h.at > since);
+      if (all.length >= args.p_global_max) {
+        const hour = Math.floor(now / 3600000) * 3600000;
+        const first = !tables.mdshare_signup_alerts.some((a) => a.hour_start === hour);
+        if (first) tables.mdshare_signup_alerts.push({ hour_start: hour, hits: all.length, ceiling: args.p_global_max, alerted_at: now });
+        return reply({ code: 2, first_trip: first, used: all.length, ceiling: args.p_global_max, retry_after: retry(all, all.length - args.p_global_max) });
+      }
+      tables.mdshare_signup_hits.push({ ip_hash: args.p_ip_hash, at: now });
+      return reply({ code: 0, first_trip: false, used: all.length + 1, ceiling: args.p_global_max });
     }
     // migrations/035_spend_ledger.sql mdshare_reserve_spend(p_owner, p_feature, p_est_micro, p_user_max,
     // p_cap_micro) and mdshare_spend_report(p_day): the same logic as the SQL (one global lock = no
@@ -1102,6 +1129,8 @@ export async function startFakeSupabase({ port = 0, unknownColumns = {}, checks:
       tables.mdshare_spend_feature_day = [];
       tables.mdshare_spend_user_day = [];
       tables.mdshare_spend_trip = [];
+      tables.mdshare_signup_hits = [];
+      tables.mdshare_signup_alerts = [];
       storageObjects.clear();
       storageTokens.clear();
     },

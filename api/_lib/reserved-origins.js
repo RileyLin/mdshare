@@ -32,3 +32,11 @@ export const RESERVED_SPEND_ORIGIN_PREFIX = 'agent:spend:';
 export function isReservedSpendOrigin(origin) {
   return typeof origin === 'string' && origin.startsWith(RESERVED_SPEND_ORIGIN_PREFIX);
 }
+
+// The owner's sign-up-ceiling alert (api/_lib/signup-gate.js, launch P5 review): one private Inbox document the server
+// writes the one time an hour the global sign-up ceiling refuses someone. Reserved like the others above.
+export const SIGNUP_ALERT_ORIGIN = 'agent:signup:system';
+export const RESERVED_SIGNUP_ORIGIN_PREFIX = 'agent:signup:';
+export function isReservedSignupOrigin(origin) {
+  return typeof origin === 'string' && origin.startsWith(RESERVED_SIGNUP_ORIGIN_PREFIX);
+}

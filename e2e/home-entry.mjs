@@ -167,6 +167,22 @@ export async function runHomeEntry(ctx, ok, h) {
     ok(ctx.sb.tables.mdshare_users.length === before, 'cross-site: a page on another site cannot make the browser sign up (no user, no seat)');
   });
 
+  // ---------- the sign-up limit is counted in the database (migration 037), by a keyed hash, not in this server's memory ----------
+  {
+    const ip = '10.77.5.9';
+    const codes = [];
+    let last429 = null;
+    for (let i = 0; i < 7; i++) {
+      const r = await fetch(`${ctx.serverUrl}/api/auth?action=signup`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-forwarded-for': ip }, body: JSON.stringify({ label: 'e2e gate', no_token: true }) });
+      codes.push(r.status);
+      if (r.status === 429) last429 = r.headers.get('retry-after');
+    }
+    ok(codes.filter((c) => c === 201).length === 5 && codes.filter((c) => c === 429).length === 2, `sign-up gate: 5 an hour from one network, then 429 (${codes.join(',')})`);
+    ok(Number(last429) > 0, 'sign-up gate: the 429 carries Retry-After');
+    const hits = ctx.sb.tables.mdshare_signup_hits.filter((h) => /^[0-9a-f]{64}$/.test(h.ip_hash));
+    ok(hits.length >= 5 && !JSON.stringify(ctx.sb.tables.mdshare_signup_hits).includes(ip), 'sign-up gate: the database holds a keyed hash of the network, never the address');
+  }
+
   // ---------- already signed in: Get started never swaps the session ----------
   await visitor(1280, 800, 'light', async (context) => {
     const cookie = ctx.ownerCookie.split('=');

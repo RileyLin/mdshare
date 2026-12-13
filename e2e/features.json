@@ -1910,6 +1910,7 @@
       "Try it with no account opens the same path, keeps the draft, publishes it after sign-up into the new account",
       "beta full and 429 are said in words and show no link",
       "a page on another site cannot sign the visitor up (Sec-Fetch-Site: cross-site is refused, no seat taken)",
+      "sign-up is limited in the database (migration 037): 5 an hour from one network, 429 with Retry-After, and the database holds a keyed hash, never the address; a global ceiling of 20 an hour alerts the owner (unit tests); a cross-site sign-in is refused too",
       "signed in: Get started makes no account",
       "signed-out sign-in cards say 'New to mdshare? Get started' and land on the button"
     ]

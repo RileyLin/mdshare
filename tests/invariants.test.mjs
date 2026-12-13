@@ -479,7 +479,13 @@ const p3Mutations = [
   ['signup-rate-limited-and-capped', 'the sign-up function loses its lock', 'migrations/016_atomic_signup_quota.sql', (s) => s.replace("        PERFORM pg_advisory_xact_lock(hashtext('mdshare_signup_user')::bigint);\n", '')],
   ['signup-rate-limited-and-capped', 'the sign-up token gets documents:publish:any', 'api/auth.js', (s) => s.replace("export const SIGNUP_SCOPES = ['documents:read', 'documents:write', 'documents:publish', 'activity:read'];", "export const SIGNUP_SCOPES = ['documents:read', 'documents:write', 'documents:publish', 'activity:read', 'documents:publish:any'];")],
   ['signup-rate-limited-and-capped', 'the sign-up token gets activity:write too', 'api/auth.js', (s) => s.replace("'documents:publish', 'activity:read'];", "'documents:publish', 'activity:read', 'activity:write'];")],
-  ['signup-rate-limited-and-capped', 'sign-up stops refusing cross-site requests', 'api/auth.js', (s) => s.replace("=== 'cross-site') return res.status(403)", "=== 'never') return res.status(403)")],
+  ['signup-rate-limited-and-capped', 'sign-up stops refusing cross-site requests', 'api/auth.js', (s) => s.replace("if (crossSiteBrowser(req)) return res.status(403).json({ error: CROSS_SITE_REFUSED });\n  const rate", "const rate")],
+  ['signup-rate-limited-and-capped', 'sign-in (enter) stops refusing cross-site requests (login CSRF)', 'api/auth.js', (s) => s.replace("  if (crossSiteBrowser(req)) return res.status(403).json({ error: CROSS_SITE_REFUSED.replace('Sign up from', 'Sign in from') });\n", '')],
+  ['signup-rate-limited-and-capped', 'the Origin fallback for browsers without Sec-Fetch-Site is dropped', 'api/auth.js', (s) => s.replace("new URL(String(origin)).host !== String(h.host || '').toLowerCase()", 'false')],
+  ['signup-rate-limited-and-capped', 'the durable sign-up gate is skipped (back to the per-instance count alone)', 'api/auth.js', (s) => s.replace(/\n {2}const gate = await gateSignup\(req, SIGNUP_LIMIT\.limit\);\n {2}if \(!gate\.allowed\) \{[\s\S]*?\n {2}\}\n/, '\n')],
+  ['signup-rate-limited-and-capped', 'the gate counts the raw address instead of a keyed hash', 'api/_lib/signup-gate.js', (s) => s.replace("keyedHash('signup-network', ipBucket(clientIp(req)))", 'clientIp(req)')],
+  ['signup-rate-limited-and-capped', 'the sign-up gate function loses its lock', 'migrations/037_signup_gate.sql', (s) => s.replace("        PERFORM pg_advisory_xact_lock(hashtext('mdshare_signup_gate')::bigint);\n", '')],
+  ['signup-rate-limited-and-capped', 'the sign-up gate records refused attempts too', 'migrations/037_signup_gate.sql', (s) => s.replace("        SELECT count(*) INTO v_ip_n FROM", "        INSERT INTO mdshare_signup_hits (ip_hash, at) VALUES (p_ip_hash, v_now);\n        SELECT count(*) INTO v_ip_n FROM")],
   ['signup-rate-limited-and-capped', 'the 429 loses Retry-After', 'api/auth.js', (s) => s.replace("function tooMany(res, rate, what) {\n  res.setHeader('Retry-After', String(rate.retryAfter));\n", 'function tooMany(res, rate, what) {\n')],
   ['signup-rate-limited-and-capped', 'the default cap becomes 500', 'api/_lib/tenant.js', (s) => s.replace('export const DEFAULT_MAX_USERS = 50;', 'export const DEFAULT_MAX_USERS = 500;')],
   ['signup-rate-limited-and-capped', 'the seat count includes user #1', 'migrations/016_atomic_signup_quota.sql', (s) => s.replace('FROM mdshare_users WHERE id > 1;', 'FROM mdshare_users WHERE id > 0;')],
@@ -520,7 +526,7 @@ const p3Mutations = [
   ['disabled-user-gated', "a disabled user's create is filed under user #1", 'api/_lib/tenant.js', (s) => s.replace("  if (sessionRejected(req)) throw new Refused(403, 'This account is disabled.');\n", '')],
   ['tenant-scoped', 'a new accounts function reads a user table', 'api/_lib/tenant.js', (s) => s + "\nexport async function everyonesPastes() {\n  return rowsOf(await request('mdshare_pastes', 'select=id'));\n}\n"],
   ['tenant-scoped', 'the users table is queried outside the Accounts section', 'api/_lib/tenant.js', (s) => s.replace('export async function pingDb() {\n', "export async function pingDb() {\n  await request(USERS, 'select=id');\n")],
-  ['tenant-scoped', 'ACCOUNTS grows without the invariant', 'api/_lib/tenant.js', (s) => s.replace("'listOAuthClientIds'];", "'listOAuthClientIds', 'listUsers'];")],
+  ['tenant-scoped', 'ACCOUNTS grows without the invariant', 'api/_lib/tenant.js', (s) => s.replace("'signupGate'];", "'signupGate', 'listUsers'];")],
 ];
 for (const [id, label, file, fn] of p3Mutations) {
   test(`invariant "${id}" fails when ${label}`, () => {

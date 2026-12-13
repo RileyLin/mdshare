@@ -5,10 +5,12 @@
 //   signup        {label?} -> 201 {user_id, token, entry_url, guide}. No password, no email: a new user,
 //                 one agent token (documents:read+write+publish + activity:read, so the agent can read the
 //                 answers on its pages) and a private entry link. Called by the home page's "Get started"
-//                 button and by the OpenClaw skill. 5 per IP an
-//                 hour (429 + Retry-After); MDSHARE_MAX_USERS seats besides user #1 (403 "beta full").
+//                 button and by the OpenClaw skill. 5 an hour per network and a global ceiling of 20 an hour, both
+//                 counted in SQL (migration 037, api/_lib/signup-gate.js; 429 + Retry-After); MDSHARE_MAX_USERS seats
+//                 besides user #1 (403 "beta full"). A request a browser marks cross-site is refused (403).
 //   enter         {secret} -> sets the v3 session cookie for the link's user. Called only by
-//                 /enter (public/enter.html), which reads the secret from the URL fragment.
+//                 /enter (public/enter.html), which reads the secret from the URL fragment, and the home page's
+//                 Get started. A cross-site request is refused (403): login CSRF.
 //   entry-link    Bearer (documents:write) or the user's cookie -> 200 {entry_url}; the old link stops,
 //                 and browsers signed in before now are signed out (the asking browser is re-issued).
 //   disable-user  {user_id, disabled} -> the kill switch. User #1's session only; never user #1.
@@ -29,6 +31,7 @@ import { parseJsonBody } from './_lib/body.js';
 import { withErrors } from './_lib/events.js';
 import { rateLimiter, clientIp } from './_lib/rate-limit.js';
 import { siteOrigin, guideUrl } from './_lib/content.js';
+import { gateSignup } from './_lib/signup-gate.js';
 
 // The session cookie code lives in api/_lib/session.js since the multi-user change (2026-11-27);
 // these re-exports keep every older import of it from this file working.
@@ -95,16 +98,38 @@ function tooMany(res, rate, what) {
   return res.status(429).json({ error: `Too many ${what} from this network. Retry in ${rate.retryAfter}s.`, retry_after: rate.retryAfter });
 }
 
+// A browser tells us when a request was made by a page on another site: Sec-Fetch-Site (every current browser) and,
+// for the ones that do not send it, Origin (sent with every cross-origin POST; a script, curl or the OpenClaw skill sends
+// neither). A request like that must not sign anyone up (it would burn the visitor's quota and a seat) and must not sign
+// anyone IN: a form on another site could otherwise swap the visitor's session for the attacker's account (login CSRF),
+// so the visitor's next "Create link" would publish into the attacker's library.
+export function crossSiteBrowser(req) {
+  const h = req.headers || {};
+  if (String(h['sec-fetch-site'] || '').toLowerCase() === 'cross-site') return true;
+  const origin = h.origin;
+  if (origin === undefined || origin === '') return false;
+  try { return new URL(String(origin)).host !== String(h.host || '').toLowerCase(); } catch { return true; } // "null" and junk: not ours
+}
+const CROSS_SITE_REFUSED = 'Sign up from mdshare itself, or from your agent.';
+
 async function signup(req, res, body) {
   res.setHeader('Cache-Control', 'no-store');
-  // Sign-up is now one click on the home page. A page on another site must not be able to make a visitor's
-  // browser sign up (it would burn their 5 an hour and a seat). Browsers label such a request; scripts and
-  // agents send no such header and are limited by the IP limit and the seat cap below.
-  if (String(req.headers?.['sec-fetch-site'] || '').toLowerCase() === 'cross-site') return res.status(403).json({ error: 'Sign up from mdshare itself, or from your agent.' });
+  // Sign-up is now one click on the home page: see crossSiteBrowser(). Refused before anything is counted.
+  if (crossSiteBrowser(req)) return res.status(403).json({ error: CROSS_SITE_REFUSED });
   const rate = SIGNUP_LIMIT.check(clientIp(req));
   if (!rate.allowed) return tooMany(res, rate, `sign-ups (at most ${SIGNUP_LIMIT.limit} an hour)`);
   const label = cleanLabel(body.label);
   if (label === undefined) return res.status(400).json({ error: 'label must be a string of at most 100 characters' });
+  // The durable limit (migration 037): the in-memory count above is per serverless instance, so alone it lets a script that
+  // reaches several instances take the beta's seats. Same 5 an hour per network, now counted in SQL, plus a global ceiling.
+  const gate = await gateSignup(req, SIGNUP_LIMIT.limit);
+  if (!gate.allowed) {
+    res.setHeader('Retry-After', String(gate.retryAfter));
+    return res.status(429).json({
+      error: gate.scope === 'global' ? `Sign-ups are busy right now. Try again in ${gate.retryAfter}s.` : `Too many sign-ups (at most ${SIGNUP_LIMIT.limit} an hour) from this network. Retry in ${gate.retryAfter}s.`,
+      retry_after: gate.retryAfter, limit: gate.scope === 'global' ? 'global_hourly' : 'network_hourly',
+    });
+  }
   // The seat check and the insert are one atomic SQL call (createUser -> mdshare_signup_user).
   const cap = maxUsers();
   const secret = newEntrySecret();
@@ -120,6 +145,8 @@ async function signup(req, res, body) {
 
 async function enter(req, res, body) {
   res.setHeader('Cache-Control', 'no-store');
+  // Only /enter and the home page (same origin) trade a secret for a session. A form on another site must not (login CSRF).
+  if (crossSiteBrowser(req)) return res.status(403).json({ error: CROSS_SITE_REFUSED.replace('Sign up from', 'Sign in from') });
   const rate = ENTER_LIMIT.check(clientIp(req));
   if (!rate.allowed) return tooMany(res, rate, 'entry attempts');
   const secret = typeof body.secret === 'string' ? body.secret : '';

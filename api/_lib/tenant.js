@@ -84,8 +84,10 @@ const SPEND_REPORT_RPC = 'rpc/mdshare_spend_report';
 // count this owner's month and day, else create the job" reservation, the same one-RPC-under-a-per-owner-
 // advisory-lock shape as every other cap above. Owned exclusively by api/_lib/image-gen.js.
 const IMAGE_START_RPC = 'rpc/mdshare_start_image_job';
-const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC, STYLE_PATCH_RPC, SKIN_SAVE_RPC, INLINE_CARD_QUOTA_RPC, MEDIA_FINALIZE_RPC, OAUTH_CLIENTS, IMAGE_START_RPC, SPEND_RESERVE_RPC, SPEND_REPORT_RPC];
-export const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'reserveInlineCardGenerate', 'finalizeMedia', 'startImageJob', 'reserveSpend', 'spendReport', 'writeOwnerAlertDoc', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats', 'userProfile', 'registerOAuthClient', 'findOAuthClient', 'approveOAuthClient', 'purgeStaleOAuthClients', 'listOAuthClientIds'];
+// Sign-up gate (migration 037): the per-network and global hourly sign-up counts, durable and atomic. Owned by signupGate().
+const SIGNUP_GATE_RPC = 'rpc/mdshare_signup_gate';
+const ACCOUNT_PATHS = [USERS, STATS_RPC, SIGNUP_RPC, QUOTA_RPC, SKIN_QUOTA_RPC, STRUCTURE_QUOTA_RPC, STYLE_PATCH_RPC, SKIN_SAVE_RPC, INLINE_CARD_QUOTA_RPC, MEDIA_FINALIZE_RPC, OAUTH_CLIENTS, IMAGE_START_RPC, SPEND_RESERVE_RPC, SPEND_REPORT_RPC, SIGNUP_GATE_RPC];
+export const ACCOUNTS = ['userActive', 'gateSession', 'createUser', 'reserveDoc', 'reserveSkinGenerate', 'reserveStructureGenerate', 'patchStyleMetaAtomic', 'reserveSkinSave', 'reserveInlineCardGenerate', 'finalizeMedia', 'startImageJob', 'reserveSpend', 'spendReport', 'writeOwnerAlertDoc', 'findUserByEntry', 'rotateEntry', 'setUserDisabled', 'userStats', 'userProfile', 'registerOAuthClient', 'findOAuthClient', 'approveOAuthClient', 'purgeStaleOAuthClients', 'listOAuthClientIds', 'signupGate'];
 
 // A request refused for a reason the caller should see (a quota, a disabled account, owner-only):
 // withErrors() (api/_lib/events.js) answers it with `status` and `message`, never a 500.
@@ -700,6 +702,21 @@ export async function createUser({ label, entryHash, max }) {
   if (id === null) return null;
   if (!isUid(id) || id === SITE_OWNER_UID) throw new Error('createUser: no new user id');
   return principal(id, 'signup');
+}
+
+// The durable sign-up gate (migration 037, mdshare_signup_gate): one atomic SQL call that counts this network's
+// sign-ups in the last hour (`ipHash` is a KEYED hash of the address's network, never the address) and everyone's,
+// and records this one only when both are under their limits. { code: 0 allowed | 1 this network is at its limit |
+// 2 the global ceiling is used up, retryAfter (seconds), firstTrip (true for exactly one caller per hour, who then
+// alerts the owner), used, ceiling }. A database error or a malformed answer refuses (503): never "allowed".
+export async function signupGate(ipHash, ipMax, globalMax) {
+  if (typeof ipHash !== 'string' || !/^[0-9a-f]{64}$/.test(ipHash)) throw new Error('signupGate: ipHash must be a keyed hash (64 hex characters), never an address');
+  if (![ipMax, globalMax].every(Number.isSafeInteger) || ipMax < 1 || globalMax < 1) throw new Error('signupGate: ipMax and globalMax must be whole numbers above zero');
+  const r = await request(SIGNUP_GATE_RPC, '', jsonInit('POST', { p_ip_hash: ipHash, p_ip_max: ipMax, p_global_max: globalMax })).catch(() => null);
+  if (!r || !r.ok) throw new Refused(503, 'Temporarily unavailable');
+  const out = await r.json().catch(() => undefined);
+  if (!out || typeof out !== 'object' || ![0, 1, 2].includes(out.code)) throw new Refused(503, 'Temporarily unavailable');
+  return { code: out.code, retryAfter: Math.max(1, Number.parseInt(out.retry_after, 10) || 60), firstTrip: out.first_trip === true, used: Number(out.used) || 0, ceiling: Number(out.ceiling) || globalMax };
 }
 
 // The daily-count reservation for user `uid` (never user #1, G2): the user's count for today (UTC)

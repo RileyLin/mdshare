@@ -37,6 +37,12 @@ export function signTicket(label, payload) {
   const sig = createHmac('sha256', HMAC_KEY).update(`mdshare-ticket:${label}:${body}`).digest('base64url');
   return `${body}.${sig}`;
 }
+// A keyed, one-way digest of a value that must be counted but never stored or logged in the clear (an IP address in the
+// sign-up gate, migration 037): HMAC-SHA256 under HMAC_KEY with a per-purpose label, so the stored hash cannot be
+// reversed or looked up with a table of addresses by anyone without the server's key. 64 hex characters.
+export function keyedHash(purpose, value) {
+  return createHmac('sha256', HMAC_KEY).update(`mdshare-keyed:${purpose}:${value}`).digest('hex');
+}
 export function verifyTicket(label, ticket) {
   if (typeof ticket !== 'string' || ticket.length > 4096) return null;
   const dot = ticket.indexOf('.');
