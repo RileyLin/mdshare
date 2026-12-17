@@ -108,3 +108,9 @@ test('N2 mutation proof: without the close-time call the no-prompt card passes s
   assert.ok(!always.lintMarkdown(md).warnings.some((w) => w.rule === 'question-no-prompt'));
   assert.ok(lintMarkdown(md).warnings.some((w) => w.rule === 'question-no-prompt'));
 });
+
+test('release check: a goto interrupted by the monkey\'s last navigation is retried once, any other goto error still fails', () => {
+  const src = read('e2e/release-check.mjs');
+  assert.match(src, /catch \(e\) \{\n {4}if \(!\/interrupted by another navigation\/\.test\(e\.message\)\) throw e;\n {4}await page\.waitForLoadState\('load'/);
+  assert.equal((src.match(/interrupted by another navigation/g) || []).length, 2, 'one in the comment, one in the check');
+});

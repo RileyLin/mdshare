@@ -196,7 +196,15 @@ try {
   const fz = await page.evaluate(checkInPage, makeDocs(SEED, 200));
   check(`browser: fuzz ${fz.checked} random documents on the live renderer (seed ${SEED})`, fz.failures.length === 0, fz.failures.length ? `${fz.failures.length} failed; first #${fz.failures[0].index}: ${fz.failures[0].problem}` : `slowest ${fz.slowestMs}ms`);
   const clicks1 = await monkey(page, { steps: 20, seed: SEED, origin: BASE });
-  await page.goto(`${BASE}/guide`, { waitUntil: 'networkidle', timeout: 45000 });
+  // The monkey clicks with noWaitAfter, so its last click can still be committing a navigation (a link to /)
+  // when this goto starts, and Playwright then aborts the goto with "interrupted by another navigation"
+  // (it rolled back release b764b44 for exactly that). Only that error is retried, once, after the page settles.
+  const guideUrl = `${BASE}/guide`;
+  try { await page.goto(guideUrl, { waitUntil: 'networkidle', timeout: 45000 }); } catch (e) {
+    if (!/interrupted by another navigation/.test(e.message)) throw e;
+    await page.waitForLoadState('load', { timeout: 15000 });
+    await page.goto(guideUrl, { waitUntil: 'networkidle', timeout: 45000 });
+  }
   const guideOk = await page.locator('#content .md-stats').count();
   const clicks2 = await monkey(page, { steps: 20, seed: SEED + 1, origin: BASE });
   check('browser: guide renders every block', guideOk === 1, `${guideOk} stats blocks`);
