@@ -316,7 +316,9 @@ export async function runPressShellList(ctx, ok, h) {
       ok(await page.evaluate(() => document.querySelector('.ps-classic').getAttribute('href')) === '/shelf?shell=default', `${w}: the classic shelf stays reachable (Classic link)`);
       ok(await page.evaluate(() => document.querySelector('.ps-vbtn[aria-pressed="true"]').textContent) === 'Shelf', `${w}: the shelf is the first-visit view`);
       const shelfY = await page.evaluate(() => { window.scrollTo(0, 240); return window.scrollY; });
-      await page.waitForTimeout(400);
+      // The shelf's focus follows the scroll through a damped animation; wait until it has arrived on the book this
+      // scroll position selects (marquee items carry data-i), not a fixed 400 ms that a slow runner can outrun.
+      await page.waitForFunction((y) => { const f = document.querySelector('.ps-mq-item.is-focus'); return !!f && Number(f.getAttribute('data-i')) === Math.round(y / (innerWidth < 760 ? 90 : 120)); }, shelfY, { timeout: 8000 });
       const focusedBefore = await page.evaluate(() => document.querySelector('.ps-mq-item.is-focus').getAttribute('href'));
 
       await page.click('.ps-vbtn:text-is("List")');
