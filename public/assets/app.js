@@ -1101,17 +1101,22 @@
     var live = document.createElement('div'); live.className = 'resume'; live.setAttribute('role', 'status');
     live.appendChild(pill); document.body.appendChild(live);
     // P5 B16: at phone width a title can sit exactly where the fixed pill lands. Lift the pill to just
-    // above any <h1> it would cover; if that leaves no room under the header, skip the offer.
-    for (var tries = 0; tries < 3; tries++) {
+    // above any <h1> or press-shell title-block line ("← Shelf", the Public/Edit row, the "Document · agent"
+    // kicker: all sit above the title) it would cover; if that leaves no room under the header, skip the offer.
+    // Press shell: the "← Shelf" link, the kicker line and the Public/Edit/Aa row stack above the title.
+    var RESUME_AVOID = 'h1, .ps-kicker, .ps-esc, .ps-col .app-header';
+    var covered = function () {
       var pr = pill.getBoundingClientRect(), pTop = pr.top - 10, pBot = pr.bottom - 10; // -10: the hidden pill's slide-in offset
-      var hit = Array.prototype.find.call(document.querySelectorAll('h1'), function (e) {
+      return Array.prototype.find.call(document.querySelectorAll(RESUME_AVOID), function (e) {
         var b = e.getBoundingClientRect();
         return b.height > 0 && b.bottom > pTop - 4 && b.top < pBot + 4;
       });
-      if (!hit) break;
+    };
+    for (var tries = 0, hit; tries < 6 && (hit = covered()); tries++) {
       pill.style.bottom = (innerHeight - hit.getBoundingClientRect().top + 12) + 'px';
       if (pill.getBoundingClientRect().top - 10 < 60) { live.remove(); return; }
     }
+    if (covered()) { live.remove(); return; }
     var y0 = scrollY, hideTimer = 0;
     function hide() {
       clearTimeout(hideTimer);

@@ -49,8 +49,35 @@ const BLOCK_SHAPE_NAMES = ['scrolly', 'stat', 'before-after', 'gallery', 'video'
 const MOTION_TEMPLATE_NAMES = ['flow', 'compare', 'timeline', 'architecture', 'metaphor'];
 // Bounded and unambiguous on purpose: `[^)\s]+[^)]*` is cubic on `![](x![](x...` (6 KB took 15 s; the create cap is 100 KB).
 const MD_IMAGE_RE = /!\[([^\]]{0,500})\]\((?!\s)(?:data:[^)\s\][(]*|[^)\s][^)]{0,2000})\)/g; // a data: URI (an inline SVG diagram) may be far longer than 2000 chars; its scan stops at the next ( [ ] or space, so it stays linear
+// P5 N2: render.js turns a :::question block into a card only when parseQuestionBlock() finds a prompt line
+// (public/assets/question-blocks.js). Without one the block falls back to a plain list and nothing says why.
+// Same line classes as the parser: options (`- [ ] x`, or plain bullets in question/question-multi), `Intent:`,
+// `Recommended:` / arrow lines, and indented lines under an option are not the prompt; anything else is.
+const Q_CHOICE = /^\s*(?:[-*+]|\d{1,3}[.)])\s+\[([ xX])\]\s+(.*)$/;
+const Q_BULLET = /^\s*[-*+]\s+(.*)$/;
+const Q_META = /^\s*intent\s*:|^\s*(?:[*_]{1,2})?(?:recommended|recommendation)(?:[*_]{1,2})?\s*:|^\s*(?:\u27a1\ufe0f|\u27a1|->|=>|\u2192)/i;
+function questionHasPrompt(kind, body) {
+  let afterChoice = false;
+  for (const line of body) {
+    if (line.trim() === '') { afterChoice = false; continue; }
+    if (kind !== 'question-text' && Q_CHOICE.test(line)) { afterChoice = true; continue; }
+    if (Q_META.test(line)) { afterChoice = false; continue; }
+    if (afterChoice && /^\s+\S/.test(line)) continue;
+    afterChoice = false;
+    if (kind !== 'question-text' && Q_BULLET.test(line) && Q_BULLET.exec(line)[1].trim()) continue;
+    return true;
+  }
+  return false;
+}
 function checkBlockShape(directive, add) {
   const body = directive.body || [];
+  if (QUESTION_WORDS.includes(directive.name)) {
+    if (!questionHasPrompt(directive.name, body)) {
+      const options = body.some((l) => Q_CHOICE.test(l) || Q_BULLET.test(l));
+      add('question-no-prompt', 'warn', directive.line, `:::${directive.name} has ${options ? 'options but ' : ''}no prompt line, so it will show as a plain ${options ? 'list' : 'block'}, not an answer card. Put the question itself on the first line inside the block, before the options.`);
+    }
+    return;
+  }
   if (directive.name === 'stat') {
     const dataLines = body.map((l) => l.trim()).filter((l) => l && !FENCE.test(l));
     if (!dataLines.length) { add('stat-empty', 'warn', directive.line, ':::stat has no value | label lines; it will render as an empty row.'); return; }
@@ -159,7 +186,7 @@ export function lintMarkdown(markdown) {
     // Accumulate body lines for a currently-open shape-checked block (above), before any of the
     // fence/table/directive-close handling below `continue`s past this point -- a :::before-after
     // whose panes are fenced code blocks must still have those lines counted.
-    if (directive && BLOCK_SHAPE_NAMES.includes(directive.name) && !/^:::\s*$/.test(raw)) directive.body.push(raw);
+    if (directive && (BLOCK_SHAPE_NAMES.includes(directive.name) || QUESTION_WORDS.includes(directive.name)) && !/^:::\s*$/.test(raw)) directive.body.push(raw);
     const f = FENCE.exec(raw);
     if (fence) {
       if (f && f[1][0] === fence.marker[0] && f[1].length >= fence.marker.length && f[2].trim() === '') {
@@ -197,6 +224,7 @@ export function lintMarkdown(markdown) {
       } else if (DIRECTIVES.includes(dm[1]) || QUESTION_WORDS.includes(dm[1])) {
         if (directive) {
           add('unclosed-block', 'warn', directive.line, `:::${directive.name} (line ${directive.line}) is not closed before :::${dm[1]} opens; add a line with just ::: after it.`);
+          if (QUESTION_WORDS.includes(directive.name)) checkBlockShape(directive, add);
           if (BLOCK_SHAPE_NAMES.includes(directive.name)) checkBlockShape(directive, add);
         }
         directive = { name: dm[1], line: n, body: [], arg: raw.slice(dm[0].length).trim() };
@@ -206,6 +234,7 @@ export function lintMarkdown(markdown) {
       continue;
     }
     if (/^:::\s*$/.test(raw)) {
+      if (directive && QUESTION_WORDS.includes(directive.name)) checkBlockShape(directive, add);
       if (directive && BLOCK_SHAPE_NAMES.includes(directive.name)) checkBlockShape(directive, add);
       directive = null; continue;
     }
@@ -243,7 +272,10 @@ export function lintMarkdown(markdown) {
   }
 
   if (fence) add('unclosed-fence', 'warn', fence.line, `The code block opened on line ${fence.line} is never closed; everything after it shows as code.`);
-  if (directive) add('unclosed-block', 'warn', directive.line, `:::${directive.name} (line ${directive.line}) is never closed; add a line with just ::: after it.`);
+  if (directive) {
+    add('unclosed-block', 'warn', directive.line, `:::${directive.name} (line ${directive.line}) is never closed; add a line with just ::: after it.`);
+    if (QUESTION_WORDS.includes(directive.name)) checkBlockShape(directive, add);
+  }
   if (!hasH1 && text.trim()) add('no-title', 'info', 1, 'No "# Title" line, so the page and the library show "Untitled".');
   // Explanatory images (images-2026-12-09): every mdshare doc should carry at least one image --
   // a cover/metaphor illustration or a diagram -- per public/agents.md's image guidance. This is

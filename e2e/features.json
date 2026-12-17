@@ -1947,6 +1947,26 @@
     ]
   },
   {
+    "id": "p5-fixes-b",
+    "name": "P5 fix batch B: Library rows keep title + preview on a phone, Continue pill leaves the kicker alone, answer toast stays off the card controls, publish check for a question with no prompt, /agents OpenClaw token file",
+    "path": "/dashboard, /v/:id, /agents",
+    "steps": [
+      "seed three kept documents (one with a very long title, one public, one with a :::question card) through a token",
+      "open the Library at 390 and 1280 px, light and dark, and again as a touch phone",
+      "open a document at 390 with a saved reading position",
+      "pick an answer on the card and press Send"
+    ],
+    "assertions": [
+      "every Library row's title and preview are at least 150 px wide at 390 and the actions sit under the text; the desktop row is unchanged",
+      "a touch phone keeps its hidden actions and its one-row layout",
+      "the Continue pill (when shown) covers neither the kicker nor the h1",
+      "the Sent to… toast is as wide as its text, at most three lines, and overlaps no choice, Other… or note control",
+      "POST /api/share warns when a :::question has no prompt line (tests/p5-fixes-b.test.mjs, agrees with the renderer on 16 shapes)",
+      "/agents no longer shows the token as an openclaw mcp add argument (tests/p5-fixes-b.test.mjs)"
+    ],
+    "proof": "e2e/p5-fixes-b.mjs, tests/p5-fixes-b.test.mjs"
+  },
+  {
     "id": "home-entry",
     "name": "Home page Get started: headline B, one-click account, private entry link to save, Try it without an account, sign-in cards link",
     "path": "/, /dashboard",

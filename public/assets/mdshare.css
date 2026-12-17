@@ -238,12 +238,15 @@ code.inline, .mono { font-family: var(--mono); font-size: .88em; }
 /* ---------- Toast ---------- */
 .toast { position: fixed; left: 50%; bottom: 28px; z-index: 90; transform: translate(-50%, 16px); opacity: 0; pointer-events: none;
   background: var(--ink); color: var(--paper); padding: 10px 16px; border-radius: 11px; font-size: 13.5px; box-shadow: var(--shadow-2);
-  transition: opacity var(--dur-ui) var(--ease), transform var(--dur-ui) var(--ease); max-width: calc(100vw - 32px); }
+  transition: opacity var(--dur-ui) var(--ease), transform var(--dur-ui) var(--ease); width: max-content; max-width: calc(100vw - 32px); }
 /* R3 dock (2026-12-03): a toast must appear ABOVE the dock, never over it (the task's own
    explicit requirement) -- its z-index already draws it on top of the dock, which is the wrong
    fix here (that still visually covers the dock's own controls for the toast's duration); moving
    its resting position above the dock's measured top edge is the real one. */
 body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
+/* P5 N3: on a phone the strip above the dock is where the open question card's Other… option and note field
+   are, so the toast moves to the top, under the header, while the dock is up. */
+@media (max-width: 640px) { body:has(#mdock:not([hidden])) .toast { bottom: auto; top: calc(64px + env(safe-area-inset-top, 0px)); transform: translate(-50%, -12px); } body:has(#mdock:not([hidden])) .toast.show { transform: translate(-50%, 0); } }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.err { background: var(--bad); color: #fff; }
 .toast.has-action { pointer-events: auto; display: flex; align-items: center; gap: 8px; }
@@ -1104,6 +1107,20 @@ body.editing .doc-layout, body.editing .doc-footer-wrap { display: none; }
 .lib-row .acts .btn { height: 28px; padding: 0 9px; font-size: 12px; }
 @media (hover: none) { .lib-row .acts { display: none; } .lib-row .cb input { opacity: 1; } }
 @media (max-width: 640px) { .lib-row { grid-template-columns: 22px minmax(0, 1fr) auto; } .lib-row .kind-ic { display: none; } .lib-row .tag.kind { display: none; } }
+/* P5 N1: the three action buttons (Copy link / Publish / Unkeep) keep their space even while invisible, so in a
+   narrow window `.side` was 410px and the title and preview shrank to 0 (and a touch phone with Public + Kept tags
+   left the title ~70px). Below 860px the whole side group drops under the text and wraps; touch screens still hide
+   the buttons (above) and keep only the tags and the time there. */
+@media (max-width: 860px) {
+  .lib-row { grid-template-columns: 22px 34px minmax(0, 1fr); row-gap: 8px; }
+  .lib-row .cb { grid-row: 1 / span 2; align-self: start; padding-top: 3px; }
+  .lib-row .kind-ic { grid-row: 1 / span 2; align-self: start; }
+  .lib-row .side { grid-column: 3; grid-row: 2; flex-wrap: wrap; min-width: 0; gap: 6px; }
+  .lib-row .when { min-width: 0; order: -1; margin-right: auto; text-align: left; }
+  .lib-row .tag { order: -2; }
+  .lib-row .acts { opacity: 1; flex-wrap: wrap; order: 1; }
+}
+@media (max-width: 640px) { .lib-row { grid-template-columns: 22px minmax(0, 1fr); } .lib-row .cb { grid-row: 1 / span 2; } .lib-row .side { grid-column: 2; } }
 /* Collections: Library chips, /c index, /c/:slug table of contents (migration 012). */
 .coll-chips { display: flex; align-items: center; gap: 6px; margin: -6px 0 16px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
 .coll-chips::-webkit-scrollbar { display: none; }

@@ -142,8 +142,12 @@ Then start a new chat. The skill lives at `skills/openclaw/mdshare` in github.co
 
 **Already have a token** (from Settings → API tokens)? Add the MCP server instead:
 
+Keep the token in a private file and give OpenClaw the file's path, not the token. `mdshare-cli login` already writes `~/.mdshare/token`; otherwise paste the token at the hidden prompt (it never appears on a command line or in your shell history):
+
 ```bash
-openclaw mcp add mdshare --command npx --arg -y --arg mdshare --env MDSHARE_AGENT_TOKEN=<your-token>
+umask 077; mkdir -p ~/.mdshare
+read -rsp "mdshare token: " T; printf '%s' "$T" > ~/.mdshare/token; unset T; echo
+openclaw mcp add mdshare --command npx --arg -y --arg mdshare --env MDSHARE_AGENT_TOKEN_FILE=$HOME/.mdshare/token
 openclaw mcp doctor mdshare --probe
 ```
 

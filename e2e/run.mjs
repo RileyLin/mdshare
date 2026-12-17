@@ -21,6 +21,7 @@ import { installCdnStubs } from './_cdn-stubs.mjs';
 import { runPressShellFlag, runPressShellShelf, runPressShellBook, runPressShellShared, runPressShellFallbacks, runPressShellList, runPressShellOils } from './press-shell.mjs';
 import { runMotionBlock } from './motion-block.mjs';
 import { runP5FixesA } from './p5-fixes-a.mjs';
+import { runP5FixesB } from './p5-fixes-b.mjs';
 import { runHomeEntry } from './home-entry.mjs';
 import { runPressDefaultNoThirdParty, runPressDefaultPhoneTitle, runPressDefaultResolution, runPressBookLaptop } from './press-default.mjs';
 import { runRemoteMcpBearer, runRemoteMcpOauth, runRemoteMcpDiscovery } from './remote-mcp.mjs';
@@ -9409,6 +9410,7 @@ const PS_HELPERS = { seedPaste, withContext, openOwner, openAnon, waitRendered, 
 const RUNNERS = {
   'home-entry': (ctx, ok) => runHomeEntry(ctx, ok, PS_HELPERS),
   'p5-fixes-a': (ctx, ok) => runP5FixesA(ctx, ok, PS_HELPERS),
+  'p5-fixes-b': (ctx, ok) => runP5FixesB(ctx, ok, PS_HELPERS),
   'press-shell-flag': (ctx, ok) => runPressShellFlag(ctx, ok, PS_HELPERS),
   'press-shell-shelf': (ctx, ok) => runPressShellShelf(ctx, ok, PS_HELPERS),
   'press-shell-book': (ctx, ok) => runPressShellBook(ctx, ok, PS_HELPERS),
