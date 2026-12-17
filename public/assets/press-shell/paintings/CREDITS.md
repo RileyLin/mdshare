@@ -1,6 +1,6 @@
 # Painting credits (press shell backdrops)
 
-All works are in the public domain and published by the museum under CC0 1.0 (Open Access). Checked 2026-12-11.
+All works are in the public domain and published by the museum under CC0 1.0 (Open Access). Checked 2026-12-11; re-checked 2026-12-16 against each museum API record (title, artist, date, accession, licence) and against the museum image (all 10 ink works and 20 oils match).
 
 - **Cleveland Museum of Art (CMA):** the Open Access API record for each object reports `share_license_status: "CC0"`, and each object page (URL below) states "Public Domain. You can copy, modify, and distribute this work, all without asking permission" (CMA Open Access Initiative). Images: the museum's `print` rendition (3400 px on the long side).
 - **The Metropolitan Museum of Art (Met):** the Open Access API record for each object reports `isPublicDomain: true` (Met Open Access, CC0). The Met's object pages sit behind a bot checkpoint for scripted fetches, so the licence evidence is the API record (`collectionapi.metmuseum.org/public/collection/v1/objects/<id>`). Images: the `primaryImage` original.
@@ -10,9 +10,9 @@ Processing (ffmpeg): crop the picture area, Lanczos scale to 1600 and 800 px wid
 | file slug | object id | title | artist | date | licence | source | crop (source, w:h:x:y) |
 |---|---|---|---|---|---|---|---|
 | kano-misty-pines | Met 45070 (51.95) | Landscape (hanging scroll, ink on paper) | Kano Motonobu (Japanese, 1477–1559) | 16th century | CC0 1.0 | https://www.metmuseum.org/art/collection/search/45070 | met-45070.jpg 3450:1880:80:533 |
-| li-anzhong-misty-grove | CMA 139830 (1963.588) | Cottages in a Misty Grove in Autumn | Li Anzhong (Chinese, active 1117) | 1117 | CC0 1.0 | https://clevelandart.org/art/1963.588 | print 2176:1700:612:510, blur 0.8 |
+| li-anzhong-misty-grove | CMA 139830 (1963.588) | Cottages in a Misty Grove in Autumn | Li Anzhong (Chinese, active first half of the 1100s) | 1117 | CC0 1.0 | https://clevelandart.org/art/1963.588 | print 2176:1700:612:510, blur 0.8 |
 | mei-qing-river | CMA 137211 (1962.157.8) | Landscapes in Various Styles after Old Masters | Mei Qing (Chinese, 1623–1697) | 1690 | CC0 1.0 | https://clevelandart.org/art/1962.157.8 | print 2210:1666:1122:510, blur 1.0 |
-| ma-lin-flying-geese | CMA 129861 (1952.285) | Landscape with Flying Geese | Ma Lin (Chinese, c. 1185–after 1256) | mid-1200s | CC0 1.0 | https://clevelandart.org/art/1952.285 | print 2040:1173:731:1292, blur 1.4 |
+| ma-lin-flying-geese | CMA 129861 (1952.285) | Landscape with Flying Geese | Ma Lin (Chinese, c. 1185–after 1260) | mid-1200s | CC0 1.0 | https://clevelandart.org/art/1952.285 | print 2040:1173:731:1292, blur 1.4 |
 | kuncan-spring | CMA 142642 (1966.367) | Spring Landscape (handscroll, right part) | Kuncan (Chinese, 1612–c. 1673) | 1666 | CC0 1.0 | https://clevelandart.org/art/1966.367 | print 2000:1411:1360:34, blur 0.8 |
 | shokei-xiaoxiang | CMA 159741 (1997.113) | View of Xiao Xiang | Kenkō Shōkei (Japanese, active 1478–1506) | c. 1478–1506 | CC0 1.0 | https://clevelandart.org/art/1997.113 | print 3200:2133:100:50 |
 | tanyu-four-seasons | CMA 156809 (1992.394.1) | The Four Seasons (six-panel screen, left four panels) | Kano Tan’yū (Japanese, 1602–1674) | 1668 | CC0 1.0 | https://clevelandart.org/art/1992.394.1 | print 2144:1377:100:136 |
