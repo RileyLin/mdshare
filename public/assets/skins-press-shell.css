@@ -367,11 +367,13 @@ html[data-shell="press"][data-motion="off"] .ps-row-title { transition: none; }
   html[data-shell="press"][data-shell-page="doc"] .doc-layout > article { grid-column: 2; }
   html[data-shell="press"][data-shell-page="doc"] .doc-layout > .toc:not([hidden]) { display: block !important; grid-column: 1; grid-row: 1; justify-self: end; width: 100%; max-width: 230px; position: sticky; top: calc(var(--ps-bar-h) + 32px); margin-top: 30px; max-height: calc(100vh - var(--ps-bar-h) - 64px); }
   html[data-shell="press"][data-shell-page="doc"] .doc-layout:has(> .toc:not([hidden])) .toc-mobile { display: none !important; }
-  html[data-shell="press"][data-shell-page="doc"] .toc .toc-h { font: 500 11px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); margin: 0 0 12px 14px; }
+  /* The rail heading speaks the shell's margin-note language (mono sentence case, terracotta pilcrow). */
+  html[data-shell="press"][data-shell-page="doc"] .toc .toc-h { display: flex; align-items: baseline; gap: .5em; font: 500 12px/1.3 var(--mono); letter-spacing: .01em; text-transform: none; color: var(--ink-2); margin: 0 0 12px 14px; }
+  html[data-shell="press"][data-shell-page="doc"] .toc .toc-h::before { content: '¶'; content: '¶' / ''; color: var(--accent); }
   html[data-shell="press"][data-shell-page="doc"] .toc a { font-size: 13px; line-height: 1.45; color: var(--ink-3); border-left: 1px solid var(--line-2); padding: 6px 8px 6px 14px; }
   html[data-shell="press"][data-shell-page="doc"] .toc a.l3 { padding-left: 26px; font-size: 12.5px; }
-  html[data-shell="press"][data-shell-page="doc"] .toc a:hover { color: var(--ink); }
-  html[data-shell="press"][data-shell-page="doc"] .toc a.on { color: var(--ink); border-left: 2px solid var(--ink); padding-left: 13px; font-weight: 500; }
+  html[data-shell="press"][data-shell-page="doc"] .toc a:hover { color: var(--accent-ink); }
+  html[data-shell="press"][data-shell-page="doc"] .toc a.on { color: var(--ink); border-left: 2px solid var(--accent); padding-left: 13px; font-weight: 500; }
   html[data-shell="press"][data-shell-page="doc"] .toc a.l3.on { padding-left: 25px; }
 }
 
