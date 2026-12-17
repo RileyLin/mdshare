@@ -1065,8 +1065,21 @@
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') flush(); });
     var spot = resumeAll()[D.id];
     if (location.hash || !spot || !(spot.r > 0.1 && spot.r < 0.95) || !(Date.now() - spot.t < RESUME_DAYS * 864e5)) return;
-    // After load, so the browser's own scroll restoration (reload, back) has happened first.
-    var offer = function () { requestAnimationFrame(function () { offerResume(c, spot); }); };
+    // After load, so the browser's own scroll restoration (reload, back) has happened first, and after
+    // any finite entrance animation on a box that holds the text (the press column slides up 10px):
+    // the B16 check in offerResume measures where the <h1> is, and a title measured mid-slide ends up
+    // under the pill once it settles. Capped so a slow animation can never hold the offer back long.
+    var settled = function () {
+      var all = document.getAnimations ? document.getAnimations() : [];
+      var moving = all.filter(function (a) {
+        var t = a.effect && a.effect.target, end = a.effect && a.effect.getComputedTiming ? a.effect.getComputedTiming().endTime : Infinity;
+        return a.playState === 'running' && end !== Infinity && t && t.nodeType === 1 && t.contains(c);
+      });
+      if (!moving.length) return Promise.resolve();
+      var cap = new Promise(function (r) { setTimeout(r, 1500); });
+      return Promise.race([Promise.all(moving.map(function (a) { return a.finished.catch(function () {}); })), cap]);
+    };
+    var offer = function () { settled().then(function () { requestAnimationFrame(function () { offerResume(c, spot); }); }); };
     if (document.readyState === 'complete') offer(); else addEventListener('load', offer, { once: true });
   }
   function offerResume(c, spot) {
