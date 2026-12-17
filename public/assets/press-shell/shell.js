@@ -342,7 +342,7 @@
         var bk = books[i];
         setHandoff({ id: bk.id, from: 'shelf' });
         var go = function () { location.href = '/v/' + encodeURIComponent(bk.id); };
-        if (scene) { d.classList.add('ps-flying'); scene.flyOut(i, bookStageRect()).then(go, go); } else go();
+        if (scene) { d.classList.add('ps-flying'); scene.flyOut(i, bookStageRect(bk.title)).then(go, go); } else go();
       }
       window.addEventListener('keydown', function (e) {
         if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
@@ -370,7 +370,7 @@
       loadScene().then(function (S) {
         scene = S.mountShelf({
           canvas: st.canvas, books: books, coverFor: coverFor, start: focus, mobile: isMobile(),
-          handoff: handoff && handoff.from === 'book' && handoff.id === books[focus].id ? bookStageRect() : null,
+          handoff: handoff && handoff.from === 'book' && handoff.id === books[focus].id ? (handoff.rect || bookStageRect(books[focus].title)) : null,
           target: function () { return window.scrollY / step; },
           onFrame: function (f) { placeMarquee(f); var i = Math.round(f); if (i !== cur) setFocus(i); },
           onPick: function (i) { if (i === cur) openBook(i); else goTo(i); },
@@ -379,11 +379,19 @@
       }).catch(function (e) { d.setAttribute('data-shell-mode', 'flat'); if (window.MDShareReportError) window.MDShareReportError(e); });
     }).catch(function () { capT.textContent = 'Could not load your library.'; open.hidden = true; });
   }
-  // Where the book page's stage will be (same CSS: skins-press-shell.css .ps-book grid), in viewport px.
-  function bookStageRect() {
-    var vw = window.innerWidth, vh = window.innerHeight, barH = 44, stripH = isMobile() ? 104 : 128, pad = 10;
-    if (isMobile()) return { x: pad, y: barH + stripH, w: vw - pad * 2, h: Math.round(vh * 0.56) };
-    return { x: pad, y: barH + stripH, w: Math.round(vw / 2) - pad - 5, h: vh - barH - stripH - pad };
+  // Where the book page's stage will be (same CSS: skins-press-shell.css, the stacked book page), in
+// viewport px. Phones and laptops share the order bar -> title band -> stage; the band's height
+// depends on how the title wraps, so it is estimated from the title (the flight only needs to land
+// close; the real rect is handed back when you leave a book page).
+  function bookStageRect(title) {
+    var vw = window.innerWidth, vh = window.innerHeight, barH = 44, pad = 10;
+    if (isMobile()) return { x: pad, y: barH + 104, w: vw - pad * 2, h: Math.round(vh * 0.56) };
+    var t = String(title || ''), cjk = isCjk(t);
+    var px = cjk ? Math.max(30, Math.min(46, vw * 0.031)) : Math.max(40, Math.min(64, vw * 0.042));
+    var lineW = Math.min(vw - 40, px * (cjk ? 26 : 24));
+    var lines = Math.max(1, Math.min(3, Math.ceil((t.length * px * (cjk ? 1 : 0.5)) / lineW)));
+    var strip = 14 + 13 + 14 + Math.round(lines * px * (cjk ? 1.28 : 1.04)) + 26 + 1;
+    return { x: pad, y: barH + strip + 10, w: vw - pad * 2, h: Math.round(Math.max(360, Math.min(600, vh * 0.56))) };
   }
 
   // ---------- Book page ----------
@@ -411,6 +419,8 @@
     var mqHost = el('nav', 'ps-marquee'); mqHost.setAttribute('aria-label', 'Library');
     var single = el('div', 'ps-mq-track'), a0 = el('span', 'ps-mq-item is-focus'), t0 = el('span', 'ps-mq-title', book.title);
     if (book.lang) t0.lang = book.lang;
+    var cjkTitle = book.lang === 'zh' || isCjk(book.title);
+    if (cjkTitle) t0.setAttribute('data-ps-cjk', ''); // laptop title sizing (skins-press-shell.css); phones read :lang
     a0.appendChild(t0); single.appendChild(a0); mqHost.appendChild(single); strip.appendChild(mqHost);
     mqHost.setAttribute('data-ps-title', '');
     var grid = el('div', 'ps-book'); grid.id = 'ps-book';
@@ -458,9 +468,15 @@
       }).catch(function (e) { d.setAttribute('data-shell-mode', 'flat'); if (window.MDShareReportError) window.MDShareReportError(e); });
     }
     function back() {
-      setHandoff({ id: book.id, from: 'book' });
+      // Hand the shelf the stage's real position so the book flies back from where it is drawn
+      // (only while the stage is on screen; scrolled away, the shelf uses its estimate).
+      var sr = st.root.getBoundingClientRect(), rect = sr.bottom > 40 && sr.top < window.innerHeight - 40 ? { x: Math.round(sr.left), y: Math.round(sr.top), w: Math.round(sr.width), h: Math.round(sr.height) } : null;
+      setHandoff({ id: book.id, from: 'book', rect: rect });
       var go = function () { location.href = '/shelf'; };
-      if (scene) { d.classList.add('ps-leaving'); scene.flyOut().then(go, go); } else go();
+      // The fly-out is drawn on the stage's canvas, and the render loop sleeps while the stage is
+      // off-screen; since the stage scrolls away on every width, only animate when it is in view,
+      // otherwise the promise would never settle and Escape / "to shelf" would do nothing.
+      if (scene && rect) { d.classList.add('ps-leaving'); scene.flyOut().then(go, go); } else go();
     }
     if (owner) {
       document.addEventListener('keydown', function (e) {
@@ -471,7 +487,9 @@
         if (document.querySelector('.popover.open, .popover[open], dialog[open], .editor.open, #fb-bar:not([hidden]), .modes-menu.show, .rm-panel, #restyle-panel:not([hidden])')) return;
         back();
       }, true);
-      // The library marquee (same titles as the shelf), fetched after the page is idle.
+      // The library marquee (same titles as the shelf), fetched after the page is idle. Only the
+      // focused title shows on the book page (phones since 2026-12-10, every width since
+      // 2026-12-16); the fetched item keeps the phone title Riley approved, so this stays.
       var idle = window.requestIdleCallback || function (f) { return setTimeout(f, 600); };
       idle(function () {
         api('/api/doc?action=shelf').then(function (data) {
@@ -480,7 +498,8 @@
           if (me < 0) { books.unshift(book); me = 0; }
           var mq = marquee(books, null);
           mq.items[me].classList.add('is-focus'); mq.items[me].setAttribute('aria-current', 'page');
-          strip.replaceChild(mq.root, mqHost); mq.root.setAttribute('data-ps-title', ''); phrase(mq.items[me].querySelector('.ps-mq-title'));
+          var mt = mq.items[me].querySelector('.ps-mq-title'); if (cjkTitle) mt.setAttribute('data-ps-cjk', '');
+          strip.replaceChild(mq.root, mqHost); mq.root.setAttribute('data-ps-title', ''); phrase(mt);
           var it = mq.items[me]; mq.track.style.transform = 'translate3d(' + (mq.root.clientWidth / 2 - (it.offsetLeft + it.offsetWidth / 2)).toFixed(1) + 'px,0,0)';
         }).catch(function () { /* keep the single-title strip */ });
       });

@@ -97,6 +97,95 @@ export async function runPressDefaultPhoneTitle(ctx, ok, h) {
   }
 }
 
+// ---------- 2b. the book page on laptops: the phone's stacked order, one centred column ----------
+// Riley 2026-12-16: the sticky painting beside the text "doesn't make sense" on a laptop and the
+// details felt jammed; the phone page is the one he likes. From 760px up: full title band ->
+// painted stage that scrolls away -> one centred column (contents rail beside it from 1180px).
+const LAPTOP_MD = `# Caleb 在往哪走、背后的技术概念、跟你的工作有什么关系
+
+*2026 年 12 月 16 日下午。资料来自今天抓下来的官网首页、About 页和文档首页，文中的数字都还没有第三方验证过。*
+
+## 先说结论
+
+- **他的核心判断：** agent 的成本有两头，一头是模型的 token，另一头是跑代码的机器。一个网页应用，一台服务器能同时接两千个请求；agent 不一样，每个 agent 都要一台自己的虚拟机。
+- **他的方向：** 不满足于"给 agent 一个沙箱"，而是要"给自主 agent 一整台能用代码控制的电脑"。
+
+## 一、用一个例子从头走一遍
+
+LAPTOPMARK 正文第一段，足够长，长到在电脑上也要折成好几行，这样才量得出一行有多少字、行距是多少、段落之间的距离是多少，以及正文这一栏是不是放在页面正中间。
+
+## 二、技术概念
+
+正文。
+
+## 三、他想往哪走
+
+正文。
+`;
+export async function runPressBookLaptop(ctx, ok, h) {
+  const doc = await h.seedPaste(ctx.serverUrl, LAPTOP_MD, { forwardedFor: '10.94.4.1' });
+  for (const [w, hgt, scheme] of [[1024, 768, 'light'], [1280, 800, 'light'], [1280, 800, 'dark'], [1440, 900, 'light'], [1920, 1080, 'light']]) {
+    await h.withContext(ctx, async (context) => {
+      const errors = [];
+      const page = await h.openOwner(ctx, context, `/v/${doc.id}?shell=press`);
+      page.on('pageerror', (e) => errors.push(e.message));
+      await h.waitRendered(page);
+      await page.waitForSelector('[data-ps-title] .ps-mq-item.is-focus .ps-mq-title', { timeout: 6000 });
+      await page.waitForTimeout(900); // the owner's library marquee swaps in after idle
+      const r = await page.evaluate((fn) => {
+        const C = eval(fn); // eslint-disable-line no-eval
+        const box = (sel) => { const e = typeof sel === 'string' ? document.querySelector(sel) : sel; if (!e) return null; const b = e.getBoundingClientRect(); return { l: b.left, r: b.right, t: b.top + scrollY, b: b.bottom + scrollY, w: b.width, h: b.height }; };
+        const hit = (a, b) => !!a && !!b && a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+        const t = document.querySelector('[data-ps-title] .ps-mq-item.is-focus .ps-mq-title'), tcs = getComputedStyle(t);
+        const stage = box('.ps-stage'), strip = box('.ps-strip'), art = box('.doc-layout > article'), head = box('.ps-col-head');
+        const toc = document.querySelector('.doc-layout > .toc'), mob = document.querySelector('.toc-mobile');
+        const p = [...document.querySelectorAll('#content p')].find((n) => n.textContent.includes('LAPTOPMARK')), pcs = getComputedStyle(p);
+        const vw = document.documentElement.clientWidth;
+        return {
+          vw, stage, strip, art, head, titlePx: parseFloat(tcs.fontSize), titleLh: parseFloat(tcs.lineHeight), titleFont: tcs.fontFamily, ratio: C.ratio(C.parse(tcs.color), C.bgOf(t)),
+          titleFull: t.textContent === document.querySelector('#content h1').textContent.trim(),
+          titleBox: box(t), titleClipped: t.scrollWidth > t.clientWidth + 1,
+          others: [...document.querySelectorAll('[data-ps-title] .ps-mq-item:not(.is-focus)')].filter((e) => e.getBoundingClientRect().width > 0).length,
+          stagePos: getComputedStyle(document.querySelector('.ps-stage')).position,
+          caption: getComputedStyle(document.querySelector('.ps-caption')).display,
+          textOnArt: ['.ps-mq-title', '#content h1', '.ps-col-head', '.doc-layout > .toc'].filter((s) => { const e = document.querySelector(s); return e && e.getBoundingClientRect().width > 0 && hit(box(e), stage); }),
+          tocShown: !!toc && !toc.hidden && getComputedStyle(toc).display !== 'none' && toc.getBoundingClientRect().width > 0, toc: box(toc),
+          mobShown: !!mob && !mob.hidden && getComputedStyle(mob).display !== 'none' && mob.getBoundingClientRect().height > 0,
+          bodyPx: parseFloat(pcs.fontSize), bodyLh: parseFloat(pcs.lineHeight),
+          overflow: document.documentElement.scrollWidth - innerWidth,
+        };
+      }, CONTRAST_FN);
+      const tag = `${w}${scheme === 'dark' ? ' dark' : ''}`;
+      ok(r.strip.b <= r.stage.t + 1 && r.stage.b <= r.art.t + 1, `${tag}: title band, then the painted stage, then the text (${JSON.stringify({ strip: r.strip.b, stage: [r.stage.t, r.stage.b], art: r.art.t })})`);
+      ok(r.stagePos !== 'sticky' && r.stagePos !== 'fixed' && r.stage.h <= 620 && r.stage.w >= r.vw - 40, `${tag}: the stage is a full-width band that scrolls with the page (${r.stagePos}, ${Math.round(r.stage.w)}x${Math.round(r.stage.h)})`);
+      ok(r.titleFull && !r.titleClipped && r.others === 0 && r.titleBox.l >= 0 && r.titleBox.r <= r.vw && r.titleBox.b <= hgt, `${tag}: the band shows this doc's whole title in the first viewport, no neighbouring titles (${r.others})`);
+      ok(r.titlePx >= 30 && r.titlePx <= 64, `${tag}: title size ${r.titlePx}px`);
+      // The owner's title comes from the library marquee item (no lang attribute): CJK sizing must still apply.
+      ok(r.titleLh >= r.titlePx * 1.2 && /Noto Serif SC/.test(r.titleFont), `${tag}: CJK title set as CJK (${r.titlePx}px / ${r.titleLh}px, ${r.titleFont.split(',')[0]})`);
+      ok(r.ratio >= 4.5, `${tag}: title contrast ${r.ratio.toFixed(2)}:1`);
+      ok(r.art.w >= 560 && r.art.w <= 700 && Math.abs((r.art.l + r.art.r) / 2 - r.vw / 2) <= 2, `${tag}: one reading column, ${Math.round(r.art.w)}px wide, centred (${Math.round((r.art.l + r.art.r) / 2)} vs ${r.vw / 2})`);
+      ok(Math.abs(r.head.l - r.art.l) <= 1, `${tag}: the column's chrome lines up with the text (${Math.round(r.head.l)} vs ${Math.round(r.art.l)})`);
+      ok(r.caption === 'none' && r.textOnArt.length === 0, `${tag}: no text sits on the painting (${r.caption}; ${r.textOnArt})`);
+      ok(r.bodyPx === 17 && r.bodyLh >= 17 * 1.8, `${tag}: reading type ${r.bodyPx}px / ${r.bodyLh}px`);
+      if (w >= 1180) ok(r.tocShown && !r.mobShown && r.toc.r <= r.art.l - 24, `${tag}: the contents are a rail left of the column (${JSON.stringify({ toc: r.toc && [Math.round(r.toc.l), Math.round(r.toc.r)], art: Math.round(r.art.l), mob: r.mobShown })})`);
+      else ok(!r.tocShown && r.mobShown, `${tag}: narrow laptop: collapsible contents, no rail (${r.tocShown}, ${r.mobShown})`);
+      ok(r.overflow <= 0, `${tag}: no horizontal overflow (${r.overflow})`);
+      // Scroll past the stage: it is gone, the rail stays put beside the text.
+      await page.evaluate((y) => window.scrollTo(0, y), Math.round(r.stage.b + 600));
+      await page.waitForTimeout(250);
+      const s = await page.evaluate(() => {
+        const st = document.querySelector('.ps-stage').getBoundingClientRect(), toc = document.querySelector('.doc-layout > .toc');
+        const tr = toc && toc.getBoundingClientRect();
+        return { stageBottom: st.bottom, tocTop: tr && tr.width > 0 ? tr.top : null, bar: document.querySelector('.ps-bar').getBoundingClientRect().bottom };
+      });
+      ok(s.stageBottom <= 0, `${tag}: scrolled into the text, the painting is out of view (${Math.round(s.stageBottom)})`);
+      if (w >= 1180) ok(s.tocTop != null && s.tocTop >= s.bar && s.tocTop <= s.bar + 80, `${tag}: the contents rail sticks under the bar (${s.tocTop} vs ${s.bar})`);
+      ok(errors.length === 0, `${tag}: no page errors (${errors})`);
+      if (w === 1440) await page.screenshot({ path: ctx.proofPath });
+    }, { viewport: { width: w, height: hgt }, colorScheme: scheme });
+  }
+}
+
 // ---------- 3. press is the default; the resolution order; the [ STYLE ] picker ----------
 const st = (page) => page.evaluate(() => ({ shell: document.documentElement.getAttribute('data-shell'), page: document.documentElement.getAttribute('data-shell-page'), skin: document.documentElement.getAttribute('data-skin'), saved: localStorage.getItem('mds_shell'), frame: !!document.querySelector('.ps-stage') }));
 async function pickStyle(page, v) {

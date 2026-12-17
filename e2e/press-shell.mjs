@@ -189,7 +189,8 @@ export async function runPressShellBook(ctx, ok, h) {
       });
       ok(r.contentInCol && r.table && r.code && r.callout && r.question, `${w}: every block renders inside the shell's text column (${JSON.stringify(r)})`);
       ok(r.header && r.esc, `${w}: owner chrome + [ESC] TO SHELF live in the column`);
-      ok(w >= 760 ? r.stageLeftOfCol : r.stageAboveCol, `${w}: the painted stage sits ${w >= 760 ? 'left of' : 'above'} the text`);
+      // Stacked at every width since 2026-12-16 (Riley: the side-by-side split read badly on a laptop); press-book-laptop pins the laptop layout.
+      ok(r.stageAboveCol && !r.stageLeftOfCol, `${w}: the painted stage sits above the text`);
       ok(r.ink === '#18191b' && /Press Mono/.test(r.mono), `${w}: the shell sets the tokens blocks read (--ink ${r.ink})`);
       ok(/\+ by .+ \+/.test(r.byline), `${w}: the "+ by … +" byline (${r.byline})`);
       ok(r.overflow <= 0, `${w}: no horizontal overflow (${r.overflow})`);
@@ -216,6 +217,14 @@ export async function runPressShellBook(ctx, ok, h) {
         ok(back === `/v/${doc.id}`, `the shelf comes back focused on the book you left (${back})`);
       } else {
         await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-390.png') });
+        // Scrolled down into the text, the stage (and its canvas) is off-screen and its render loop
+        // sleeps: "to shelf" must still navigate instead of waiting on a fly-out that never draws.
+        await page.keyboard.press('Escape');
+        await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+        await page.waitForTimeout(200);
+        const off = await page.evaluate(() => document.querySelector('.ps-stage').getBoundingClientRect().bottom <= 0);
+        await Promise.all([page.waitForURL((u) => u.pathname === '/shelf', { timeout: 6000 }), page.click('.ps-esc')]);
+        ok(off, `${w}: "to shelf" works when the painted stage is scrolled out of view`);
       }
     }, { viewport: { width: w, height: hgt }, ...(w < 760 ? { isMobile: true, hasTouch: true } : {}) });
   }

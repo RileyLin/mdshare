@@ -223,6 +223,67 @@ html[data-shell="press"] :is(.modes-pill, .restyle-pill) { border-radius: 0 !imp
   html[data-shell="press"] .ps-caption { left: 0; right: 0; bottom: 0; padding: 8px 12px; background: rgba(16, 17, 20, .78); text-shadow: none; }
 }
 
+/* ---------- Laptops and desktops: the phone's stacked book page, given room to read ----------
+   Riley 2026-12-16: on a laptop the sticky painting beside the text "doesn't make sense" (half the
+   screen stays on the art for the whole read and squeezes the text) and the clipped title marquee
+   plus stacked rules felt jammed; the phone page is the one he likes. So from 760px up the book page
+   keeps the phone's order: the doc's own title in full on a solid band, the painted stage as a hero
+   band that scrolls away, then ONE centred reading column at --ps-measure, with the contents as a
+   sticky rail beside it once there is room (>= 1180px). Phones are untouched: every rule here is
+   inside this min-width query, after the phone block above. */
+@media (min-width: 760px) {
+  html[data-shell="press"][data-shell-page="doc"] { --ps-measure: 680px; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-book { display: block; padding: 0 10px 10px; }
+  /* Title band: the doc's own title, wrapped in full; no library marquee, no edge fade, not sticky. */
+  html[data-shell="press"][data-shell-page="doc"] .ps-strip { position: relative; top: 0; height: auto; overflow: visible; padding: 14px 10px 26px; background: var(--ps-base); border-bottom: 1px solid var(--line); }
+  html[data-shell="press"][data-shell-page="doc"] .ps-marquee { position: static; height: auto; overflow: visible; -webkit-mask-image: none; mask-image: none; margin-top: 14px; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-mq-track { position: static; display: block; white-space: normal; transform: none !important; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-mq-item:not(.is-focus) { display: none; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-mq-item.is-focus { display: block; color: var(--ps-ink); }
+  html[data-shell="press"][data-shell-page="doc"] .ps-mq-item .ps-mq-sup { display: none; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-mq-item.is-focus .ps-mq-title { display: block; max-width: 24em; font-size: clamp(40px, 4.2vw, 64px); line-height: 1.04; text-wrap: balance; overflow-wrap: anywhere; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-mq-item.is-focus .ps-mq-title:is(:lang(zh), [data-ps-cjk]) { max-width: 26em; font-family: 'Noto Serif SC Display', 'Noto Serif SC', 'Songti SC', serif; font-weight: 600; font-style: normal; letter-spacing: 0; font-size: clamp(30px, 3.1vw, 46px); line-height: 1.28; line-break: strict; word-break: keep-all; overflow-wrap: anywhere; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-mq-title .h1-phrase { white-space: nowrap; }
+  /* The painted stage: a hero band under the title. It scrolls away (scene.mjs pauses off-screen). */
+  html[data-shell="press"][data-shell-page="doc"] .ps-book > .ps-stage { position: relative; top: 0; height: clamp(360px, 56vh, 600px); margin-top: 10px; }
+  /* The caption repeated the title the band above already shows in full: drop it here, so no text
+     sits on the art and the book is never covered at the bottom. */
+  html[data-shell="press"][data-shell-page="doc"] .ps-book .ps-caption { display: none; }
+  /* Flex, not the base grid: a % height in an auto grid row resolves against the image's own 768px,
+     which pushed the flat book down and out of a short band. */
+  html[data-shell="press"][data-shell-page="doc"] .ps-book .ps-flat { display: flex; align-items: center; justify-content: center; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-book .ps-flat-cover { height: 66%; }
+  /* One reading column, centred; the column's chrome (Aa / Copy link, [ESC], kicker) lines up with it. */
+  html[data-shell="press"][data-shell-page="doc"] .ps-col { padding: 0 clamp(16px, 4vw, 48px) 104px; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-col > :is(.app-header, .ps-col-head) { max-width: var(--ps-measure); margin-left: auto; margin-right: auto; }
+  html[data-shell="press"][data-shell-page="doc"] .ps-col > .app-header { margin-top: 26px; }
+  html[data-shell="press"][data-shell-page="doc"] .doc-layout { display: block; max-width: var(--ps-measure); margin: 0 auto; }
+  /* Reading type: a size up from the phone, CJK gets the taller leading it needs. */
+  html[data-shell="press"][data-shell-page="doc"] .prose { font-size: 17px; line-height: 1.7; }
+  html[data-shell="press"][data-shell-page="doc"] .prose:lang(zh) { line-height: 1.85; }
+  html[data-shell="press"][data-shell-page="doc"] .prose > :is(p, ul, ol) { margin-top: 0; margin-bottom: 1.1em; }
+  html[data-shell="press"][data-shell-page="doc"] .prose > :is(ul, ol) > li + li { margin-top: .55em; }
+  html[data-shell="press"][data-shell-page="doc"] .prose > :is(ul, ol) > li > :is(ul, ol) { margin-top: .45em; margin-bottom: .45em; }
+  html[data-shell="press"][data-shell-page="doc"] .prose h1, html[data-shell="press"][data-shell-page="doc"] .doc-cover h1 { font-size: clamp(40px, 3.4vw, 54px); margin-top: 22px; }
+  html[data-shell="press"][data-shell-page="doc"] .prose h2 { font-size: 30px; line-height: 1.2; margin: 2.4em 0 .8em; padding-top: 24px; }
+  html[data-shell="press"][data-shell-page="doc"] .prose h3 { font-size: 21px; margin: 1.9em 0 .6em; }
+  html[data-shell="press"][data-shell-page="doc"] .toc-mobile:not([hidden]) { margin: 6px 0 0; }
+}
+/* Wide screens: the contents become a sticky rail left of the column (the classic reader's rail,
+   app.js buildToc + scroll-spy), so the column stays centred and the collapsible box goes away. */
+@media (min-width: 1180px) {
+  html[data-shell="press"][data-shell-page="doc"] .doc-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, var(--ps-measure)) minmax(0, 1fr); gap: 0 clamp(36px, 4vw, 72px); max-width: none; margin: 0; }
+  html[data-shell="press"][data-shell-page="doc"] .doc-layout > article { grid-column: 2; }
+  html[data-shell="press"][data-shell-page="doc"] .doc-layout > .toc:not([hidden]) { display: block !important; grid-column: 1; grid-row: 1; justify-self: end; width: 100%; max-width: 230px; position: sticky; top: calc(var(--ps-bar-h) + 32px); margin-top: 30px; max-height: calc(100vh - var(--ps-bar-h) - 64px); }
+  html[data-shell="press"][data-shell-page="doc"] .doc-layout:has(> .toc:not([hidden])) .toc-mobile { display: none !important; }
+  html[data-shell="press"][data-shell-page="doc"] .toc .toc-h { font: 500 11px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); margin: 0 0 12px 14px; }
+  html[data-shell="press"][data-shell-page="doc"] .toc a { font-size: 13px; line-height: 1.45; color: var(--ink-3); border-left: 1px solid var(--line-2); padding: 6px 8px 6px 14px; }
+  html[data-shell="press"][data-shell-page="doc"] .toc a.l3 { padding-left: 26px; font-size: 12.5px; }
+  html[data-shell="press"][data-shell-page="doc"] .toc a:hover { color: var(--ink); }
+  html[data-shell="press"][data-shell-page="doc"] .toc a.on { color: var(--ink); border-left: 2px solid var(--ink); padding-left: 13px; font-weight: 500; }
+  html[data-shell="press"][data-shell-page="doc"] .toc a.l3.on { padding-left: 25px; }
+}
+
 /* Cross-document view transition (injected by the head boot only when the press shell is on):
    the shared frame stays put, so only the changed parts cross-fade. */
 html[data-shell="press"]::view-transition-old(root), html[data-shell="press"]::view-transition-new(root) { animation-duration: 180ms; }

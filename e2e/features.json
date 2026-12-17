@@ -1604,7 +1604,7 @@
     ],
     "assertions": [
       "table/code/callout/question render inside the text column",
-      "owner chrome and [ESC] TO SHELF in the column; stage left of (desktop) / above (phone) the text",
+      "owner chrome and [ESC] TO SHELF in the column; the painted stage above the text at every width (stacked since 2026-12-16)",
       "tokens set by the shell; + by … + byline",
       "question card answers and the dock counts it; label toolbar opens inside the viewport",
       "CLS < 0.1; no overflow",
@@ -1670,6 +1670,25 @@
       "24-40px; no other library titles beside it on a phone",
       "CJK wraps by BudouX phrase",
       "the painting caption is >= 4.5:1 on any painting (scrim)"
+    ]
+  },
+  {
+    "id": "press-book-laptop",
+    "name": "Press book page on laptops: the phone's stacked order, one centred column (Riley 2026-12-16)",
+    "path": "/v/:id?shell=press (1024, 1280, 1440, 1920; 1280 dark)",
+    "steps": [
+      "seed a CJK doc with a summary, bullets and 4 sections",
+      "open it as the owner at each width",
+      "scroll past the painted stage"
+    ],
+    "assertions": [
+      "order: full-title band, then the painted stage, then the text; the stage is a full-width band (<= 620px tall) that scrolls away, never sticky",
+      "the band shows this doc's whole title in the first viewport, unclipped, 30-64px, >= 4.5:1, no neighbouring library titles",
+      "one reading column 560-700px wide, centred on the page; the column chrome (Aa, [ESC], kicker) lines up with it",
+      "no caption and no text box on the painting",
+      "reading type 17px with >= 1.8 line height (CJK)",
+      ">= 1180px: the contents are a sticky rail left of the column and the collapsible box is gone; below: the collapsible box, no rail",
+      "no horizontal overflow, no page errors"
     ]
   },
   {
