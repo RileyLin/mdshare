@@ -17,8 +17,8 @@ a custom connector (an MCP server) and pasting ONE URL:
 
   https://mdshare-rileylins-projects.vercel.app/mcp
 
-You then have the same tools as the stdio server `npx mdshare` (share_markdown, read_document,
-search_documents, list_feedback, get_rules, ...), run as the user who approved you, with the scopes
+You then have the stdio server's tools (share_markdown, read_document,
+search_documents, list_feedback, get_rules, ...) plus generate_image, which the published `npx mdshare` (1.4.0) does not have yet, run as the user who approved you, with the scopes
 they ticked. Auth is either OAuth 2.1 (PKCE, dynamic client registration; discovery at
 /.well-known/oauth-protected-resource and /.well-known/oauth-authorization-server; the user signs in on an
 mdshare page and picks the scopes) or a header `Authorization: Bearer <agent token>` (Grok Bot: custom

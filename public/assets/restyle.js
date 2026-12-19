@@ -330,6 +330,7 @@
     if (customSkins === null) fetchSkinList();
     document.addEventListener('keydown', onKeydown);
     document.addEventListener('click', onDocClick, true);
+    scheduleDodge();
   }
   function resolvedAutoRef() {
     // Auto never means a custom skin; it's whichever built-in is actually showing right now.
@@ -343,7 +344,7 @@
     document.removeEventListener('keydown', onKeydown);
     document.removeEventListener('click', onDocClick, true);
     if (revert && beforeOpen) window.MDSharePrefs.previewSkin(beforeOpen.ref, beforeOpen.extra);
-    var done = function () { panel.hidden = true; };
+    var done = function () { panel.hidden = true; scheduleDodge(); };
     if (document.documentElement.classList.contains('motion-ok')) setTimeout(done, 180); else done();
   }
   function onDocClick(e) {
@@ -554,6 +555,54 @@
     openPanel();
   });
 
-  function init() { build(); }
+  // N4 (P5 retest 2): on a phone the document's own H1 can land in the bottom-right band of the
+  // first screen (tall cover), right under this fixed pill, and the pill hid its last character.
+  // The pill keeps its place, id and click handler; it only steps aside (class `rs-dodge`,
+  // mdshare.css) while the real text boxes of an H1 are under its box, and returns as soon as the
+  // heading scrolls away. Never while the panel is open or the pill has keyboard focus (:focus-visible; a tap/click focus does not count).
+  var DODGE_GAP = 6;
+  function h1UnderPill() {
+    var p = pill.getBoundingClientRect();
+    if (!p.width || !p.height) return false;
+    var heads = document.querySelectorAll('h1');
+    for (var i = 0; i < heads.length; i++) {
+      var walker = document.createTreeWalker(heads[i], NodeFilter.SHOW_TEXT);
+      var range = document.createRange();
+      for (var n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (!/\S/.test(n.nodeValue)) continue;
+        range.selectNodeContents(n);
+        var rects = range.getClientRects();
+        for (var k = 0; k < rects.length; k++) {
+          var b = rects[k];
+          if (b.width > 0 && b.height > 0 && b.right > p.left - DODGE_GAP && b.left < p.right + DODGE_GAP &&
+              b.bottom > p.top - DODGE_GAP && b.top < p.bottom + DODGE_GAP) return true;
+        }
+      }
+    }
+    return false;
+  }
+  function updateDodge() {
+    if (!pill) return;
+    var off = !isOpen() && !pill.matches(':focus-visible') && h1UnderPill();
+    if (pill.classList.contains('rs-dodge') !== off) pill.classList.toggle('rs-dodge', off);
+  }
+  var dodgeQueued = false;
+  function scheduleDodge() {
+    if (dodgeQueued) return;
+    dodgeQueued = true;
+    requestAnimationFrame(function () { dodgeQueued = false; updateDodge(); });
+  }
+  function watchHeadlines() {
+    window.addEventListener('scroll', scheduleDodge, { passive: true });
+    window.addEventListener('resize', scheduleDodge);
+    window.addEventListener('load', scheduleDodge);
+    document.addEventListener('load', scheduleDodge, true); // images (the cover) change where the H1 sits
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(scheduleDodge);
+    var c = $('content');
+    if (c && window.MutationObserver) new MutationObserver(scheduleDodge).observe(c, { childList: true, subtree: true });
+    scheduleDodge();
+  }
+
+  function init() { build(); if (pill) watchHeadlines(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();

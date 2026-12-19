@@ -10,7 +10,7 @@ looks — all from an MCP client (Claude Code, Codex, Cursor, OpenClaw, ...) or 
 
 ## Hosted assistants (nothing to install)
 
-Grok Bot, Meta Muse, Claude.ai and ChatGPT cannot run `npx`. They connect to the same tools through
+Grok Bot, Meta Muse, Claude.ai and ChatGPT cannot run `npx`. They connect to the same tools (plus `generate_image`, which the published 1.4.0 stdio server lacks until the next release) through
 mdshare's remote MCP server: add a custom connector and paste
 `https://mdshare-rileylins-projects.vercel.app/mcp` (OAuth sign-in, or an
 `Authorization: Bearer <your-token>` header). This package and that endpoint share one tool table.

@@ -22,6 +22,7 @@ import { runPressShellFlag, runPressShellShelf, runPressShellBook, runPressShell
 import { runMotionBlock } from './motion-block.mjs';
 import { runP5FixesA } from './p5-fixes-a.mjs';
 import { runP5FixesB } from './p5-fixes-b.mjs';
+import { runP5FixesC } from './p5-fixes-c.mjs';
 import { runHomeEntry } from './home-entry.mjs';
 import { runPressDefaultNoThirdParty, runPressDefaultPhoneTitle, runPressDefaultResolution, runPressBookLaptop } from './press-default.mjs';
 import { runRemoteMcpBearer, runRemoteMcpOauth, runRemoteMcpDiscovery } from './remote-mcp.mjs';
@@ -9411,6 +9412,7 @@ const RUNNERS = {
   'home-entry': (ctx, ok) => runHomeEntry(ctx, ok, PS_HELPERS),
   'p5-fixes-a': (ctx, ok) => runP5FixesA(ctx, ok, PS_HELPERS),
   'p5-fixes-b': (ctx, ok) => runP5FixesB(ctx, ok, PS_HELPERS),
+  'p5-fixes-c': (ctx, ok) => runP5FixesC(ctx, ok, PS_HELPERS),
   'press-shell-flag': (ctx, ok) => runPressShellFlag(ctx, ok, PS_HELPERS),
   'press-shell-shelf': (ctx, ok) => runPressShellShelf(ctx, ok, PS_HELPERS),
   'press-shell-book': (ctx, ok) => runPressShellBook(ctx, ok, PS_HELPERS),

@@ -36,8 +36,10 @@ own terminal after replacing `<your-token>`; never paste a real token into a cha
 claude mcp add --transport http mdshare https://mdshare-rileylins-projects.vercel.app/mcp --header "Authorization: Bearer <your-token>"
 ```
 
-The tools are the same as `npx mdshare` (the list below), run as the account that approved them, with
-the same scopes and the same privacy: new pages stay private. Details: MCP Streamable HTTP (stateless,
+The tools are the list below, run as the account that approved them, with the same scopes and the
+same privacy: new pages stay private. One difference today: the hosted endpoint has one more tool than
+the published `npx mdshare` (1.4.0): `generate_image`, which only `/mcp` offers until the next npm release
+(19 tools over stdio, 20 hosted). Details: MCP Streamable HTTP (stateless,
 JSON replies, protocol versions 2024-11-05 through 2026-07-28); anonymous access is refused; a
 base64 image through `upload_media` is limited to 3 MB (bigger files: `mdshare-kit upload`).
 
@@ -177,7 +179,7 @@ mcp_servers:
       MDSHARE_AGENT_TOKEN: "${MDSHARE_AGENT_TOKEN}"
 ```
 
-Export `MDSHARE_AGENT_TOKEN` (a token from Settings → API tokens) in the environment Hermes starts from, then restart Hermes. Both forms are the same MCP tools as the rest of this page; the hosted `/mcp` endpoint and `npx -y mdshare` were tested with a standard MCP client, and the config shape follows Hermes' own MCP docs (hermesagent.com/docs/user-guide/features/mcp).
+Export `MDSHARE_AGENT_TOKEN` (a token from Settings → API tokens) in the environment Hermes starts from, then restart Hermes. The hosted form has one more tool than the local one, `generate_image` (see above); the rest match. There is no `setup hermes` command in `mdshare-cli` yet (it only knows claude-code, codex, cursor, openclaw and curl), so copy the YAML above by hand. Both forms were tested with a standard MCP client, not with Hermes itself, and the config shape follows Hermes' own MCP docs (hermesagent.com/docs/user-guide/features/mcp).
 
 ### Plain CLI / curl (no MCP client required)
 
@@ -554,6 +556,6 @@ safe way to pass free text containing backticks or `$(...)` except via `--note-f
   handle feedback, what never to paste).
 
 ## 要点回顾
-- One token, one env var, one `npx -y -p mdshare mdshare-cli setup <agent>` away from every agent here.
+- One token, one env var, one `npx -y -p mdshare mdshare-cli setup <agent>` away from Claude Code, Codex, Cursor, OpenClaw or curl (Hermes: paste the YAML, there is no `setup hermes` yet).
 - Publish → send the link → check feedback → ack → revise with `parent` → resolve (with `reply`). Repeat.
 - Private by default; the token never appears in chat, a commit, or a CLI argument.

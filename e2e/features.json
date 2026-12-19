@@ -1967,6 +1967,23 @@
     "proof": "e2e/p5-fixes-b.mjs, tests/p5-fixes-b.test.mjs"
   },
   {
+    "id": "p5-fixes-c",
+    "name": "P5 fix batch C: the floating Restyle pill steps aside instead of covering a headline on a phone; /agents says hosted /mcp has one more tool than the published npx mdshare; Hermes has no setup command yet",
+    "path": "/v/:id, /agents, /agents.md",
+    "steps": [
+      "seed a public document whose long CJK title fills each line to the right margin",
+      "open it signed-out at 390 and 1280 px, light and dark, and scroll through the first 1600 px",
+      "scroll to the end, press the pill, press Escape"
+    ],
+    "assertions": [
+      "at no scroll offset does a visible pill overlap the text boxes of an h1 (390 and 1280, light and dark)",
+      "the sweep does put the h1 under the pill's corner at 390 and the pill steps aside there; with the dodge rule neutralised the same sweep finds the overlap",
+      "away from the headline the pill is back and still opens the Restyle panel",
+      "/agents.md names generate_image as the one tool hosted /mcp has and the published npx mdshare lacks, and says there is no setup hermes command (tests/p5-fixes-c.test.mjs)"
+    ],
+    "proof": "e2e/p5-fixes-c.mjs, tests/p5-fixes-c.test.mjs"
+  },
+  {
     "id": "home-entry",
     "name": "Home page Get started: headline B, one-click account, private entry link to save, Try it without an account, sign-in cards link",
     "path": "/, /dashboard",
