@@ -1493,12 +1493,12 @@ body.editing .view-actions { display: none; }
   display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0 16px 0 14px;
   border: 1px solid var(--chrome-line); border-radius: 999px; background: var(--card); color: var(--chrome-ink);
   font: 500 13.5px var(--sans); box-shadow: var(--shadow-2); cursor: pointer;
-  transition: transform var(--dur-ui) var(--ease), box-shadow var(--dur-ui) var(--ease), border-color var(--dur-ui) var(--ease);
+  transition: transform var(--dur-ui) var(--ease), box-shadow var(--dur-ui) var(--ease), border-color var(--dur-ui) var(--ease), opacity var(--dur-ui) var(--ease);
 }
 .restyle-pill .ic { font-size: 15px; line-height: 1; }
 /* N4 (P5 retest 2): steps aside while an H1's text is under it (restyle.js h1UnderPill); same box,
    same handler, so the e2e that read/click it keep working whenever no headline is behind it. */
-.restyle-pill.rs-dodge { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity var(--dur-ui) var(--ease), visibility 0s linear var(--dur-ui); }
+.restyle-pill.rs-dodge { opacity: 0; visibility: hidden; pointer-events: none; transition: none; } /* hides at once (a fading pill would still sit on the glyphs), fades back in */
 .restyle-pill:hover { transform: translateY(-2px); border-color: var(--accent-line); }
 .restyle-pill:active { transform: translateY(0) scale(.96); }
 .restyle-pill[aria-expanded="true"] { border-color: var(--accent); color: var(--accent-ink); }

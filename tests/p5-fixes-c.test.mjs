@@ -49,5 +49,5 @@ test('N4: the pill steps aside via one class that restyle.js sets and mdshare.cs
   assert.match(js, /classList\.toggle\('rs-dodge', off\)/);
   assert.match(js, /createTreeWalker\(heads\[i\], NodeFilter\.SHOW_TEXT\)/); // text boxes, not the h1's full-width box
   assert.match(js, /!pill\.matches\(':focus-visible'\)/);
-  assert.match(read('public/assets/mdshare.css'), /\.restyle-pill\.rs-dodge \{[^}]*visibility: hidden; pointer-events: none/);
+  assert.match(read('public/assets/mdshare.css'), /\.restyle-pill\.rs-dodge \{[^}]*visibility: hidden; pointer-events: none; transition: none/);
 });

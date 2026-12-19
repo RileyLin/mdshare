@@ -18,7 +18,7 @@ const overlapProbe = () => {
   if (!pill) return { pill: false };
   const p = pill.getBoundingClientRect();
   const cs = getComputedStyle(pill);
-  const shown = p.width > 0 && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.01 && cs.pointerEvents !== 'none';
+  const shown = p.width > 0 && cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.01; // any trace of it counts, even mid-fade
   let hit = false;
   for (const h of document.querySelectorAll('h1')) {
     const w = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
