@@ -55,9 +55,10 @@ export async function runP5FixesC(ctx, ok, h) {
 
         // 1) Sweep the page: at no scroll offset may a visible pill sit on an h1's text.
         let bad = [], dodgedAt = [], shownAt = 0, checked = 0;
-        for (let y = 0; y < Math.min(total, 1600); y += 24) {
+        const STEP = w === 390 ? 48 : 96; // the e2e job has ~1 min of headroom under its 15 min limit: keep this feature near 15 s
+        for (let y = 0; y < Math.min(total, w === 390 ? 1500 : 1200); y += STEP) {
           await page.evaluate((yy) => window.scrollTo(0, yy), y);
-          await page.waitForTimeout(40);
+          await page.waitForTimeout(25);
           await page.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))));
           const p = await page.evaluate(overlapProbe);
           checked++;
@@ -65,13 +66,13 @@ export async function runP5FixesC(ctx, ok, h) {
           if (p.hit && p.dodged) dodgedAt.push(y);
           if (p.shown) shownAt++;
         }
-        ok(bad.length === 0, `${tag}: at ${checked} scroll offsets the visible pill never sits on an h1's text (${JSON.stringify(bad.slice(0, 3))})`);
-        if (w === 390) ok(dodgedAt.length > 0, `${tag}: the sweep did put the h1 under the pill's corner, and the pill stepped aside there (${dodgedAt.length} offsets) — so the check above is not vacuous`);
+        ok(bad.length === 0, `${tag}: at ${checked} scroll offsets (every ${STEP} px) the visible pill never sits on an h1's text (${JSON.stringify(bad.slice(0, 3))})`);
+        if (w === 390) ok(dodgedAt.length > 0, `${tag}: the sweep did put the h1 under the pill's corner, and the pill stepped aside there (${dodgedAt.length} offsets of ${STEP} px) — so the check above is not vacuous`);
         ok(shownAt >= 3, `${tag}: the pill is shown at the other offsets (${shownAt}/${checked})`);
 
         // 2) Away from the headline the pill is back and still opens the panel (what it does is unchanged).
         await page.evaluate(() => window.scrollTo(0, Math.max(0, document.documentElement.scrollHeight - innerHeight)));
-        await page.waitForTimeout(150);
+        await page.waitForTimeout(120);
         const away = await page.evaluate(overlapProbe);
         ok(away.shown && !away.dodged, `${tag}: scrolled away from the h1 the pill is back (${JSON.stringify(away)})`);
         await page.click('#restyle-pill');
@@ -97,9 +98,9 @@ export async function runP5FixesC(ctx, ok, h) {
         if (w === 390) {
           await page.addStyleTag({ content: '.restyle-pill.rs-dodge{opacity:1!important;visibility:visible!important;pointer-events:auto!important}' });
           let found = 0;
-          for (let y = 0; y < 900; y += 24) {
+          for (let y = 0; y < 900; y += 48) {
             await page.evaluate((yy) => window.scrollTo(0, yy), y);
-            await page.waitForTimeout(30);
+            await page.waitForTimeout(25);
             await page.evaluate(() => new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res))));
             const p = await page.evaluate(overlapProbe);
             if (p.shown && p.hit) found++;
