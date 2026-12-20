@@ -1077,15 +1077,25 @@
   function initProgress() {
     var bar = $('progress'), top = $('to-top');
     if (!bar && !top) return;
-    var tick = false;
+    var tick = false, lastY = scrollY, intent = false, intentTimer = 0, wanted = false;
+    // Layout change (2026-12-20, D4/D8): `.show` still means "scrolled past 900px" (what the rest of the page and its tests read). Whether the FLOATING arrow is
+    // actually drawn is a second question, `html.up-wanted`: only while the reader is heading back up (and for 2.2 s after), or when the end of the page is
+    // reached. Mid-page, at rest, nothing floats over the text. The arrow in the dock (loop.js) has no such rule: it covers nothing.
+    function schedule() { if (!tick) { tick = true; requestAnimationFrame(upd); } }
     function upd() {
       tick = false;
-      var max = document.documentElement.scrollHeight - innerHeight;
-      var p = max > 0 ? Math.min(1, scrollY / max) : 0;
+      var max = document.documentElement.scrollHeight - innerHeight, y = scrollY;
+      var p = max > 0 ? Math.min(1, y / max) : 0;
       if (bar) bar.style.setProperty('--p', p.toFixed(4));
-      if (top) top.classList.toggle('show', scrollY > 900);
+      if (top) top.classList.toggle('show', y > 900);
+      var du = $('dock-up'); if (du) du.classList.toggle('show', y > 900);
+      if (y < lastY - 6) { intent = true; clearTimeout(intentTimer); intentTimer = setTimeout(function () { intent = false; schedule(); }, 2200); }
+      else if (y > lastY + 6) { intent = false; clearTimeout(intentTimer); }
+      lastY = y;
+      var w = intent || (max > 0 && y >= max - 24);
+      if (w !== wanted) { wanted = w; root.classList.toggle('up-wanted', w); }
     }
-    addEventListener('scroll', function () { if (!tick) { tick = true; requestAnimationFrame(upd); } }, { passive: true });
+    addEventListener('scroll', schedule, { passive: true });
     upd();
     if (top) top.addEventListener('click', function () { scrollTo({ top: 0, behavior: root.classList.contains('motion-ok') ? 'smooth' : 'auto' }); });
   }

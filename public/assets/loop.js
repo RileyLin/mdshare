@@ -528,6 +528,14 @@
   mdockMid.className = 'mdock-mid'; mdockMid.id = 'mdock-mid';
   mdock.appendChild(mdockMid);
   document.body.appendChild(mdock);
+  // Layout change (2026-12-20, D4/D8): the back-to-top arrow lives IN the dock. A dock is never on top of text; the floating arrow was, and the 50 px
+  // reading lane kept for it squeezed every phone paragraph. app.js shows it past the same scroll threshold as the floating one; mdshare.css hides the
+  // floating one while a dock is up (and the arrow floats again, on the reader's way up or at the end, whenever the dock is hidden).
+  var dockUp = document.createElement('button');
+  dockUp.type = 'button'; dockUp.className = 'btn icon dock-up'; dockUp.id = 'dock-up'; dockUp.textContent = '\u2191';
+  dockUp.setAttribute('aria-label', zh ? '回到顶部' : 'Back to top');
+  dockUp.addEventListener('click', function () { var t = document.getElementById('to-top'); if (t) t.click(); else window.scrollTo(0, 0); });
+  mdock.appendChild(dockUp);
   // Dynamic height reserve (same measured-not-assumed precedent reading-modes.js's own
   // reserveBottomForPills() already set for the pill stack): the dock's rendered height varies
   // with text wrap at narrow widths/zoom levels, so a fixed CSS constant would under- or

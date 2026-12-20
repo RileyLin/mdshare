@@ -64,12 +64,13 @@ const fitProbe = (phone) => {
 // 4: the sticky bar, the dock, the ↑ button and every visible text run, in viewport coordinates.
 const chromeProbe = () => {
   const box = (el) => { if (!el) return null; const cs = getComputedStyle(el); const r = el.getBoundingClientRect(); if (el.hidden || cs.display === 'none' || cs.visibility === 'hidden' || r.width === 0 || r.height === 0) return null; return { l: r.left, t: r.top, r: r.right, b: r.bottom, op: parseFloat(cs.opacity), bg: cs.backgroundColor }; };
-  const bar = box(document.querySelector('.ps-bar')), dock = box(document.getElementById('mdock')), up = box(document.getElementById('to-top'));
+  const bar = box(document.querySelector('.ps-bar')), dock = box(document.getElementById('mdock')), up = box(document.getElementById('to-top')), dockUp = box(document.getElementById('dock-up'));
   const upShown = !!up && up.op > 0.5 && document.getElementById('to-top').classList.contains('show');
+  const floats = ['#to-top', '#restyle-pill', '#modes-pill', '#resume-pill'].map((s) => box(document.querySelector(s))).filter((b) => b && b.op > 0.05);
   const hit = (b, f) => !!f && b.right > f.l && b.left < f.r && b.bottom > f.t && b.top < f.b;
   const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
   const rg = document.createRange();
-  const over = { bar: 0, dock: 0, up: 0 };
+  const over = { bar: 0, dock: 0, up: 0, float: 0 };
   let lastBottom = -1e9, runs = 0;
   for (let n = w.nextNode(); n; n = w.nextNode()) {
     if (!/\S/.test(n.nodeValue)) continue;
@@ -86,6 +87,7 @@ const chromeProbe = () => {
       if (hit(b, bar)) over.bar++;
       if (hit(b, dock)) over.dock++;
       if (upShown && hit(b, up)) over.up++;
+      if (floats.some((f) => hit(b, f))) over.float++;
     }
   }
   const rectHit = (a, b) => !!a && !!b && a.r > b.l && a.l < b.r && a.b > b.t && a.t < b.b;
@@ -94,6 +96,7 @@ const chromeProbe = () => {
     bar: bar && { l: Math.round(bar.l), r: Math.round(bar.r), t: Math.round(bar.t), b: Math.round(bar.b), bg: bar.bg },
     barOnTop: barPts.length > 0 && barPts.every((e) => e && !!e.closest('.ps-bar')),
     dock: dock && { t: Math.round(dock.t), b: Math.round(dock.b), h: Math.round(dock.b - dock.t) }, upShown, up: up && { l: Math.round(up.l), t: Math.round(up.t), r: Math.round(up.r), b: Math.round(up.b) },
+    dockUp: dockUp && { l: Math.round(dockUp.l), t: Math.round(dockUp.t), r: Math.round(dockUp.r), b: Math.round(dockUp.b) }, nFloats: floats.length,
     upOverDock: upShown && rectHit(up, dock), over, runs, lastBottom: Math.round(lastBottom * 10) / 10,
     scrollY: Math.round(scrollY), maxY: document.documentElement.scrollHeight - innerHeight, vh: innerHeight, vw: document.documentElement.clientWidth,
   };
@@ -178,6 +181,29 @@ export async function runVisualFit(ctx, ok, h) {
       ok(top.barOnTop && top.over.bar === 0, `${tag} top: the bar is on top of what is under it and covers no text (${top.over.bar} text runs under it)`);
       if (shots) await page.screenshot({ path: path.join(shots, `visual-fit-${c.theme}-${c.w}-top.png`) });
 
+      // ---------- layout change: nothing floats over the text at rest; on a phone the text uses the whole column; a step's marker column is 40-46 px ----------
+      let floatOver = 0, floatDrawn = 0;
+      for (const fy of [0.25, 0.5, 0.75]) {
+        await page.evaluate((f) => scrollTo(0, Math.round((document.documentElement.scrollHeight - innerHeight) * f)), fy);
+        await settleScroll(page);
+        const rest = await page.evaluate(chromeProbe);
+        floatOver += rest.over.float; floatDrawn += rest.nFloats;
+      }
+      ok(floatOver === 0 && floatDrawn === 0, `${tag}: at three resting offsets no floating control (↑, Restyle, Reading modes) is drawn over the text (${floatDrawn} drawn, ${floatOver} text runs under them)`);
+      if (c.phone) {
+        await page.evaluate(() => scrollTo(0, 0));
+        const full = await page.evaluate(() => {
+          const col = document.getElementById('content').getBoundingClientRect();
+          const ps = [...document.querySelectorAll('#content > p, #content > ul, #content > ol:not(.md-steps), #content > blockquote')].filter((e) => e.getBoundingClientRect().width > 0);
+          const li = document.querySelector('#content ol.md-steps > li'); const lb = li.getBoundingClientRect();
+          const rg = document.createRange(); const w = document.createTreeWalker(li, NodeFilter.SHOW_TEXT); let tn = null; for (let n = w.nextNode(); n; n = w.nextNode()) if (/\S/.test(n.nodeValue)) { tn = n; break; }
+          rg.selectNodeContents(tn);
+          return { lane: Math.round(col.right - Math.max(...ps.map((e) => e.getBoundingClientRect().right))), n: ps.length, gutter: Math.round(rg.getClientRects()[0].left - lb.left) };
+        });
+        ok(full.n >= 5 && full.lane <= 2, `${tag}: the text runs to the right edge of the column, no 50 px lane for a floating arrow (${full.lane} px short, ${full.n} blocks)`);
+        ok(full.gutter >= 36 && full.gutter <= 47, `${tag}: a step's marker column is about 40 px (${full.gutter} px)`);
+      }
+
       // ---------- 4b: a jump from the contents to a middle heading ----------
       const target = await page.evaluate(() => {
         const hs = [...document.querySelectorAll('#content h2')].filter((e) => e.id);
@@ -232,7 +258,7 @@ export async function runVisualFit(ctx, ok, h) {
       ok(end.dock && end.lastBottom <= end.dock.t - 4, `${tag} end: the last line of text (bottom ${end.lastBottom}) is clear of the dock (top ${end.dock && end.dock.t})`);
       ok(end.dock && (end.vh - end.lastBottom) >= end.dock.h, `${tag} end: the page ends at least a dock's height (${end.dock && end.dock.h} px) below its last line (${Math.round(end.vh - end.lastBottom)} px)`);
       ok(end.over.dock === 0 && end.over.up === 0, `${tag} end: the dock and the ↑ button cover no text (${end.over.dock} / ${end.over.up} runs under them)`);
-      ok(end.upShown && !end.upOverDock, `${tag} end: the ↑ button is shown and does not overlap the dock (${JSON.stringify(end.up)} vs dock top ${end.dock && end.dock.t})`);
+      ok(!end.upShown && !!end.dockUp && end.dock && end.dockUp.l >= 0 && end.dockUp.r <= end.vw && end.dockUp.t >= end.dock.t - 1 && end.dockUp.b <= end.dock.b + 1, `${tag} end: the ↑ arrow is in the dock (${JSON.stringify(end.dockUp)} inside ${JSON.stringify(end.dock)}), and the floating one is not drawn`);
       if (shots) await page.screenshot({ path: path.join(shots, `visual-fit-${c.theme}-${c.w}-end.png`) });
 
       // ---------- 5: headings at nine widths (one case: breaks move with the width, the page does not reload) ----------

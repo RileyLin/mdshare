@@ -327,9 +327,12 @@ body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
    whole page out until its widest content fits (Riley's phone screenshot of 2026-12-20: one long inline-code token in a numbered step made a page 508px wide on a 393px phone,
    so the top bar stopped at 75% of the screen). Chromium's mobile emulation shows it as `innerWidth` growing to the content, which is why every check
    that compares `scrollWidth - innerWidth` there reads 0. Compare `documentElement.scrollWidth` with `documentElement.clientWidth` (e2e/visual-fit.mjs). */
+/* Layout change (2026-12-20, D8): the 50 px lane is for the two floating pills (Restyle, Reading modes). Where they float (the classic skins, a public reader) it stays;
+   where they are folded into the ⋯ menu (the press shell for the owner: `html.ps-folded`), and for the back-to-top arrow (now in the dock, or drawn only on the way
+   up), the text uses the whole column. */
 @media (max-width: 720px) {
-  .doc-layout > article > .doc-cover > :is(h1, .doc-meta, .ed-deck),
-  .prose > :is(p, ul, ol, dl, blockquote, h1, h2, h3, h4, h5, h6, .md-callout, .md-summary, .md-steps-block, .md-block-title, details) {
+  html:not(.ps-folded) body:has(.restyle-pill, .modes-pill) :is(.doc-layout > article > .doc-cover > :is(h1, .doc-meta, .ed-deck),
+  .prose > :is(p, ul, ol, dl, blockquote, h1, h2, h3, h4, h5, h6, .md-callout, .md-summary, .md-steps-block, .md-block-title, details)) {
     margin-right: 50px;
   }
 }
@@ -352,6 +355,12 @@ body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
 .doc-footer a:hover { color: var(--accent); }
 .to-top { position: fixed; right: 22px; bottom: 22px; z-index: 30; opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity var(--dur-ui) var(--ease), transform var(--dur-ui) var(--ease); }
 .to-top.show { opacity: 1; transform: none; pointer-events: auto; }
+/* Layout change (2026-12-20, D4): drawn only when wanted (app.js sets html.up-wanted: the reader is heading back up, or the end of the page is reached), and never while the
+   dock carries its own arrow (#dock-up, loop.js). A floating arrow mid-page, at rest, sat on text. */
+html:not(.up-wanted) .to-top.show:not(:focus-visible) { opacity: 0; transform: translateY(8px); pointer-events: none; }
+body:has(#mdock:not([hidden])) .to-top { visibility: hidden; pointer-events: none; }
+.mdock .dock-up { display: none; flex: none; order: 4; width: 34px; height: 34px; padding: 0; justify-content: center; align-items: center; }
+.mdock .dock-up.show { display: inline-flex; }
 /* Resume pill (app.js offerResume): bottom centre, above the reading; lifted over the owner's
    Feedback pill on narrow screens. */
 .resume-pill { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom, 0px)); z-index: 70; display: inline-flex; align-items: center; gap: 0; max-width: calc(100vw - 32px); height: 42px; padding: 0 18px 0 14px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--card); color: var(--ink); font: 500 14px/1 var(--sans); box-shadow: var(--shadow-2); cursor: pointer; white-space: nowrap; opacity: 0; transform: translate(-50%, 10px); transition: opacity var(--dur-ui) var(--ease), transform var(--dur-ui) var(--ease), border-color var(--dur-ui) var(--ease); }
@@ -579,6 +588,8 @@ ol.md-steps > li { counter-increment: step; position: relative; margin: 0; paddi
 ol.md-steps > li:hover { border-color: var(--accent-line); transform: translateY(-1px); box-shadow: var(--shadow-1); }
 ol.md-steps > li::before { content: counter(step); position: absolute; left: 16px; top: 13px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-ink); font: 600 13px/1 var(--sans); }
 ol.md-steps > li > :last-child { margin-bottom: 0; }
+/* Layout change (2026-12-20, D8): on a phone the number circle and its gap take 46px of a step, not 60 (the default skin: 40, not 48; wow.css). */
+@media (max-width: 720px) { ol.md-steps > li { padding-left: 46px; } ol.md-steps > li::before { left: 10px; } }
 ul.md-keys { list-style: none; padding: 0; margin: .8em 0 1.3em; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 ul.md-keys > li { margin: 0; padding: 8px 0 8px 16px; border-left: 2px solid var(--accent-line); transition: border-color var(--dur-ui) var(--ease); }
 ul.md-keys > li:hover { border-left-color: var(--accent); }
@@ -955,6 +966,7 @@ body:has(#mdock:not([hidden])) .doc-layout > article { padding-bottom: calc(var(
      the primary #submit-bar button needs to stay on the SAME row as everything else at 360/390px
      real CSS px; text-overflow: ellipsis (below, unchanged) still protects against overflow on
      whatever content doesn't fit, same as before. */
+  .mdock .dock-up { width: 30px; height: 30px; } /* the dock's other buttons are 30px here: the arrow must not make the dock taller when it appears */
   .mdock .fb-pill { height: 34px; padding: 0 11px; font-size: 12.5px; max-width: none; } /* visual fit D17: was 22vw, which cut the label ("反馈 · 8…") with free dock beside it; now it shrinks only when the row is full */
   .mdock .submit-bar .submit-btn { height: 34px; padding: 0 13px; font-size: 12.5px; }
   .mdock .submit-bar .submit-count { display: none; }
@@ -1786,8 +1798,8 @@ html:not(.motion-ok) .rs-gen-swatches, html:not(.motion-ok) .rs-gen-swatches *, 
    the diagram's expand button, the question card's accept / note / skip, the inline answer card's buttons, "← Shelf" and the Contents summary. The box each one paints is
    untouched; only the part of it that answers a tap grows to 44px. (The dock's own pills clip their overflow, so they cannot carry a slop and are left as they are.) */
 @media (pointer: coarse) {
-  .code-copy, .tt-btn, .table-tools .seg button, .mq-accept-rec, .mq-note-btn, .mq-skip-btn, .ic-btn, .ps-esc, .toc-mobile summary, .ps-wordmark, .wordmark { position: relative; }
-  .code-copy::before, .tt-btn::before, .table-tools .seg button::before, .mq-accept-rec::before, .mq-note-btn::before, .mq-skip-btn::before, .ic-btn::before, .toc-mobile summary::before,
+  .code-copy, .tt-btn, .table-tools .seg button, .mq-accept-rec, .mq-note-btn, .mq-skip-btn, .ic-btn, .ps-esc, .toc-mobile summary, .ps-wordmark, .wordmark, .dock-up { position: relative; }
+  .dock-up::before, .code-copy::before, .tt-btn::before, .table-tools .seg button::before, .mq-accept-rec::before, .mq-note-btn::before, .mq-skip-btn::before, .ic-btn::before, .toc-mobile summary::before,
   .ps-wordmark::before, .wordmark::before, .ps-esc::after, .diagram-expand::after {
     content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
     width: max(44px, 100%); height: max(44px, 100%); pointer-events: auto;

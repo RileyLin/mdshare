@@ -246,6 +246,22 @@ test('a toast rests above the dock; the top is only a fallback when an open card
   assert.doesNotMatch(css, /body:has\(#mdock:not\(\[hidden\]\)\) \.toast \{ bottom: auto/, 'the unconditional top placement sat on the heading the reader was on');
 });
 
+// ---- the layout change (phase 2, its own commit so it can be reverted alone) ----
+test('the back-to-top arrow lives in the dock, floats only on the way up or at the end, and the 50 px lane is kept only where a pill floats', () => {
+  const css = read('public/assets/mdshare.css'), app = read('public/assets/app.js'), loop = read('public/assets/loop.js'), wow = read('public/assets/wow.css');
+  assert.match(loop, /dockUp\.id = 'dock-up'/);
+  assert.match(loop, /mdock\.appendChild\(dockUp\)/);
+  assert.match(app, /root\.classList\.toggle\('up-wanted', w\)/);
+  assert.match(app, /top\.classList\.toggle\('show', y > 900\)/, '`.show` keeps meaning "scrolled past 900px": other code and tests read it');
+  assert.match(css, /html:not\(\.up-wanted\) \.to-top\.show:not\(:focus-visible\) \{ opacity: 0;/);
+  assert.match(css, /body:has\(#mdock:not\(\[hidden\]\)\) \.to-top \{ visibility: hidden; pointer-events: none; \}/, 'visibility, not display: the dock-layout mutation proof still sees the arrow\'s box');
+  assert.match(css, /html:not\(\.ps-folded\) body:has\(\.restyle-pill, \.modes-pill\) :is\(\.doc-layout > article > \.doc-cover/, 'the lane belongs to the floating pills only (press folds them into the ⋯ menu for the owner)');
+  assert.doesNotMatch(css, /@media \(max-width: 720px\) \{\s*\.doc-layout > article > \.doc-cover > :is\(h1, \.doc-meta, \.ed-deck\),\s*\.prose > :is\(/, 'the unconditional 50 px lane is gone');
+  assert.match(css, /@media \(max-width: 720px\) \{ ol\.md-steps > li \{ padding-left: 46px; \} ol\.md-steps > li::before \{ left: 10px; \} \}/);
+  assert.match(wow, /@media \(max-width: 720px\) \{ :root:not\(\[data-skin\]\) ol\.md-steps > li, :root\[data-skin="warm"\] ol\.md-steps > li \{ padding-left: 40px; \} \}/);
+  assert.match(css, /\.mdock \.dock-up \{ width: 30px; height: 30px; \}/, 'the arrow must not make the dock taller when it appears');
+});
+
 test('the synthetic fixture is synthetic: example hosts only, no real document text', () => {
   const md = read('e2e/fixtures/visual-fit.md');
   assert.match(md, /example\.test/);

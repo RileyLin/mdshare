@@ -140,6 +140,8 @@
   background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; padding: 18px 0 18px 48px; box-shadow: none;
 }
 :root:not([data-skin]) ol.md-steps > li:hover, :root[data-skin="warm"] ol.md-steps > li:hover { transform: none; box-shadow: none; }
+/* Layout change (2026-12-20, D8): the marker column on a phone is 40px (28px number box + 12px), not 48. */
+@media (max-width: 720px) { :root:not([data-skin]) ol.md-steps > li, :root[data-skin="warm"] ol.md-steps > li { padding-left: 40px; } }
 :root:not([data-skin]) ol.md-steps > li::before, :root[data-skin="warm"] ol.md-steps > li::before {
   left: 0; background: none; color: var(--accent-ink); font: 600 15px/1 var(--serif);
 }
