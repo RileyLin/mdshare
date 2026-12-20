@@ -407,7 +407,7 @@ html.motion-ok [data-skin="studio"] .rv:not(.rv-in), html.motion-ok [data-skin="
   background: none; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none;
   padding: 18px 0 2px;
 }
-:root[data-skin="editorial"] .md-callout { background: none; border: 0; border-top: 1px solid var(--line-2); border-radius: 0; padding: 14px 0; grid-template-columns: 22px 1fr; transition: margin .2s, padding .2s; }
+:root[data-skin="editorial"] .md-callout { background: none; border: 0; border-top: 1px solid var(--line-2); border-radius: 0; padding: 14px 0; grid-template-columns: 22px minmax(0, 1fr); transition: margin .2s, padding .2s; }
 :root[data-skin="editorial"] .md-callout::before { border-radius: 0; background: none; color: var(--accent-ink); font-size: 15px; }
 :root[data-skin="editorial"] .table-wrap { border: 0; border-top: 1px solid var(--ink-3); border-radius: 0; background: none; }
 :root[data-skin="editorial"] .prose th { background: none; border-bottom: 1px solid var(--ink-3); font-weight: 600; letter-spacing: .1em; }
@@ -536,7 +536,7 @@ html.motion-ok [data-skin="studio"] .rv:not(.rv-in), html.motion-ok [data-skin="
 :root[data-skin="terminal"] .md-summary > .md-label, :root[data-skin="terminal"] .md-callout > .md-label, :root[data-skin="terminal"] .md-block-title {
   font-family: var(--mono); letter-spacing: .08em; background: var(--card-2); margin: -1px -1px 12px -1px; padding: 7px 14px; border-bottom: 1px solid var(--line);
 }
-:root[data-skin="terminal"] .md-callout { grid-template-columns: 1fr; padding: 0 0 12px; gap: 0; }
+:root[data-skin="terminal"] .md-callout { grid-template-columns: minmax(0, 1fr); padding: 0 0 12px; gap: 0; }
 :root[data-skin="terminal"] .md-callout::before { display: none; }
 :root[data-skin="terminal"] .md-callout > :not(.md-label) { padding: 0 14px; }
 :root[data-skin="terminal"] .md-summary { padding: 0 0 14px; }

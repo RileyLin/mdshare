@@ -316,7 +316,11 @@ body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
    give up width for the pills -- exactly the inverse of the wide-layout rule above (that one
    narrows these same elements inside a WIDER measure; this one narrows them inside a narrower
    phone viewport), which is why reusing its own selector list is the correct scope, not a
-   coincidence. */
+   coincidence.
+   Correction (visual-fit, 2026-12-20): the "testing-harness artifact" above was a REAL overflow, and a real phone does the same thing. iOS Safari zooms the
+   whole page out until its widest content fits (Riley's phone screenshot of 2026-12-20: one long inline-code token in a numbered step made a page 508px wide on a 393px phone,
+   so the top bar stopped at 75% of the screen). Chromium's mobile emulation shows it as `innerWidth` growing to the content, which is why every check
+   that compares `scrollWidth - innerWidth` there reads 0. Compare `documentElement.scrollWidth` with `documentElement.clientWidth` (e2e/visual-fit.mjs). */
 @media (max-width: 720px) {
   .doc-layout > article > .doc-cover > :is(h1, .doc-meta, .ed-deck),
   .prose > :is(p, ul, ol, dl, blockquote, h1, h2, h3, h4, h5, h6, .md-callout, .md-summary, .md-steps-block, .md-block-title, details) {
@@ -400,7 +404,7 @@ body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
    less than just avoiding a short orphan line -- `pretty`'s own spec intent) -- both degrade to
    plain wrapping on engines that don't support the value yet, so this is additive only. */
 .prose h4, .prose h5, .prose h6 { font: 600 calc(15.5px * var(--zoom))/1.5 var(--sans); color: var(--ink); margin: 1.7em 0 .35em; text-wrap: pretty; }
-.prose h4.md-sub { display: flex; align-items: center; gap: 10px; }
+.prose h4.md-sub { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; } /* flex item text: `anywhere` lets a long token shrink instead of widening the page */
 .prose h4.md-sub::before { content: ''; width: 14px; height: 2px; border-radius: 2px; background: var(--accent); flex-shrink: 0; }
 .prose :is(h1, h2, h3, h4) { position: relative; scroll-margin-top: 80px; }
 .prose .anchor { position: absolute; left: -1.1em; top: 0; padding-right: .3em; color: var(--ink-4); text-decoration: none; opacity: 0; transition: opacity var(--dur-ui) var(--ease); font-weight: 400; }
@@ -423,6 +427,9 @@ body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
 .prose blockquote { margin: 1.2em 0; padding: .2em 0 .2em 1.1em; border-left: 3px solid var(--line-2); color: var(--ink-3); }
 .prose blockquote p:last-child { margin-bottom: 0; }
 .prose :not(pre) > code { font: 500 .86em var(--mono); background: var(--paper-2); color: var(--accent-ink); border: 1px solid var(--line); padding: .08em .38em; border-radius: 6px; }
+/* Phone fit (visual-fit 2026-12-20): a long inline code token or URL has no break opportunity, and `overflow-wrap: break-word` (inherited from .prose) does not lower its min-content, so a grid track or flex item holding it
+   grew to the token's width, the page grew with it and iOS Safari zoomed the whole page out. `anywhere` lowers min-content, so the token wraps inside its box. Tables and code blocks keep their own sideways scroll. */
+.prose :is(a, :not(pre) > code):not(.table-wrap *) { overflow-wrap: anywhere; }
 .prose mark { background: color-mix(in oklab, #f2c94c 45%, transparent); color: inherit; padding: 0 .2em; border-radius: 3px; }
 /* `.fb-mark` (the reading-loop's per-label quick-label highlight, R1 2026-12-03) excluded here:
    it already carries its own dark-aware colour per label (mdshare.css's mark.fb-mark[data-color]
@@ -481,7 +488,7 @@ body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
 /* Toolbar: quiet until you point at the table */
 .table-tools { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin: 0 0 6px; min-height: 26px; font-size: 12px; opacity: .55; transition: opacity var(--dur-ui) var(--ease); }
 .table-block:hover .table-tools, .table-block:focus-within .table-tools { opacity: 1; }
-.table-block.has-caption { display: grid; grid-template-columns: 1fr auto; align-items: end; }
+.table-block.has-caption { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
 .table-block.has-caption > .table-caption { margin: 0 0 8px; }
 .table-block.has-caption > .table-wrap { grid-column: 1 / -1; }
 .table-tools .seg.sm button { padding: 3px 9px; font-size: 12px; }
@@ -535,7 +542,7 @@ body.overlay-open { overflow: hidden; }
 .md-summary { position: relative; margin: 0 0 2.2em; padding: 18px 22px 6px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--accent); box-shadow: var(--shadow-2); }
 .md-summary > .md-label { font: 600 11px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--accent-ink); margin: 0 0 6px; }
 .md-summary > p, .md-summary li { color: var(--ink); font-size: 1.04em; }
-.md-callout { display: grid; grid-template-columns: 20px 1fr; gap: 0 12px; margin: 1.3em 0; padding: 14px 16px; border-radius: 13px; border: 1px solid var(--info-line); background: var(--info-soft); color: var(--ink-2); }
+.md-callout { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 12px; margin: 1.3em 0; padding: 14px 16px; border-radius: 13px; border: 1px solid var(--info-line); background: var(--info-soft); color: var(--ink-2); }
 .md-callout::before { content: 'i'; grid-row: 1 / span 9; display: grid; place-items: center; width: 20px; height: 20px; margin-top: .35em; border-radius: 50%; background: var(--info); color: #fff; font: 700 12px/1 var(--sans); }
 .md-callout > .md-label { font: 600 13px var(--sans); color: var(--info); margin: 0 0 2px; letter-spacing: .01em; }
 .md-callout > :not(.md-label):last-child { margin-bottom: 0; }
@@ -551,7 +558,7 @@ body.overlay-open { overflow: hidden; }
 .md-callout.important { border-color: var(--accent-line); background: var(--accent-soft); }
 .md-callout.important::before { content: '★'; background: var(--accent); font-size: 11px; }
 .md-callout.important > .md-label { color: var(--accent-ink); }
-ol.md-steps { list-style: none; padding: 0; margin: 1.1em 0 1.4em; counter-reset: step var(--start, 0); display: grid; gap: 10px; }
+ol.md-steps { list-style: none; padding: 0; margin: 1.1em 0 1.4em; counter-reset: step var(--start, 0); display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; } /* minmax(0, 1fr): the implicit `auto` track used the step's min-content, so one long token widened the whole page */
 ol.md-steps > li { counter-increment: step; position: relative; margin: 0; padding: 13px 18px 13px 60px; border-radius: 13px; background: var(--card); border: 1px solid var(--line); line-height: calc(1.7 * var(--leading)); transition: border-color var(--dur-ui) var(--ease), transform var(--dur-ui) var(--ease), box-shadow var(--dur-ui) var(--ease); }
 ol.md-steps > li:hover { border-color: var(--accent-line); transform: translateY(-1px); box-shadow: var(--shadow-1); }
 ol.md-steps > li::before { content: counter(step); position: absolute; left: 16px; top: 13px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-ink); font: 600 13px/1 var(--sans); }

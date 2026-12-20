@@ -129,7 +129,7 @@
 }
 :root:not([data-skin]) .md-callout, :root[data-skin="warm"] .md-callout {
   background: none; border: 0; border-top: 1px solid var(--line-2); border-radius: 0; box-shadow: none;
-  padding: 16px 0; grid-template-columns: 22px 1fr;
+  padding: 16px 0; grid-template-columns: 22px minmax(0, 1fr);
 }
 :root:not([data-skin]) .md-callout::before, :root[data-skin="warm"] .md-callout::before { background: none; color: var(--accent-ink); font-size: 15px; }
 :root:not([data-skin]) .md-callout.tip::before, :root[data-skin="warm"] .md-callout.tip::before { color: var(--ok); }

@@ -141,7 +141,7 @@
      overrides this back to edge-to-edge below, unaffected. */
   margin: 0 clamp(-64px, -3vw, -16px) 56px;
   display: grid; align-items: start; min-width: 0;
-  grid-template-columns: minmax(170px, 34%) 1fr;
+  grid-template-columns: minmax(170px, 34%) minmax(0, 1fr);
   grid-template-areas: "art meta" "art title" "art deck" "art byline" "art .";
   grid-template-rows: auto auto auto auto 1fr;
   column-gap: clamp(24px, 3.5vw, 56px);
@@ -151,7 +151,7 @@
 }
 /* No cover image at all: single column, no empty jacket-shaped hole left in the grid. */
 :root[data-skin="press"] .doc-cover:not(:has(.press-jacket)) {
-  grid-template-columns: 1fr; grid-template-areas: "meta" "title" "deck" "byline";
+  grid-template-columns: minmax(0, 1fr); grid-template-areas: "meta" "title" "deck" "byline";
 }
 :root[data-skin="press"] .doc-cover .hero-mesh { display: none; }
 
@@ -247,7 +247,7 @@ html.motion-ok :root[data-skin="press"] .doc-cover .press-jacket { transition: t
     margin: 0 clamp(-40px, -4vw, -16px) 56px;
   }
   :root[data-skin="press"] .doc-cover:has(.press-jacket) {
-    grid-template-columns: 1fr; grid-template-rows: auto auto auto auto auto;
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto auto auto auto;
     grid-template-areas: "art" "meta" "title" "deck" "byline";
     padding: 0 0 clamp(32px, 8vw, 44px);
   }
@@ -339,7 +339,7 @@ html.motion-ok :root[data-skin="press"] .doc-cover .press-jacket { transition: t
 }
 
 @media print {
-  :root[data-skin="press"] .doc-cover { background: var(--paper); color: var(--ink); padding: 24px 0; grid-template-columns: 1fr; grid-template-areas: "meta" "title" "deck" "byline"; }
+  :root[data-skin="press"] .doc-cover { background: var(--paper); color: var(--ink); padding: 24px 0; grid-template-columns: minmax(0, 1fr); grid-template-areas: "meta" "title" "deck" "byline"; }
   :root[data-skin="press"] .doc-cover .press-jacket { display: none; }
   :root[data-skin="press"] .app-header { display: none; }
 }

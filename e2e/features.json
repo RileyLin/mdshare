@@ -1984,6 +1984,23 @@
     "proof": "e2e/p5-fixes-c.mjs, tests/p5-fixes-c.test.mjs"
   },
   {
+    "id": "visual-fit",
+    "name": "Visual fit: a long token never widens the page (iOS Safari zooms a wide page out); the sticky bar, the answer dock and the back-to-top button stay clear of the text",
+    "path": "/v/:id",
+    "steps": [
+      "seed a synthetic document as the owner: numbered steps with nested bullets, long inline code and URLs, a note box with a long token, a wide image, a captioned wide table, a long code line, a heading with a long token, two question cards",
+      "open it at 360 and 390 (touch phone) and 1280, light and dark",
+      "measure the page, the text runs and the wide blocks; scroll to the top, jump to a middle heading from the contents, scroll to the end"
+    ],
+    "assertions": [
+      "documentElement.scrollWidth <= clientWidth and clientWidth is the configured width (not innerWidth: Chromium's mobile emulation widens it to the content, so scrollWidth - innerWidth is always 0)",
+      "every text run's right edge is inside the article column + 1 px; tables, code blocks, images, cards and steps stay inside the column on a phone and inside the window on a laptop",
+      "the sticky bar is opaque, spans the window and is on top; a heading reached from the contents lands below it",
+      "at the end the last line is clear of the dock by at least the dock's height; the dock and the back-to-top button cover no text and each other"
+    ],
+    "proof": "e2e/visual-fit.mjs, tests/visual-fit.test.mjs"
+  },
+  {
     "id": "home-entry",
     "name": "Home page Get started: headline B, one-click account, private entry link to save, Try it without an account, sign-in cards link",
     "path": "/, /dashboard",

@@ -73,13 +73,13 @@ mdshare-scrolly .mds-step-title { margin: 0 0 .5em; font: 600 1.05em/1.3 var(--h
 mdshare-scrolly .mds-step p:last-child { margin-bottom: 0; }
 
 @media (max-width: 640px) {
-  mdshare-scrolly { grid-template-columns: 1fr; gap: 14px; }
+  mdshare-scrolly { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   mdshare-scrolly .mds-sticky { position: relative; order: 1; aspect-ratio: 16 / 10; }
   mdshare-scrolly .mds-steps { order: 2; gap: 14px; padding-bottom: 0; }
   mdshare-scrolly .mds-step { opacity: 1; } /* every step readable without relying on scroll-spy on a phone */
 }
 @media print {
-  mdshare-scrolly { grid-template-columns: 1fr; }
+  mdshare-scrolly { grid-template-columns: minmax(0, 1fr); }
   mdshare-scrolly .mds-sticky { position: relative; }
   mdshare-scrolly .mds-media { position: static; opacity: 1; display: none; }
   mdshare-scrolly .mds-media:first-child { display: flex; }
