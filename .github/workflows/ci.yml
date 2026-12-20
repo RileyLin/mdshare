@@ -45,7 +45,9 @@ jobs:
 
   e2e:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 25, not 15 (2026-12-20): the full suite runs about 14-15 min, so runs at the old limit were
+    # cancelled mid-suite (50617889922 at 15.1 min). The job still stops a hung run.
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
