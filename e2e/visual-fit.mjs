@@ -246,6 +246,17 @@ export async function runVisualFit(ctx, ok, h) {
           ok(pp.top >= 0 && pp.left >= 0 && pp.right <= pp.vw && pp.bottom <= pp.dockTop, `${tag}: the Aa panel is fully on screen and ends above the dock (${JSON.stringify(pp)})`);
           await page.keyboard.press('Escape');
           await page.evaluate(() => document.querySelectorAll('.popover.open').forEach((x) => x.classList.remove('open')));
+        } else {
+          // laptop: the Aa dropdown opens below the header row, which sits near the bottom of the first screen; the page scrolls just enough to show all of it
+          await page.evaluate(() => scrollTo(0, 0));
+          await settleScroll(page);
+          await page.click('#btn-aa');
+          await page.waitForTimeout(500);
+          await settleScroll(page);
+          const pp = await page.evaluate(() => { const p = document.getElementById('aa-pop').getBoundingClientRect(), d = document.getElementById('mdock'), db = d && !d.hidden ? d.getBoundingClientRect().top : innerHeight; return { top: Math.round(p.top), bottom: Math.round(p.bottom), limit: Math.round(db), h: Math.round(p.height) }; });
+          ok(pp.top >= 0 && pp.bottom <= pp.limit + 1, `${tag}: the Aa dropdown is fully on screen and ends above the dock (${JSON.stringify(pp)})`);
+          await page.keyboard.press('Escape');
+          await page.evaluate(() => document.querySelectorAll('.popover.open').forEach((x) => x.classList.remove('open')));
         }
       }
 

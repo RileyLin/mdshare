@@ -274,3 +274,10 @@ test('the synthetic fixture is synthetic: example hosts only, no real document t
   assert.doesNotMatch(md, /moonshot|kimi|anthropic|vercel\.app|mdshare-rileylins/i);
   for (const url of md.match(/https?:\/\/[^\s)`'"，]+/g) || []) assert.match(url, /\.example\.test\b|www\.w3\.org/, `a non-example URL in the fixture: ${url}`);
 });
+
+test('a dropdown that would open below the fold scrolls into view (tablet / laptop); phones use the fixed sheet', () => {
+  const app = read('public/assets/app.js');
+  assert.match(app, /function revealPop\(pop\) \{\s*if \(window\.matchMedia && window\.matchMedia\('\(max-width: 720px\)'\)\.matches\) return;/);
+  assert.match(app, /openPop = \{ pop: pop, btn: btn \};\s*revealPop\(pop\);/);
+  assert.match(app, /var by = Math\.min\(need, Math\.max\(0, r\.top - \(barB \+ 8\)\)\)/, 'never scroll so far that the panel top goes under the bar');
+});

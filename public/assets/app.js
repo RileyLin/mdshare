@@ -453,6 +453,7 @@
   function closePop() {
     if (!openPop) return;
     openPop.pop.classList.remove('open');
+    openPop.pop.style.left = ''; openPop.pop.style.right = ''; // revealPop() may have moved it sideways
     openPop.btn.setAttribute('aria-expanded', 'false');
     openPop = null;
   }
@@ -462,6 +463,28 @@
     closePop();
     pop.classList.add('open'); btn.setAttribute('aria-expanded', 'true');
     openPop = { pop: pop, btn: btn };
+    revealPop(pop);
+  }
+  // Visual fit D7 (tablet / laptop): the press header row (Private, Edit, Aa, ⋯) sits under the cover stage, near the bottom of the first screen, and its dropdown opens BELOW it: 50 px of a 670 px panel
+  // were on screen. Scroll just enough to show the whole panel, never so far that its top would go under the bar. Phones get a fixed sheet from CSS instead.
+  function revealPop(pop) {
+    if (window.matchMedia && window.matchMedia('(max-width: 720px)').matches) return;
+    requestAnimationFrame(function () {
+      // sideways: a panel that hangs off its button's RIGHT edge ran 152 px off the left of a 768 px screen when the button was the Private pill, at the left of the row
+      var r0 = pop.getBoundingClientRect();
+      if (r0.width && r0.left < 8) {
+        pop.style.right = 'auto'; pop.style.left = '0px';
+        var r1 = pop.getBoundingClientRect(), vw = document.documentElement.clientWidth;
+        if (r1.right > vw - 8) pop.style.left = -Math.round(r1.right - (vw - 8)) + 'px';
+      }
+      var r = pop.getBoundingClientRect(); if (!r.height) return;
+      var dock = document.getElementById('mdock'), dh = dock && !dock.hidden ? Math.ceil(dock.getBoundingClientRect().height) : 0;
+      var bar = document.querySelector('.ps-bar, .app-header'), barB = bar ? Math.max(0, bar.getBoundingClientRect().bottom) : 0;
+      var need = r.bottom - (window.innerHeight - dh - 12);
+      if (need <= 0) return;
+      var by = Math.min(need, Math.max(0, r.top - (barB + 8)));
+      if (by > 0) window.scrollBy({ top: by, behavior: 'auto' });
+    });
   }
   function bindPop(btnId, popId, alsoBtnId) {
     var b = $(btnId); if (b) b.addEventListener('click', function (e) { e.stopPropagation(); togglePop(b, popId); });
