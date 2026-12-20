@@ -957,7 +957,7 @@
         var toc = $('toc'), side = toc && getComputedStyle(toc).display !== 'none';
         var gutter = Math.max(16, Math.min(40, vw * 0.03));
         // a floating Restyle / Reading-modes pill owns the bottom-right corner: a wide table stops short of it (the pill's width + its 22px inset + 16px air)
-        var pillEl = document.querySelector('.restyle-pill, .modes-pill'), reserve = pillEl && getComputedStyle(pillEl).display !== 'none' ? Math.round(pillEl.getBoundingClientRect().width + 38) : 0;
+        var pillEl = document.querySelector('.restyle-pill, .modes-pill'), reserve = vw <= 1099 && pillEl && getComputedStyle(pillEl).display !== 'none' ? Math.round(pillEl.getBoundingClientRect().width + 38) : 0; // up to 1099 px only, the range the lane covers: a laptop has the room beside the column
         var right = Math.max(0, vw - artBox.right - gutter - reserve), left = side ? 0 : Math.max(0, artBox.left - gutter);
         var cap = Math.max(0, 1600 - artBox.width);
         extra = Math.min(extra, cap, side ? right : left + right);
