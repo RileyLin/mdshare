@@ -117,6 +117,9 @@ button { font: inherit; color: inherit; }
 .crumb b { font-weight: 500; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hdr-spacer { flex: 1; min-width: 8px; }
 .hdr-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+/* Visual fit D2 (classic skins): the owner's document header (Private + Edit + Aa + ⋯, +42 to +52 px at 320, +13 to +25 at 360) drops the wordmark's text below 380px; the dot and the
+   44px tap area stay, and aria-label says what it is. */
+@media (max-width: 380px) { .app-header:has(#btn-more) .wordmark { font-size: 0; gap: 0; } }
 /* Visual fit D2: Aa + Format guide + Try it is ~25 px wider than a 320 px screen; below 340 px the header's padding gives way first. */
 @media (max-width: 340px) { .app-header { padding: 0 10px; gap: 6px; } .hdr-actions { gap: 3px; } .hdr-actions .btn:not(.icon) { padding-left: 10px; padding-right: 10px; } }
 .hdr-nav { display: flex; gap: 4px; }
@@ -327,12 +330,13 @@ body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
    whole page out until its widest content fits (Riley's phone screenshot of 2026-12-20: one long inline-code token in a numbered step made a page 508px wide on a 393px phone,
    so the top bar stopped at 75% of the screen). Chromium's mobile emulation shows it as `innerWidth` growing to the content, which is why every check
    that compares `scrollWidth - innerWidth` there reads 0. Compare `documentElement.scrollWidth` with `documentElement.clientWidth` (e2e/visual-fit.mjs). */
-/* Layout change (2026-12-20, D8): the 50 px lane is for the two floating pills (Restyle, Reading modes). Where they float (the classic skins, a public reader) it stays;
-   where they are folded into the ⋯ menu (the press shell for the owner: `html.ps-folded`), and for the back-to-top arrow (now in the dock, or drawn only on the way
-   up), the text uses the whole column. */
-@media (max-width: 720px) {
-  html:not(.ps-folded) body:has(.restyle-pill, .modes-pill) :is(.doc-layout > article > .doc-cover > :is(h1, .doc-meta, .ed-deck),
-  .prose > :is(p, ul, ol, dl, blockquote, h1, h2, h3, h4, h5, h6, .md-callout, .md-summary, .md-steps-block, .md-block-title, details)) {
+/* Layout change (2026-12-20, D8): the 50 px lane is for the two floating pills (Restyle, Reading modes). Where they float (the classic skins, a public reader) it stays, now for
+   EVERY block (tables, code, cards, diagrams sat under the pills) and up to 1099px (a tablet's text did too). Where they are folded into the ⋯ menu (the press shell for the
+   owner, which is the one with a ⋯ menu in its markup: no script has to run first, so the text never reflows after the first paint), and for the back-to-top arrow (now in the
+   dock, or drawn only on the way up), the text uses the whole column. */
+@media (max-width: 1099px) {
+  html:not([data-shell="press"]) :is(.doc-layout > article > .doc-cover > :is(h1, .doc-meta, .ed-deck), .prose > *),
+  html[data-shell="press"] body:not(:has(#more-pop)) :is(.doc-layout > article > .doc-cover > :is(h1, .doc-meta, .ed-deck), .prose > *) {
     margin-right: 50px;
   }
 }
@@ -1573,7 +1577,8 @@ body.editing .view-actions { display: none; }
    gain, and this file already declined that trade once for the SAME two pills (the R3 dock
    comment right below). Not a layout shift risk -- both are `position: fixed`, already outside
    the normal flow, so shrinking their own width does not move anything else on the page. */
-@media (max-width: 720px) {
+/* Layout change (2026-12-20): icon-only up to 1099px (it was 720): on a tablet the labelled pill sat on the text, and a lane wide enough for it would have cost the text 130px. */
+@media (max-width: 1099px) {
   .restyle-pill .t { display: none; }
   .restyle-pill { padding: 0 13px; gap: 0; }
 }

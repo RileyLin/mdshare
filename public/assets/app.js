@@ -933,13 +933,15 @@
       if (extra > 24) {
         var toc = $('toc'), side = toc && getComputedStyle(toc).display !== 'none';
         var gutter = Math.max(16, Math.min(40, vw * 0.03));
-        var right = Math.max(0, vw - artBox.right - gutter), left = side ? 0 : Math.max(0, artBox.left - gutter);
+        // a floating Restyle / Reading-modes pill owns the bottom-right corner: a wide table stops short of it (the pill's width + its 22px inset + 16px air)
+        var pillEl = document.querySelector('.restyle-pill, .modes-pill'), reserve = pillEl && getComputedStyle(pillEl).display !== 'none' ? Math.round(pillEl.getBoundingClientRect().width + 38) : 0;
+        var right = Math.max(0, vw - artBox.right - gutter - reserve), left = side ? 0 : Math.max(0, artBox.left - gutter);
         var cap = Math.max(0, 1600 - artBox.width);
         extra = Math.min(extra, cap, side ? right : left + right);
         if (extra > 24) {
           var r = side ? extra : Math.min(right, extra / 2 + Math.max(0, extra / 2 - left));
           var l = side ? 0 : extra - r;
-          block.style.marginRight = -Math.round(r) + 'px';
+          block.style.marginRight = r > 0 ? -Math.round(r) + 'px' : ''; // r = 0: leave the stylesheet's own margin (the pills' lane) alone
           block.style.marginLeft = -Math.round(l) + 'px';
           block.classList.add('is-wide');
         }

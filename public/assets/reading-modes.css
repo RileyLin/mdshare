@@ -22,6 +22,8 @@
 .modes-pill[aria-expanded="true"] { border-color: var(--accent); color: var(--accent-ink); }
 .modes-pill[data-active="graph"] .ic, .modes-pill[data-active="quiz"] .ic, .modes-pill[data-active="timeline"] .ic { color: var(--accent-ink); }
 @media (max-width: 720px) { .modes-pill { right: 14px; bottom: 70px; padding: 9px 12px; } .modes-pill .t { display: none; } }
+/* Layout change (2026-12-20): icon-only on a tablet too (see .restyle-pill in mdshare.css). */
+@media (min-width: 721px) and (max-width: 1099px) { .modes-pill { padding: 9px 12px; } .modes-pill .t { display: none; } }
 
 /* R3 dock (2026-12-03, mdshare.css's own fuller comment on .restyle-pill carries the "why not
  * fold into the dock's overflow icon" rationale -- same reasoning applies here verbatim): when

@@ -49,6 +49,8 @@ mdshare-scrolly .mds-media {
 mdshare-scrolly .mds-media.is-shown { opacity: 1; }
 mdshare-scrolly .mds-media:empty { background: linear-gradient(135deg, var(--card-2), var(--paper-2)); }
 mdshare-scrolly .mds-media img, mdshare-scrolly .mds-media svg { width: 100%; height: 100%; object-fit: contain; }
+/* Visual fit D6: a Markdown image arrives wrapped in a <p>; that auto-height box broke `height: 100%` above, so a square image kept its natural height (359px in a 224px pane, cut above and below). The wrapper takes no box of its own. */
+mdshare-scrolly .mds-media > p { display: contents; }
 /* Step indicator (fix #3's last bullet, 2026-12-08): a slim "1/3 - 2/3 - 3/3" readout along the
  * sticky pane so a reader always knows how far through the scrolly they are, even on a static
  * screenshot -- base style here (skin-token-only, like everything else in this file) so it reads

@@ -255,7 +255,13 @@ test('the back-to-top arrow lives in the dock, floats only on the way up or at t
   assert.match(app, /top\.classList\.toggle\('show', y > 900\)/, '`.show` keeps meaning "scrolled past 900px": other code and tests read it');
   assert.match(css, /html:not\(\.up-wanted\) \.to-top\.show:not\(:focus-visible\) \{ opacity: 0;/);
   assert.match(css, /body:has\(#mdock:not\(\[hidden\]\)\) \.to-top \{ visibility: hidden; pointer-events: none; \}/, 'visibility, not display: the dock-layout mutation proof still sees the arrow\'s box');
-  assert.match(css, /html:not\(\.ps-folded\) body:has\(\.restyle-pill, \.modes-pill\) :is\(\.doc-layout > article > \.doc-cover/, 'the lane belongs to the floating pills only (press folds them into the ⋯ menu for the owner)');
+  assert.match(css, /@media \(max-width: 1099px\) \{\s*html:not\(\[data-shell="press"\]\) :is\(\.doc-layout > article > \.doc-cover > :is\(h1, \.doc-meta, \.ed-deck\), \.prose > \*\),\s*html\[data-shell="press"\] body:not\(:has\(#more-pop\)\) :is\(\.doc-layout > article > \.doc-cover > :is\(h1, \.doc-meta, \.ed-deck\), \.prose > \*\) \{\s*margin-right: 50px;/, 'the lane stays where a pill floats (the classic skins, a public reader), covers every block, runs up to 1099px, and does not depend on a script (no reflow after the first paint)');
+  assert.match(css, /@media \(max-width: 1099px\) \{\s*\.restyle-pill \.t \{ display: none; \}/, 'icon-only pills below 1100px: the labelled one sat on a tablet\'s text');
+  assert.match(read('public/assets/reading-modes.css'), /@media \(min-width: 721px\) and \(max-width: 1099px\) \{ \.modes-pill \{ padding: 9px 12px; \} \.modes-pill \.t \{ display: none; \} \}/);
+  assert.match(app, /reserve = pillEl && getComputedStyle\(pillEl\)\.display !== 'none'/, 'a wide table stops short of a floating pill');
+  assert.match(app, /block\.style\.marginRight = r > 0 \?/, 'an inline 0px margin must not erase the pills\' lane');
+  assert.match(css, /@media \(max-width: 380px\) \{ \.app-header:has\(#btn-more\) \.wordmark \{ font-size: 0; gap: 0; \} \}/, 'the classic owner header (Private, Edit, Aa, ⋯) was 42-52px wider than a 320px screen');
+  assert.match(read('public/assets/blocks.css'), /mdshare-scrolly \.mds-media > p \{ display: contents; \}/, 'a Markdown image arrives in a <p>: its auto height broke height:100% and a square image overflowed the pane');
   assert.doesNotMatch(css, /@media \(max-width: 720px\) \{\s*\.doc-layout > article > \.doc-cover > :is\(h1, \.doc-meta, \.ed-deck\),\s*\.prose > :is\(/, 'the unconditional 50 px lane is gone');
   assert.match(css, /@media \(max-width: 720px\) \{ ol\.md-steps > li \{ padding-left: 46px; \} ol\.md-steps > li::before \{ left: 10px; \} \}/);
   assert.match(wow, /@media \(max-width: 720px\) \{ :root:not\(\[data-skin\]\) ol\.md-steps > li, :root\[data-skin="warm"\] ol\.md-steps > li \{ padding-left: 40px; \} \}/);
