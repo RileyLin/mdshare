@@ -88,7 +88,7 @@ html.motion-ok .shelf-row:nth-of-type(2) { animation-delay: .04s; }
 
 /* ---------- Topic page ---------- */
 .topic-head .topic-tools { flex: none; }
-.topic-layout { display: grid; grid-template-columns: 1fr; gap: 24px; align-items: start; }
+.topic-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; align-items: start; }
 .topic-timeline { list-style: none; margin: 0; padding: 0; position: relative; }
 .topic-timeline::before { content: ''; position: absolute; left: 7px; top: 6px; bottom: 6px; width: 1px; background: var(--line-2); }
 .topic-item { position: relative; padding: 0 0 20px 26px; }

@@ -9,6 +9,7 @@
 // their min-content so the token wraps inside its box.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import vm from 'node:vm';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -43,13 +44,9 @@ function bareFr(value) {
   return /(^|[\s,(])\d*\.?\d*fr\b/.test(stripCalls(v, 'minmax'));
 }
 
-// Grids that are NOT reading-page content (the editor panes, the home page, the studio, the shelf's topic layout): a long token there is
-// the author's own text in a fixed layout and is covered by their own e2e. Every other bare `fr` track must be `minmax(0, …)`.
-const ALLOWED_BARE_FR = [
-  /^body\.editing \.editor$/, // editor: two textareas
-  /^\.home-hero$/, /^\.studio-card$/, /^\.agents$/, // home page (fixed copy)
-  /^\.topic-layout$/, // shelf topic page (fixed layout)
-];
+// No page is exempt any more: the home hero's sample card (a textarea's own min-content widened its track by 10 px at 320), the editor panes, the /agents
+// grid and the shelf's topic layout were the last bare tracks, and are fixed.
+const ALLOWED_BARE_FR = [];
 
 function violations(files) {
   const bad = [];
@@ -67,7 +64,7 @@ function violations(files) {
 
 const allFiles = () => CSS_FILES.map((f) => [f, read(`public/assets/${f}`)]);
 
-test('no reading-page grid has a bare 1fr track: a long token would make the track, the card and the page that wide (iOS zooms out)', () => {
+test('no grid in any stylesheet has a bare 1fr track: a long token would make the track, the card and the page that wide (iOS zooms out)', () => {
   const bad = violations(allFiles());
   assert.deepEqual(bad, [], 'a grid track written 1fr has the item\'s min-content as its minimum, so one long token widens the page and iOS Safari zooms it out. Root cause fix: write minmax(0, 1fr) (a track that can shrink), and make the text inside wrap (overflow-wrap: anywhere on inline code and links). Offenders:\n' + bad.join('\n'));
 });
@@ -129,6 +126,124 @@ test('the guard is wired: the feature map lists visual-fit and the runner is reg
   assert.match(code, /scrollWidth <= f\.clientWidth/);
   assert.match(code, /clientWidth === c\.w/);
   assert.doesNotMatch(code, /scrollWidth\s*(-|<=)\s*(window\.)?innerWidth/);
+});
+
+// ---- implicit tracks: `display: grid` with no column template is the same bug (the implicit `auto` track takes the widest item's min-content) ----
+test('every display:grid rule names its column track, except fixed-size icon boxes', () => {
+  const bad = [];
+  for (const [file, css] of allFiles()) {
+    for (const { sel, body } of rules(css)) {
+      if (!/display\s*:\s*(inline-)?grid/.test(body)) continue;
+      if (/grid-template(-columns|-areas)?\s*:|grid-auto-flow\s*:\s*column|grid-auto-columns/.test(body)) continue;
+      if (/place-items\s*:\s*center/.test(body)) continue; // a centred icon box / a centred message: sized by its own width, not by a long token
+      bad.push(`${file}: ${sel}`);
+    }
+  }
+  assert.deepEqual(bad, [], 'a grid with no grid-template-columns has one implicit `auto` track, whose minimum is the widest item\'s min-content (the ol.md-steps, .settings, ul.md-keys, .token-form and .mq-choices bug): add grid-template-columns: minmax(0, 1fr)');
+});
+
+// ---- the italic-around-strong pre-pass (render.js): the stray `*` in the first paragraph of Riley's document ----
+function loadRender() {
+  const sandbox = { window: { addEventListener() {} }, document: { addEventListener() {} }, console };
+  vm.createContext(sandbox);
+  vm.runInContext(read('public/vendor/marked-12.0.2.min.js'), sandbox);
+  vm.runInContext(read('public/assets/render.js'), sandbox);
+  return { R: sandbox.window.MDShareRender, marked: sandbox.marked };
+}
+const stars = (html) => (html.match(/\*/g) || []).length;
+
+test('an italic line holding bold spans next to CJK punctuation keeps no literal * (marked 12 mis-pairs it); the same line without the pre-pass does', () => {
+  const { R, marked } = loadRender();
+  const deck = '*这是一份合成的检查用文档，**只用来验证排版**，以及**不会撑破页面**。文中的名字全是虚构的。*';
+  assert.ok(stars(marked.parse(deck)) > 0, 'mutation proof: marked itself still leaves literal stars on this shape; if it stops, delete italicAroundStrong');
+  const fixed = marked.parse(R.italicAroundStrong(deck));
+  assert.equal(stars(fixed), 0, fixed);
+  assert.match(fixed, /^<p><em>.*<strong>只用来验证排版<\/strong>.*<strong>不会撑破页面<\/strong>.*<\/em><\/p>\s*$/);
+  // the e2e fixture's own deck is that shape
+  const fx = read('e2e/fixtures/visual-fit.md').replace(/^---\n[\s\S]*?\n---\n/, '');
+  assert.ok(stars(marked.parse(fx)) > 0 && stars(marked.parse(R.italicAroundStrong(fx))) === 0, 'the fixture exercises the fix');
+});
+
+test('italicAroundStrong touches only that exact shape', () => {
+  const { R } = loadRender();
+  const same = [
+    '*a* and **b** and *c*', // three spans on one line
+    '* a list item with **bold***', // a bullet, not an emphasis
+    '**bold**', '***bold italic***', '*a **b***', '*one* **two**', '*plain italic only*', '*a `code **x** y` b*', '*a \\* b **c** d*', '*x **y***z*',
+    '```\n*in **a** fence*\n```', '~~~\n*in **a** fence*\n~~~', '    *indented code **x** line*', '> *quoted **x** line*', '- *item **x** line*',
+  ];
+  for (const md of same) assert.equal(R.italicAroundStrong(md), md, `unchanged: ${JSON.stringify(md)}`);
+  assert.equal(R.italicAroundStrong('*a **b** c*'), '<em>a **b** c</em>');
+  assert.equal(R.italicAroundStrong('  *a **b** c*  '), '  <em>a **b** c</em>');
+  assert.equal(R.italicAroundStrong('text\n\n*a **b** c*\n\nmore'), 'text\n\n<em>a **b** c</em>\n\nmore');
+});
+
+test('no other document in the repo parses differently with the pre-pass (every .md/.txt, rendered both ways)', () => {
+  const { R, marked } = loadRender();
+  const files = [];
+  const walk = (dir) => { for (const e of readdirSync(new URL(`../${dir}`, import.meta.url), { withFileTypes: true })) { if (e.name === 'node_modules' || e.name === '.git' || e.name === 'proof') continue; const rel = `${dir}${e.name}`; if (e.isDirectory()) walk(`${rel}/`); else if (/\.(md|txt)$/.test(e.name)) files.push(rel); } };
+  for (const d of ['public/', 'docs/', 'e2e/fixtures/', 'tests/fixtures/', 'skills/', 'mcp/']) { try { walk(d); } catch { /* absent */ } }
+  assert.ok(files.length > 40, `corpus found (${files.length})`);
+  const changed = files.filter((f) => { const md = read(f); return marked.parse(md) !== marked.parse(R.italicAroundStrong(md)); });
+  assert.deepEqual(changed, ['e2e/fixtures/visual-fit.md'], 'the pre-pass changed how another document parses: narrow italicAroundStrong() or justify the change');
+});
+
+// ---- the heading phrase wrap (app.js) and the per-character atoms (wow-signature.js) ----
+test('the phrase wrap keeps Latin out of nowrap spans and glues punctuation to the right neighbour', () => {
+  const app = read('public/assets/app.js'), wow = read('public/assets/wow-signature.js');
+  assert.match(app, /var TRAILING_FORBIDDEN_RE = \/\[（「『《〈【〔｛“‘\]\+\$\//, 'opening brackets must not end a line');
+  assert.match(app, /var LEADING_FORBIDDEN_RE = \/\^\[，。：；！？、）」』》〉】〕｝”’…\]\+\//);
+  assert.match(app, /function glueKinsoku\(/);
+  assert.match(app, /function splitCjkRuns\(/);
+  assert.match(app, /MAX_NOWRAP_PHRASE/, 'an over-long phrase must not become a nowrap span');
+  assert.match(app, /querySelector\('a:not\(\.anchor\), code, strong, em, b, i'\)/, 'the section permalink is not inline markup: it kept every h2/h3 from being phrase-wrapped');
+  assert.match(app, /if \(!CJK_RE\.test\(m\[1\]\) \|\| m\[0\]\.length > 18\) continue;/, 'a quoted run of Latin words is not made nowrap');
+  assert.match(wow, /var TRAILING_FORBIDDEN_RE/);
+  assert.match(wow, /carry = trail\[0\]/, 'wow-signature carries an opening bracket onto the next atom');
+});
+
+// ---- phase 2 (2026-12-20): each root cause stays fixed ----
+test('anchors land 16px under the bar: ONE offset (scroll-padding), no stacked scroll-margin on headings', () => {
+  const css = read('public/assets/mdshare.css');
+  assert.match(css, /scroll-padding-top: var\(--anchor-top, 72px\)/);
+  assert.match(css, /html\[data-shell="press"\] \{ --anchor-top: calc\(var\(--ps-bar-h, 44px\) \+ 16px\); \}/);
+  assert.doesNotMatch(css, /scroll-margin-top\s*:\s*[1-9]/, 'a heading scroll-margin stacks on the root scroll-padding (76 + 80 = 156px, 112 under the bar)');
+  assert.match(read('public/assets/app.js'), /rootMargin: '-40px 0px -60% 0px'/, 'the contents highlight must still see a heading that lands ~60px from the top');
+});
+
+test('the Aa / ⋯ / Private panels open on screen: no leftover transform on the column, and a phone panel ends above the dock', () => {
+  const press = read('public/assets/skins-press-shell.css'), css = read('public/assets/mdshare.css');
+  assert.match(press, /\.ps-col \{[^}]*animation: ps-col-in 420ms var\(--ease\) backwards 80ms;/, 'fill-mode both leaves transform: matrix(1,0,0,1,0,0) = the containing block of every position:fixed panel');
+  assert.match(css, /\.popover, \.popover\.wide, #aa-pop \{ position: fixed; top: 62px;[^}]*max-height: calc\(100vh - 80px - var\(--mdock-h, 0px\)\)/);
+  assert.match(css, /@supports \(height: 100dvh\) \{ \.popover, \.popover\.wide, #aa-pop \{ max-height: calc\(100dvh - 80px - var\(--mdock-h, 0px\)\); \} \}/);
+});
+
+test('the contents rail leaves room for the dock; a relative scrolly pane drops the sticky offset; cards tables are not display:table', () => {
+  const css = read('public/assets/mdshare.css'), press = read('public/assets/skins-press-shell.css'), blocks = read('public/assets/blocks.css');
+  assert.match(press, /max-height: calc\(100vh - var\(--ps-bar-h\) - 64px - var\(--mdock-h, 0px\)\)/);
+  assert.match(css, /\.toc \{[^}]*max-height: calc\(100vh - 110px - var\(--mdock-h, 0px\)\)/);
+  assert.match(blocks, /mdshare-scrolly \.mds-sticky \{ position: relative; top: auto;/, 'top: 64px on a relative pane pushed it over step 1');
+  assert.match(css, /\.table-wrap\[data-view="cards"\] table \{[^}]*display: block;/);
+  assert.match(css, /\.table-wrap\[data-view="cards"\] td \{[^}]*overflow-wrap: break-word;/, '`anywhere` made the break before closing CJK punctuation legal');
+});
+
+test('code blocks and wide diagrams say they scroll; the dock pill uses the free room; small controls get a hit slop', () => {
+  const css = read('public/assets/mdshare.css'), render = read('public/assets/render.js');
+  assert.match(css, /\.code-block pre \{\s*background:\s*linear-gradient\(90deg, var\(--code-bg\) 30%/);
+  assert.match(css, /\.diagram-scroll\.can-r \{[^}]*mask-image/);
+  assert.match(render, /classList\.toggle\('can-r'/);
+  assert.match(css, /\.mdock \.fb-pill \{ height: 34px; padding: 0 11px; font-size: 12\.5px; max-width: none; \}/, 'the 22vw cap cut the label with free dock beside it');
+  assert.match(css, /\.mdock-mid \{[^}]*flex: 1 1 auto; min-width: min\(100px, 31vw\)/);
+  const slop = css.slice(css.indexOf('Visual fit D13'));
+  for (const sel of ['.code-copy', '.tt-btn', '.mq-accept-rec', '.mq-note-btn', '.mq-skip-btn', '.ic-btn', '.diagram-expand']) assert.ok(slop.includes(sel), `${sel} has a hit slop`);
+});
+
+test('a toast rests above the dock; the top is only a fallback when an open card keeps its controls there', () => {
+  const app = read('public/assets/app.js'), css = read('public/assets/mdshare.css');
+  assert.match(app, /function placeToast\(t\)/);
+  assert.match(app, /classList\.add\('toast-top'\)/);
+  assert.match(css, /body:has\(#mdock:not\(\[hidden\]\)\) \.toast\.toast-top \{ bottom: auto; top: calc\(64px/);
+  assert.doesNotMatch(css, /body:has\(#mdock:not\(\[hidden\]\)\) \.toast \{ bottom: auto/, 'the unconditional top placement sat on the heading the reader was on');
 });
 
 test('the synthetic fixture is synthetic: example hosts only, no real document text', () => {

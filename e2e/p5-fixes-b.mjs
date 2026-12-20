@@ -83,7 +83,8 @@ export async function runP5FixesB(ctx, ok, h) {
           const avoid = 'h1, .ps-kicker, .ps-esc, .ps-col .app-header, .ps-col-head a, .ps-col .app-header button, .ps-col .app-header summary';
           if (!pl) return { pill: false, kicker: !!k };
           const a = pl.getBoundingClientRect();
-          const cover = [...document.querySelectorAll(avoid)].filter((x) => { const b = x.getBoundingClientRect(); return b.height > 0 && b.bottom > a.top && b.top < a.bottom; }).map((x) => x.className || x.tagName);
+          // only what is visible can be covered: the closed Aa / ⋯ panels keep their buttons in the DOM (visibility: hidden), and on a phone those now sit inside the screen (visual-fit D7)
+          const cover = [...document.querySelectorAll(avoid)].filter((x) => { const b = x.getBoundingClientRect(); return b.height > 0 && getComputedStyle(x).visibility !== 'hidden' && b.bottom > a.top && b.top < a.bottom; }).map((x) => x.className || x.tagName);
           return { pill: true, kicker: !!k, cover };
         });
         ok(!r.pill || r.cover.length === 0, `B16 ${theme} ${w}: the Continue pill (${r.pill ? 'shown' : 'skipped'}) covers neither the kicker, the Shelf link, the Public/Edit row nor an <h1> (${JSON.stringify(r)})`);

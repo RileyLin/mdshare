@@ -87,7 +87,10 @@
 :root[data-leading="loose"] { --leading: 1.08; --leading-cjk: 1.135; }
 
 *, *::before, *::after { box-sizing: border-box; }
-html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-size-adjust: 100%; scroll-padding-top: 76px; }
+html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-size-adjust: 100%; scroll-padding-top: var(--anchor-top, 72px); }
+/* Visual fit D15: an anchored heading lands 16px below the sticky bar. ONE offset (scroll-padding here; the headings carry no scroll-margin): the two used to stack, 76 + 80 = 156px from the top, 112px under the bar. */
+:root { --anchor-top: 72px; } /* the 56px classic header + 16px */
+html[data-shell="press"] { --anchor-top: calc(var(--ps-bar-h, 44px) + 16px); }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 15px/1.55 var(--sans); min-height: 100vh; }
 a { color: inherit; }
 button { font: inherit; color: inherit; }
@@ -114,6 +117,8 @@ button { font: inherit; color: inherit; }
 .crumb b { font-weight: 500; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hdr-spacer { flex: 1; min-width: 8px; }
 .hdr-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+/* Visual fit D2: Aa + Format guide + Try it is ~25 px wider than a 320 px screen; below 340 px the header's padding gives way first. */
+@media (max-width: 340px) { .app-header { padding: 0 10px; gap: 6px; } .hdr-actions { gap: 3px; } .hdr-actions .btn:not(.icon) { padding-left: 10px; padding-right: 10px; } }
 .hdr-nav { display: flex; gap: 4px; }
 .hdr-nav a { padding: 6px 11px; border-radius: 8px; font-size: 13.5px; text-decoration: none; color: var(--ink-3); transition: background var(--dur-ui) var(--ease), color var(--dur-ui) var(--ease); }
 .hdr-nav a:hover { color: var(--ink); background: var(--paper-2); }
@@ -228,7 +233,7 @@ code.inline, .mono { font-family: var(--mono); font-size: .88em; }
 .aa-size output { min-width: 46px; text-align: center; font: 500 12.5px var(--sans); color: var(--ink-3); }
 .aa-group .lbl { font-size: 13.5px; color: var(--ink); cursor: pointer; }
 .aa-group .lbl small { display: block; margin-top: 2px; font-size: 12px; line-height: 1.4; color: var(--ink-3); }
-#aa-pop { max-height: calc(100vh - 76px); overflow: auto; overscroll-behavior: contain; }
+#aa-pop { max-height: calc(100vh - 76px - var(--mdock-h, 0px)); overflow: auto; overscroll-behavior: contain; }
 .aa-more { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 0 0; padding: 12px 6px 4px; border-top: 1px solid var(--line); font-size: 13.5px; font-weight: 500; color: var(--accent-ink); text-decoration: none; }
 .aa-more:hover { text-decoration: underline; text-underline-offset: 3px; }
 .swatches { display: flex; gap: 8px; }
@@ -246,7 +251,8 @@ code.inline, .mono { font-family: var(--mono); font-size: .88em; }
 body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
 /* P5 N3: on a phone the strip above the dock is where the open question card's Other… option and note field
    are, so the toast moves to the top, under the header, while the dock is up. */
-@media (max-width: 640px) { body:has(#mdock:not([hidden])) .toast { bottom: auto; top: calc(64px + env(safe-area-inset-top, 0px)); transform: translate(-50%, -12px); } body:has(#mdock:not([hidden])) .toast.show { transform: translate(-50%, 0); } }
+/* Visual fit D5: it now rests above the dock (the default rule above) and only goes to the top when app.js's placeToast() finds that spot taken by an open card's controls. */
+@media (max-width: 640px) { body:has(#mdock:not([hidden])) .toast.toast-top { bottom: auto; top: calc(64px + env(safe-area-inset-top, 0px)); transform: translate(-50%, -12px); } body:has(#mdock:not([hidden])) .toast.toast-top.show { transform: translate(-50%, 0); } }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 .toast.err { background: var(--bad); color: #fff; }
 .toast.has-action { pointer-events: auto; display: flex; align-items: center; gap: 8px; }
@@ -261,7 +267,7 @@ body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
 .doc-layout > .toc { grid-column: 1; justify-self: end; width: 100%; max-width: 236px; }
 .doc-layout > article { grid-column: 2; min-width: 0; }
 :root[data-width="wide"] { --measure: 960px; }
-.toc { position: sticky; top: 80px; align-self: start; max-height: calc(100vh - 110px); overflow: auto; margin-top: 64px; padding-right: 4px; font-size: 13px; line-height: 1.45; scrollbar-width: thin; }
+.toc { position: sticky; top: 80px; align-self: start; max-height: calc(100vh - 110px - var(--mdock-h, 0px)); overflow: auto; margin-top: 64px; padding-right: 4px; font-size: 13px; line-height: 1.45; scrollbar-width: thin; }
 .toc-h { font: 600 11px var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); margin: 0 0 12px 14px; }
 .toc a { display: block; padding: 5px 8px 5px 14px; border-left: 2px solid var(--line); color: var(--ink-3); text-decoration: none; transition: color var(--dur-ui) var(--ease), border-color var(--dur-ui) var(--ease); }
 .toc a.l3 { padding-left: 26px; font-size: 12.5px; }
@@ -406,7 +412,7 @@ body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
 .prose h4, .prose h5, .prose h6 { font: 600 calc(15.5px * var(--zoom))/1.5 var(--sans); color: var(--ink); margin: 1.7em 0 .35em; text-wrap: pretty; }
 .prose h4.md-sub { display: flex; align-items: center; gap: 10px; overflow-wrap: anywhere; } /* flex item text: `anywhere` lets a long token shrink instead of widening the page */
 .prose h4.md-sub::before { content: ''; width: 14px; height: 2px; border-radius: 2px; background: var(--accent); flex-shrink: 0; }
-.prose :is(h1, h2, h3, h4) { position: relative; scroll-margin-top: 80px; }
+.prose :is(h1, h2, h3, h4) { position: relative; }
 .prose .anchor { position: absolute; left: -1.1em; top: 0; padding-right: .3em; color: var(--ink-4); text-decoration: none; opacity: 0; transition: opacity var(--dur-ui) var(--ease); font-weight: 400; }
 .prose :is(h2, h3, h4):hover .anchor, .prose .anchor:focus { opacity: 1; }
 .prose .anchor:hover { color: var(--accent); }
@@ -452,6 +458,15 @@ body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
 .code-copy { height: 26px; padding: 0 10px; border-radius: 7px; border: 1px solid transparent; background: transparent; color: #a99d89; font: 500 11.5px var(--sans); cursor: pointer; transition: background var(--dur-ui) var(--ease), color var(--dur-ui) var(--ease); }
 .code-copy:hover { background: #3a3228; color: #f3eadb; }
 .code-block pre { margin: 0; padding: 14px 16px 16px; overflow: auto; font: 13.5px/1.65 var(--mono); color: var(--code-ink); tab-size: 2; }
+/* Visual fit D12: a code block that scrolls sideways says so, the way a table does (`.table-wrap.scrolls`): a soft fade and shadow on the edge that has more.
+   The scroll-shadow trick, no JS: the two cover layers are `local` (they scroll away at each end), the two shadows stay put. Nothing shows when the line fits. */
+.code-block pre {
+  background:
+    linear-gradient(90deg, var(--code-bg) 30%, transparent) left center / 36px 100% no-repeat local,
+    linear-gradient(270deg, var(--code-bg) 30%, transparent) right center / 36px 100% no-repeat local,
+    radial-gradient(farthest-side at 0 50%, color-mix(in oklab, var(--code-ink) 40%, transparent), transparent) left center / 14px 100% no-repeat scroll,
+    radial-gradient(farthest-side at 100% 50%, color-mix(in oklab, var(--code-ink) 40%, transparent), transparent) right center / 14px 100% no-repeat scroll;
+}
 .code-block code { font: inherit; background: none; border: 0; padding: 0; color: inherit; }
 .hljs-keyword, .hljs-selector-tag, .hljs-built_in, .hljs-type { color: #e8a06f; }
 .hljs-string, .hljs-attr, .hljs-template-tag, .hljs-addition { color: #a9c98a; }
@@ -495,15 +510,16 @@ body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
 .tt-btn { border: 0; background: none; color: var(--ink-3); font: 500 12px var(--sans); padding: 4px 6px; border-radius: 6px; cursor: pointer; }
 .tt-btn:hover { color: var(--ink); background: var(--card-2); }
 @media (hover: none) { .table-tools { opacity: 1; } }
-/* Cards: each row is a card; labels come from the header (data-label), not from extra text */
+/* Cards: each row is a card; labels come from the header (data-label), not from extra text.
+   The value cell uses `break-word`, not `anywhere`: `anywhere` makes EVERY character boundary a break opportunity, including the one before closing CJK punctuation, so a long id ("i-0c46...") pushed a lone "；" to the start of the next line (visual-fit D9). The card is a block of definite width, so min-content never mattered here. */
 .table-wrap[data-view="cards"] { border: 0; background: none; overflow: visible; border-radius: 0; }
-.table-wrap[data-view="cards"] table { font-size: .92em; }
+.table-wrap[data-view="cards"] table { font-size: .92em; display: block; } /* every row below is already a block/grid card: a `display: table` wrapper only made the card grid's width depend on its content (one long id widened the page) */
 .table-wrap[data-view="cards"] thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .table-wrap[data-view="cards"] tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 12px; }
 .table-wrap[data-view="cards"] tr { display: block; padding: 14px 16px 10px; border: 1px solid var(--line); border-radius: 13px; background: var(--card); box-shadow: var(--shadow-1, none); }
 .table-wrap[data-view="cards"] tbody tr:hover { background: var(--card); border-color: color-mix(in oklab, var(--accent) 35%, var(--line)); }
 .table-wrap[data-view="cards"] { --lw: 124px; }
-.table-wrap[data-view="cards"] td { min-width: 0; overflow-wrap: anywhere; display: block; padding: 5px 0 5px calc(var(--lw) + 12px); border: 0; white-space: normal; text-align: left; }
+.table-wrap[data-view="cards"] td { min-width: 0; overflow-wrap: break-word; display: block; padding: 5px 0 5px calc(var(--lw) + 12px); border: 0; white-space: normal; text-align: left; }
 /* The label floats in the left gutter and the cell clears it, so long labels never overlap the next row
    and links/code inside the value keep flowing as normal text. */
 .table-wrap[data-view="cards"] td code { white-space: normal; }
@@ -563,7 +579,7 @@ ol.md-steps > li { counter-increment: step; position: relative; margin: 0; paddi
 ol.md-steps > li:hover { border-color: var(--accent-line); transform: translateY(-1px); box-shadow: var(--shadow-1); }
 ol.md-steps > li::before { content: counter(step); position: absolute; left: 16px; top: 13px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-ink); font: 600 13px/1 var(--sans); }
 ol.md-steps > li > :last-child { margin-bottom: 0; }
-ul.md-keys { list-style: none; padding: 0; margin: .8em 0 1.3em; display: grid; gap: 4px; }
+ul.md-keys { list-style: none; padding: 0; margin: .8em 0 1.3em; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
 ul.md-keys > li { margin: 0; padding: 8px 0 8px 16px; border-left: 2px solid var(--accent-line); transition: border-color var(--dur-ui) var(--ease); }
 ul.md-keys > li:hover { border-left-color: var(--accent); }
 ul.md-keys > li > strong:first-child { color: var(--ink); }
@@ -659,6 +675,11 @@ html.motion-ok .md-step-in { animation: md-step-in var(--dur-ui) var(--ease) bot
 .mermaid { position: relative; margin: 1.6em 0; padding: 22px 18px 18px; text-align: center; border: 1px solid var(--line); border-radius: 13px; background: var(--card); box-shadow: var(--shadow-1); overflow-x: auto; }
 .mermaid.mermaid-drawn { overflow: hidden; }
 .diagram-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+/* Visual fit D12: the same hint for a diagram wider than the column (a flowchart used to be cut mid-node with no sign that it scrolls). render.js sets
+   can-l / can-r on the scroller; the edge that has more fades out with a mask, so it works on any frame colour (recipes and skins differ). */
+.diagram-scroll.can-r { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 44px), transparent); }
+.diagram-scroll.can-l { -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px); mask-image: linear-gradient(90deg, transparent, #000 44px); }
+.diagram-scroll.can-l.can-r { -webkit-mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent); mask-image: linear-gradient(90deg, transparent, #000 44px, #000 calc(100% - 44px), transparent); }
 .mermaid svg { max-width: 100%; height: auto; }
 .mermaid:not(.mermaid-drawn):not(.mermaid-failed) { min-height: 120px; color: transparent; background: linear-gradient(90deg, var(--card) 0%, var(--paper-2) 50%, var(--card) 100%) 0 0 / 200% 100%; animation: shimmer var(--dur-reveal) linear infinite; }
 @keyframes shimmer { to { background-position: -200% 0; } }
@@ -907,7 +928,9 @@ body:has(#mdock:not([hidden])) .doc-layout > article { padding-bottom: calc(var(
 .mdock .fb-pill[hidden] { display: none; }
 .mdock .fb-pill.has-open { color: var(--accent-ink); border-color: var(--accent-line); background: var(--accent-soft); }
 .mdock-mid {
-  order: 2; flex: 1 1 160px; min-width: 0; display: flex; flex-wrap: nowrap; align-items: center;
+  /* Visual fit D17: the answers zone sizes to its content (basis auto, it was a flat 160px that hogged space the feedback pill could have used) and keeps ~100px
+     (its two buttons) however crowded the row gets; the pill takes whatever is left. */
+  order: 2; flex: 1 1 auto; min-width: min(100px, 31vw); display: flex; flex-wrap: nowrap; align-items: center;
   justify-content: center; gap: 6px 8px; overflow: hidden;
 }
 .mdock-mid:empty { display: none; }
@@ -932,9 +955,14 @@ body:has(#mdock:not([hidden])) .doc-layout > article { padding-bottom: calc(var(
      the primary #submit-bar button needs to stay on the SAME row as everything else at 360/390px
      real CSS px; text-overflow: ellipsis (below, unchanged) still protects against overflow on
      whatever content doesn't fit, same as before. */
-  .mdock .fb-pill { height: 34px; padding: 0 11px; font-size: 12.5px; max-width: 22vw; }
+  .mdock .fb-pill { height: 34px; padding: 0 11px; font-size: 12.5px; max-width: none; } /* visual fit D17: was 22vw, which cut the label ("反馈 · 8…") with free dock beside it; now it shrinks only when the row is full */
   .mdock .submit-bar .submit-btn { height: 34px; padding: 0 13px; font-size: 12.5px; }
   .mdock .submit-bar .submit-count { display: none; }
+}
+/* Visual fit D17: at 320 the row is full (pill + answers + send). A little less padding and gap gives the pill room for a short label ("反馈 · 2") without touching the other zones. */
+@media (max-width: 340px) {
+  .mdock { padding-left: 10px; padding-right: 10px; gap: 4px 6px; }
+  .mdock .submit-bar .submit-btn { padding: 0 10px; }
 }
 .fb-note { display: flex; flex-direction: column; gap: 6px; width: min(340px, calc(100vw - 32px)); padding: 4px; }
 .fb-note[hidden] { display: none; }
@@ -1047,7 +1075,7 @@ html.motion-ok .rv.rv-in, html.motion-ok .rv-group.rv-in .rv-k { transition: opa
 
 /* ---------- Editor ---------- */
 .editor { display: none; height: calc(100vh - 56px); }
-body.editing .editor { display: grid; grid-template-columns: 1fr 1fr; }
+body.editing .editor { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 body.editing .doc-layout, body.editing .doc-footer-wrap { display: none; }
 .editor-pane { display: flex; flex-direction: column; min-height: 0; }
 .editor-pane + .editor-pane { border-left: 1px solid var(--line); }
@@ -1055,7 +1083,7 @@ body.editing .doc-layout, body.editing .doc-footer-wrap { display: none; }
 .editor textarea { flex: 1; resize: none; border: 0; outline: none; padding: 20px 24px; background: var(--code-bg); color: var(--code-ink); font: 13.5px/1.7 var(--mono); tab-size: 2; }
 .editor .preview { flex: 1; overflow: auto; padding: 0 clamp(16px, 3vw, 36px); }
 .editor .preview .prose { padding-top: 28px; padding-bottom: 60px; }
-@media (max-width: 760px) { body.editing .editor { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } .editor-pane + .editor-pane { border-left: 0; border-top: 1px solid var(--line); } }
+@media (max-width: 760px) { body.editing .editor { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr 1fr; } .editor-pane + .editor-pane { border-left: 0; border-top: 1px solid var(--line); } }
 
 /* ---------- Message pages (404 / expired / unavailable) + auth card ---------- */
 .center-page { min-height: calc(100vh - 56px); display: grid; place-items: center; padding: 40px 20px; }
@@ -1084,6 +1112,7 @@ body.editing .doc-layout, body.editing .doc-footer-wrap { display: none; }
 .page-head p { margin: 6px 0 0; color: var(--ink-3); font-size: 14px; }
 .lib-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 18px; }
 .lib-tools .search { position: relative; flex: 1; min-width: 220px; }
+.lib-tools .seg { flex-wrap: wrap; max-width: 100%; } /* "All / Kept / Public / Expiring soon" is 358 px: it wrapped nowhere and ran 54 px off a 320 px screen */
 .lib-tools .search .input { width: 100%; padding-left: 36px; }
 .lib-tools .search::before { content: '⌕'; position: absolute; left: 13px; top: 50%; transform: translateY(-52%); color: var(--ink-3); font-size: 16px; pointer-events: none; }
 .lib-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 16px; background: var(--card); overflow: hidden; }
@@ -1183,7 +1212,7 @@ body.editing .doc-layout, body.editing .doc-footer-wrap { display: none; }
 .batch-bar .btn.danger { color: #f3a39a; }
 
 /* ---------- Settings ---------- */
-.settings { display: grid; gap: 18px; }
+.settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; } /* minmax(0, 1fr): the implicit `auto` track took the widest card's min-content (+16px at 320) */
 .set-card { border: 1px solid var(--line); border-radius: 16px; background: var(--card); padding: 22px 24px; }
 .set-card h2 { font: 600 16px var(--sans); margin: 0 0 4px; color: var(--ink); }
 .set-card > p { margin: 0 0 16px; font-size: 13.5px; color: var(--ink-3); line-height: 1.55; }
@@ -1191,7 +1220,7 @@ body.editing .doc-layout, body.editing .doc-footer-wrap { display: none; }
 .set-row:first-of-type { border-top: 0; }
 .set-row .lbl { font-size: 14px; color: var(--ink); }
 .set-row .lbl small { display: block; margin-top: 3px; font-size: 12.5px; color: var(--ink-3); line-height: 1.45; }
-.token-form { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 13px; background: var(--card-2); margin: 0 0 16px; }
+.token-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 13px; background: var(--card-2); margin: 0 0 16px; }
 .token-form .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .token-form .scopes { display: flex; gap: 8px 18px; flex-wrap: wrap; }
 .token-form details { font-size: 13px; color: var(--ink-3); }
@@ -1274,7 +1303,7 @@ body.editing .doc-layout, body.editing .doc-footer-wrap { display: none; }
 .gs-card .error-msg { min-height: 0; margin: 12px 0 0; font-size: 13px; color: var(--bad); }
 .gs-card .error-msg:empty { display: none; }
 @media (max-width: 520px) { .gs-linkrow { flex-wrap: wrap; } .gs-linkrow .input { flex-basis: 100%; } .gs-linkrow .btn { flex: 1 1 0; } .gs-actions .btn { flex: 1 1 100%; } }
-@media (max-width: 860px) { .home-hero { grid-template-columns: 1fr; gap: 18px; } }
+@media (max-width: 860px) { .home-hero { grid-template-columns: minmax(0, 1fr); gap: 18px; } }
 .studio { max-width: 1160px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 40px); }
 .studio-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-radius: 20px; border: 1px solid var(--line); background: var(--card); box-shadow: var(--shadow-2); overflow: hidden; height: min(68vh, 640px); }
 .studio-card .pane { display: flex; flex-direction: column; min-height: 0; }
@@ -1288,7 +1317,7 @@ body.editing .doc-layout, body.editing .doc-footer-wrap { display: none; }
 .result { display: none; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--ok-line); background: var(--ok-soft); }
 .result.show { display: flex; animation: rise var(--dur-reveal) var(--ease) both; }
 .result a { font: 13px var(--mono); color: var(--ok); }
-@media (max-width: 760px) { .studio-card { grid-template-columns: 1fr; height: auto; } .studio-card textarea { min-height: 260px; } .studio-card .pane + .pane { border-left: 0; border-top: 1px solid var(--line); } .studio-card .preview { max-height: 420px; } }
+@media (max-width: 760px) { .studio-card { grid-template-columns: minmax(0, 1fr); height: auto; } .studio-card textarea { min-height: 260px; } .studio-card .pane + .pane { border-left: 0; border-top: 1px solid var(--line); } .studio-card .preview { max-height: 420px; } }
 .features { max-width: 1160px; margin: 72px auto 0; padding: 0 clamp(16px, 4vw, 40px); display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
 .feature { padding: 22px; border-radius: 16px; border: 1px solid var(--line); background: var(--card); }
 .feature .k { font: 600 11px var(--sans); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin-bottom: 8px; }
@@ -1298,7 +1327,7 @@ body.editing .doc-layout, body.editing .doc-footer-wrap { display: none; }
 .agents h2 { font: 400 36px/1.15 var(--serif); margin: 0 0 12px; color: var(--ink); }
 .agents p { color: var(--ink-2); line-height: 1.65; margin: 0 0 14px; }
 .agents .code-block { margin: 0; }
-@media (max-width: 860px) { .agents { grid-template-columns: 1fr; } }
+@media (max-width: 860px) { .agents { grid-template-columns: minmax(0, 1fr); } }
 .site-footer { border-top: 1px solid var(--line); padding: 22px clamp(16px, 4vw, 40px); display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 13px; color: var(--ink-3); }
 .site-footer a { color: var(--ink-3); text-decoration: none; margin-left: 16px; }
 .site-footer a:hover { color: var(--ink); }
@@ -1347,7 +1376,8 @@ body.editing .view-actions { display: none; }
 
 /* Phones: popovers become full-width sheets under the header instead of overflowing the screen. */
 @media (max-width: 720px) {
-  .popover, .popover.wide { position: fixed; top: 62px; left: 10px; right: 10px; width: auto; min-width: 0; max-height: calc(100vh - 80px); overflow: auto; transform-origin: top center; }
+  .popover, .popover.wide, #aa-pop { position: fixed; top: 62px; left: 10px; right: 10px; width: auto; min-width: 0; max-height: calc(100vh - 80px - var(--mdock-h, 0px)); overflow: auto; overscroll-behavior: contain; transform-origin: top center; }
+  @supports (height: 100dvh) { .popover, .popover.wide, #aa-pop { max-height: calc(100dvh - 80px - var(--mdock-h, 0px)); } } /* visual fit D7: ends above the answer dock and scrolls inside */
   .doc-layout > article .prose { padding-top: 28px; }
 }
 
@@ -1384,7 +1414,7 @@ body.editing .view-actions { display: none; }
 .mq-context { margin: 0 0 .7em; font-size: 13.5px; line-height: 1.6; color: var(--ink-2); }
 .mq-context p { margin: 0 0 .5em; }
 .mq-context p:last-child { margin-bottom: 0; }
-.mq-choices { display: grid; gap: 7px; margin-top: 4px; }
+.mq-choices { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; margin-top: 4px; }
 .mq-choice {
   display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 9px 12px;
   border-radius: 12px; border: 1px solid var(--line); background: var(--card-2);
@@ -1412,8 +1442,8 @@ body.editing .view-actions { display: none; }
 .mq-tradeoffs > summary::-webkit-details-marker { display: none; }
 .mq-tradeoffs > summary::before { content: '\25b8'; transition: transform var(--dur-ui) var(--ease); }
 .mq-tradeoffs[open] > summary::before { transform: rotate(90deg); }
-.mq-tradeoffs-table { display: grid; gap: 8px; margin-top: 6px; }
-.mq-tradeoffs-row { display: grid; gap: 4px; padding: 8px 10px; border-radius: 10px; background: var(--paper-2); font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
+.mq-tradeoffs-table { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin-top: 6px; }
+.mq-tradeoffs-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 8px 10px; border-radius: 10px; background: var(--paper-2); font-size: 12.5px; min-width: 0; overflow-wrap: anywhere; }
 .mq-tt-label { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; min-width: 0; }
 .mq-tt-pros, .mq-tt-cons { display: flex; gap: 6px; color: var(--ink-2); min-width: 0; }
 .mq-tt-pros b, .mq-tt-cons b { flex-shrink: 0; color: var(--ink-3); font-weight: 600; }
@@ -1750,6 +1780,19 @@ html:not(.motion-ok) .rs-gen-swatches, html:not(.motion-ok) .rs-gen-swatches *, 
     content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
     width: max(44px, 100%); height: max(44px, 100%); pointer-events: auto;
   }
+}
+
+/* Visual fit D13 (2026-12-20): the same invisible hit slop for the other small controls on a phone: the code block's Copy, the table tools (Table / Cards / Expand / Copy),
+   the diagram's expand button, the question card's accept / note / skip, the inline answer card's buttons, "← Shelf" and the Contents summary. The box each one paints is
+   untouched; only the part of it that answers a tap grows to 44px. (The dock's own pills clip their overflow, so they cannot carry a slop and are left as they are.) */
+@media (pointer: coarse) {
+  .code-copy, .tt-btn, .table-tools .seg button, .mq-accept-rec, .mq-note-btn, .mq-skip-btn, .ic-btn, .ps-esc, .toc-mobile summary, .ps-wordmark, .wordmark { position: relative; }
+  .code-copy::before, .tt-btn::before, .table-tools .seg button::before, .mq-accept-rec::before, .mq-note-btn::before, .mq-skip-btn::before, .ic-btn::before, .toc-mobile summary::before,
+  .ps-wordmark::before, .wordmark::before, .ps-esc::after, .diagram-expand::after {
+    content: ''; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: max(44px, 100%); height: max(44px, 100%); pointer-events: auto;
+  }
+  .code-copy::before { top: -5px; transform: translateX(-50%); } /* the code header is only 36px tall (the block clips what leaves it): grow downward from its top edge */
 }
 
 /* Restyle's morph (View Transitions API, public/assets/app.js withTransition — same mechanism the

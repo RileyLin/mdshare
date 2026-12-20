@@ -10,8 +10,11 @@
 //   2. every text run's right edge is inside the article column (+1 px), outside the boxes that scroll sideways on purpose;
 //   3. on a phone tables, code blocks and images sit inside the column; on a laptop inside the viewport;
 //   4. at three scroll offsets (top, a jump from the contents to a middle heading, the end): the sticky bar is opaque, full width and
-//      on top; the heading lands below it; the last text is clear of the dock by at least the dock's height; the dock and the ↑ button
+//      on top; the heading lands about 16 px below it; the last text is clear of the dock by at least the dock's height; the dock and the ↑ button
 //      cover no text and each other.
+//   5. (phone) the Aa panel opens inside the screen and above the dock; a toast rests above the dock and not on the heading; no stray `*` is left in the
+//      text (an italic deck holding bold next to CJK punctuation); headings keep punctuation off the wrong line edge, never cut a Latin word and never widen the
+//      page at nine widths from 288 to 416.
 // Runner for the `visual-fit` entry in features.json; run.mjs passes its helpers in `h`. Budget: <= 60 s in total (CI's e2e job has ~1 min of headroom).
 // Set VISUAL_FIT_SHOTS=<dir> to also save one screenshot per case (the fixture is synthetic, so these are safe to share).
 
@@ -50,6 +53,7 @@ const fitProbe = (phone) => {
     .filter((b) => b.width > 0);
   const blockOut = blocks.reduce((a, b) => (b.right > a.right ? b : a), { right: -1e9, tag: '' });
   return {
+    stars: (content.innerText.match(/\*/g) || []).length,
     scrollWidth: de.scrollWidth, clientWidth: de.clientWidth, innerWidth,
     colRight: Math.round(col.right * 10) / 10, runs, worstOver: Math.round(worst * 10) / 10, worstAt,
     nBlocks: blocks.length, blockOutRight: Math.round(blockOut.right * 10) / 10, blockOutTag: blockOut.tag,
@@ -95,6 +99,38 @@ const chromeProbe = () => {
   };
 };
 
+// Heading line edges: the lines of every heading (cover title, marquee title, #content h1-h4), flagged when a line starts with closing punctuation,
+// ends with an opening bracket, or a Latin word is cut across two lines.
+const edgeProbe = () => {
+  const CLOSE = '，。：；？！、）」』》〉】〕｝”’…', OPEN = '（「『《〈【〔｛“‘';
+  const bad = [];
+  for (const el of document.querySelectorAll('.doc-cover h1, .ps-mq-title, #content h1, #content h2, #content h3, #content h4.md-sub')) {
+    const r = el.getBoundingClientRect(); if (r.width === 0) continue;
+    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), rg = document.createRange(), lines = []; let cur = null, pend = false;
+    for (let n = w.nextNode(); n; n = w.nextNode()) {
+      if (n.parentElement.closest('.anchor')) continue;
+      for (let i = 0; i < n.nodeValue.length; i++) {
+        const ch = n.nodeValue[i];
+        if (/\s/.test(ch)) { pend = true; if (cur) cur.s += ' '; continue; }
+        rg.setStart(n, i); rg.setEnd(n, i + 1);
+        const b = rg.getClientRects()[0]; if (!b || b.width === 0) continue;
+        if (!cur || b.top > cur.top + b.height * 0.5) { cur = { top: b.top, s: '', afterSpace: pend }; lines.push(cur); }
+        cur.s += ch; pend = false;
+      }
+    }
+    lines.forEach((l, i) => {
+      const t = l.s.trim(); if (!t) return;
+      if (i > 0 && CLOSE.includes(t[0])) bad.push(`line ${i + 1} starts with ${t[0]}`);
+      const next = lines[i + 1];
+      if (next && OPEN.includes(t[t.length - 1])) bad.push(`line ${i + 1} ends with ${t[t.length - 1]}`);
+      // a word of 15+ characters is longer than the line itself at these widths and must break somewhere; only shorter ones are 'cut'
+      const lr = (/[A-Za-z0-9_]*$/.exec(t) || [''])[0].length, rr = (/^[A-Za-z0-9_]*/.exec(next ? next.s.trim() : '') || [''])[0].length;
+      if (next && /[A-Za-z0-9]$/.test(t) && /^[A-Za-z0-9]/.test(next.s.trim()) && !next.afterSpace && lr + rr < 15) bad.push(`word cut: ${t.slice(-5)} | ${next.s.trim().slice(0, 5)}`);
+    });
+  }
+  return { bad, scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth };
+};
+
 const alpha = (bg) => { const m = /^rgba?\(([^)]+)\)$/.exec(bg || ''); if (!m) return 0; const p = m[1].split(/[ ,/]+/).filter(Boolean); return p.length > 3 ? parseFloat(p[3]) : 1; };
 
 async function settleScroll(page) {
@@ -128,6 +164,7 @@ export async function runVisualFit(ctx, ok, h) {
       const f = await page.evaluate(fitProbe, c.phone);
       ok(f.kinds.steps && f.kinds.note && f.kinds.table && f.kinds.code && f.kinds.q === 2 && f.kinds.img && f.kinds.cap && f.kinds.h4, `${tag}: the fixture rendered every structure it exists to test (${JSON.stringify(f.kinds)})`);
       ok(f.scrollWidth <= f.clientWidth, `${tag}: the page does not scroll sideways (scrollWidth ${f.scrollWidth} <= clientWidth ${f.clientWidth})`);
+      ok(f.stars === 0, `${tag}: no stray literal * in the text (${f.stars}): an italic deck holding bold next to CJK punctuation used to leave two`);
       ok(f.clientWidth === c.w, `${tag}: the layout width is the configured width (clientWidth ${f.clientWidth}, innerWidth ${f.innerWidth}, expected ${c.w}): the emulation did not widen itself to fit the content`);
       ok(f.runs >= 80 && f.worstOver <= 1, `${tag}: all ${f.runs} text runs end inside the article column (worst ${f.worstOver} px past its right edge at ${f.colRight}; ${f.worstAt})`);
       ok(f.nBlocks >= 8 && f.blockOutRight <= (c.phone ? f.colRight + 1 : f.clientWidth), `${tag}: ${f.nBlocks} wide blocks (tables, code, images, cards, steps, note) stay ${c.phone ? 'inside the column' : 'inside the window'} (furthest ${f.blockOutTag} ends at ${f.blockOutRight}, column ${f.colRight})`);
@@ -165,9 +202,25 @@ export async function runVisualFit(ctx, ok, h) {
           return { headTop: hd.top, textTop: Math.min(...tx.map((r) => r.top)), scrollY };
         }, target.id);
         const mid = await page.evaluate(chromeProbe);
-        ok(jump.scrollY > 200 && mid.bar && jump.textTop >= mid.bar.b && jump.headTop >= mid.bar.b - 1, `${tag} contents jump: the heading lands below the sticky bar (heading top ${Math.round(jump.headTop)}, its text at ${Math.round(jump.textTop)}, bar bottom ${mid.bar && mid.bar.b})`);
+        ok(jump.scrollY > 200 && mid.bar && jump.textTop >= mid.bar.b && jump.headTop - mid.bar.b >= 8 && jump.headTop - mid.bar.b <= 24, `${tag} contents jump: the heading lands about 16 px below the sticky bar, not 112 (heading top ${Math.round(jump.headTop)}, its text at ${Math.round(jump.textTop)}, bar bottom ${mid.bar && mid.bar.b})`);
         ok(mid.barOnTop && (!mid.dock || jump.textTop < mid.dock.t), `${tag} contents jump: the bar is still on top, and the heading is clear of the dock`);
         if (shots) await page.screenshot({ path: path.join(shots, `visual-fit-${c.theme}-${c.w}-jump.png`) });
+        if (c.phone) {
+          // a toast rests just above the dock and not on the heading the reader jumped to
+          await page.evaluate(() => window.MDShareToast('Not found', true));
+          await page.waitForTimeout(450);
+          const ts = await page.evaluate((id) => { const t = document.getElementById('toast').getBoundingClientRect(), d = document.getElementById('mdock').getBoundingClientRect(), h = document.getElementById(id).getBoundingClientRect(); return { aboveDock: t.bottom <= d.top + 0.5, nearDock: d.top - t.bottom <= 40, overHeading: t.right > h.left && t.left < h.right && t.bottom > h.top && t.top < h.bottom, top: Math.round(t.top), dockTop: Math.round(d.top) }; }, target.id);
+          ok(ts.aboveDock && ts.nearDock && !ts.overHeading, `${tag}: a toast rests just above the dock, not under the top bar on the heading (${JSON.stringify(ts)})`);
+          await page.evaluate(() => document.getElementById('toast').classList.remove('show'));
+          // the Aa panel opens inside the screen, above the dock, and scrolls inside
+          await page.evaluate(() => document.getElementById('btn-aa').scrollIntoView({ block: 'center' }));
+          await page.click('#btn-aa');
+          await page.waitForTimeout(450);
+          const pp = await page.evaluate(() => { const p = document.getElementById('aa-pop').getBoundingClientRect(), d = document.getElementById('mdock').getBoundingClientRect(); return { top: Math.round(p.top), bottom: Math.round(p.bottom), left: Math.round(p.left), right: Math.round(p.right), vw: document.documentElement.clientWidth, vh: innerHeight, dockTop: Math.round(d.top) }; });
+          ok(pp.top >= 0 && pp.left >= 0 && pp.right <= pp.vw && pp.bottom <= pp.dockTop, `${tag}: the Aa panel is fully on screen and ends above the dock (${JSON.stringify(pp)})`);
+          await page.keyboard.press('Escape');
+          await page.evaluate(() => document.querySelectorAll('.popover.open').forEach((x) => x.classList.remove('open')));
+        }
       }
 
       // ---------- 4c: the end ----------
@@ -181,6 +234,18 @@ export async function runVisualFit(ctx, ok, h) {
       ok(end.over.dock === 0 && end.over.up === 0, `${tag} end: the dock and the ↑ button cover no text (${end.over.dock} / ${end.over.up} runs under them)`);
       ok(end.upShown && !end.upOverDock, `${tag} end: the ↑ button is shown and does not overlap the dock (${JSON.stringify(end.up)} vs dock top ${end.dock && end.dock.t})`);
       if (shots) await page.screenshot({ path: path.join(shots, `visual-fit-${c.theme}-${c.w}-end.png`) });
+
+      // ---------- 5: headings at nine widths (one case: breaks move with the width, the page does not reload) ----------
+      if (c.phone && c.theme === 'light' && c.w === 390) {
+        const worst = [];
+        for (const w of [288, 304, 320, 336, 352, 368, 384, 400, 416]) {
+          await page.setViewportSize({ width: w, height: c.hgt });
+          await page.waitForTimeout(120);
+          const e = await page.evaluate(edgeProbe);
+          if (e.bad.length || e.scrollWidth > e.clientWidth) worst.push({ w, bad: e.bad.slice(0, 2), over: e.scrollWidth - e.clientWidth });
+        }
+        ok(worst.length === 0, `${tag}: at 288..416 px no heading line starts with closing punctuation or ends with an opening bracket, no Latin word is cut, and no width overflows (${JSON.stringify(worst.slice(0, 3))})`);
+      }
     }, { pressDefault: true, viewport: { width: c.w, height: c.hgt }, colorScheme: c.theme, reducedMotion: 'reduce', ...(c.phone ? { hasTouch: true, isMobile: true } : {}) });
   }
 }

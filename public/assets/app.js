@@ -13,6 +13,21 @@
   // `action` (optional): { label, onClick } — a small inline button (Restyle's commit undo: "已换成
   // X · 撤销"). Without it this is exactly the old plain-text, non-interactive toast every other
   // caller already uses (pointer-events stays none unless an action is present).
+  // Visual fit D5: on a phone with the answer dock up, the toast rests just ABOVE the dock (it used to sit under the top bar, on the heading the reader
+  // was on). The one exception is P5 N3: when an open question card keeps its choices / Other… field / note control exactly there, it goes to the top.
+  function placeToast(t) {
+    t.classList.remove('toast-top');
+    var dock = document.getElementById('mdock');
+    if (!dock || dock.hidden || !window.matchMedia || !window.matchMedia('(max-width: 640px)').matches) return;
+    var vw = document.documentElement.clientWidth, vh = window.innerHeight, dh = Math.ceil(dock.getBoundingClientRect().height);
+    var w = t.offsetWidth, h = t.offsetHeight;
+    var box = { l: (vw - w) / 2, r: (vw + w) / 2, t: vh - dh - 14 - h, b: vh - dh - 14 };
+    var hit = Array.prototype.some.call(document.querySelectorAll('.md-question button, .md-question input, .md-question textarea, .md-question .mq-choice, .mq-other-text, .mq-note-btn'), function (e) {
+      var r = e.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && r.right > box.l && r.left < box.r && r.bottom > box.t && r.top < box.b;
+    });
+    if (hit) t.classList.add('toast-top');
+  }
   function toast(msg, err, action) {
     var t = $('toast'); if (!t) return;
     t.innerHTML = '';
@@ -24,7 +39,9 @@
       t.appendChild(b);
     }
     t.classList.toggle('has-action', !!action);
-    t.classList.toggle('err', !!err); t.classList.add('show');
+    t.classList.toggle('err', !!err);
+    placeToast(t);
+    t.classList.add('show');
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, action ? 5000 : 2600);
   }
   window.MDShareToast = toast;
@@ -645,6 +662,9 @@
       QUOTE_RE.lastIndex = 0;
       var frag = document.createDocumentFragment(), last = 0, m, any = false;
       while ((m = QUOTE_RE.exec(text))) {
+        // Visual fit (2026-12-20): a nowrap span wider than the line widens the page. Only a SHORT quoted phrase that is CJK is made atomic;
+        // a quoted run of Latin words wraps like the rest of the title.
+        if (!CJK_RE.test(m[1]) || m[0].length > 18) continue;
         if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
         var span = document.createElement('span');
         span.className = 'h1-nowrap';
@@ -716,16 +736,55 @@
   // to always keep one of these glued to the phrase before it -- found in dev: the Trainium
   // demo's h1 ("...跑得最快：一次手写...") split into "...最快" + "：一次手写...", landing the colon at the
   // START of line 2 -- the exact bug this whole function exists to prevent, one layer up. See
-  // mergeLeadingPunctuation() below for the deterministic fix (independent of model quality).
-  var LEADING_FORBIDDEN_RE = /^[，。：；！？、）」』]/;
-  function mergeLeadingPunctuation(spans) {
-    for (var i = spans.length - 1; i >= 1; i--) {
-      if (LEADING_FORBIDDEN_RE.test(spans[i].textContent)) {
-        spans[i - 1].textContent += spans[i].textContent;
-        spans[i].remove();
-        spans.splice(i, 1);
-      }
+  // glueKinsoku() below for the deterministic fix (independent of model quality).
+  var LEADING_FORBIDDEN_RE = /^[，。：；！？、）」』》〉】〕｝”’…]+/;
+  // Visual fit (2026-12-20): the mirror rule. An OPENING bracket or quote ('（「『《〈【〔｛“‘') must never be the LAST character on a
+  // line either, and it must travel with the phrase after it. Both rules are applied to the DOM structure, not left to the line
+  // breaker: between two inline boxes (phrase spans, wow-signature's per-character atoms) the browser may break wherever the
+  // boxes meet, whatever the characters on either side are.
+  var TRAILING_FORBIDDEN_RE = /[（「『《〈【〔｛“‘]+$/;
+  // A phrase is made unbreakable (nowrap) only when it is CJK AND short. A nowrap span wider than its line widens the whole page
+  // (Latin runs such as "mixed-language title," did exactly that on tablets and desktops), so Latin runs, digits and spaces stay
+  // plain text that wraps like any other text, and an absurdly long CJK phrase is left plain too.
+  var CJK_IDEO_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
+  var CJK_RUN_RE = /[\u3400-\u9fff\uf900-\ufaff\u3000-\u303f\uff00-\uffef\u2014\u2026\u2018\u2019\u201c\u201d]+/g;
+  var MAX_NOWRAP_PHRASE = 10;
+  // text -> [{ t, phrase }]: alternating CJK runs (phrase: true) and everything else (phrase: false). A run with no ideograph in it
+  // (just punctuation, e.g. the "，" between two English words) is not a phrase.
+  function splitCjkRuns(text) {
+    var out = [], last = 0, m, push = function (t, phrase) {
+      if (!t) return;
+      var prev = out[out.length - 1];
+      if (prev && prev.phrase === phrase && !phrase) prev.t += t; else out.push({ t: t, phrase: phrase });
+    };
+    CJK_RUN_RE.lastIndex = 0;
+    while ((m = CJK_RUN_RE.exec(text))) {
+      push(text.slice(last, m.index), false);
+      push(m[0], CJK_IDEO_RE.test(m[0]));
+      last = m.index + m[0].length;
     }
+    push(text.slice(last), false);
+    return out;
+  }
+  // The kinsoku glue, on the items [{ t, phrase }] of one text node (characters only move between neighbours; none is added or lost):
+  // leading closing punctuation joins the item before it, trailing opening brackets join the item after it.
+  function glueKinsoku(items) {
+    var i, m;
+    for (i = items.length - 1; i >= 1; i--) {
+      m = LEADING_FORBIDDEN_RE.exec(items[i].t);
+      if (!m) continue;
+      items[i - 1].t += m[0];
+      items[i].t = items[i].t.slice(m[0].length);
+      if (!items[i].t) items.splice(i, 1);
+    }
+    for (i = 0; i < items.length - 1; i++) {
+      m = TRAILING_FORBIDDEN_RE.exec(items[i].t);
+      if (!m) continue;
+      items[i + 1].t = m[0] + items[i + 1].t;
+      items[i].t = items[i].t.slice(0, items[i].t.length - m[0].length);
+      if (!items[i].t) { items.splice(i, 1); i--; }
+    }
+    return items;
   }
   // Bug fix (2026-12-09, polish pass): MUST return a promise that settles only once the title's
   // own text nodes are either phrase-wrapped or deliberately left alone -- wow-signature.js's
@@ -756,23 +815,32 @@
     if (!h1) return Promise.resolve();
     // No CJK, or inline markup (same guard as wrapQuotedSpans -- never risk splitting a tag): mark
     // ready with nothing to do, so a caller waiting on the readiness attribute isn't left hanging.
-    if (!CJK_RE.test(h1.textContent) || h1.querySelector('a, code, strong, em, b, i')) { h1.setAttribute('data-cjk-phrased', '1'); return Promise.resolve(); }
+    // (the section permalink `a.anchor` render.js appends to every h2/h3 is not inline markup: it is skipped below, so the guard must not trip on it -- it did, and no section heading was ever phrase-wrapped)
+    if (!CJK_RE.test(h1.textContent) || h1.querySelector('a:not(.anchor), code, strong, em, b, i')) { h1.setAttribute('data-cjk-phrased', '1'); return Promise.resolve(); }
     return loadBudoux().then(function (parser) {
       if (h1.isConnected) {
         Array.prototype.slice.call(h1.childNodes).forEach(function (node) {
           if (node.nodeType !== 3 || !CJK_RE.test(node.nodeValue)) return; // text nodes only, and only ones with CJK left to segment (not wrapQuotedSpans' own quote span, not a plain-Latin run)
-          var phrases = parser.parse(node.nodeValue);
-          if (phrases.length < 2) return; // one phrase: nothing to keep apart
-          var frag = document.createDocumentFragment();
-          var spans = [];
-          phrases.forEach(function (p) {
+          // CJK runs only go to BudouX; Latin, digits and spaces between them stay plain text, so a Latin word can never be cut by a phrase boundary.
+          var items = splitCjkRuns(node.nodeValue), nPhrases = 0;
+          items = items.reduce(function (acc, it) {
+            if (!it.phrase) { acc.push(it); return acc; }
+            parser.parse(it.t).forEach(function (ph) { acc.push({ t: ph, phrase: true }); nPhrases++; });
+            return acc;
+          }, []);
+          if (nPhrases < 2) return; // one phrase: nothing to keep apart
+          glueKinsoku(items);
+          var frag = document.createDocumentFragment(), plain = '';
+          var flush = function () { if (plain) { frag.appendChild(document.createTextNode(plain)); plain = ''; } };
+          items.forEach(function (it) {
+            if (!it.phrase || it.t.length > MAX_NOWRAP_PHRASE) { plain += it.t; return; } // plain text: breaks like any text (an over-long phrase must not widen the page)
+            flush();
             var span = document.createElement('span');
             span.className = 'h1-phrase';
-            span.textContent = p; // the phrase text verbatim -- budoux only reports split points, never rewrites characters
+            span.textContent = it.t; // the phrase text verbatim: nothing is rewritten, characters only moved between neighbours
             frag.appendChild(span);
-            spans.push(span);
           });
-          mergeLeadingPunctuation(spans); // deterministic kinsoku fix, on top of budoux's own grammar split
+          flush();
           node.parentNode.replaceChild(frag, node);
         });
         h1.setAttribute('data-cjk-phrased', '1');
@@ -1003,7 +1071,7 @@
       for (var i = 0; i < hs.length; i++) { if (hs[i].getBoundingClientRect().top < 140) current = hs[i].id; }
       if (!current && hs[0]) current = hs[0].id;
       Array.prototype.forEach.call(links, function (a) { a.classList.toggle('on', a.getAttribute('data-id') === current); });
-    }, { rootMargin: '-80px 0px -60% 0px' });
+    }, { rootMargin: '-40px 0px -60% 0px' }); // -40px (was -80): an anchored heading now lands ~16px under the bar (60-72px from the top) and must still be inside the observed band, or the contents highlight would not move
     hs.forEach(function (h) { spy.observe(h); });
   }
   function initProgress() {

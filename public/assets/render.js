@@ -475,6 +475,24 @@
     return row[zh ? 'zh' : 'en'].join('\n');
   }
 
+  // Visual fit (2026-12-20): marked 12 mis-pairs `*...**strong**...*` when the strong's `**` sit against CJK letters or punctuation (the normal case in Chinese: no
+  // spaces). The strong's closing run closes the OUTER emphasis first, and two literal `*` are left in the text (the italic deck under a title showed them). A line
+  // that is ONE italic span holding strong spans is written as an explicit <em>; marked then reads the inside as plain strong spans, which it gets right. Only that
+  // exact shape is touched (a single line, one `*` at each end, only `**` pairs inside, no code span, no escaped star, not in a fenced block), so every other
+  // document parses exactly as before (tests/visual-fit.test.mjs renders the whole fixture corpus both ways and compares).
+  function italicAroundStrong(md) {
+    var inFence = false, mark = '';
+    return String(md).split('\n').map(function (line) {
+      var f = /^ {0,3}(`{3,}|~{3,})/.exec(line);
+      if (f) { if (!inFence) { inFence = true; mark = f[1].charAt(0); } else if (f[1].charAt(0) === mark) inFence = false; return line; }
+      if (inFence) return line;
+      var t = line.replace(/\s+$/, ''), lead = /^ {0,3}/.exec(t)[0], s = t.slice(lead.length), n = s.length;
+      if (n < 5 || s.charAt(0) !== '*' || /[\s*]/.test(s.charAt(1)) || s.charAt(n - 1) !== '*' || /[\s*]/.test(s.charAt(n - 2))) return line;
+      var inner = s.slice(1, n - 1), pairs = inner.match(/\*\*/g);
+      if (!pairs || pairs.length % 2 || inner.replace(/\*\*/g, '').indexOf('*') !== -1 || inner.indexOf('`') !== -1 || inner.indexOf('\\') !== -1) return line;
+      return lead + '<em>' + inner + '</em>';
+    }).join('\n');
+  }
   function toHtml(md, opts) {
     opts = opts || {};
     configure();
@@ -495,7 +513,7 @@
       var widgetAsk = FALLBACK_ASK_IDS.indexOf(ask) !== -1 ? ask : 'review';
       body = body.replace(/\s+$/, '') + '\n\n' + buildFallbackEndingMarkdown(widgetAsk, isZhBody(body));
     }
-    var html = window.marked ? marked.parse(body) : '<pre>' + esc(body) + '</pre>';
+    var html = window.marked ? marked.parse(italicAroundStrong(body)) : '<pre>' + esc(body) + '</pre>';
     var clean = window.DOMPurify ? DOMPurify.sanitize(html, { ADD_ATTR: ['target'] }) : esc(body);
     return { html: clean, meta: fm.meta, hasVerdictMarker: vm.hasMarker };
   }
@@ -2109,6 +2127,11 @@
               if (/%\s*$/.test(svg.getAttribute('width') || '')) svg.style.width = Math.ceil(w) + 'px';
               // A mindmap grows from its centre: start the frame there, not at the left edge.
               if (kind === 'mindmap') sc.scrollLeft = Math.max(0, (sc.scrollWidth - sc.clientWidth) / 2);
+              // Visual fit D12: say that it scrolls. can-l / can-r fade the edge that has more (mdshare.css), so a node is never just cut off.
+              var more = function () { sc.classList.toggle('can-l', sc.scrollLeft > 2); sc.classList.toggle('can-r', sc.scrollLeft + sc.clientWidth < sc.scrollWidth - 2); };
+              sc.addEventListener('scroll', more, { passive: true });
+              if (window.ResizeObserver) new ResizeObserver(more).observe(sc);
+              more();
             }
             diagramExpand(n);
             var look = lookOf(n);
@@ -2406,7 +2429,7 @@
   }
 
   window.MDShareRender = {
-    render: render, toHtml: toHtml, enhance: enhance, splitFrontmatter: splitFrontmatter, rerunMermaid: mermaidRun, diagramHints: dgHints,
+    render: render, toHtml: toHtml, enhance: enhance, splitFrontmatter: splitFrontmatter, rerunMermaid: mermaidRun, diagramHints: dgHints, italicAroundStrong: italicAroundStrong,
     // For the e2e contrast checks: the recipe in force and the palette derived from the live tokens (null under the default look).
     diagramPalette: function () { var r = dgRecipe(); return r ? { recipe: r, ctx: dgContext(r) } : null; }, diagramContrast: dgContrast,
     // Exposed for tests/render-merge-style.test.mjs (L4/L5, adversarial review 2026-12-02): a

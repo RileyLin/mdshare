@@ -40,7 +40,7 @@
   // pixel-identical to before this runs (the same technique SplitType/Splitting.js use).
   var TOKEN_RE = /[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7a3]|[^\s\u3400-\u9fff\u3040-\u30ff\uac00-\ud7a3]+|\s+/g;
   // R2 (2026-12-08, wow-restyle fix #1 follow-up): the SAME kinsoku rule app.js's
-  // mergeLeadingPunctuation() enforces for BudouX's phrase spans -- CJK "cannot start a line"
+  // glueKinsoku() enforces for BudouX's phrase spans -- CJK "cannot start a line"
   // punctuation (\uff0c\u3002\uff1a\uff1b\uff01\uff1f\u3001\uff09\u300d\u300f) must never be its
   // own, independently-breakable atom. Found in dev (real motion, not reduced-motion -- the e2e
   // kinsoku check uses reducedMotion:'reduce', so it never exercised this path): once this
@@ -53,7 +53,10 @@
   // back at the start of line 2 the moment signature A's real (non-reduced) motion ran. Fixed
   // the same way as app.js: a forbidden leading character is appended to the PREVIOUS span's
   // text instead of getting its own span, so the two characters share one atomic box again.
-  var LEADING_FORBIDDEN_RE = /^[\uff0c\u3002\uff1a\uff1b\uff01\uff1f\u3001\uff09\u300d\u300f]$/;
+  var LEADING_FORBIDDEN_RE = /^[\uff0c\u3002\uff1a\uff1b\uff01\uff1f\u3001\uff09\u300d\u300f\u300b\u3009\u3011\u3015\uff5d\u201d\u2019\u2026]+/;
+  // Visual fit (2026-12-20): the mirror rule, same reasoning. An OPENING bracket/quote must never end a line: it is carried onto the
+  // atom after it, so the two share one box (between two inline-block atoms the browser may break whatever the characters are).
+  var TRAILING_FORBIDDEN_RE = /[\uff08\u300c\u300e\u300a\u3008\u3010\u3014\uff5b\u201c\u2018]+$/;
   function wrapWords(node) {
     var out = [];
     var kids = Array.prototype.slice.call(node.childNodes);
@@ -63,14 +66,19 @@
         var text = child.nodeValue;
         if (!text || !/\S/.test(text)) continue;
         var frag = document.createDocumentFragment();
-        var parts = text.match(TOKEN_RE) || [];
+        var parts = text.match(TOKEN_RE) || [], carry = '';
         for (var p = 0; p < parts.length; p++) {
-          var part = parts[p];
+          var part = carry + parts[p];
+          carry = '';
           if (/^\s+$/.test(part)) { frag.appendChild(document.createTextNode(part)); continue; }
-          if (LEADING_FORBIDDEN_RE.test(part) && out.length) {
-            out[out.length - 1].textContent += part;
-            continue;
+          var lead = LEADING_FORBIDDEN_RE.exec(part);
+          if (lead && out.length) {
+            out[out.length - 1].textContent += lead[0];
+            part = part.slice(lead[0].length);
+            if (!part) continue;
           }
+          var trail = TRAILING_FORBIDDEN_RE.exec(part);
+          if (trail && p < parts.length - 1 && !/^\s/.test(parts[p + 1])) { carry = trail[0]; part = part.slice(0, part.length - trail[0].length); if (!part) continue; }
           var span = document.createElement('span');
           span.className = 'wow-word';
           span.textContent = part;
