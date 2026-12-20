@@ -66,7 +66,11 @@ test('N1/N3: the CSS keeps the Library title visible on narrow screens, and the 
   const css = read('public/assets/mdshare.css');
   assert.match(css, /@media \(max-width: 860px\) \{[^@]*\.lib-row \.side \{ grid-column: 3; grid-row: 2; flex-wrap: wrap;/);
   assert.match(css, /\.toast \{[^}]*width: max-content; max-width: calc\(100vw - 32px\)/);
-  assert.match(css, /@media \(max-width: 640px\) \{ body:has\(#mdock:not\(\[hidden\]\)\) \.toast \{ bottom: auto; top: calc\(64px/);
+  // visual fit D5: the top placement is now the FALLBACK (`.toast-top`), set by placeToast() only when an open question card keeps its controls where the toast would rest (above the dock); otherwise it rests above the dock
+  assert.match(css, /@media \(max-width: 640px\) \{ body:has\(#mdock:not\(\[hidden\]\)\) \.toast\.toast-top \{ bottom: auto; top: calc\(64px/);
+  const app = read('public/assets/app.js');
+  assert.match(app, /\.md-question button, \.md-question input, \.md-question textarea, \.md-question \.mq-choice, \.mq-other-text, \.mq-note-btn/, 'the controls that send the toast to the top');
+  assert.match(app, /if \(hit\) t\.classList\.add\('toast-top'\)/);
 });
 
 test('B16: the Continue pill treats the press-shell kicker as something it must not cover', () => {
