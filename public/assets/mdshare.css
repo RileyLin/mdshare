@@ -331,12 +331,12 @@ body:has(#mdock:not([hidden])) .toast { bottom: calc(var(--mdock-h) + 14px); }
    so the top bar stopped at 75% of the screen). Chromium's mobile emulation shows it as `innerWidth` growing to the content, which is why every check
    that compares `scrollWidth - innerWidth` there reads 0. Compare `documentElement.scrollWidth` with `documentElement.clientWidth` (e2e/visual-fit.mjs). */
 /* Layout change (2026-12-20, D8): the 50 px lane is for the two floating pills (Restyle, Reading modes). Where they float (the classic skins, a public reader) it stays, now for
-   EVERY block (tables, code, cards, diagrams sat under the pills) and up to 1099px (a tablet's text did too). Where they are folded into the ⋯ menu (the press shell for the
+   EVERY block (tables, code, cards sat under the pills; not the diagrams: each is drawn for its own frame's width, chart-theming) and up to 1099px (a tablet's text did too). Where they are folded into the ⋯ menu (the press shell for the
    owner, which is the one with a ⋯ menu in its markup: no script has to run first, so the text never reflows after the first paint), and for the back-to-top arrow (now in the
    dock, or drawn only on the way up), the text uses the whole column. */
 @media (max-width: 1099px) {
-  html:not([data-shell="press"]) :is(.doc-layout > article > .doc-cover > :is(h1, .doc-meta, .ed-deck), .prose > *),
-  html[data-shell="press"] body:not(:has(#more-pop)) :is(.doc-layout > article > .doc-cover > :is(h1, .doc-meta, .ed-deck), .prose > *) {
+  html:not([data-shell="press"]) :is(.doc-layout > article > .doc-cover > :is(h1, .doc-meta, .ed-deck), .prose > :not(.mermaid)),
+  html[data-shell="press"] body:not(:has(#more-pop)) :is(.doc-layout > article > .doc-cover > :is(h1, .doc-meta, .ed-deck), .prose > :not(.mermaid)) {
     margin-right: 50px;
   }
 }

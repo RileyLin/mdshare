@@ -47,6 +47,10 @@ export async function runP5FixesC(ctx, ok, h) {
     for (const [w, hgt] of [[390, 844], [1280, 800]]) {
       await h.withContext(ctx, async (context) => {
         await context.addInitScript(themeScript(), [theme]);
+        // visual fit: below 1100 px the 50 px lane and the phrase wrap now keep a headline's lines short of the right margin, where this pill sits, so at 390 no headline line reaches the pill's corner any more and the
+        // "the sweep did put the h1 under the pill" non-vacuity checks below could not hold. To keep exercising the DODGE itself (a pill that IS over a headline), the pill is moved to the left margin here, where
+        // the headline's first glyphs are; the first sweep assertion (the visible pill never sits on h1 text) is the same either way.
+        if (w === 390) await context.addInitScript(() => { document.addEventListener('DOMContentLoaded', () => { const s = document.createElement('style'); s.textContent = '#restyle-pill { left: 14px !important; right: auto !important; }'; document.head.appendChild(s); }); });
         const page = await h.openAnon(ctx, context, `/v/${doc.id}`);
         await h.waitRendered(page);
         await page.waitForSelector('#restyle-pill', { state: 'attached', timeout: 6000 });
