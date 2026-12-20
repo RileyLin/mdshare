@@ -809,6 +809,39 @@
     }
     return items;
   }
+  // Visual fit follow-up (2026-12-20): a short digit/Latin token (4 characters at most: 5, 20, K3.1, 92%) that sits right before a CJK phrase, with or without ONE space, travels with it as one
+  // nowrap unit ("5 件事", "4 小时", "20 道"). The phrase wrap alone left "二、这两天动手做的 5" / "件事（按顺序，" on two lines. Only the LAST word of a Latin run can join, and only if it is that
+  // short, so a long Latin run stays plain, breakable text (the D3 fix: a long nowrap Latin run widened the page).
+  var SHORT_TOKEN_TAIL_RE = /(^|\s)([A-Za-z0-9][A-Za-z0-9.%]{0,3})( ?)$/;
+  // How much of a line a nowrap unit takes, in CJK characters: an ASCII character is about half as wide. A unit over MAX_NOWRAP_PHRASE would not fit a phone line and is left as plain text.
+  function nowrapCost(t) { var c = 0; for (var i = 0; i < t.length; i++) c += t.charCodeAt(i) < 128 ? 0.55 : 1; return c; }
+  function joinShortTokens(items) {
+    for (var i = 1; i < items.length; i++) {
+      var cur = items[i], prev = items[i - 1], m;
+      if (!cur.phrase || prev.phrase || !(m = SHORT_TOKEN_TAIL_RE.exec(prev.t))) continue;
+      var tail = m[2] + m[3];
+      if (nowrapCost(tail + cur.t) > MAX_NOWRAP_PHRASE) continue;
+      prev.t = prev.t.slice(0, prev.t.length - tail.length);
+      cur.t = tail + cur.t;
+      if (!prev.t) { items.splice(i - 1, 1); i--; }
+    }
+    return items;
+  }
+  // The pieces of one text node, in order, characters unchanged: [{ t, nowrap }] (nowrap pieces become `.h1-phrase` spans, the rest stays plain text), with .nPhrases = how many phrases the model found.
+  // `parse(run)` is BudouX's parser.parse; CJK runs only go to it, so Latin, digits and spaces between them can never be cut by a phrase boundary.
+  function phraseUnits(text, parse) {
+    var nPhrases = 0;
+    var items = splitCjkRuns(text).reduce(function (acc, it) {
+      if (!it.phrase) { acc.push(it); return acc; }
+      parse(it.t).forEach(function (ph) { acc.push({ t: ph, phrase: true }); nPhrases++; });
+      return acc;
+    }, []);
+    glueKinsoku(items);
+    joinShortTokens(items);
+    var out = items.map(function (it) { return { t: it.t, nowrap: it.phrase && nowrapCost(it.t) <= MAX_NOWRAP_PHRASE }; });
+    out.nPhrases = nPhrases;
+    return out;
+  }
   // Bug fix (2026-12-09, polish pass): MUST return a promise that settles only once the title's
   // own text nodes are either phrase-wrapped or deliberately left alone -- wow-signature.js's
   // openCeremony() awaits this exact promise before it runs its OWN word-splitting pass over the
@@ -844,19 +877,13 @@
       if (h1.isConnected) {
         Array.prototype.slice.call(h1.childNodes).forEach(function (node) {
           if (node.nodeType !== 3 || !CJK_RE.test(node.nodeValue)) return; // text nodes only, and only ones with CJK left to segment (not wrapQuotedSpans' own quote span, not a plain-Latin run)
-          // CJK runs only go to BudouX; Latin, digits and spaces between them stay plain text, so a Latin word can never be cut by a phrase boundary.
-          var items = splitCjkRuns(node.nodeValue), nPhrases = 0;
-          items = items.reduce(function (acc, it) {
-            if (!it.phrase) { acc.push(it); return acc; }
-            parser.parse(it.t).forEach(function (ph) { acc.push({ t: ph, phrase: true }); nPhrases++; });
-            return acc;
-          }, []);
-          if (nPhrases < 2) return; // one phrase: nothing to keep apart
-          glueKinsoku(items);
+          // CJK runs only go to BudouX; Latin, digits and spaces between them stay plain text, so a Latin word can never be cut by a phrase boundary (a 4-character token before a phrase joins it: phraseUnits()).
+          var units = phraseUnits(node.nodeValue, function (run) { return parser.parse(run); });
+          if (units.nPhrases < 2) return; // one phrase: nothing to keep apart
           var frag = document.createDocumentFragment(), plain = '';
           var flush = function () { if (plain) { frag.appendChild(document.createTextNode(plain)); plain = ''; } };
-          items.forEach(function (it) {
-            if (!it.phrase || it.t.length > MAX_NOWRAP_PHRASE) { plain += it.t; return; } // plain text: breaks like any text (an over-long phrase must not widen the page)
+          units.forEach(function (it) {
+            if (!it.nowrap) { plain += it.t; return; } // plain text: breaks like any text (an over-long phrase must not widen the page)
             flush();
             var span = document.createElement('span');
             span.className = 'h1-phrase';

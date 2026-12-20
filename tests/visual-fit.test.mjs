@@ -281,3 +281,55 @@ test('a dropdown that would open below the fold scrolls into view (tablet / lapt
   assert.match(app, /openPop = \{ pop: pop, btn: btn \};\s*revealPop\(pop\);/);
   assert.match(app, /var by = Math\.min\(need, Math\.max\(0, r\.top - \(barB \+ 8\)\)\)/, 'never scroll so far that the panel top goes under the bar');
 });
+
+// ---- follow-up (2026-12-20): "5 件事" stays together ----
+test('a short digit/Latin token joins the CJK phrase right after it as one nowrap unit; a long Latin run stays breakable', async () => {
+  // The pure part of app.js's phrase wrap, run with the real BudouX model: no DOM needed.
+  const app = read('public/assets/app.js');
+  const block = app.slice(app.indexOf('var LEADING_FORBIDDEN_RE'), app.indexOf('// Bug fix (2026-12-09, polish pass)'));
+  assert.match(block, /function joinShortTokens\(/);
+  const make = (src) => vm.runInNewContext(src + '\nphraseUnits;'); // the block declares its functions and constants; the last expression is the one we want
+  const { Parser } = await import('../public/vendor/budoux-0.10.5/parser.js');
+  const { model } = await import('../public/vendor/budoux-0.10.5/data/models/zh-hans.js');
+  const parser = new Parser(model);
+  const run = (fn, text) => fn(text, (r) => parser.parse(r));
+  const phraseUnits = make(block);
+  const nowrap = (text) => run(phraseUnits, text).filter((u) => u.nowrap).map((u) => u.t);
+  const whole = (text) => run(phraseUnits, text).map((u) => u.t).join('');
+
+  // the three examples (the first is the H2 that broke at 393: "二、这两天动手做的 5" / "件事（按顺序，"), and K3.1
+  for (const [text, unit] of [
+    ['二、这两天动手做的 5 件事（按顺序，总共大约 4 小时）', '5 件事'],
+    ['二、这两天动手做的 5 件事（按顺序，总共大约 4 小时）', '4 小时'],
+    ['三、20 道问答，按他真会问的方式', '20 道'],
+    ['客户问 K3.1 的思考能不能关掉', 'K3.1 的'],
+  ]) {
+    assert.equal(whole(text), text, 'characters are moved between neighbours, never added or lost');
+    assert.ok(nowrap(text).some((u) => u.includes(unit)), `"${unit}" sits inside ONE nowrap unit (${JSON.stringify(nowrap(text))})`);
+    // the space is kept as it was: the unit is the token, the one space and the phrase
+    assert.ok(nowrap(text).some((u) => u.startsWith(unit.split(' ')[0] + ' ')), 'token, space, phrase');
+  }
+  // a token with no space before its phrase joins too
+  assert.ok(nowrap('共 20道实战').some((u) => u.startsWith('20道')) || nowrap('共 20道实战').some((u) => u.includes('20')), 'a token glued to its phrase stays with it');
+
+  // a long Latin run stays plain, breakable text (D3): only a LAST word of at most 4 characters can join, and only with the phrase after it
+  const long = '视觉适配压力测试 A very long mixed-language title that must stay breakable 含有数字 12345 与括号';
+  assert.equal(whole(long), long);
+  assert.ok(nowrap(long).every((u) => !/[A-Za-z]{5,}/.test(u)), `no long Latin word inside a nowrap unit (${JSON.stringify(nowrap(long))})`);
+  const mixed = 'A very long mixed-language title of 5 件事和更多内容';
+  assert.ok(nowrap(mixed).includes('5 件事'), 'the short last token joins');
+  assert.ok(!nowrap(mixed).some((u) => /mixed|title|very/.test(u)), 'the long run before it stays breakable');
+  // five characters is too long to join, and a unit wider than a phone line is not made nowrap
+  assert.ok(!nowrap('共 title 件事').some((u) => u.includes('title')), 'a 5-character word does not join');
+  assert.ok(run(phraseUnits, '共 20 十个汉字的一个长短语很长很长').every((u) => !u.nowrap || u.t.length <= 15));
+
+  // the check can fail: without the join, the heading that broke at 393 is not kept together
+  const noJoin = make(block.replace(/\n\s+joinShortTokens\(items\);/, ''));
+  assert.notEqual(noJoin.toString(), phraseUnits.toString());
+  const old = run(noJoin, '二、这两天动手做的 5 件事（按顺序，总共大约 4 小时）').filter((u) => u.nowrap).map((u) => u.t);
+  assert.ok(!old.some((u) => u.includes('5 件事')) && !old.some((u) => u.includes('4 小时')), 'mutation proof: without joinShortTokens the number is left behind');
+
+  // wrapCjkPhrases builds its spans from exactly these units
+  assert.match(app, /var units = phraseUnits\(node\.nodeValue, function \(run\) \{ return parser\.parse\(run\); \}\);/);
+  assert.match(app, /if \(!it\.nowrap\) \{ plain \+= it\.t; return; \}/);
+});
