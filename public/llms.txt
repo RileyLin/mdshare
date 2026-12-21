@@ -225,6 +225,11 @@ POST /api/doc?action=resolve {"ids": ["fb_..."], "status": "resolved", "resolved
      quoted passage (or under the card/verdict bar for a quote-less item), on the owner's OPEN
      page the moment it resolves ("Kit：<reply>"); without it the owner only sees a link to the
      new version, or nothing at all when there is no new version. Stored with `replied_at`.
+     The owner's page also shows a toast that stays until tapped ("<agent> 改好了 · 看新版 →", or
+     "<agent> 回复了 · 查看" without `resolved_in`); with `resolved_in`, an owner still on the page is
+     taken to /v/<resolved_in>#fb-<id> after a 3 s countdown, which lands on the first block the new
+     version changed in the item's section (context.heading), else on its first change anywhere.
+     So publish the fix with `parent` = the document the feedback was on.
 POST /api/doc?action=ack {"ids": ["fb_..."], "note"?: "<text, capped 200>"} marks an already
      SUBMITTED (not draft, not already resolved/dismissed) item picked up (activity:write).
      Stamps `ack_at` (+ `ack_note`); the owner's open page shows a small inline "<agent> 收到了 ·

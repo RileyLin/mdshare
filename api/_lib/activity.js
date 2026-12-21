@@ -1026,6 +1026,16 @@ const JOB_LABELS = {
   'content-repurposer': 'Content repurposer', 'glm-zai-daily-study': 'GLM/Z.ai daily study',
 };
 const titleCase = (s) => String(s || '').replace(/[-_]+/g, ' ').trim().replace(/\b\w/g, (c) => c.toUpperCase());
+// The name the owner's page shows for an agent (feedback toast, 2026-12-21). Kit's own token is named
+// "kit-openclaw (reading loop)", and a document it publishes without an OpenClaw origin was signed with that
+// whole string ("kit-openclaw (reading loop)：<reply>"). Any name that starts with "kit" as a word (case-
+// insensitive, not followed by another letter, so "Kitchen helper" keeps its name) is Kit; others are unchanged.
+export const KIT_NAME_RE = /^kit(?![a-z])/i;
+export function agentDisplayName(name) {
+  const s = typeof name === 'string' ? name.trim() : '';
+  if (!s) return null;
+  return KIT_NAME_RE.test(s) ? 'Kit' : s;
+}
 
 // Parses one document's `origin` into { agent, agentLabel, source, job, jobLabel, raw }. `job` is
 // a stable filter key (e.g. "cron:morning-brief", "telegram:group:-5096572127", "subagent:x",

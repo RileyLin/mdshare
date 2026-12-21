@@ -37,6 +37,10 @@
 (function () {
   'use strict';
   var $ = function (id) { return document.getElementById(id); };
+  // Pure helpers (feedback toast, 2026-12-21): no DOM and nothing page-specific, exported BEFORE the
+  // owner-page check below so tests/feedback-toast.test.mjs can load this file in a node `vm` and call them.
+  // blockFor() only reads tagName/className/parentElement, so plain objects stand in for elements there.
+  window.MDShareLoopHelpers = { lines: lines, diff: diff, findIn: findIn, locateQuote: locateQuote, blockFor: blockFor, plainText: plainText, mdBlocks: mdBlocks, firstChangedBlock: firstChangedBlock };
   var D = window.MDShareState || {};
   if (D.view !== 'doc' || !D.authed || !D.id) return;
   var content = $('content');
@@ -45,6 +49,10 @@
     ? { note: '写一句…', sent: '已记下，Kit 会处理', fail: '没发出去：', notePh: '想让 Kit 怎么改？', send: '发送', cancel: '取消', fb: '反馈', none: '还没有反馈。选中文字就能反馈。', open: '待处理', draft: '草稿', resolved: '已处理', dismissed: '已忽略', inVer: '新版', diffTitle: '和上一版相比', same: '两版内容一样。', loading: '加载中…', close: '关闭', verdictLabel: '这篇文档：', verdictNotePh: '可以但…想说点什么？', verdictSaved: '已记下你的看法', verdictCurrent: '当前：', verdictHintDefault: '已记下，还没发送 · 点"发送"发出', verdictHintNamed: '已记下，还没发送 · 点"发给 %s"发出', answerLabel: '回答', annotations: '标注', edit: '编辑', save: '保存', delete: '删除', deleted: '已删除', editSaved: '已保存', submitMarked: '已标 %n 处', submitAnswered: '已答 %a/%t', submitBtnDefault: '发送', submitBtnNamed: '发给 %s', submitDone: '已发给 %s ✓', submitDoneDefault: '已发送 ✓', submitFail: '没发出去，再试一次：', handled: '%s 已处理', dock: '文档操作栏', sentToKitDefault: '已发给 Kit，一般 2 分钟内开始处理', sentToKitNamed: '已发给 %s，一般 2 分钟内开始处理', sentToKitToken: '已发给 %s，它下次开工时处理', replyPrefix: 'Kit：', replyPrefixNamed: '%s：', resolvedShort: '已改好', viewNewVersion: '看新版 →', sentState: '已发送', stuck: '还没接到 · 已等 %n 分钟', ackLineDefault: 'Kit 收到了 · %t', ackLineNamed: '%s 收到了 · %t', repliesBadge: '回复 %n', repliesHead: '回复 (%n)' }
     : { note: 'Note…', sent: 'Sent to the author', fail: 'Not sent: ', notePh: 'What should change?', send: 'Send', cancel: 'Cancel', fb: 'Feedback', none: 'No feedback yet. Select text to leave some.', open: 'Open', draft: 'Draft', resolved: 'Resolved', dismissed: 'Dismissed', inVer: 'new version', diffTitle: 'Changes from the previous version', same: 'Both versions are identical.', loading: 'Loading…', close: 'Close', verdictLabel: 'This document:', verdictNotePh: 'Approved, but what should change?', verdictSaved: 'Your verdict is saved', verdictCurrent: 'Current:', verdictHintDefault: 'Saved, not sent yet \u00b7 Tap "Send" to send', verdictHintNamed: 'Saved, not sent yet \u00b7 Tap "Send to %s" to send', answerLabel: 'Answer', annotations: 'Annotations', edit: 'Edit', save: 'Save', delete: 'Delete', deleted: 'Deleted', editSaved: 'Saved', submitMarked: '%n marked', submitAnswered: '%a/%t answered', submitBtnDefault: 'Send', submitBtnNamed: 'Send to %s', submitDone: 'Sent to %s ✓', submitDoneDefault: 'Sent ✓', submitFail: 'Not sent, try again: ', handled: '%s handled this', dock: 'Document actions', sentToKitDefault: 'Sent to Kit, usually picked up within 2 minutes', sentToKitNamed: 'Sent to %s, usually picked up within 2 minutes', sentToKitToken: 'Sent to %s, picked up next time it starts working', replyPrefix: 'Kit: ', replyPrefixNamed: '%s: ', resolvedShort: 'Fixed', viewNewVersion: 'See the new version →', sentState: 'Sent', stuck: 'Not picked up yet \u00b7 waited %n min', ackLineDefault: 'Kit received it \u00b7 %t', ackLineNamed: '%s received it \u00b7 %t', repliesBadge: '%n replied', repliesHead: 'Replies (%n)' };
   var fmt = function (s, repl) { return Object.keys(repl).reduce(function (acc, k) { return acc.split('%' + k).join(repl[k]); }, s); };
+  // Done toast + auto-jump (feedback toast, 2026-12-21). %s is the agent's name (D.agentLabel, default Kit).
+  Object.assign(T, zh
+    ? { doneOne: '%s 改好了', doneMany: '%s 改好了 %n 处', replied: '%s 回复了', repliedMany: '%s 回复了 %n 条', viewReply: '查看', jumpIn: '%n 秒后跳到新版' }
+    : { doneOne: '%s made the change', doneMany: '%s made %n changes', replied: '%s replied', repliedMany: '%s replied to %n items', viewReply: 'View', jumpIn: 'Opening the new version in %n s' });
   // Legacy kinds whose buttons loop.js has always shown; 'label'/'verdict'/'answer' are new
   // storage kinds (api/_lib/activity.js FEEDBACK_KINDS), never rendered as their own button here.
   var LEGACY_KIND_TEXT = zh
@@ -792,18 +800,139 @@
   function renderInlineStatus(items) {
     clearInlineStatus();
     if (!content) return;
+    var tm = null;
     items.forEach(function (f) {
       if (f.kind === 'verdict' || f.kind === 'answer' || !f.quote) return;
       var html = respondedReceiptHtml(f);
       if (!html) return;
       var mark = content.querySelector('mark.fb-mark[data-fb-id="' + f.id + '"]');
-      if (!mark) return;
-      var el = document.createElement('span');
+      // No <mark> (a note is never highlighted, and a quote across table cells or formatting can't be
+      // wrapped): a block receipt right after the whole block holding the quote, never inside a cell.
+      // Before 2026-12-21 this case had no receipt on the page at all, only in the panel.
+      var spot = mark ? null : quoteSpot(f, tm || (tm = textMap(content)));
+      if (!mark && !spot) return;
+      var el = document.createElement(mark ? 'span' : 'div');
       el.setAttribute('data-fb-inline-id', f.id);
-      el.className = 'fb-inline fb-inline-' + receiptStateClass(f);
+      el.className = 'fb-inline ' + (mark ? '' : 'fb-inline-block ') + 'fb-inline-' + receiptStateClass(f);
       el.innerHTML = html;
-      mark.insertAdjacentElement('afterend', el);
+      if (mark) mark.insertAdjacentElement('afterend', el);
+      else if (spot.after) {
+        var ref = spot.after;
+        while (ref.nextElementSibling && ref.nextElementSibling.classList.contains('fb-inline-block')) ref = ref.nextElementSibling;
+        ref.insertAdjacentElement('afterend', el);
+      } else if (spot.before) spot.before.parentNode.insertBefore(el, spot.before);
+      else content.appendChild(el);
     });
+  }
+  // #content's text with each text node's offset (receipts excluded, so a reply that repeats the quote
+  // can't be matched). at(offset) -> the text node holding that offset.
+  function textMap(root) {
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode: function (n) { return n.parentElement && n.parentElement.closest('.fb-inline, .fb-card-receipt') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT; },
+    });
+    var nodes = [], raw = '', n;
+    while ((n = walker.nextNode())) { nodes.push({ node: n, start: raw.length }); raw += n.nodeValue; }
+    return {
+      raw: raw,
+      at: function (off) {
+        var lo = 0, hi = nodes.length - 1, best = -1;
+        while (lo <= hi) { var mid = (lo + hi) >> 1; if (nodes[mid].start <= off) { best = mid; lo = mid + 1; } else hi = mid - 1; }
+        return best >= 0 ? nodes[best].node : null;
+      },
+      offsetOf: function (el) { // first text offset inside or after `el`
+        for (var i = 0; i < nodes.length; i++) if (el.contains(nodes[i].node) || (el.compareDocumentPosition(nodes[i].node) & Node.DOCUMENT_POSITION_FOLLOWING)) return nodes[i].start;
+        return raw.length;
+      },
+    };
+  }
+  // The heading named by context.heading and the next heading of the same or a higher level.
+  function sectionBounds(heading) {
+    var want = String(heading || '').replace(/\s+/g, '');
+    if (!want || !content) return null;
+    var hs = content.querySelectorAll('h1, h2, h3, h4, h5, h6'), h = null;
+    for (var i = 0; i < hs.length; i++) {
+      if (!h) { if (headingText(hs[i]).replace(/\s+/g, '') === want) h = hs[i]; continue; }
+      if (Number(hs[i].tagName[1]) <= Number(h.tagName[1])) return { h: h, next: hs[i] };
+    }
+    return h ? { h: h, next: null } : null;
+  }
+  // Where an unmarked quote's receipt goes: after its block; else (quote no longer found) at the end of
+  // the section its context names.
+  function quoteSpot(f, tm) {
+    var loc = locateQuote(tm.raw, f.quote, f.context);
+    var s = loc && tm.at(loc.start), e = loc && tm.at(Math.max(loc.start, loc.end - 1));
+    if (s && e && s.parentElement && e.parentElement) {
+      var anc = s.parentElement;
+      while (anc && anc !== content && !anc.contains(e)) anc = anc.parentElement;
+      var blk = (anc && anc !== content && blockFor(anc, content, true)) || blockFor(e.parentElement, content, true);
+      if (blk) return { after: blk };
+    }
+    var sec = sectionBounds(f.context && f.context.heading);
+    if (sec) return sec.next ? { before: sec.next } : { append: true };
+    return null;
+  }
+  // Pure: `raw` offsets [start, end) of `needle`, matched whitespace-collapsed, then with all whitespace
+  // removed (a table's cells carry no space between them when the HTML has none), from raw offset `from`.
+  function findIn(raw, needle, from) {
+    raw = String(raw || '');
+    for (var pass = 0; pass < 2; pass++) {
+      var squeeze = pass === 1, n = String(needle || '').replace(/\s+/g, squeeze ? '' : ' ').trim();
+      if (n.length < 2) continue;
+      var text = '', map = [], space = false;
+      for (var i = 0; i < raw.length; i++) {
+        if (/\s/.test(raw[i])) { if (!squeeze && !space) { text += ' '; map.push(i); } space = true; } else { text += raw[i]; map.push(i); space = false; }
+      }
+      var at = 0;
+      while (from && at < map.length && map[at] < from) at++;
+      var k = text.indexOf(n, at);
+      if (k >= 0) return { start: map[k], end: map[k + n.length - 1] + 1 };
+    }
+    return null;
+  }
+  // Pure: where a stored quote sits in `raw`. The quote itself first; then context.after (the quote ended
+  // right before it) and context.before (it began right after it), each tried at 40/24/12 characters, since
+  // context was cut from #content's text and can begin or end in table-tool chrome ("TableCards⤢ ExpandCopy").
+  function locateQuote(raw, quote, context) {
+    raw = String(raw || '');
+    var hit = findIn(raw, quote);
+    if (hit) return { start: hit.start, end: hit.end, via: 'quote' };
+    var c = context || {};
+    var piece = function (s, tail, from) {
+      s = String(s || '').replace(/\s+/g, '');
+      if (s.length < 6) return null;
+      var lens = [40, 24, 12];
+      for (var i = 0; i < lens.length; i++) { var h = findIn(raw, tail ? s.slice(-lens[i]) : s.slice(0, lens[i]), from); if (h) return h; }
+      return null;
+    };
+    var b = piece(c.before, true, 0), a = piece(c.after, false, b ? b.end : 0);
+    var i;
+    if (a) { for (i = a.start - 1; i > 0 && /\s/.test(raw[i]); i--); return { start: Math.max(0, i), end: Math.max(0, i) + 1, via: 'after' }; }
+    if (b) { for (i = b.end; i < raw.length - 1 && /\s/.test(raw[i]); i++); return { start: i, end: i + 1, via: 'before' }; }
+    return null;
+  }
+  // Pure: the block an element belongs to. `forInsert` (a receipt goes AFTER it): a list item gives the
+  // outermost list, since a <div> can't sit between <li>s. Otherwise (landing on a change) the item itself.
+  // Table parts always give the table's .table-block (or its scroll wrapper), so nothing lands in a cell.
+  function blockFor(el, root, forInsert) {
+    var GRID_BOX = /(^|\s)(md-compare|md-cards|md-stats|md-tabs|md-steps-block|md-steps|md-question|md-glossary)(\s|$)/;
+    var tag = function (e) { return String(e.tagName || '').toUpperCase(); };
+    var cls = function (e, re) { return typeof e.className === 'string' && re.test(e.className); };
+    var near = function (pred) { for (var e = el; e && e !== root; e = e.parentElement) if (pred(e)) return e; return null; };
+    var far = function (pred, from) { var hit = null; for (var e = from || el; e && e !== root; e = e.parentElement) if (pred(e)) hit = e; return hit; };
+    if (!el || el === root) return null;
+    var box = far(function (e) { return cls(e, GRID_BOX); });
+    if (box) return box;
+    if (near(function (e) { return /^(TD|TH|TR|THEAD|TBODY|TFOOT|TABLE|CAPTION)$/.test(tag(e)) || cls(e, /(^|\s)table-(wrap|block)(\s|$)/); })) {
+      return near(function (e) { return cls(e, /(^|\s)table-block(\s|$)/); }) || near(function (e) { return cls(e, /(^|\s)table-wrap(\s|$)/); }) || near(function (e) { return tag(e) === 'TABLE'; });
+    }
+    var code = near(function (e) { return tag(e) === 'PRE' || cls(e, /(^|\s)code-block(\s|$)/); });
+    if (code) return near(function (e) { return cls(e, /(^|\s)code-block(\s|$)/); }) || code;
+    var li = near(function (e) { return tag(e) === 'LI'; });
+    var list = far(function (e) { return /^(UL|OL)$/.test(tag(e)); });
+    if (li) return forInsert ? (list || li) : li;
+    if (list) return list;
+    return near(function (e) { return /^(P|BLOCKQUOTE|H[1-6]|DL|DD|DT|FIGURE|FIGCAPTION|DETAILS)$/.test(tag(e)); }) ||
+      near(function (e) { return /^(DIV|SECTION|ARTICLE|ASIDE)$/.test(tag(e)); });
   }
 
   // 2. Under its own question card (the GAP Riley actually hit: a :::question-card answer showed
@@ -983,6 +1112,7 @@
       if (renderSeq !== mySeq) return;
       cachedItems = items;
       renderFeedbackUI(items);
+      noteResolved(items);
     } catch (e) { schedulePoll(); /* the panel is optional; still retry on the usual schedule */ }
   }
   // CI fix (2026-12-04): the body of loadFeedback() used to run only after its own fetch
@@ -1095,6 +1225,175 @@
     syncVerdictVisibility();
   });
 
+  // ---------- Done toast + auto-jump (feedback toast, 2026-12-21, Riley: "做法 1 + 做法 2") ----------
+  // On 2026-12-21 a fix landed two minutes after Riley's note, and the only sign on his page was
+  // "反馈 · 1 · 回复 1" in the dock. Now an item of this document that resolves gets ONE toast that stays until
+  // tapped or closed: "Kit 改好了 · 看新版 →" (with resolved_in) or "Kit 回复了 · 查看" (a reply only).
+  // Shown for resolves this page sees live (open on an earlier GET, resolved now), and on page load for
+  // ones resolved in the last 24 h that this device has not closed or opened (localStorage, per fb id).
+  // A LIVE resolve with resolved_in, page visible, owner not mid-action: a 3 s countdown, then
+  // location.assign() to /v/<new>#fb-<id> (so Back returns here). Each item counts down at most once.
+  var SEEN_KEY = 'mdshare-fb-seen', SEEN_KEEP_MS = 7 * 864e5, RECENT_MS = 864e5, JUMP_MS = 3000;
+  var SAFE_ID = /^[A-Za-z0-9_-]{1,40}$/;
+  function seenMap() { try { var m = JSON.parse(localStorage.getItem(SEEN_KEY) || '{}'); return m && typeof m === 'object' ? m : {}; } catch (e) { return {}; } }
+  function markSeen(ids) {
+    var m = seenMap(), now = Date.now();
+    Object.keys(m).forEach(function (k) { if (!(now - m[k] < SEEN_KEEP_MS)) delete m[k]; });
+    ids.forEach(function (id) { m[id] = now; });
+    var keys = Object.keys(m).sort(function (a, b) { return m[b] - m[a]; });
+    keys.slice(300).forEach(function (k) { delete m[k]; });
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(m)); } catch (e) { /* private mode: the toast just shows again */ }
+  }
+  function stamp(f) { return Date.parse(f.resolved_at || f.replied_at || f.created_at) || 0; }
+  function newVersionHref(f) { return '/v/' + f.resolved_in + '#fb-' + f.id; }
+  var lastStatus = null; // fb id -> status on the previous applied GET; null until the first one
+  var announced = {};    // fb id -> { f, live }: what the toast is about
+  var countedDown = {};  // fb ids whose one countdown was used (run, cancelled or skipped as busy)
+  var jump = null;       // { ends: ms, or 0 while waiting for the page to be visible }
+  var tickTimer = null;
+  function toastItems() {
+    return Object.keys(announced).map(function (id) { return announced[id].f; }).sort(function (a, b) { return stamp(b) - stamp(a); });
+  }
+  function newestChange() { return toastItems().filter(function (f) { return !!f.resolved_in; })[0] || null; }
+  function noteResolved(items) {
+    var first = lastStatus === null, prev = lastStatus || {}, now = Date.now(), seen = seenMap(), armed = false;
+    lastStatus = {};
+    items.forEach(function (f) { lastStatus[f.id] = f.status; });
+    items.forEach(function (f) {
+      if (f.status !== 'resolved' || f.source === 'chat' || !SAFE_ID.test(f.id || '') || seen[f.id]) return;
+      if (f.resolved_in && !SAFE_ID.test(f.resolved_in)) return;
+      var live = !first && !!prev[f.id] && prev[f.id] !== 'resolved';
+      if (announced[f.id]) { announced[f.id].f = f; return; }
+      if (!live && !(now - stamp(f) < RECENT_MS)) return;
+      announced[f.id] = { f: f, live: live };
+      if (live && f.resolved_in && !countedDown[f.id]) { countedDown[f.id] = true; armed = true; }
+    });
+    if (armed && !jump) {
+      jump = { ends: 0 };
+      if (document.visibilityState === 'visible') { runJump(); return; }
+    }
+    if (Object.keys(announced).length) renderDoneToast();
+  }
+  // Mid-action: typing, selecting, unsent drafts, the editor, or a panel/popover open (the toast is
+  // hidden under those, mdshare.css), so the page never moves under the owner's hands.
+  function ownerBusy() {
+    var a = document.activeElement;
+    if (a && a !== document.body && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable)) return true;
+    if (!bar.hidden || !panel.hidden || document.body.classList.contains('editing')) return true;
+    if (cachedItems.some(function (f) { return f.status === 'draft'; })) return true;
+    var sel = window.getSelection && getSelection();
+    if (sel && !sel.isCollapsed && sel.rangeCount && content && content.contains(sel.getRangeAt(0).commonAncestorContainer)) return true;
+    return !!document.querySelector('.popover.open, .restyle-panel.open, #diff-overlay, .vb-note:not([hidden])');
+  }
+  function runJump() {
+    if (!jump) return;
+    if (ownerBusy()) { jump = null; renderDoneToast(); return; }
+    jump.ends = Date.now() + JUMP_MS;
+    renderDoneToast();
+    jumpTick();
+  }
+  function jumpTick() {
+    clearTimeout(tickTimer);
+    if (!jump || !jump.ends) return;
+    if (ownerBusy()) { jump = null; renderDoneToast(); return; }
+    var left = Math.ceil((jump.ends - Date.now()) / 1000), f = newestChange();
+    if (!f) { jump = null; renderDoneToast(); return; }
+    if (left <= 0) {
+      jump = null;
+      markSeen(Object.keys(announced)); announced = {};
+      doneToast.hidden = true; syncToastLift();
+      location.assign(newVersionHref(f));
+      return;
+    }
+    var c = doneToast.querySelector('.fbt-count');
+    if (c) c.textContent = fmt(T.jumpIn, { n: Math.max(1, left) });
+    tickTimer = setTimeout(jumpTick, 200);
+  }
+  document.addEventListener('visibilitychange', function () {
+    if (!jump) return;
+    if (document.visibilityState === 'visible') { if (!jump.ends) runJump(); return; }
+    if (jump.ends) { jump.ends = 0; clearTimeout(tickTimer); renderDoneToast(); } // paused; restarts at 3 on return
+  });
+  addEventListener('pageshow', function (e) { if (e.persisted && !jump) renderDoneToast(); });
+
+  var doneToast = document.createElement('div');
+  doneToast.className = 'fb-done-toast'; doneToast.id = 'fb-done-toast'; doneToast.hidden = true;
+  doneToast.setAttribute('role', 'status');
+  document.body.appendChild(doneToast);
+  function renderDoneToast() {
+    var list = toastItems();
+    if (!list.length) { jump = null; doneToast.hidden = true; syncToastLift(); return; }
+    var change = newestChange(), changes = list.filter(function (f) { return !!f.resolved_in; }).length;
+    var who = D.agentLabel || 'Kit', counting = !!(jump && jump.ends && change);
+    var msg = change ? (changes > 1 ? fmt(T.doneMany, { s: who, n: changes }) : fmt(T.doneOne, { s: who }))
+      : (list.length > 1 ? fmt(T.repliedMany, { s: who, n: list.length }) : fmt(T.replied, { s: who }));
+    var sep = '<span class="fbt-sep" aria-hidden="true"> \u00b7 </span>';
+    var html = '<span class="fbt-msg">' + esc(msg) + '</span>' + sep;
+    if (counting) html += '<span class="fbt-count">' + esc(fmt(T.jumpIn, { n: Math.max(1, Math.ceil((jump.ends - Date.now()) / 1000)) })) + '</span>' + sep + '<button type="button" class="fbt-act fbt-cancel">' + esc(T.cancel) + '</button>';
+    else if (change) html += '<a class="fbt-act fbt-go" href="' + esc(newVersionHref(change)) + '">' + esc(T.viewNewVersion) + '</a>';
+    else html += '<button type="button" class="fbt-act fbt-view">' + esc(T.viewReply) + '</button>';
+    if (!counting) html += '<button type="button" class="fbt-close" aria-label="' + esc(T.close) + '">\u00d7</button>';
+    doneToast.setAttribute('data-state', counting ? 'countdown' : change ? 'done' : 'reply');
+    doneToast.innerHTML = html;
+    doneToast.hidden = false;
+    placeDoneToast();
+  }
+  doneToast.addEventListener('click', function (e) {
+    if (e.target.closest('.fbt-cancel')) { jump = null; clearTimeout(tickTimer); renderDoneToast(); return; } // stay here, keep the sticky toast
+    var list = toastItems(), ids = Object.keys(announced);
+    markSeen(ids); announced = {}; jump = null; clearTimeout(tickTimer);
+    doneToast.hidden = true; syncToastLift();
+    if (e.target.closest('.fbt-close')) return;
+    var change = list.filter(function (f) { return !!f.resolved_in; })[0];
+    if (change) { if (!e.target.closest('.fbt-go')) location.assign(newVersionHref(change)); return; }
+    if (list[0]) showReceipt(list[0]);
+  });
+  // "查看": the reply's own receipt (inline or after its block, its card, the verdict bar); a quote-less
+  // note's receipt lives only in the panel, so that opens.
+  function showReceipt(f) {
+    var el = f.kind === 'verdict' ? $('vb-receipt') : content && content.querySelector('[data-fb-inline-id="' + f.id + '"], [data-fb-receipt-id="' + f.id + '"]');
+    if (el && !el.hidden) { pulse(el); return; }
+    panel.hidden = false;
+    var row = panelBody.querySelector('.fb-item[data-fb-id="' + f.id + '"]');
+    if (row) row.scrollIntoView({ block: 'nearest' });
+  }
+  // Above the dock (CSS); here, clear of the other floating controls: narrowed to the space left of a
+  // right-hand pill column (Restyle / reading modes) when that leaves room, else lifted above them.
+  function placeDoneToast() {
+    var t = doneToast;
+    ['left', 'right', 'bottom', 'width', 'transform', 'maxWidth'].forEach(function (p) { t.style[p] = ''; });
+    if (t.hidden) { syncToastLift(); return; }
+    var box = function (el) {
+      if (!el || el.hidden) return null;
+      var cs = getComputedStyle(el), r = el.getBoundingClientRect();
+      return cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) < 0.05 || !r.width ? null : r;
+    };
+    var others = Array.prototype.map.call(document.querySelectorAll('#restyle-pill, #modes-pill, #to-top, .resume-pill'), box).filter(Boolean);
+    var hitsOf = function (r) { return others.filter(function (o) { return r.right > o.left && r.left < o.right && r.bottom > o.top && r.top < o.bottom; }); };
+    var hits = hitsOf(t.getBoundingClientRect());
+    if (hits.length) {
+      var vw = document.documentElement.clientWidth, edge = Math.min.apply(null, hits.map(function (o) { return o.left; }));
+      if (edge - 20 >= 220) {
+        t.style.left = '12px'; t.style.right = Math.ceil(vw - edge + 8) + 'px'; t.style.width = 'auto'; t.style.maxWidth = 'none'; t.style.transform = 'none';
+        hits = hitsOf(t.getBoundingClientRect());
+      }
+      if (hits.length) t.style.bottom = Math.ceil(innerHeight - Math.min.apply(null, hits.map(function (o) { return o.top; })) + 8) + 'px';
+    }
+    syncToastLift();
+  }
+  // The transient toast and the "continue reading" pill rise above this one (mdshare.css reads --fbt-h).
+  function syncToastLift() {
+    document.documentElement.style.setProperty('--fbt-h', doneToast.hidden ? '0px' : Math.ceil(doneToast.getBoundingClientRect().height) + 'px');
+  }
+  var placeQueued = false;
+  function queuePlace() {
+    if (doneToast.hidden || placeQueued) return;
+    placeQueued = true;
+    requestAnimationFrame(function () { placeQueued = false; placeDoneToast(); });
+  }
+  addEventListener('resize', queuePlace, { passive: true });
+  addEventListener('scroll', queuePlace, { passive: true });
+
   // ---------- 3. What changed (version diff) ----------
   function lines(s) { return String(s || '').replace(/\r/g, '').split('\n'); }
   // Line-level LCS diff; falls back to a plain before/after when the documents are very long.
@@ -1140,31 +1439,153 @@
     } catch (e) { $('diff-body').textContent = T.fail + e.message; }
   });
 
-  // ---------- 4. New version: best-effort jump to the revised section (2026-12-06 PRD) ----------
-  // Arriving via a resolved item's inline "看新版 →" link (#fb-<id>, set by renderInlineStatus
-  // above): the OLD document's feedback row named a section heading at the time it was filed
-  // (context.heading, selectionInfo()); this best-effort matches that same heading text in the
-  // NEW version's own rendered headings and scrolls/pulses it, so the reader lands on the
-  // revised passage instead of just the top of the new page. Looked up from D.parentId (the
-  // version this page replaces, already embedded for the existing "What changed" diff above) --
-  // never a second write, read-only, and simply does nothing when the heading can't be matched
-  // (a heavily restructured revision, or the item was never a labelled/quoted one to begin with).
+  // ---------- 4. New version: land on what changed (2026-12-06 PRD; 2026-12-21 feedback toast) ----------
+  // Arriving via a resolved item's "看新版 →" (#fb-<id>): the first block this version added or changed
+  // against D.parentId's markdown (the same /api/share?id= text and diff() the "What changed" overlay
+  // uses), preferring the section the item named (context.heading on the OLD version's feedback row),
+  // scrolled clear of the sticky bar and the dock, and pulsed. Until 2026-12-21 this only pulsed that
+  // heading, and the added table sat a screen below it on a phone; the heading pulse is now the fallback
+  // (parent markdown unavailable, or no changed block found on the page).
   (function jumpToRevisedSection() {
     var m = /^#fb-(fb_[A-Za-z0-9_-]{1,40})$/.exec(location.hash);
     if (!m || !D.parentId || !content) return;
-    fetch('/api/doc?action=feedback&id=' + encodeURIComponent(D.parentId), { credentials: 'same-origin' })
-      .then(function (r) { return r.ok ? r.json() : null; })
-      .then(function (j) {
-        var item = j && (j.items || []).filter(function (f) { return f.id === m[1]; })[0];
+    markSeen([m[1]]); // opened: the old version's done toast stays away for this item
+    var get = function (url, json) {
+      return fetch(url, { credentials: 'same-origin' }).then(function (r) { return r.ok ? (json ? r.json() : r.text()) : null; }).catch(function () { return null; });
+    };
+    // after app.js has rendered #content: its DOMContentLoaded listener was registered before this one, so it runs first
+    var ready = new Promise(function (res) { if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', function () { res(); }); else res(); });
+    Promise.all([get('/api/doc?action=feedback&id=' + encodeURIComponent(D.parentId), true), get('/api/share?id=' + encodeURIComponent(D.parentId), false), ready])
+      .then(function (res) {
+        var item = res[0] && (res[0].items || []).filter(function (f) { return f.id === m[1]; })[0];
         var heading = item && item.context && item.context.heading;
-        if (!heading) return;
-        var hs = content.querySelectorAll('h1, h2, h3, h4');
-        for (var i = 0; i < hs.length; i++) {
-          if (headingText(hs[i]) === heading) { pulse(hs[i]); return; }
-        }
+        var target = typeof res[1] === 'string' ? firstChangedBlock(res[1], D.content, heading, diff) : null;
+        var el = target && changedElement(target, heading);
+        if (el) { landOn(el, m[1]); return; }
+        var sec = heading && sectionBounds(heading);
+        if (sec) pulse(sec.h);
       })
       .catch(function () { /* best effort only */ });
   })();
+  // The rendered block for firstChangedBlock()'s text probes: inside the named section first, then anywhere.
+  function changedElement(target, heading) {
+    var tm = textMap(content), sec = target.inSection && sectionBounds(heading);
+    var ranges = sec ? [{ from: tm.offsetOf(sec.h), to: sec.next ? tm.offsetOf(sec.next) : tm.raw.length }] : [];
+    ranges.push({ from: 0, to: tm.raw.length });
+    for (var r = 0; r < ranges.length; r++) {
+      for (var i = 0; i < target.probes.length; i++) {
+        var hit = findIn(tm.raw, target.probes[i], ranges[r].from);
+        var node = hit && hit.start < ranges[r].to && tm.at(hit.start);
+        var el = node && node.parentElement && blockFor(node.parentElement, content, false);
+        if (el) return el;
+      }
+    }
+    return null;
+  }
+  // Top just under the sticky bar (scroll-padding-top already includes its 16 px gap), a short block
+  // centred in the free band but never lower than a quarter of it, bottom above the dock. Reduced motion
+  // (or the reader's motion switch): an instant scroll and no animation. Late layout above it (images,
+  // diagrams) is followed for 2.5 s, until the reader scrolls or taps.
+  function landOn(el, fbId) {
+    var calm = (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) || document.documentElement.getAttribute('data-motion') === 'off';
+    var place = function (behavior) {
+      var pad = parseFloat(getComputedStyle(document.documentElement).scrollPaddingTop) || 72;
+      var dockTop = mdock.hidden ? innerHeight : mdock.getBoundingClientRect().top;
+      var r = el.getBoundingClientRect(), free = dockTop - 16 - pad;
+      var extra = r.height <= free ? Math.max(0, Math.min((free - r.height) / 2, free * 0.25)) : 0;
+      window.scrollTo({ top: Math.max(0, Math.round(window.scrollY + r.top - pad - extra)), behavior: behavior });
+    };
+    place(calm ? 'auto' : 'smooth');
+    el.setAttribute('data-fb-landed', fbId);
+    el.classList.remove('fb-land-pulse'); void el.offsetWidth; el.classList.add('fb-land-pulse');
+    setTimeout(function () { el.classList.remove('fb-land-pulse'); }, 2400);
+    if (!window.ResizeObserver) return;
+    var until = Date.now() + 2500, h0 = content.getBoundingClientRect().height;
+    var ro = new ResizeObserver(function () {
+      var h = content.getBoundingClientRect().height;
+      if (Date.now() > until) { stop(); return; }
+      if (Math.abs(h - h0) >= 1) { h0 = h; place('auto'); }
+    });
+    var stop = function () { ro.disconnect(); ['wheel', 'touchstart', 'keydown', 'pointerdown'].forEach(function (ev) { removeEventListener(ev, stop); }); };
+    ['wheel', 'touchstart', 'keydown', 'pointerdown'].forEach(function (ev) { addEventListener(ev, stop, { passive: true }); });
+    ro.observe(content);
+    setTimeout(stop, 2600);
+  }
+  // Pure: a Markdown line's visible text (block markers, links, emphasis, tags and pipes dropped).
+  function plainText(line) {
+    var s = String(line || '');
+    if (/^\s*(```|~~~|:::)/.test(s) || /^[\s|:-]+$/.test(s)) return '';
+    s = s.replace(/^\s{0,3}(>\s?)+/, '').replace(/^\s*([-*+]|\d+[.)])\s+(\[[ xX]\]\s+)?/, '').replace(/^\s{0,3}#{1,6}\s+/, '');
+    s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<[^>]+>/g, '');
+    var out = '';
+    for (var i = 0; i < s.length; i++) {
+      var ch = s[i];
+      if (ch === '\\' && /[\\`*_{}[\]()#+.!|>~-]/.test(s[i + 1] || '')) { out += s[++i]; continue; } // an escaped character renders as itself
+      if (ch === '*' || ch === '`') continue;
+      if ((ch === '_' || ch === '~') && s[i + 1] === ch) { i++; continue; }
+      out += ch === '|' ? ' ' : ch;
+    }
+    return out.replace(/\s+/g, ' ').trim();
+  }
+  // Pure: the first line after a leading --- frontmatter block (0 when there is none).
+  function fmEnd(L) {
+    if (!/^---\s*$/.test(L[0] || '')) return 0;
+    for (var i = 1; i < L.length; i++) if (/^---\s*$/.test(L[i])) return i + 1;
+    return 0;
+  }
+  // Pure: a Markdown document's blocks as [start, end) line ranges: frontmatter skipped; a fenced code or
+  // ::: directive block whole; a heading alone; otherwise a run of non-blank lines (paragraph, list, table).
+  function mdBlocks(L) {
+    var out = [], i = fmEnd(L), n = L.length;
+    var open = /^\s*:::\s*[\w-]/, close = /^\s*:::\s*$/, head = /^\s{0,3}#{1,6}\s/, fence = /^\s*(```|~~~)/;
+    while (i < n) {
+      if (!/\S/.test(L[i])) { i++; continue; }
+      var s = i, f = fence.exec(L[i]);
+      if (f) { i++; while (i < n && L[i].trim().indexOf(f[1]) !== 0) i++; i = Math.min(n, i + 1); }
+      else if (open.test(L[i])) { var depth = 1; i++; while (i < n && depth > 0) { if (open.test(L[i])) depth++; else if (close.test(L[i])) depth--; i++; } }
+      else if (head.test(L[i])) i++;
+      else while (i < n && /\S/.test(L[i]) && !head.test(L[i]) && !fence.test(L[i]) && !open.test(L[i])) i++;
+      out.push({ start: s, end: i, heading: head.test(L[s]) ? L[s].trim().match(/^#+/)[0].length : 0 });
+    }
+    return out;
+  }
+  // Pure: the first block of `newMd` holding an added/changed line (or the spot where lines were removed),
+  // inside the section whose heading text is `heading` when it has one, else the first in the document.
+  // `probes`: short whitespace-free text runs from its changed lines (then its other lines) to find it on
+  // the page. Frontmatter-only and blank-line-only changes are no change.
+  function firstChangedBlock(oldMd, newMd, heading, diffFn) {
+    var a = lines(oldMd), b = lines(newMd), ops = (diffFn || diff)(a, b), changed = {}, dels = [], i = 0, j = 0, fa = fmEnd(a), fb = fmEnd(b);
+    ops.forEach(function (op) {
+      if (op[0] === ' ') { i++; j++; } else if (op[0] === '+') { if (j >= fb && /\S/.test(op[1])) changed[j] = true; j++; } else { if (i >= fa && /\S/.test(op[1])) dels.push(j); i++; }
+    });
+    var blocks = mdBlocks(b), want = String(heading || '').replace(/\s+/g, ''), sec = null;
+    var hit = function (bl) {
+      for (var x = bl.start; x < bl.end; x++) if (changed[x]) return true;
+      return dels.some(function (d) { return d >= bl.start && d < bl.end; });
+    };
+    dels = dels.map(function (d) { var k = 0; while (k < blocks.length - 1 && blocks[k].end <= d) k++; return blocks.length ? Math.min(Math.max(d, blocks[k].start), blocks[k].end - 1) : d; });
+    if (want) {
+      for (var k = 0; k < blocks.length && !sec; k++) {
+        if (blocks[k].heading && plainText(b[blocks[k].start]).replace(/\s+/g, '') === want) {
+          var e = k + 1; while (e < blocks.length && !(blocks[e].heading && blocks[e].heading <= blocks[k].heading)) e++;
+          sec = { from: k, to: e };
+        }
+      }
+    }
+    var pick = -1, q;
+    if (sec) for (q = sec.from; q < sec.to && pick < 0; q++) if (hit(blocks[q])) pick = q;
+    var inSection = pick >= 0;
+    for (q = 0; q < blocks.length && pick < 0; q++) if (hit(blocks[q])) pick = q;
+    if (pick < 0) return null;
+    var bl = blocks[pick], order = [], probes = [];
+    for (q = bl.start; q < bl.end; q++) if (changed[q]) order.push(q);
+    for (q = bl.start; q < bl.end; q++) if (!changed[q]) order.push(q);
+    order.forEach(function (x) {
+      var t = plainText(b[x]).replace(/\s+/g, '');
+      if (t.length >= 4 && probes.indexOf(t.slice(0, 24)) < 0) probes.push(t.slice(0, 24));
+    });
+    return probes.length ? { start: bl.start, end: bl.end, inSection: inSection, probes: probes.slice(0, 6) } : null;
+  }
 
   // `poll` (e2e instrumentation, 2026-12-06): forces an immediate feedback re-fetch without
   // waiting for schedulePoll()'s own timer -- e2e/run.mjs's live-feedback test calls this

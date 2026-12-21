@@ -24,6 +24,7 @@ import { runP5FixesA } from './p5-fixes-a.mjs';
 import { runP5FixesB } from './p5-fixes-b.mjs';
 import { runP5FixesC } from './p5-fixes-c.mjs';
 import { runVisualFit } from './visual-fit.mjs';
+import { runFeedbackDoneToast, runFeedbackAutoJump, runFeedbackLanding, runFeedbackAgentLabel } from './feedback-toast.mjs';
 import { runHomeEntry } from './home-entry.mjs';
 import { runPressDefaultNoThirdParty, runPressDefaultPhoneTitle, runPressDefaultResolution, runPressBookLaptop } from './press-default.mjs';
 import { runRemoteMcpBearer, runRemoteMcpOauth, runRemoteMcpDiscovery } from './remote-mcp.mjs';
@@ -8585,6 +8586,7 @@ async function runLiveFeedback(ctx, ok) {
 
     await page.evaluate(() => window.MDShareLoop.poll());
     await page.waitForSelector('.fb-inline-resolved', { timeout: 3000 });
+    await page.evaluate(() => { const b = document.querySelector('#fb-done-toast .fbt-cancel'); if (b) b.click(); }); // feedback toast (2026-12-21): a live resolve with resolved_in now counts down 3 s to the new version; cancel it so the steps below stay on this page
     const cardText = await page.textContent('.fb-inline-resolved');
     ok(cardText.includes('Kit') && cardText.includes('改好了，谢谢提醒'), `the reply card replaces the chip, with NO reload (got "${cardText}")`);
     ok((await page.$(`.fb-inline-resolved a[href="/v/${v2Id}#fb-${fb1Id}"]`)) !== null, 'the card links to the new version at #fb-<id>');
@@ -8649,6 +8651,7 @@ async function runLiveFeedback(ctx, ok) {
     await fetch(`${ctx.serverUrl}/api/doc?action=resolve`, { method: 'POST', headers: authHeaders(writeTok), body: JSON.stringify({ ids: [fb2Id], status: 'resolved', resolved_in: v2b.json.id }) });
     await page.evaluate(() => window.MDShareLoop.poll());
     await page.waitForSelector('.fb-inline-resolved', { timeout: 3000 });
+    await page.evaluate(() => { const b = document.querySelector('#fb-done-toast .fbt-cancel'); if (b) b.click(); }); // feedback toast (2026-12-21): a live resolve with resolved_in now counts down 3 s to the new version; cancel it so the steps below stay on this page
     const cardText2 = await page.textContent('.fb-inline-resolved');
     ok(/已改好/.test(cardText2) && /看新版/.test(cardText2), `a resolve with NO reply shows "已改好 · 看新版" (got "${cardText2}")`);
     ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0, 'no sideways scroll on a phone with the card visible');
@@ -8757,6 +8760,7 @@ async function runReceipts(ctx, ok) {
 
     await page.evaluate(() => window.MDShareLoop.poll());
     await page.waitForFunction(() => document.querySelector('.fb-card-receipt.fb-receipt-resolved') != null, null, { timeout: 3000 });
+    await page.evaluate(() => { const b = document.querySelector('#fb-done-toast .fbt-cancel'); if (b) b.click(); }); // feedback toast (2026-12-21): a live resolve with resolved_in now counts down 3 s to the new version; cancel it so the steps below stay on this page
     const cardReplyText = await page.textContent('.fb-card-receipt');
     ok(cardReplyText.includes('继续现在的方向') && (await page.$(`.fb-card-receipt a[href="/v/${v2Id}#fb-${fbCardId}"]`)) !== null, `the card's receipt becomes the reply card, with a link to the new version (got "${cardReplyText}")`);
     await page.waitForSelector('#vb-receipt.fb-receipt-resolved', { timeout: 3000 });
@@ -8935,6 +8939,7 @@ async function runReceipts(ctx, ok) {
     ok(resolve6a.ok && resolve6b.ok, '390px: resolve succeeds for both');
     await page.evaluate(() => window.MDShareLoop.poll());
     await page.waitForFunction(() => document.querySelector('.fb-card-receipt.fb-receipt-resolved') != null, null, { timeout: 3000 });
+    await page.evaluate(() => { const b = document.querySelector('#fb-done-toast .fbt-cancel'); if (b) b.click(); }); // feedback toast (2026-12-21): a live resolve with resolved_in now counts down 3 s to the new version; cancel it so the steps below stay on this page
     await page.waitForSelector('#vb-receipt.fb-receipt-resolved', { timeout: 3000 });
     await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-card-replied-390.png') });
     await page.screenshot({ path: ctx.proofPath.replace(/\.png$/, '-verdict-replied-390.png') });
@@ -9415,6 +9420,10 @@ const RUNNERS = {
   'p5-fixes-b': (ctx, ok) => runP5FixesB(ctx, ok, PS_HELPERS),
   'p5-fixes-c': (ctx, ok) => runP5FixesC(ctx, ok, PS_HELPERS),
   'visual-fit': (ctx, ok) => runVisualFit(ctx, ok, PS_HELPERS),
+  'feedback-done-toast': (ctx, ok) => runFeedbackDoneToast(ctx, ok, PS_HELPERS),
+  'feedback-auto-jump': (ctx, ok) => runFeedbackAutoJump(ctx, ok, PS_HELPERS),
+  'feedback-landing': (ctx, ok) => runFeedbackLanding(ctx, ok, PS_HELPERS),
+  'feedback-agent-label': (ctx, ok) => runFeedbackAgentLabel(ctx, ok, PS_HELPERS),
   'press-shell-flag': (ctx, ok) => runPressShellFlag(ctx, ok, PS_HELPERS),
   'press-shell-shelf': (ctx, ok) => runPressShellShelf(ctx, ok, PS_HELPERS),
   'press-shell-book': (ctx, ok) => runPressShellBook(ctx, ok, PS_HELPERS),

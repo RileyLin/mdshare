@@ -1369,6 +1369,79 @@
     ]
   },
   {
+    "id": "feedback-done-toast",
+    "name": "Done toast + receipts for quotes that can't be marked: a note on a quote across table cells gets its receipt right after the table, and a sticky 'Kit 改好了 · 看新版 →' toast",
+    "path": "/v/:id -> /api/doc?action=feedback|ack|resolve",
+    "steps": [
+      "a document published by a token named 'kit-openclaw (reading loop)' with no origin (the shape of the 2026-12-21 failure, synthetic text), a 3-column table in section '2. 淘汰策略…'",
+      "1280: select from inside the header cell '缩写' across every row, write a note, send it with the dock button",
+      "the agent token acks (POST ?action=ack), the open page polls; then a new version with parent, resolve with reply + resolved_in, poll; cancel the countdown",
+      "fresh page loads at 1280 dark, 393 press light and dark, 393 classic (Restyle and reading-modes pills up), each also with an injected wide font where noted",
+      "393: × closes the toast, reload",
+      "a reply with no new version on a quote across two rows: 'Kit 回复了 · 查看', tap 查看",
+      "two notes resolved into two successive versions; a token with a long name on the classic phone page"
+    ],
+    "assertions": [
+      "the stored item is an open note whose quote starts '写 全称 白话 LRU Least Recently Used' with context.heading '2. 淘汰策略：缓存满了先扔谁'; nothing is inserted into #content before an ack",
+      "after ack 'Kit 收到了 · <time>' and after resolve 'Kit：<reply> 看新版 →' (linking /v/<new>#fb-<id>) sit right after the table's .table-block, outside every cell, fully on screen when scrolled to, with nothing covering them (elementFromPoint)",
+      "the toast reads 'Kit 改好了 · 看新版 →' and links /v/<new>#fb-<id>; it is inside the viewport, above the dock, intersects no other fixed or sticky box, its action and × resolve to themselves, text contrast >= 4.5:1, no sideways scroll, at 393 and 1280, light and dark, and with a wide fallback font",
+      "on a fresh load an item resolved in the last 24 h shows the toast (never a countdown) until × or opening; after × a reload shows none and the receipt stays",
+      "'查看' scrolls to and pulses the reply's receipt, closes the toast and remembers it",
+      "two changes share one toast, 'Kit 改好了 2 处 · 看新版 →', pointing at the newest version; a long agent name is narrowed or lifted clear of the pills",
+      "the submit toast for Kit's own token says '一般 2 分钟内开始处理' (watched), not the token-only text"
+    ],
+    "proof": "e2e/feedback-toast.mjs, tests/feedback-toast.test.mjs"
+  },
+  {
+    "id": "feedback-auto-jump",
+    "name": "Auto-jump: a live resolve with a new version counts down 'Kit 改好了 · 3 秒后跳到新版 · 取消', then opens /v/<new>#fb-<id>; never while hidden or mid-action",
+    "path": "/v/:id -> /v/:new#fb-<id>",
+    "steps": [
+      "an open page sees its item resolve with resolved_in (forced poll); wait out the countdown; go Back",
+      "in parallel: cancel the countdown; a hidden tab (visibilityState hidden) sees the resolve, then becomes visible; the note composer open with its textarea focused; an unsent quick-label draft; a fresh load of an item that was already resolved; text selected during the countdown (393)"
+    ],
+    "assertions": [
+      "the countdown reads 'Kit 改好了 · 3 秒后跳到新版 · 取消' and counts down; after about 3 s the page opens /v/<new>#fb-<id> (location.assign) and lands on the change",
+      "Back returns to the old version, which neither counts down nor jumps again",
+      "取消 turns it into the sticky toast and the page stays",
+      "a hidden tab never counts down; it starts when the tab becomes visible, then navigates",
+      "a focused textarea, an unsent draft, a fresh load and a selection made mid-countdown all keep the page where it is (sticky toast instead); the toast steps out of the way while the composer is open and comes back when it closes"
+    ],
+    "proof": "e2e/feedback-toast.mjs"
+  },
+  {
+    "id": "feedback-landing",
+    "name": "New version via #fb-<id> lands on the first block it added or changed in the feedback's section, clear of the sticky bar and the dock, and pulses it",
+    "path": "/v/:new#fb-<id>",
+    "steps": [
+      "a resolved note on the table of section '2. 淘汰策略…'; the new version (parent = old) adds a paragraph and a trade-off table after the section's bullets; another adds only the table (taller than a phone screen)",
+      "open /v/<new>#fb-<id> at 393 (press, reduced motion) and 1280 (classic, motion on)",
+      "the same with the parent's Markdown unavailable (/api/share?id= answers 500), then without a hash"
+    ],
+    "assertions": [
+      "the landed block is the added trade-off paragraph after the section heading (not the heading); it is in view below the sticky bar and above the dock, and gets the fb-land-pulse class; a change taller than the screen starts just under the bar",
+      "reduced motion: no animation and an instant scroll; motion on: the fb-land-flash animation",
+      "landing marks the item opened, so the old version's toast does not come back for it",
+      "parent Markdown unavailable: today's heading pulse is the fallback; no hash: the page opens at the top"
+    ],
+    "proof": "e2e/feedback-toast.mjs, tests/feedback-toast.test.mjs"
+  },
+  {
+    "id": "feedback-agent-label",
+    "name": "Kit's own token signs as 'Kit' (was 'kit-openclaw (reading loop)：'); other agents keep their names",
+    "path": "/v/:id (owner)",
+    "steps": [
+      "documents created by tokens named 'kit-openclaw (reading loop)', 'KIT', 'Claude Code' and 'Kitchen helper'",
+      "on the Kit one: an acked note, then a resolved reply, then a quick-label draft and the panel; on the Claude Code one: a resolved reply"
+    ],
+    "assertions": [
+      "the page data names 'Kit' (not token-only) for the kit names and the token's own name (token-only) for the others",
+      "the ack line reads 'Kit 收到了 · <time>（note）', the reply 'Kit：<reply>', the dock button '发给 Kit'; the raw token name appears nowhere on the page",
+      "a named agent keeps its name in the toast and the receipt ('Claude Code 回复了', 'Claude Code：…')"
+    ],
+    "proof": "e2e/feedback-toast.mjs, tests/feedback-toast.test.mjs"
+  },
+  {
     "id": "inline-cards",
     "name": "Inline answer cards: select a passage, 'Explain here' answers in seconds and stays",
     "path": "/v/:id -> /api/doc?action=explain|inlinecards|inlinecard",

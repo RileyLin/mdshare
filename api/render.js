@@ -14,7 +14,7 @@ import { head, header, docShellHint, ownerControls, readerControls, toast, dataB
 import { classicDocHtml } from './_lib/classic.js';
 import { renderDiagram } from './_lib/diagram-page.js';
 import { renderCollection } from './_lib/collection-page.js';
-import { versionInfo, parseOrigin } from './_lib/activity.js';
+import { versionInfo, parseOrigin, agentDisplayName } from './_lib/activity.js';
 import { structureForPage } from './_lib/structure.js';
 import { cardsForFamily } from './_lib/inline-cards.js';
 import { resolveDocStyleForRender } from './_lib/style.js';
@@ -52,10 +52,13 @@ const MAX_AGENT_LABEL_CHARS = 40;
 // (loop.js) uses this to pick the right expectation text on the submit toast -- never a second
 // origin parser, just the one flag this function already has everything it needs to set.
 async function resolveAgentLabel(me, row) {
-  const fromOrigin = parseOrigin(row.origin).agentLabel;
+  const fromOrigin = agentDisplayName(parseOrigin(row.origin).agentLabel);
   if (fromOrigin) return { label: fromOrigin.slice(0, MAX_AGENT_LABEL_CHARS), tokenOrigin: false };
   if (row.created_by_token) {
-    const name = await tokenNameById(me, row.created_by_token).catch(() => null);
+    const name = agentDisplayName(await tokenNameById(me, row.created_by_token).catch(() => null));
+    // Kit's own token ("kit-openclaw (reading loop)") shows as "Kit" and is not a token-only client: Kit's
+    // feedback watcher lists every open item every 2 minutes, origin or not (feedback toast, 2026-12-21).
+    if (name === 'Kit') return { label: name, tokenOrigin: false };
     if (name) return { label: name.slice(0, MAX_AGENT_LABEL_CHARS), tokenOrigin: true };
   }
   return { label: null, tokenOrigin: false };

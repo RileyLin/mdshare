@@ -1870,3 +1870,43 @@ html.motion-ok #doc-status { view-transition-name: rs-status; }
 ::view-transition-image-pair(rs-header), ::view-transition-image-pair(rs-toc), ::view-transition-image-pair(rs-status), ::view-transition-image-pair(rs-summary) {
   animation: rs-morph-blur calc(.32s * var(--rs-slowmo, 1)) var(--ease-morph);
 }
+
+/* ===========================================================================
+   Done toast, block receipts, landing pulse (feedback toast, 2026-12-21, loop.js).
+   =========================================================================== */
+/* "Kit 改好了 · 看新版 →" / "Kit 回复了 · 查看" / "Kit 改好了 · 3 秒后跳到新版 · 取消": stays until tapped or
+   closed. Rests just above the dock like the transient .toast; loop.js placeDoneToast() keeps it clear of
+   the Restyle / reading-modes pills, and the transient toast and the resume pill rise above it (--fbt-h). */
+.fb-done-toast {
+  position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 72;
+  display: flex; align-items: center; gap: 2px 6px; width: max-content; max-width: min(560px, calc(100vw - 24px));
+  padding: 5px 5px 5px 14px; border-radius: 12px; background: var(--ink); color: var(--paper); box-shadow: var(--shadow-2);
+  font: 500 13.5px/1.35 var(--sans); animation: fbt-in var(--dur-ui) var(--ease);
+}
+body:has(#mdock:not([hidden])) .fb-done-toast { bottom: calc(var(--mdock-h) + 12px); }
+.fb-done-toast[hidden] { display: none; }
+.fb-done-toast .fbt-msg { min-width: 0; font-weight: 600; }
+.fb-done-toast .fbt-count { min-width: 0; }
+.fb-done-toast .fbt-sep { flex: none; opacity: .6; }
+.fb-done-toast .fbt-act { flex: none; display: inline-flex; align-items: center; min-height: 34px; padding: 0 6px; border: 0; border-radius: 7px; background: none; color: inherit; font: 700 13.5px/1 var(--sans); white-space: nowrap; cursor: pointer; text-decoration: underline; text-decoration-color: var(--accent); text-underline-offset: 3px; }
+.fb-done-toast .fbt-close { flex: none; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit; opacity: .72; font: 400 19px/1 var(--sans); cursor: pointer; }
+.fb-done-toast .fbt-act:hover, .fb-done-toast .fbt-close:hover { opacity: 1; background: color-mix(in oklab, var(--paper) 12%, transparent); }
+@media (pointer: coarse) { .fb-done-toast .fbt-act, .fb-done-toast .fbt-close { min-height: 40px; min-width: 40px; justify-content: center; } }
+@keyframes fbt-in { from { opacity: 0; translate: 0 8px; } to { opacity: 1; translate: 0 0; } }
+/* Under the feedback panel, the selection bar, a popover, the Restyle panel or the editor it steps out of the
+   way (loop.js also counts each of these as "mid-action", so no countdown runs while it is hidden). */
+body:has(#fb-panel:not([hidden])) .fb-done-toast, body:has(#fb-bar:not([hidden])) .fb-done-toast, body:has(.popover.open) .fb-done-toast,
+body:has(.restyle-panel.open) .fb-done-toast, body.editing .fb-done-toast { visibility: hidden; pointer-events: none; }
+body:has(#fb-done-toast:not([hidden])) .toast:not(.toast-top) { bottom: calc(var(--mdock-h) + 14px + var(--fbt-h, 0px) + 8px); transform: translate(-50%, 0); } /* fades in place: sliding down it would cross the done toast */
+/* ...and the end of the document can still scroll clear of it, as it does of the dock. */
+body:has(#fb-done-toast:not([hidden])) .doc-layout > article { padding-bottom: calc(var(--mdock-h) + 24px + var(--fbt-h, 0px) + 12px); }
+body:has(#fb-done-toast:not([hidden])) .resume-pill { bottom: calc(var(--mdock-h) + 14px + var(--fbt-h, 0px) + 8px + env(safe-area-inset-bottom, 0px)); }
+/* A receipt for a quote with no <mark> (a note, or a quote across table cells): its own line right after
+   the whole block (the table, the list, the paragraph), same four state colours as the inline chip. */
+.fb-inline.fb-inline-block { display: block; width: fit-content; max-width: 100%; margin: 10px 0 0; padding: 7px 12px; border-radius: 10px; font: 500 13px/1.55 var(--sans); vertical-align: baseline; }
+.fb-inline.fb-pulse, .fb-receipt.fb-pulse { animation: fb-pulse-ring var(--dur-reveal) var(--ease); }
+/* The block a new version added, reached from "看新版 →" (#fb-<id>): a soft halo that fades. */
+.fb-land-pulse { animation: fb-land-flash calc(var(--dur-reveal, 700ms) * 2.5) var(--ease); border-radius: 6px; }
+@keyframes fb-land-flash { 0%, 35% { background-color: var(--accent-soft); box-shadow: 0 0 0 6px var(--accent-soft); } 100% { background-color: transparent; box-shadow: 0 0 0 6px transparent; } }
+@media (prefers-reduced-motion: reduce) { .fb-done-toast, .fb-land-pulse, .fb-inline.fb-pulse, .fb-receipt.fb-pulse { animation: none; } }
+@media print { .fb-done-toast { display: none !important; } }
